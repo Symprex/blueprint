@@ -162,13 +162,30 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     {
         foreach (var member in Planning.OperationPropertyModelBuilder.GetMembersWithContributed(operationType))
         {
-            if (member is IPropertySymbol { IsStatic: false } property && PropertyOwnershipModule.IsStreamType(property.Type))
+            if (member is IPropertySymbol { IsStatic: false } property && IsStreamOrDerived(property.Type))
             {
                 return property;
             }
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="type"/> is <c>System.IO.Stream</c> or derives from it: an in-process caller can hand over a
+    /// <c>MemoryStream</c> or a <c>FileStream</c>, read once just the same.
+    /// </summary>
+    private static bool IsStreamOrDerived(ITypeSymbol type)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (PropertyOwnershipModule.IsStreamType(current))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

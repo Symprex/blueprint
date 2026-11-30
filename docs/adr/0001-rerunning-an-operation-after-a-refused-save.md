@@ -106,7 +106,7 @@ Compile time (`BPP` diagnostics in `PersistenceDiagnosticDescriptors`):
 - `[RetryOnConflict]` on an operation that does not save (`[DoNotSaveChanges]`) — there is no save to refuse.
 - `[RetryOnConflict]` with `[NoRebusTransaction]` — sends would survive the refusal.
 - `retries` outside 1–5.
-- `[RetryOnConflict]` on an operation with a `Stream` property — the first attempt reads it to its end, so a rerun
+- `[RetryOnConflict]` on an operation with a `Stream` property, or one of a type derived from it — the first attempt reads it to its end, so a rerun
   would see an empty body. A JSON body is safe: the rerun reads nothing more and keeps what the first attempt bound to
   the same operation instance. A multipart body is safe: ASP.NET Core caches the form it read.
 

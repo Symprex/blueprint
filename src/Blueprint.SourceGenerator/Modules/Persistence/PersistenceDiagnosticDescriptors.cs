@@ -71,5 +71,5 @@ internal static class PersistenceDiagnosticDescriptors
         category: Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "A Stream property is handed the request body as it arrives, unbuffered, or a stream its in-process caller made. The first attempt reads it, and a rerun is handed the same stream at its end, so it would save an empty upload. Remove [RetryOnConflict], or take the body as something that can be read again, such as a byte array or a multipart file.");
+        description: "A Stream property, or one of a type derived from Stream, is handed the request body as it arrives, unbuffered, or a stream its in-process caller made. The first attempt reads it, and a rerun is handed the same stream at its end, so it would save an empty upload. Remove [RetryOnConflict], or take the body as something that can be read again, such as a byte array or a multipart file.");
 }

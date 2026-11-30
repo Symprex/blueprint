@@ -1108,6 +1108,9 @@ public static class PipelineHelpers
                 context.ServiceProvider = attemptScope.Value.ServiceProvider;
                 context.UserAuthorisationContext = hostUserContext;
 
+                OperationResult? refusedResult = null;
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo? refusal = null;
+
                 try
                 {
                     var result = await attempt(pipeline, context).ConfigureAwait(false);
@@ -1118,16 +1121,13 @@ public static class PipelineHelpers
                     {
                         return result;
                     }
+
+                    refusedResult = result;
                 }
                 catch (ApiException e) when (IsRerunnableRefusal(e, rerun))
                 {
+                    refusal = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);
                 }
-
-                _logRefusedSaveRerun(logger, context.Descriptor.Name, rerun, retries, null);
-                context.Activity?.AddEvent(new ActivityEvent(
-                    "blueprint.operation.save_refused_retry",
-                    default,
-                    new ActivityTagsCollection { { "blueprint.operation.rerun", rerun }, { "blueprint.operation.retries", retries } }));
 
                 // Nothing will ever see the refused attempt's upstream response, as when the shell handles a failure.
                 if (context.UnownedProxyResult is { } abandoned)
@@ -1140,6 +1140,19 @@ public static class PipelineHelpers
                 var refused = attemptScope.Value;
                 attemptScope = null;
                 await refused.DisposeAsync().ConfigureAwait(false);
+
+                // The operation may have been cancelled while that rollback ran: it is answered with its refusal, not rerun.
+                if (context.OperationCancelled.IsCancellationRequested)
+                {
+                    refusal?.Throw();
+                    return refusedResult!;
+                }
+
+                _logRefusedSaveRerun(logger, context.Descriptor.Name, rerun, retries, null);
+                context.Activity?.AddEvent(new ActivityEvent(
+                    "blueprint.operation.save_refused_retry",
+                    default,
+                    new ActivityTagsCollection { { "blueprint.operation.rerun", rerun }, { "blueprint.operation.retries", retries } }));
             }
         }
         finally

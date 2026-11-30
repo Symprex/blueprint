@@ -243,6 +243,7 @@ public class RetryOnConflictIntegrationTests
         await using var host = await Http.KestrelTestHost.StartAsync(services => services
             .AddSingleton(log)
             .AddScoped<RetryProbe>()
+            .AddScoped<ScopeDisposalHook>()
             .AddScoped<IUnitOfWork, ProbeUnitOfWork>());
 
         using var content = new StringContent("""{"reference":"ref-1"}""", System.Text.Encoding.UTF8, "application/json");
@@ -266,6 +267,22 @@ public class RetryOnConflictIntegrationTests
 
         log.DisposedScopes.Should().BeEquivalentTo([1, 2], "the refused attempt's scope and the rerun's are each disposed once");
         host.ServerErrors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_operation_cancelled_while_the_refused_attempt_is_rolled_back_is_not_rerun()
+    {
+        await using var provider = BuildProvider(refusals: 1);
+        using var hostScope = provider.CreateScope();
+        using var cancellation = new CancellationTokenSource();
+        var context = CreateContext<RetryingEnsureCommand>(hostScope.ServiceProvider, cancellation.Token);
+        var log = provider.GetRequiredService<RetryLog>();
+        log.OnScopeDisposed = cancellation.Cancel;
+
+        var result = await ExecuteAsync<RetryingEnsureCommand>(provider, context);
+
+        result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>().Which.Type.Should().Be("reference_claimed");
+        log.Entries.Should().Equal("handler in scope 1", "save refused in scope 1");
     }
 
     private static System.Security.Claims.ClaimsPrincipal AuthenticatedUser()
@@ -297,6 +314,7 @@ public class RetryOnConflictIntegrationTests
 
         services.AddSingleton(new RetryLog { RefusalsLeft = refusals, Failure = failure });
         services.AddScoped<RetryProbe>();
+        services.AddScoped<ScopeDisposalHook>();
 
         // The pipeline opens its Rebus transaction only when an IBus is registered; the enlistment stands in for the
         // transport's send callback, which a message sent in the transaction goes out from.
@@ -337,8 +355,10 @@ public class RetryOnConflictIntegrationTests
         }
     }
 
-    private sealed class ProbeUnitOfWork(RetryProbe probe, RetryLog log) : IUnitOfWork
+    private sealed class ProbeUnitOfWork(RetryProbe probe, RetryLog log, ScopeDisposalHook hook) : IUnitOfWork
     {
+        private readonly ScopeDisposalHook _hook = hook;
+
         public Task SaveChangesAsync(CancellationToken cancellationToken = default)
         {
             if (log.Failure is { } failure)
@@ -393,6 +413,21 @@ public class RetryOnConflictIntegrationTests
                 this._open = false;
                 probe.Add("rollback");
             }
+        }
+    }
+
+    /// <summary>Calls <see cref="RetryLog.OnScopeDisposed"/> as its scope is disposed, asynchronously when it can be.</summary>
+    private sealed class ScopeDisposalHook(RetryLog log) : IAsyncDisposable, IDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await Task.Yield();
+            log.OnScopeDisposed?.Invoke();
+        }
+
+        public void Dispose()
+        {
+            log.OnScopeDisposed?.Invoke();
         }
     }
 
@@ -469,6 +504,9 @@ public sealed class RetryLog
 
     /// <summary>Gets or sets what to do when a save is refused.</summary>
     public Action? OnRefusal { get; set; }
+
+    /// <summary>Gets or sets what to do when a scope a unit of work was made in is disposed.</summary>
+    public Action? OnScopeDisposed { get; set; }
 
     /// <summary>Numbers the next scope.</summary>
     /// <returns>The scope's number, from one.</returns>

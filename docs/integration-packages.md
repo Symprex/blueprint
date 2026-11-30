@@ -204,7 +204,7 @@ the outbox or as background tasks would harm being sent twice. A nested operatio
 join the root's transaction and are dropped with it.
 
 The generator refuses it on an operation with `[DoNotSaveChanges]` (BPP003), with `[NoRebusTransaction]`, whose sends
-would survive the refusal (BPP004), with a count outside 1 to 5 (BPP005), and on an operation with a `Stream` property,
+would survive the refusal (BPP004), with a count outside 1 to 5 (BPP005), and on an operation with a `Stream` property (or one of a derived type, such as a `MemoryStream`),
 which the first attempt reads to its end (BPP006). A JSON or multipart body is safe to rerun.
 
 `MartenUnitOfWork` makes its own scope `MartenScopeAccessor.Current` for the save, so the listeners also run for a

@@ -112,11 +112,14 @@ public class RetryOnConflictTests
             .Which.GetMessage().Should().Contain(retries.ToString(System.Globalization.CultureInfo.InvariantCulture)).And.Contain("EnsureReferenceCommand");
     }
 
-    [Fact]
-    public void When_operation_with_a_stream_retries_on_conflict_then_BPP006()
+    [Theory]
+    [InlineData("System.IO.Stream")]
+    [InlineData("System.IO.MemoryStream")]
+    public void When_operation_with_a_stream_retries_on_conflict_then_BPP006(string streamType)
     {
-        // The stream is read once, by the first attempt; a rerun would be handed it at its end and see an empty body.
-        var result = Generate(Command(attributes: "[RetryOnConflict]", members: "public System.IO.Stream Content { get; set; } = System.IO.Stream.Null;"));
+        // The stream is read once, by the first attempt; a rerun would be handed it at its end and see an empty body. A
+        // stream of a derived type, which an in-process caller can hand over, is read once just the same.
+        var result = Generate(Command(attributes: "[RetryOnConflict]", members: $"public {streamType}? Content {{ get; set; }}"));
 
         result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP006")
             .Which.GetMessage().Should().Contain("EnsureReferenceCommand").And.Contain("Content");
