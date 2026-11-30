@@ -173,7 +173,7 @@ exception. A generated pipeline answers it with a 409: the factory the operation
 
 A find-or-create loses its race after its handler has returned, so it cannot answer with the winner itself. Mark it
 `[RetryOnConflict]` (or `[RetryOnConflict(n)]`, 1 to 5) and the generated pipeline reruns the whole operation when its
-save is refused, each time in a fresh DI scope, so a fresh session whose lookup finds the winner. After the last rerun
+save is refused. Every attempt, the first included, runs in a DI scope of its own, disposed before the next begins, so a refused attempt's transaction is rolled back rather than left open and the rerun gets a fresh session whose lookup finds the winner. After the last rerun
 the answer is the 409 above. Only a root execution is rerun (a nested one lets the refusal through to its root, which
 also reruns when its handler returns a nested command's refused save as its result), and never a cancelled one. Each
 rerun loads the user's authorisation context again, unless the host supplied one. The decision and its reasoning are

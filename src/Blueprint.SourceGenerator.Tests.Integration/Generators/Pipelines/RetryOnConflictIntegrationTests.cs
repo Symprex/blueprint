@@ -71,7 +71,7 @@ public class RetryOnConflictIntegrationTests
     }
 
     [Fact]
-    public async Task Each_rerun_scope_is_disposed_and_the_hosts_provider_restored_when_there_is_no_http_response()
+    public async Task Each_attempts_scope_is_disposed_and_the_hosts_provider_restored_when_there_is_no_http_response()
     {
         await using var provider = BuildProvider(refusals: 2);
         using var hostScope = provider.CreateScope();
@@ -81,11 +81,11 @@ public class RetryOnConflictIntegrationTests
         await ExecuteAsync<RetryingEnsureCommand>(provider, context);
 
         context.ServiceProvider.Should().BeSameAs(hostScope.ServiceProvider);
-        log.DisposedScopes.Should().Equal(2, 3);
+        log.DisposedScopes.Should().Equal(1, 2, 3);
     }
 
     [Fact]
-    public async Task The_last_rerun_scope_stays_the_contexts_until_the_http_response_is_done_with_it()
+    public async Task The_last_attempts_scope_stays_the_contexts_until_the_http_response_is_done_with_it()
     {
         await using var provider = BuildProvider(refusals: 1);
         using var hostScope = provider.CreateScope();
@@ -97,7 +97,7 @@ public class RetryOnConflictIntegrationTests
 
         context.ServiceProvider.Should().NotBeSameAs(hostScope.ServiceProvider);
         context.ServiceProvider.GetRequiredService<RetryProbe>().Scope.Should().Be(2);
-        log.DisposedScopes.Should().BeEmpty("the response disposes the scope once it has been written");
+        log.DisposedScopes.Should().Equal([1], "the refused attempt's scope is disposed, and the response disposes the last once it has been written");
     }
 
     [Fact]
@@ -157,6 +157,29 @@ public class RetryOnConflictIntegrationTests
 
         result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>().Which.HttpStatus.Should().Be(409);
         log.Entries.Should().Equal("handler in scope 1", "save refused in scope 1");
+    }
+
+    [Fact]
+    public async Task A_refused_attempts_transaction_is_rolled_back_before_the_rerun_begins_its_own()
+    {
+        // A unit of work over a relational session opens its transaction in BeginAsync and rolls it back only when its
+        // scope disposes it. The first attempt's must not stay open while the rerun runs: its locks would block it.
+        await using var provider = BuildProvider(refusals: 1, transactional: true);
+        using var hostScope = provider.CreateScope();
+        var context = CreateContext<RetryingEnsureCommand>(hostScope.ServiceProvider);
+        var log = provider.GetRequiredService<RetryLog>();
+
+        var result = await ExecuteAsync<RetryingEnsureCommand>(provider, context);
+
+        result.WasSuccessful.Should().BeTrue();
+        log.Entries.Take(7).Should().Equal(
+            "begin in scope 1",
+            "handler in scope 1",
+            "save refused in scope 1",
+            "rollback in scope 1",
+            "begin in scope 2",
+            "handler in scope 2",
+            "commit in scope 2");
     }
 
     [Fact]
@@ -241,7 +264,7 @@ public class RetryOnConflictIntegrationTests
             await Task.Delay(20);
         }
 
-        log.DisposedScopes.Should().BeEquivalentTo([1, 2], "the request's own scope and the rerun's are each disposed once");
+        log.DisposedScopes.Should().BeEquivalentTo([1, 2], "the refused attempt's scope and the rerun's are each disposed once");
         host.ServerErrors.Should().BeEmpty();
     }
 
@@ -268,7 +291,7 @@ public class RetryOnConflictIntegrationTests
         return await executor.GetPipeline(typeof(T)).ExecuteAsync(context);
     }
 
-    private static ServiceProvider BuildProvider(int refusals, Exception? failure = null)
+    private static ServiceProvider BuildProvider(int refusals, Exception? failure = null, bool transactional = false)
     {
         var services = new ServiceCollection();
 
@@ -279,7 +302,14 @@ public class RetryOnConflictIntegrationTests
         // transport's send callback, which a message sent in the transaction goes out from.
         services.AddSingleton(Substitute.For<IBus>());
         services.AddScoped<IRebusTransactionEnlistment, ProbeEnlistment>();
-        services.AddScoped<IUnitOfWork, ProbeUnitOfWork>();
+        if (transactional)
+        {
+            services.AddScoped<IUnitOfWork, TransactionalUnitOfWork>();
+        }
+        else
+        {
+            services.AddScoped<IUnitOfWork, ProbeUnitOfWork>();
+        }
         services.AddScoped<IMessageOutbox, ProbeMessageOutbox>();
         services.AddScoped<IBackgroundTaskScheduler, ProbeBackgroundTaskScheduler>();
 
@@ -328,6 +358,41 @@ public class RetryOnConflictIntegrationTests
 
             probe.Add("save");
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class TransactionalUnitOfWork(RetryProbe probe, RetryLog log) : IUnitOfWork, IDisposable
+    {
+        private bool _open;
+
+        public ValueTask BeginAsync(object operation, ApiOperationDescriptor descriptor, CancellationToken cancellationToken = default)
+        {
+            this._open = true;
+            probe.Add("begin");
+            return ValueTask.CompletedTask;
+        }
+
+        public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            if (log.RefusalsLeft > 0)
+            {
+                log.RefusalsLeft--;
+                probe.Add("save refused");
+                return Task.FromException(new ConcurrencyConflictException("refused", new InvalidOperationException("the store's own")));
+            }
+
+            this._open = false;
+            probe.Add("commit");
+            return Task.CompletedTask;
+        }
+
+        public void Dispose()
+        {
+            if (this._open)
+            {
+                this._open = false;
+                probe.Add("rollback");
+            }
         }
     }
 

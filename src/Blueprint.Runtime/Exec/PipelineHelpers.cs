@@ -1046,35 +1046,37 @@ public static class PipelineHelpers
             "The save of {OperationType} was refused because another request wrote first; rerunning it in a fresh scope ({Rerun} of {Retries})");
 
     /// <summary>
-    /// Runs one attempt of an operation marked <c>[RetryOnConflict]</c>, and when its unit of work save is refused because
-    /// another request wrote first, reruns it up to <paramref name="retries"/> times, each in a fresh DI scope. After the
+    /// Runs an operation marked <c>[RetryOnConflict]</c>, and when its unit of work save is refused because another request
+    /// wrote first, reruns it up to <paramref name="retries"/> times. Every attempt runs in a DI scope of its own. After the
     /// last rerun is refused too, the refusal (the operation's <c>[ConcurrencyConflictError]</c> 409) goes through.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A fresh scope is what makes the rerun safe (ADR 0001): the refused attempt's unit of work, <c>IMessageOutbox</c>,
-    /// background task scheduler and anything else scoped are left behind uncommitted, and the rerun gets empty ones. The
-    /// attempt's Rebus transaction scope is its own, disposed uncompleted by the refusal. The first attempt runs in the
-    /// host's scope, which is the host's to dispose. The last rerun's scope stays the context's for as long as the host
-    /// uses the result: disposed with the HTTP response when there is one; otherwise disposed here, with the host's
-    /// provider put back.
+    /// A scope of its own is what makes each attempt safe to throw away (ADR 0001). A refused attempt's scope is disposed
+    /// before the rerun begins, so its unit of work's transaction is rolled back (a unit of work over a relational session
+    /// opens one in <c>BeginAsync</c> and leaves the rollback to disposal) rather than held open, with its locks, while the
+    /// rerun runs; and its <c>IMessageOutbox</c>, background task scheduler and anything else scoped are left behind
+    /// uncommitted, so the rerun gets empty ones. The attempt's Rebus transaction scope is its own, disposed uncompleted by
+    /// the refusal. The host's scope is never used for an attempt. The last attempt's scope stays the context's for as long
+    /// as the host uses the result: disposed with the HTTP response when there is one; otherwise disposed here, with the
+    /// host's provider put back.
     /// </para>
     /// <para>
     /// Only a refused save is rerun: an <see cref="ApiException"/> whose inner exception is a
     /// <see cref="Blueprint.Persistence.ConcurrencyConflictException"/>, as <see cref="SaveUnitOfWorkAsync(IServiceProvider, CancellationToken, ApiExceptionFactory)"/>
     /// and a resource event's self query throw it, or as the result the attempt returns when its handler hands on a nested
     /// command's refused save. A nested execution is never rerun: it shares its root's scope and unit of work, so the
-    /// refusal goes through to the root. Nor is a cancelled operation, or one whose provider has no
-    /// <see cref="IServiceScopeFactory"/> to make a fresh scope from.
+    /// refusal goes through to the root. Nor is a cancelled operation. One whose provider has no
+    /// <see cref="IServiceScopeFactory"/> runs once, in the host's scope.
     /// </para>
     /// <para>
-    /// Each rerun starts from the user's authorisation context the host gave the context, so it loads the user's own again
-    /// rather than keep the one the refused attempt loaded.
+    /// Each attempt starts from the user's authorisation context the host gave the context, so a rerun loads the user's
+    /// own again rather than keep the one the refused attempt loaded.
     /// </para>
     /// </remarks>
     /// <typeparam name="TPipeline">The generated pipeline.</typeparam>
     /// <param name="pipeline">The generated pipeline, handed back to <paramref name="attempt"/>.</param>
-    /// <param name="context">The operation's context, whose <see cref="ApiOperationContext.ServiceProvider"/> each rerun replaces.</param>
+    /// <param name="context">The operation's context, whose <see cref="ApiOperationContext.ServiceProvider"/> each attempt replaces.</param>
     /// <param name="retries">How many times to rerun after a refused save.</param>
     /// <param name="attempt">Runs the pipeline body once.</param>
     /// <param name="logger">The pipeline's logger.</param>
@@ -1086,22 +1088,26 @@ public static class PipelineHelpers
         Func<TPipeline, ApiOperationContext, ValueTask<OperationResult>> attempt,
         ILogger logger)
     {
-        if (context.IsNested)
+        var hostServices = context.ServiceProvider;
+
+        if (context.IsNested || hostServices.GetService<IServiceScopeFactory>() is not { } scopeFactory)
         {
             return await attempt(pipeline, context).ConfigureAwait(false);
         }
 
-        var hostServices = context.ServiceProvider;
-
         // What the host gave the context before the first attempt. An attempt loads the user's context only when the
-        // context has none, so one the refused attempt loaded would otherwise be kept, from that attempt's scope.
+        // context has none, so one a refused attempt loaded would otherwise be kept, from that attempt's scope.
         var hostUserContext = context.UserAuthorisationContext;
-        AsyncServiceScope? rerunScope = null;
+        AsyncServiceScope? attemptScope = null;
 
         try
         {
             for (var rerun = 1; ; rerun++)
             {
+                attemptScope = scopeFactory.CreateAsyncScope();
+                context.ServiceProvider = attemptScope.Value.ServiceProvider;
+                context.UserAuthorisationContext = hostUserContext;
+
                 try
                 {
                     var result = await attempt(pipeline, context).ConfigureAwait(false);
@@ -1130,19 +1136,15 @@ public static class PipelineHelpers
                     abandoned.DownstreamResponse.Dispose();
                 }
 
-                if (rerunScope is { } refused)
-                {
-                    await refused.DisposeAsync().ConfigureAwait(false);
-                }
-
-                rerunScope = hostServices.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
-                context.ServiceProvider = rerunScope.Value.ServiceProvider;
-                context.UserAuthorisationContext = hostUserContext;
+                // Before the rerun begins: disposing the scope rolls back the refused attempt's transaction.
+                var refused = attemptScope.Value;
+                attemptScope = null;
+                await refused.DisposeAsync().ConfigureAwait(false);
             }
         }
         finally
         {
-            if (rerunScope is { } last)
+            if (attemptScope is { } last)
             {
                 if (context.HttpContext is { } httpContext)
                 {
@@ -1154,14 +1156,17 @@ public static class PipelineHelpers
                     await last.DisposeAsync().ConfigureAwait(false);
                 }
             }
+            else
+            {
+                context.ServiceProvider = hostServices;
+            }
         }
 
         bool IsRerunnableRefusal(Exception exception, int rerun)
         {
             return exception is ApiException { InnerException: Blueprint.Persistence.ConcurrencyConflictException }
                    && rerun <= retries
-                   && !context.OperationCancelled.IsCancellationRequested
-                   && hostServices.GetService<IServiceScopeFactory>() is not null;
+                   && !context.OperationCancelled.IsCancellationRequested;
         }
     }
 

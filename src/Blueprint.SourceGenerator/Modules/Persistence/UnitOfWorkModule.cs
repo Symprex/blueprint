@@ -155,18 +155,16 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     }
 
     /// <summary>
-    /// The operation's first <c>Stream</c> property, its own or inherited, which an attempt reads once (BPP006).
+    /// The operation's first <c>Stream</c> property, its own, inherited or contributed by <c>[Expose&lt;TInner&gt;]</c>, as
+    /// HTTP binding reads them, which an attempt reads once (BPP006).
     /// </summary>
     private static IPropertySymbol? FindStreamProperty(INamedTypeSymbol operationType)
     {
-        for (var type = operationType; type is not null; type = type.BaseType)
+        foreach (var member in Planning.OperationPropertyModelBuilder.GetMembersWithContributed(operationType))
         {
-            foreach (var member in type.GetMembers())
+            if (member is IPropertySymbol { IsStatic: false } property && PropertyOwnershipModule.IsStreamType(property.Type))
             {
-                if (member is IPropertySymbol { IsStatic: false } property && PropertyOwnershipModule.IsStreamType(property.Type))
-                {
-                    return property;
-                }
+                return property;
             }
         }
 

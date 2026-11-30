@@ -41,17 +41,21 @@ save's problem (an `ApiException` whose inner exception is `ConcurrencyConflictE
 returns it as its result (a handler handing on a nested command's refused save, which the nested shell returned as an
 `UnhandledExceptionResult`), Blueprint:
 
-1. creates a **fresh DI scope** from the operation's `IServiceScopeFactory`, and points the context's
-   `ServiceProvider` at it, disposing the previous rerun's scope if there was one;
+1. disposes the refused attempt's scope, which rolls back any transaction its unit of work still holds, then creates a
+   **fresh DI scope** from the operation's `IServiceScopeFactory` and points the context's `ServiceProvider` at it;
 2. runs the **whole** generated pipeline body again in it — tenant and user context included, since they are read
    from the scope — on the same `ApiOperationContext` and operation instance. The context's user authorisation context
    is put back to what the host gave it, so the rerun loads the user's again rather than keep the refused attempt's;
 3. after the last rerun is refused too, lets the refusal through, so the answer is #198's 409.
 
-The first attempt runs in the host's scope (the HTTP request's, the Rebus message's), which Blueprint does not own
-and cannot dispose; what it holds is never committed and is disposed with the host's scope. The last rerun's scope
-stays the context's until the host is done with the result: registered with `HttpResponse.RegisterForDisposeAsync`
-when there is an `HttpContext`, otherwise disposed when the pipeline returns and the host's provider restored.
+**Every attempt runs in a scope of its own**, the first included, never in the host's (the HTTP request's, the Rebus
+message's). Blueprint cannot dispose the host's scope, so a first attempt run in it would keep its unit of work open
+until the host finished: a unit of work over a relational session, which opens its transaction in `BeginAsync` and
+leaves the rollback to disposal, would hold the refused attempt's locks while the rerun ran and could block it. The
+last attempt's scope stays the context's until the host is done with the result: registered with
+`HttpResponse.RegisterForDisposeAsync` when there is an `HttpContext`, otherwise disposed when the pipeline returns and
+the host's provider restored. A context whose provider has no `IServiceScopeFactory` runs once, in the host's scope,
+and is not rerun.
 
 Only a **root** execution is rerun. A nested execution (`context.IsNested`) lets the refusal through to its root,
 whose scope and unit of work it shares: rerunning just the nested part would rerun it against a session the root
@@ -108,8 +112,9 @@ Compile time (`BPP` diagnostics in `PersistenceDiagnosticDescriptors`):
 
 Run time:
 
-- every rerun in a fresh scope, so scoped buffers (unit of work, `IMessageOutbox`, background task scheduler, Rebus
-  scope) cannot carry a refused attempt's effects into a later one;
+- every attempt in a scope of its own, disposed before the next begins, so scoped buffers (unit of work,
+  `IMessageOutbox`, background task scheduler, Rebus scope) cannot carry a refused attempt's effects into a later one,
+  and a refused attempt's transaction is rolled back rather than held open;
 - root executions only; never after cancellation;
 - each rerun starts from the host's user authorisation context, not the refused attempt's;
 - each rerun logged and recorded on the operation's activity (`blueprint.operation.save_refused_retry`).
@@ -128,9 +133,10 @@ The proposal is on #200. Building it is a separate decision.
 - A find-or-create handler drops its part-way save and its own catch, and gains `[RetryOnConflict]`.
 - The generated pipeline of an opted-in operation splits into an attempt method and a wrapper that reruns it. Other
   operations' output is unchanged.
-- A rerun costs a DI scope and a second run of the pipeline's front half (authorisation, user context), only on a
-  refusal.
-- Scoped services a host seeds into its own scope before running the pipeline are not in a rerun's scope. Nothing in
+- An opted-in operation costs one DI scope more than another, and a rerun a second run of the pipeline's front half
+  (authorisation, user context), only on a refusal.
+- Scoped services a host seeds into its own scope before running the pipeline are not in an attempt's scope, and what
+  the pipeline sets in a scoped service (the tenant accessor, for one) is not in the host's afterwards. Nothing in
   Blueprint does that today (the HTTP host uses the request scope as it is; the Rebus host keeps message state on the
   context and in `IncomingMessageContext`, an async local); a consumer that does must carry it on the context instead.
 - In a Rebus handler, Rebus's own redelivery still follows if the last rerun is refused.
