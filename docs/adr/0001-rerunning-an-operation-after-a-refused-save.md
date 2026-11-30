@@ -74,7 +74,7 @@ has already written to. A cancelled operation is not rerun.
 | **Background tasks** (`BackgroundTaskFlushModule`) | Discarded | `BackgroundTaskScheduler` buffers per scope and dispatches in `RunNowAsync`, success-guarded after the save. Blueprint registers it scoped. | Enforced: fresh scope. Documented: a custom scheduler must be scoped. |
 | **Audit** (`AuditingModule`, resource event audit) | Not written | The audit sink runs success-guarded after the save. A refusal is not audited; the attempt that succeeds is audited once. | Enforced by the pipeline order. |
 | **Nested operations' Rebus sends** | Discarded | A nested execution opens no Rebus scope of its own (`RebusTransactionModule` skips it when nested), so its sends join the attempt's, which the refusal disposes uncompleted. | Enforced: the attempt's Rebus scope. |
-| **What a nested operation commits when it returns**: the shared `IMessageOutbox`, the shared background tasks, its own audit record | **Committed** — before the root's save | `MessageOutboxModule`, `BackgroundTaskFlushModule` and `AuditingModule` have no nested guard: each nested pipeline commits the outbox and flushes the scheduler it shares with its root, taking whatever the root had buffered so far, and audits itself. A refusal of the root's later save cannot take them back, and the rerun commits them again. | Documented: a handler that executes a nested operation is not safe to rerun while it buffers outbox messages or background tasks, unless they are idempotent. Deferring a nested execution's commits to its root is a separate piece (see *Later*). |
+| **What a nested operation commits when it returns**: the shared `IMessageOutbox`, the shared background tasks, its own audit record | **Committed** — before the root's save | `MessageOutboxModule`, `BackgroundTaskFlushModule` and `AuditingModule` have no nested guard: each nested pipeline commits the outbox and flushes the scheduler it shares with its root, taking whatever the root had buffered so far, and audits itself. A refusal of the root's later save cannot take them back, and the rerun commits them again. | Documented: a handler that executes a nested operation is not safe to rerun while it buffers outbox messages or background tasks, unless they are idempotent. Deferring a nested execution's commits to its root is #204 (see *Later*). |
 | **Direct outside calls** (HTTP, Chargebee, email, anything not through the above) | **Repeated** | Nothing Blueprint holds can take them back. | Documented, with the rule below. Not detectable at compile time in general. |
 
 ### The rule for outside calls
@@ -166,7 +166,7 @@ The proposal is on #200. Building it is a separate decision.
 - **Carry a background task's restored context on the operation context**, as the Rebus host carries a message's,
   instead of writing it into scoped services. Then an attempt's scope needs nothing seeded, BPP007 can go, and a task
   reads its context where a Wolverine-style handler reads its envelope's.
-- **Defer a nested execution's commits to its root.** A nested operation would leave the shared outbox commit and
+- **Defer a nested execution's commits to its root** (#204). A nested operation would leave the shared outbox commit and
   background task flush, and its audit record, to its root's success, so a refused root save, rerun or not, takes
   them back with it.
 - **An attempt-stable operation key.** A key Blueprint gives every root execution, kept across reruns: the
