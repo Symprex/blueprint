@@ -125,6 +125,37 @@ public class RetryOnConflictTests
             .Which.GetMessage().Should().Contain("EnsureReferenceCommand").And.Contain("Content");
     }
 
+    [Fact]
+    public void When_a_background_task_retries_on_conflict_then_BPP007()
+    {
+        // The task executor restores the captured tenant and user into the task's own scope, which an attempt's scope of
+        // its own would not have; the task runner retries a failed task with its context restored instead.
+        const string source = """
+            using Blueprint;
+            using Blueprint.Model;
+            using Blueprint.Persistence;
+            using Blueprint.Tasks;
+            using System.Threading.Tasks;
+
+            namespace TestNamespace
+            {
+                [BlueprintAppScan]
+                public partial class TestApp : BlueprintApp { }
+
+                [RetryOnConflict]
+                public partial class EnsureReferenceTask : IBackgroundTask
+                {
+                    public static Task InvokeAsync() => Task.CompletedTask;
+                }
+            }
+            """;
+
+        var result = Generate(source);
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP007")
+            .Which.GetMessage().Should().Contain("EnsureReferenceTask");
+    }
+
     private static string Command(string attributes, string members = "")
     {
         return $$"""

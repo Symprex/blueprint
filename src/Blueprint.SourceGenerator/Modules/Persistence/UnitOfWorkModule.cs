@@ -103,7 +103,7 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     /// <summary>
     /// How many times the operation's <c>[RetryOnConflict]</c> asks for its pipeline to be rerun after a refused save; zero
     /// when it has none, or when it cannot be honoured, which this module reports: BPP003 under <c>[DoNotSaveChanges]</c>,
-    /// BPP004 under <c>[NoRebusTransaction]</c>, BPP005 for a count outside 1 to 5, BPP006 with a <c>Stream</c> property
+    /// BPP004 under <c>[NoRebusTransaction]</c>, BPP005 for a count outside 1 to 5, BPP006 with a <c>Stream</c> property, BPP007 on a background task
     /// (ADR 0001).
     /// </summary>
     private static int ResolveRefusedSaveRetries(PipelineContributorContext context, INamedTypeSymbol operationType)
@@ -130,6 +130,12 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
         if (RebusTransactionModule.HasNoRebusTransactionAttribute(operationType))
         {
             context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnConflictWithoutRebusTransaction, location, [operationType.Name]));
+            return 0;
+        }
+
+        if (IsBackgroundTask(operationType))
+        {
+            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnConflictOnBackgroundTask, location, [operationType.Name]));
             return 0;
         }
 

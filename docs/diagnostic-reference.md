@@ -211,6 +211,7 @@ These attributes inspect an item count, so they only make sense on a collection 
 | BPP004 | Error | `[RetryOnConflict]` needs the pipeline's Rebus transaction: not with `[NoRebusTransaction]` |
 | BPP005 | Error | `[RetryOnConflict]` must rerun 1 to 5 times |
 | BPP006 | Error | `[RetryOnConflict]` cannot rerun an operation that reads a stream |
+| BPP007 | Error | `[RetryOnConflict]` cannot rerun a background task |
 
 ## Messaging (BPM)
 

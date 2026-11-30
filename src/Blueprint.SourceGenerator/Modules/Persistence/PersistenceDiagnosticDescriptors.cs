@@ -72,4 +72,17 @@ internal static class PersistenceDiagnosticDescriptors
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "A Stream property, or one of a type derived from Stream, is handed the request body as it arrives, unbuffered, or a stream its in-process caller made. The first attempt reads it, and a rerun is handed the same stream at its end, so it would save an empty upload. Remove [RetryOnConflict], or take the body as something that can be read again, such as a byte array or a multipart file.");
+
+    /// <summary>
+    /// BPP007: <c>[RetryOnConflict]</c> on a background task, whose context the task executor restores into the task's own
+    /// scope, which an attempt's scope would not have.
+    /// </summary>
+    public static readonly DiagnosticDescriptor RetryOnConflictOnBackgroundTask = new(
+        id: "BPP007",
+        title: "[RetryOnConflict] cannot rerun a background task",
+        messageFormat: "[RetryOnConflict] on '{0}' would run it without its restored context: a background task's tenant and user are restored into its own scope, and each attempt runs in a scope of its own",
+        category: Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "The task executor restores the context captured when the task was scheduled (IBackgroundTaskContextProvider.RestoreContext) into the scope it creates for the task. Every [RetryOnConflict] attempt runs in a scope of its own, which would not have it. Remove [RetryOnConflict] and let the task runner retry the failed task, which restores its context each time.");
 }

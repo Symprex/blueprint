@@ -106,6 +106,8 @@ Compile time (`BPP` diagnostics in `PersistenceDiagnosticDescriptors`):
 - `[RetryOnConflict]` on an operation that does not save (`[DoNotSaveChanges]`) — there is no save to refuse.
 - `[RetryOnConflict]` with `[NoRebusTransaction]` — sends would survive the refusal.
 - `retries` outside 1–5.
+- `[RetryOnConflict]` on a background task (BPP007) — its context is restored into the task's own scope, which an
+  attempt's scope would not have; the task runner retries it instead.
 - `[RetryOnConflict]` on an operation with a `Stream` property, or one of a type derived from it — the first attempt reads it to its end, so a rerun
   would see an empty body. A JSON body is safe: the rerun reads nothing more and keeps what the first attempt bound to
   the same operation instance. A multipart body is safe: ASP.NET Core caches the form it read.
@@ -136,9 +138,12 @@ The proposal is on #200. Building it is a separate decision.
 - An opted-in operation costs one DI scope more than another, and a rerun a second run of the pipeline's front half
   (authorisation, user context), only on a refusal.
 - Scoped services a host seeds into its own scope before running the pipeline are not in an attempt's scope, and what
-  the pipeline sets in a scoped service (the tenant accessor, for one) is not in the host's afterwards. Nothing in
-  Blueprint does that today (the HTTP host uses the request scope as it is; the Rebus host keeps message state on the
-  context and in `IncomingMessageContext`, an async local); a consumer that does must carry it on the context instead.
+  the pipeline sets in a scoped service (the tenant accessor, for one) is not in the host's afterwards. The HTTP host
+  uses the request scope as it is, and the Rebus host keeps message state on the context and in
+  `IncomingMessageContext`, an async local. The background task executor does seed its scope: it calls
+  `IBackgroundTaskContextProvider.RestoreContext` on it to restore the tenant and user captured at scheduling. So the
+  generator refuses `[RetryOnConflict]` on a background task (BPP007), and the task runner's own retry, which restores
+  the context each time, covers it. A consumer host that seeds a scope must carry that state on the context instead.
 - In a Rebus handler, Rebus's own redelivery still follows if the last rerun is refused.
 
 ## Alternatives considered
@@ -158,6 +163,9 @@ The proposal is on #200. Building it is a separate decision.
 
 ## Later
 
+- **Carry a background task's restored context on the operation context**, as the Rebus host carries a message's,
+  instead of writing it into scoped services. Then an attempt's scope needs nothing seeded, BPP007 can go, and a task
+  reads its context where a Wolverine-style handler reads its envelope's.
 - **Defer a nested execution's commits to its root.** A nested operation would leave the shared outbox commit and
   background task flush, and its audit record, to its root's success, so a refused root save, rerun or not, takes
   them back with it.

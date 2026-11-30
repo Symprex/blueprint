@@ -207,6 +207,8 @@ Persistence IDs:
 - `BPP005` (error) reports a `[RetryOnConflict]` count outside 1 to 5.
 - `BPP006` (error) reports `[RetryOnConflict]` on an operation with a `Stream` property, or one of a type derived from it: the first attempt reads it
   to its end, so a rerun would see an empty body.
+- `BPP007` (error) reports `[RetryOnConflict]` on a background task: the task executor restores its context into
+  the task's own scope, which an attempt's scope of its own would not have.
 - `BPP001` (retired in v1.0.3) warned that `[DoNotSaveChanges]` on a non-command operation had no effect. The
   `UnitOfWorkModule` now saves after any operation without `[DoNotSaveChanges]`, queries included, as legacy
   Blueprint's save middleware did, so the attribute has effect on every operation and nothing is reported.
