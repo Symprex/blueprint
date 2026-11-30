@@ -159,6 +159,97 @@ public class RetryOnConflictIntegrationTests
         log.Entries.Should().Equal("handler in scope 1", "save refused in scope 1");
     }
 
+    [Fact]
+    public async Task Each_rerun_loads_the_users_context_again_rather_than_keep_the_refused_attempts()
+    {
+        await using var provider = BuildProvider(refusals: 1);
+        using var hostScope = provider.CreateScope();
+        var context = CreateContext<RetryingEnsureCommand>(hostScope.ServiceProvider);
+        context.UserPrincipal = AuthenticatedUser();
+        var log = provider.GetRequiredService<RetryLog>();
+
+        var result = await ExecuteAsync<RetryingEnsureCommand>(provider, context);
+
+        result.WasSuccessful.Should().BeTrue();
+        log.Entries.Where(static e => e.StartsWith("user context", StringComparison.Ordinal)).Should().Equal("user context 1", "user context 2");
+        context.UserAuthorisationContext!.Id.Should().Be("user 2");
+    }
+
+    [Fact]
+    public async Task A_user_context_the_host_supplied_is_kept_on_every_rerun()
+    {
+        await using var provider = BuildProvider(refusals: 1);
+        using var hostScope = provider.CreateScope();
+        var context = CreateContext<RetryingEnsureCommand>(hostScope.ServiceProvider);
+        var supplied = Substitute.For<Blueprint.Authorization.IUserAuthorisationContext>();
+        context.UserPrincipal = AuthenticatedUser();
+        context.UserAuthorisationContext = supplied;
+        var log = provider.GetRequiredService<RetryLog>();
+
+        var result = await ExecuteAsync<RetryingEnsureCommand>(provider, context);
+
+        result.WasSuccessful.Should().BeTrue();
+        log.Entries.Should().NotContain(static e => e.StartsWith("user context", StringComparison.Ordinal));
+        context.UserAuthorisationContext.Should().BeSameAs(supplied);
+    }
+
+    [Fact]
+    public async Task A_nested_commands_refused_save_that_the_root_returns_is_rerun_from_the_root()
+    {
+        await using var provider = BuildProvider(refusals: 1);
+        using var hostScope = provider.CreateScope();
+        var context = CreateContext<RetryingDispatchCommand>(hostScope.ServiceProvider);
+        var log = provider.GetRequiredService<RetryLog>();
+
+        var result = await ExecuteAsync<RetryingDispatchCommand>(provider, context);
+
+        result.WasSuccessful.Should().BeTrue();
+        log.Entries.Take(5).Should().Equal(
+            "root handler in scope 1",
+            "handler in scope 1",
+            "save refused in scope 1",
+            "root handler in scope 2",
+            "handler in scope 2");
+    }
+
+    [Fact]
+    public async Task Over_http_the_rerun_is_bound_from_the_same_body_and_its_scope_is_disposed_once_the_response_is_done()
+    {
+        var log = new RetryLog { RefusalsLeft = 1 };
+
+        await using var host = await Http.KestrelTestHost.StartAsync(services => services
+            .AddSingleton(log)
+            .AddScoped<RetryProbe>()
+            .AddScoped<IUnitOfWork, ProbeUnitOfWork>());
+
+        using var content = new StringContent("""{"reference":"ref-1"}""", System.Text.Encoding.UTF8, "application/json");
+        using var response = await host.Client.PostAsync("api/e2e/retrying-ensure", content);
+
+        response.IsSuccessStatusCode.Should().BeTrue("the server raised: {0}", string.Join(" | ", host.ServerErrors.Select(static e => e.Message)));
+        log.Entries.Should().Equal(
+            "handler ref-1 in scope 1",
+            "save refused in scope 1",
+            "handler ref-1 in scope 2",
+            "save in scope 2");
+
+        // The server disposes what the response holds once the response has completed, which can be after the client
+        // has read it.
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+
+        while (!log.DisposedScopes.Contains(2) && waited.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            await Task.Delay(20);
+        }
+
+        log.DisposedScopes.Should().BeEquivalentTo([1, 2], "the request's own scope and the rerun's are each disposed once");
+        host.ServerErrors.Should().BeEmpty();
+    }
+
+    private static System.Security.Claims.ClaimsPrincipal AuthenticatedUser()
+    {
+        return new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("sub", "u-1")], "test"));
+    }
+
     private static ApiOperationContext CreateContext<T>(IServiceProvider services, CancellationToken cancellationToken = default)
         where T : IOperation
     {
@@ -194,6 +285,10 @@ public class RetryOnConflictIntegrationTests
 
         // A root singleton, as the pipeline shell resolves it from the root provider.
         services.AddSingleton<IAuditSink, ProbeAuditSink>();
+        services.AddSingleton<Blueprint.Authorization.IUserAuthorisationContextFactory, CountingUserContextFactory>();
+
+        // For a handler that executes a nested operation.
+        services.AddSingleton<BlueprintAppExecutor>(static sp => new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, new IntegrationTestBlueprintApp(), sp));
 
         return services.BuildServiceProvider();
     }
@@ -261,6 +356,22 @@ public class RetryOnConflictIntegrationTests
         {
             probe.Add("task flush");
             return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class CountingUserContextFactory(RetryLog log) : Blueprint.Authorization.IUserAuthorisationContextFactory
+    {
+        private int _loaded;
+
+        public Task<Blueprint.Authorization.IUserAuthorisationContext?> CreateContextAsync(System.Security.Claims.ClaimsIdentity identity, CancellationToken cancellationToken)
+        {
+            var loaded = Interlocked.Increment(ref this._loaded);
+            log.Entries.Add($"user context {loaded}");
+
+            var userContext = Substitute.For<Blueprint.Authorization.IUserAuthorisationContext>();
+            userContext.Id.Returns($"user {loaded}");
+
+            return Task.FromResult<Blueprint.Authorization.IUserAuthorisationContext?>(userContext);
         }
     }
 
@@ -351,6 +462,46 @@ public partial class NotRetryingEnsureCommand : ICommand
     public static Task HandleAsync(NotRetryingEnsureCommand operation, RetryProbe probe)
     {
         probe.Add("handler");
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>A command that is rerun after a refused save and executes <see cref="NotRetryingEnsureCommand"/> nested, returning its result.</summary>
+[RetryOnConflict(2)]
+public partial class RetryingDispatchCommand : ICommand
+{
+    /// <summary>Handles the command.</summary>
+    /// <param name="operation">The command instance.</param>
+    /// <param name="context">The command's context.</param>
+    /// <param name="probe">The scope's probe.</param>
+    /// <returns>The nested command's result.</returns>
+    public static async Task<OperationResult> HandleAsync(RetryingDispatchCommand operation, ApiOperationContext context, RetryProbe probe)
+    {
+        probe.Add("root handler");
+        var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
+
+        return await executor.ExecuteAsync(context.CreateNested(new NotRetryingEnsureCommand(), skipAuthorisation: true));
+    }
+}
+
+/// <summary>A find-or-create over HTTP that is rerun once after a refused save.</summary>
+[Blueprint.Model.Attributes.RootLink("/e2e/retrying-ensure")]
+[Blueprint.Model.Attributes.HttpPost]
+[Blueprint.Model.Attributes.AllowAnonymous]
+[DoNotAudit]
+[RetryOnConflict]
+public partial class RetryingHttpEnsureCommand : ICommand
+{
+    /// <summary>Gets or sets the reference to find or create.</summary>
+    public string Reference { get; set; } = string.Empty;
+
+    /// <summary>Handles the command.</summary>
+    /// <param name="operation">The command instance.</param>
+    /// <param name="probe">The scope's probe.</param>
+    /// <returns>A completed task.</returns>
+    public static Task HandleAsync(RetryingHttpEnsureCommand operation, RetryProbe probe)
+    {
+        probe.Add($"handler {operation.Reference}");
         return Task.CompletedTask;
     }
 }

@@ -112,7 +112,17 @@ public class RetryOnConflictTests
             .Which.GetMessage().Should().Contain(retries.ToString(System.Globalization.CultureInfo.InvariantCulture)).And.Contain("EnsureReferenceCommand");
     }
 
-    private static string Command(string attributes)
+    [Fact]
+    public void When_operation_with_a_stream_retries_on_conflict_then_BPP006()
+    {
+        // The stream is read once, by the first attempt; a rerun would be handed it at its end and see an empty body.
+        var result = Generate(Command(attributes: "[RetryOnConflict]", members: "public System.IO.Stream Content { get; set; } = System.IO.Stream.Null;"));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP006")
+            .Which.GetMessage().Should().Contain("EnsureReferenceCommand").And.Contain("Content");
+    }
+
+    private static string Command(string attributes, string members = "")
     {
         return $$"""
             using Blueprint;
@@ -128,6 +138,8 @@ public class RetryOnConflictTests
                 {{attributes}}
                 public partial class EnsureReferenceCommand : ICommand
                 {
+                    {{members}}
+
                     public static Task HandleAsync(EnsureReferenceCommand operation) => Task.CompletedTask;
                 }
             }

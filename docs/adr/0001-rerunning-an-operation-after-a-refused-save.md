@@ -37,12 +37,15 @@ Steps 7 and 8 are success-guarded: a refused save throws past them.
 ### The rerun
 
 An operation opts in with **`[RetryOnConflict(retries)]`** (default 1, at most 5). When an attempt throws the refused
-save's problem (an `ApiException` whose inner exception is `ConcurrencyConflictException`, from step 5 or 6), Blueprint:
+save's problem (an `ApiException` whose inner exception is `ConcurrencyConflictException`, from step 5 or 6), or
+returns it as its result (a handler handing on a nested command's refused save, which the nested shell returned as an
+`UnhandledExceptionResult`), Blueprint:
 
 1. creates a **fresh DI scope** from the operation's `IServiceScopeFactory`, and points the context's
    `ServiceProvider` at it, disposing the previous rerun's scope if there was one;
 2. runs the **whole** generated pipeline body again in it — tenant and user context included, since they are read
-   from the scope — on the same `ApiOperationContext` and operation instance;
+   from the scope — on the same `ApiOperationContext` and operation instance. The context's user authorisation context
+   is put back to what the host gave it, so the rerun loads the user's again rather than keep the refused attempt's;
 3. after the last rerun is refused too, lets the refusal through, so the answer is #198's 409.
 
 The first attempt runs in the host's scope (the HTTP request's, the Rebus message's), which Blueprint does not own
@@ -66,7 +69,8 @@ has already written to. A cancelled operation is not rerun.
 | **Domain events** (`DomainEventDispatchingSessionListener`, `OutboxPublishingSessionListener`) | In-process handlers **ran**; their store writes and bus publishes are discarded as above | They run in `BeforeSaveChangesAsync`, inside the refused save. | Documented: an in-process domain event handler is part of the operation for this rule; its outside calls repeat (below). |
 | **Background tasks** (`BackgroundTaskFlushModule`) | Discarded | `BackgroundTaskScheduler` buffers per scope and dispatches in `RunNowAsync`, success-guarded after the save. Blueprint registers it scoped. | Enforced: fresh scope. Documented: a custom scheduler must be scoped. |
 | **Audit** (`AuditingModule`, resource event audit) | Not written | The audit sink runs success-guarded after the save. A refusal is not audited; the attempt that succeeds is audited once. | Enforced by the pipeline order. |
-| **Nested operations** the handler runs | Discarded with the attempt, except their saves (above) | They share the attempt's scope, outbox, scheduler and Rebus scope. | Enforced: fresh scope. |
+| **Nested operations' Rebus sends** | Discarded | A nested execution opens no Rebus scope of its own (`RebusTransactionModule` skips it when nested), so its sends join the attempt's, which the refusal disposes uncompleted. | Enforced: the attempt's Rebus scope. |
+| **What a nested operation commits when it returns**: the shared `IMessageOutbox`, the shared background tasks, its own audit record | **Committed** — before the root's save | `MessageOutboxModule`, `BackgroundTaskFlushModule` and `AuditingModule` have no nested guard: each nested pipeline commits the outbox and flushes the scheduler it shares with its root, taking whatever the root had buffered so far, and audits itself. A refusal of the root's later save cannot take them back, and the rerun commits them again. | Documented: a handler that executes a nested operation is not safe to rerun while it buffers outbox messages or background tasks, unless they are idempotent. Deferring a nested execution's commits to its root is a separate piece (see *Later*). |
 | **Direct outside calls** (HTTP, Chargebee, email, anything not through the above) | **Repeated** | Nothing Blueprint holds can take them back. | Documented, with the rule below. Not detectable at compile time in general. |
 
 ### The rule for outside calls
@@ -98,12 +102,16 @@ Compile time (`BPP` diagnostics in `PersistenceDiagnosticDescriptors`):
 - `[RetryOnConflict]` on an operation that does not save (`[DoNotSaveChanges]`) — there is no save to refuse.
 - `[RetryOnConflict]` with `[NoRebusTransaction]` — sends would survive the refusal.
 - `retries` outside 1–5.
+- `[RetryOnConflict]` on an operation with a `Stream` property — the first attempt reads it to its end, so a rerun
+  would see an empty body. A JSON body is safe: the rerun reads nothing more and keeps what the first attempt bound to
+  the same operation instance. A multipart body is safe: ASP.NET Core caches the form it read.
 
 Run time:
 
 - every rerun in a fresh scope, so scoped buffers (unit of work, `IMessageOutbox`, background task scheduler, Rebus
   scope) cannot carry a refused attempt's effects into a later one;
 - root executions only; never after cancellation;
+- each rerun starts from the host's user authorisation context, not the refused attempt's;
 - each rerun logged and recorded on the operation's activity (`blueprint.operation.save_refused_retry`).
 
 Everything else in the table is documented, in `docs/integration-packages.md` and the `using-blueprint` skill.
@@ -144,6 +152,9 @@ The proposal is on #200. Building it is a separate decision.
 
 ## Later
 
+- **Defer a nested execution's commits to its root.** A nested operation would leave the shared outbox commit and
+  background task flush, and its audit record, to its root's success, so a refused root save, rerun or not, takes
+  them back with it.
 - **An attempt-stable operation key.** A key Blueprint gives every root execution, kept across reruns: the
   `Idempotency-Key` header when the caller sent one, the Rebus message id for a message, otherwise one made once per
   execution. Handlers derive outside-call keys from it.

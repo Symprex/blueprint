@@ -103,7 +103,8 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     /// <summary>
     /// How many times the operation's <c>[RetryOnConflict]</c> asks for its pipeline to be rerun after a refused save; zero
     /// when it has none, or when it cannot be honoured, which this module reports: BPP003 under <c>[DoNotSaveChanges]</c>,
-    /// BPP004 under <c>[NoRebusTransaction]</c>, BPP005 for a count outside 1 to 5 (ADR 0001).
+    /// BPP004 under <c>[NoRebusTransaction]</c>, BPP005 for a count outside 1 to 5, BPP006 with a <c>Stream</c> property
+    /// (ADR 0001).
     /// </summary>
     private static int ResolveRefusedSaveRetries(PipelineContributorContext context, INamedTypeSymbol operationType)
     {
@@ -132,6 +133,12 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
             return 0;
         }
 
+        if (FindStreamProperty(operationType) is { } stream)
+        {
+            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnConflictWithStream, location, [operationType.Name, stream.Name]));
+            return 0;
+        }
+
         // The constructor's default (1) is in ConstructorArguments when the attribute is written without one.
         var retries = attribute.ConstructorArguments is [{ Value: int count }] ? count : 1;
 
@@ -145,6 +152,25 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
         }
 
         return retries;
+    }
+
+    /// <summary>
+    /// The operation's first <c>Stream</c> property, its own or inherited, which an attempt reads once (BPP006).
+    /// </summary>
+    private static IPropertySymbol? FindStreamProperty(INamedTypeSymbol operationType)
+    {
+        for (var type = operationType; type is not null; type = type.BaseType)
+        {
+            foreach (var member in type.GetMembers())
+            {
+                if (member is IPropertySymbol { IsStatic: false } property && PropertyOwnershipModule.IsStreamType(property.Type))
+                {
+                    return property;
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

@@ -59,4 +59,17 @@ internal static class PersistenceDiagnosticDescriptors
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "Each rerun runs the whole pipeline again in a fresh scope. Fewer than one does nothing; a save refused more than five times in a row is contention that rerunning will not fix, and the caller is better answered with the 409.");
+
+    /// <summary>
+    /// BPP006: <c>[RetryOnConflict]</c> on an operation with a <c>Stream</c> property, which the first attempt reads to
+    /// its end and a rerun would be handed at its end.
+    /// </summary>
+    public static readonly DiagnosticDescriptor RetryOnConflictWithStream = new(
+        id: "BPP006",
+        title: "[RetryOnConflict] cannot rerun an operation that reads a stream",
+        messageFormat: "[RetryOnConflict] on '{0}' would rerun it with '{1}' already read: a stream is read once, so the rerun would see an empty body",
+        category: Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "A Stream property is handed the request body as it arrives, unbuffered, or a stream its in-process caller made. The first attempt reads it, and a rerun is handed the same stream at its end, so it would save an empty upload. Remove [RetryOnConflict], or take the body as something that can be read again, such as a byte array or a multipart file.");
 }

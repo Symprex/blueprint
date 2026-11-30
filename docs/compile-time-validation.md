@@ -205,6 +205,8 @@ Persistence IDs:
 - `BPP004` (error) reports `[RetryOnConflict]` on an operation with `[NoRebusTransaction]`: without the pipeline's own
   Rebus transaction, a refused attempt's sends join the host's and are not discarded with it.
 - `BPP005` (error) reports a `[RetryOnConflict]` count outside 1 to 5.
+- `BPP006` (error) reports `[RetryOnConflict]` on an operation with a `Stream` property: the first attempt reads it
+  to its end, so a rerun would see an empty body.
 - `BPP001` (retired in v1.0.3) warned that `[DoNotSaveChanges]` on a non-command operation had no effect. The
   `UnitOfWorkModule` now saves after any operation without `[DoNotSaveChanges]`, queries included, as legacy
   Blueprint's save middleware did, so the attribute has effect on every operation and nothing is reported.

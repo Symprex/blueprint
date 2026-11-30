@@ -210,6 +210,7 @@ These attributes inspect an item count, so they only make sense on a collection 
 | BPP003 | Error | `[RetryOnConflict]` needs a unit of work save: not with `[DoNotSaveChanges]` |
 | BPP004 | Error | `[RetryOnConflict]` needs the pipeline's Rebus transaction: not with `[NoRebusTransaction]` |
 | BPP005 | Error | `[RetryOnConflict]` must rerun 1 to 5 times |
+| BPP006 | Error | `[RetryOnConflict]` cannot rerun an operation that reads a stream |
 
 ## Messaging (BPM)
 

@@ -1060,11 +1060,16 @@ public static class PipelineHelpers
     /// provider put back.
     /// </para>
     /// <para>
-    /// Only the refusal of the pipeline's own save is rerun: an <see cref="ApiException"/> whose inner exception is a
+    /// Only a refused save is rerun: an <see cref="ApiException"/> whose inner exception is a
     /// <see cref="Blueprint.Persistence.ConcurrencyConflictException"/>, as <see cref="SaveUnitOfWorkAsync(IServiceProvider, CancellationToken, ApiExceptionFactory)"/>
-    /// and a resource event's self query throw it. A nested execution is never rerun: it shares its root's scope and unit
-    /// of work, so the refusal goes through to the root. Nor is a cancelled operation, or one whose provider has no
+    /// and a resource event's self query throw it, or as the result the attempt returns when its handler hands on a nested
+    /// command's refused save. A nested execution is never rerun: it shares its root's scope and unit of work, so the
+    /// refusal goes through to the root. Nor is a cancelled operation, or one whose provider has no
     /// <see cref="IServiceScopeFactory"/> to make a fresh scope from.
+    /// </para>
+    /// <para>
+    /// Each rerun starts from the user's authorisation context the host gave the context, so it loads the user's own again
+    /// rather than keep the one the refused attempt loaded.
     /// </para>
     /// </remarks>
     /// <typeparam name="TPipeline">The generated pipeline.</typeparam>
@@ -1087,6 +1092,10 @@ public static class PipelineHelpers
         }
 
         var hostServices = context.ServiceProvider;
+
+        // What the host gave the context before the first attempt. An attempt loads the user's context only when the
+        // context has none, so one the refused attempt loaded would otherwise be kept, from that attempt's scope.
+        var hostUserContext = context.UserAuthorisationContext;
         AsyncServiceScope? rerunScope = null;
 
         try
@@ -1095,34 +1104,40 @@ public static class PipelineHelpers
             {
                 try
                 {
-                    return await attempt(pipeline, context).ConfigureAwait(false);
+                    var result = await attempt(pipeline, context).ConfigureAwait(false);
+
+                    // A nested command's refused save comes back to its root as the nested shell's result, which the root's
+                    // handler may return as its own.
+                    if (result is not UnhandledExceptionResult { Exception: var returned } || !IsRerunnableRefusal(returned, rerun))
+                    {
+                        return result;
+                    }
                 }
-                catch (ApiException e) when (e.InnerException is Blueprint.Persistence.ConcurrencyConflictException
-                                             && rerun <= retries
-                                             && !context.OperationCancelled.IsCancellationRequested
-                                             && hostServices.GetService<IServiceScopeFactory>() is not null)
+                catch (ApiException e) when (IsRerunnableRefusal(e, rerun))
                 {
-                    _logRefusedSaveRerun(logger, context.Descriptor.Name, rerun, retries, null);
-                    context.Activity?.AddEvent(new ActivityEvent(
-                        "blueprint.operation.save_refused_retry",
-                        default,
-                        new ActivityTagsCollection { { "blueprint.operation.rerun", rerun }, { "blueprint.operation.retries", retries } }));
-
-                    // Nothing will ever see the refused attempt's upstream response, as when the shell handles a failure.
-                    if (context.UnownedProxyResult is { } abandoned)
-                    {
-                        context.UnownedProxyResult = null;
-                        abandoned.DownstreamResponse.Dispose();
-                    }
-
-                    if (rerunScope is { } refused)
-                    {
-                        await refused.DisposeAsync().ConfigureAwait(false);
-                    }
-
-                    rerunScope = hostServices.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
-                    context.ServiceProvider = rerunScope.Value.ServiceProvider;
                 }
+
+                _logRefusedSaveRerun(logger, context.Descriptor.Name, rerun, retries, null);
+                context.Activity?.AddEvent(new ActivityEvent(
+                    "blueprint.operation.save_refused_retry",
+                    default,
+                    new ActivityTagsCollection { { "blueprint.operation.rerun", rerun }, { "blueprint.operation.retries", retries } }));
+
+                // Nothing will ever see the refused attempt's upstream response, as when the shell handles a failure.
+                if (context.UnownedProxyResult is { } abandoned)
+                {
+                    context.UnownedProxyResult = null;
+                    abandoned.DownstreamResponse.Dispose();
+                }
+
+                if (rerunScope is { } refused)
+                {
+                    await refused.DisposeAsync().ConfigureAwait(false);
+                }
+
+                rerunScope = hostServices.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+                context.ServiceProvider = rerunScope.Value.ServiceProvider;
+                context.UserAuthorisationContext = hostUserContext;
             }
         }
         finally
@@ -1139,6 +1154,14 @@ public static class PipelineHelpers
                     await last.DisposeAsync().ConfigureAwait(false);
                 }
             }
+        }
+
+        bool IsRerunnableRefusal(Exception exception, int rerun)
+        {
+            return exception is ApiException { InnerException: Blueprint.Persistence.ConcurrencyConflictException }
+                   && rerun <= retries
+                   && !context.OperationCancelled.IsCancellationRequested
+                   && hostServices.GetService<IServiceScopeFactory>() is not null;
         }
     }
 
