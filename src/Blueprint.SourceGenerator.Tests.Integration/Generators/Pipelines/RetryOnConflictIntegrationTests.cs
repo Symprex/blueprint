@@ -304,6 +304,27 @@ public class RetryOnConflictIntegrationTests
             "handler saw host=kept, mark=none in scope 2");
     }
 
+    [Fact]
+    public async Task Over_http_a_refused_attempts_upstream_response_is_disposed_before_the_rerun()
+    {
+        // During a request a forward's response is registered for disposal with the response, which a refused attempt's
+        // would not reach until the request ended: it would hold its upstream connection through every rerun.
+        await using var provider = BuildProvider(refusals: 1);
+        using var hostScope = provider.CreateScope();
+        var context = CreateContext<RetryingProxyCommand>(hostScope.ServiceProvider);
+        context.HttpContext = new DefaultHttpContext();
+        var log = provider.GetRequiredService<RetryLog>();
+
+        var result = await ExecuteAsync<RetryingProxyCommand>(provider, context);
+
+        result.Should().BeOfType<Blueprint.Http.ProxyResult>();
+        log.Entries.Take(4).Should().Equal(
+            "proxy handler in scope 1",
+            "save refused in scope 1",
+            "upstream disposed in scope 1",
+            "proxy handler in scope 2");
+    }
+
     private static System.Security.Claims.ClaimsPrincipal AuthenticatedUser()
     {
         return new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("sub", "u-1")], "test"));
@@ -644,5 +665,40 @@ public partial class RetryingDataCommand : ICommand
         probe.Add($"handler saw host={host}, mark={mark}");
         context.Data["mark"] = "set by an attempt";
         return Task.CompletedTask;
+    }
+}
+
+/// <summary>A command rerun once after a refused save, which hands on an upstream response.</summary>
+[RetryOnConflict]
+public partial class RetryingProxyCommand : ICommand<Blueprint.Http.ProxyResult>
+{
+    /// <summary>Handles the command.</summary>
+    /// <param name="operation">The command instance.</param>
+    /// <param name="probe">The scope's probe.</param>
+    /// <returns>An upstream response whose disposal is recorded.</returns>
+    public static Blueprint.Http.ProxyResult Handle(RetryingProxyCommand operation, RetryProbe probe)
+    {
+        probe.Add("proxy handler");
+
+        return new Blueprint.Http.ProxyResult(new System.Net.Http.HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new DisposalRecordingContent(() => probe.Add("upstream disposed")),
+        });
+    }
+
+    private sealed class DisposalRecordingContent(Action disposed) : System.Net.Http.ByteArrayContent([])
+    {
+        private bool _disposed;
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !this._disposed)
+            {
+                this._disposed = true;
+                disposed();
+            }
+
+            base.Dispose(disposing);
+        }
     }
 }

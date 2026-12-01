@@ -51,6 +51,7 @@ public static class PipelineHelpers
         if (context.HttpContext is { } httpContext)
         {
             httpContext.Response.RegisterForDispose(proxy.DownstreamResponse);
+            context.RequestOwnedProxyResult = proxy;
         }
         else
         {
@@ -1149,6 +1150,14 @@ public static class PipelineHelpers
                 {
                     context.UnownedProxyResult = null;
                     abandoned.DownstreamResponse.Dispose();
+                }
+
+                // Nor, during a request, the one registered for disposal with the request's response, which would
+                // otherwise hold its upstream connection through every rerun. Disposing it twice is harmless.
+                if (context.RequestOwnedProxyResult is { } discarded)
+                {
+                    context.RequestOwnedProxyResult = null;
+                    discarded.DownstreamResponse.Dispose();
                 }
 
                 // Before the rerun begins: disposing the scope rolls back the refused attempt's transaction.
