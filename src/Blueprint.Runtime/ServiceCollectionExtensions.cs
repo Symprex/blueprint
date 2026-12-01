@@ -97,6 +97,10 @@ public static class ServiceCollectionExtensions
         // Per-operation input schemas (MCP tools, Code Mode) — given the app's operations at endpoint mapping time
         services.TryAddSingleton<IOperationInputSchemaProvider, OperationInputSchemaProvider>();
 
+        // The retry policies a [RetryOn] names, which each generated pipeline resolves once, as it is made. The registry
+        // holds the built-in ones itself, so registering it twice, or never, still leaves them known.
+        services.TryAddSingleton<Blueprint.Retry.IRetryPolicyRegistry, Blueprint.Retry.RetryPolicyRegistry>();
+
         // What configure declares about where the API is mapped and how it is described, for MapBlueprintApi and for the
         // BlueprintEmitOpenApi build target, which runs the app only until its host is built, to write that document.
         services.AddKeyedSingleton<BlueprintApiMapping>(typeof(TApp), builder.Mapping);

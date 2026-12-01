@@ -86,7 +86,7 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
 
         if (retries > 0)
         {
-            context.RetryRefusedSave(retries);
+            context.RetryOn(DbConcurrencyConflictPolicy, retries);
         }
 
         context.RequireVariable(

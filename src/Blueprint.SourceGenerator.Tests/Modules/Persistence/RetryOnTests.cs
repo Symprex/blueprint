@@ -60,7 +60,7 @@ public class RetryOnTests
         var result = Generate(Command(attributes: string.Empty));
 
         result.Diagnostics.Should().BeEmpty();
-        PipelineSource(result).Should().NotContain("ExecuteAttemptAsync").And.NotContain("ExecuteRetryingRefusedSaveAsync");
+        PipelineSource(result).Should().NotContain("ExecuteAttemptAsync").And.NotContain("ExecuteRetryingAsync");
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public class RetryOnTests
         var result = Generate(Command(attributes: "[RetryOn(\"db-concurrency-conflict\")]"));
 
         result.Diagnostics.Should().BeEmpty();
-        PipelineSource(result).Should().Contain("ExecuteRetryingRefusedSaveAsync(this, context, 1, ");
+        PipelineSource(result).Should().Contain("[new(\"db-concurrency-conflict\", 1)]");
     }
 
     [Fact]

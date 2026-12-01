@@ -124,13 +124,15 @@ public readonly struct PipelineContributorContext
     }
 
     /// <summary>
-    /// Makes the generated pipeline rerun its body, in a fresh scope, up to <paramref name="retries"/> times after its unit
-    /// of work save is refused (<c>[RetryOn("db-concurrency-conflict")]</c>).
+    /// Makes the generated pipeline rerun its body, in a fresh scope, up to <paramref name="times"/> times when an attempt
+    /// fails in a way the retry policy named <paramref name="policy"/> covers (<c>[RetryOn]</c>). Each call adds a policy
+    /// after those already added.
     /// </summary>
-    /// <param name="retries">How many reruns, at least one.</param>
-    public void RetryRefusedSave(int retries)
+    /// <param name="policy">The policy's name, as the attribute gives it.</param>
+    /// <param name="times">How many reruns, at least one.</param>
+    public void RetryOn(string policy, int times)
     {
-        this._plan.RefusedSaveRetries = retries;
+        this._plan.AddRetryPolicy(new RetryPolicyUse(policy, times));
     }
 
     /// <summary>

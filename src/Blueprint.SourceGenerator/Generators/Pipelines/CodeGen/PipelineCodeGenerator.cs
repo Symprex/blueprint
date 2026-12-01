@@ -13,6 +13,16 @@ namespace Blueprint.SourceGenerator.Generators.Pipelines;
 internal static class PipelineCodeGenerator
 {
     /// <summary>
+    /// The static field holding the retry policies the operation's <c>[RetryOn]</c> names, as declared.
+    /// </summary>
+    private const string RetryPolicyUsesField = "_retryPolicyUses";
+
+    /// <summary>
+    /// The field holding those policies once the constructor has resolved them, which the retry wrapper runs with.
+    /// </summary>
+    private const string RetryPoliciesField = "_retryPolicies";
+
+    /// <summary>
     /// Generates the complete pipeline class for an operation handler.
     /// </summary>
     /// <param name="handler">The discovered handler model that drives generated type and method names.</param>
@@ -51,7 +61,9 @@ internal static class PipelineCodeGenerator
             .AddParameter("Microsoft.Extensions.Logging.ILoggerFactory", "loggerFactory")
             .AddParameter("Blueprint.Runtime.Exec.PipelineServices", "pipelineServices");
 
-        if (plan.CachedServices.Count > 0)
+        var hasRetryPolicies = plan.RetryPolicies.Count > 0;
+
+        if (plan.CachedServices.Count > 0 || hasRetryPolicies)
         {
             // Emit private readonly fields for each cached service
             foreach (var cached in plan.CachedServices.Values)
@@ -60,6 +72,11 @@ internal static class PipelineCodeGenerator
                 pipelineClass.AddProperty(cached.FieldName)
                     .SetType(fieldType)
                     .WithReadonlyValue();
+            }
+
+            if (hasRetryPolicies)
+            {
+                AddRetryPolicyFields(pipelineClass, plan);
             }
 
             ctor.WithBaseCallArguments(baseCallArgs)
@@ -72,12 +89,51 @@ internal static class PipelineCodeGenerator
                     {
                         writer.AppendLine($"this.{cached.FieldName} = {cached.ResolutionExpression};");
                     }
+
+                    // Resolved once, here, so a policy no one registered fails as the pipeline is made, not on a request.
+                    if (hasRetryPolicies)
+                    {
+                        writer.AppendLine($"this.{RetryPoliciesField} = ResolveRetryPolicies(serviceProvider, \"{handler.OperationTypeName}\", {RetryPolicyUsesField});");
+                    }
                 });
         }
         else
         {
             ctor.WithBaseCallArguments(baseCallArgs);
         }
+    }
+
+    /// <summary>
+    /// Adds the static array of the retry policies the operation's <c>[RetryOn]</c> names, in the order it names them, and
+    /// the field the constructor resolves them into.
+    /// </summary>
+    private static void AddRetryPolicyFields(ClassBuilder pipelineClass, PipelinePlan plan)
+    {
+        var uses = new System.Text.StringBuilder();
+
+        foreach (var use in plan.RetryPolicies)
+        {
+            if (uses.Length > 0)
+            {
+                uses.Append(", ");
+            }
+
+            // The name is the attribute's string, written as a literal however it is spelt.
+            uses.Append("new(")
+                .Append(Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(use.Policy, quote: true))
+                .Append(", ")
+                .Append(use.Times.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Append(')');
+        }
+
+        pipelineClass.AddProperty(RetryPolicyUsesField)
+            .SetType("Blueprint.Retry.RetryPolicyUse[]")
+            .MakeStatic()
+            .WithReadonlyValue($"[{uses}]");
+
+        pipelineClass.AddProperty(RetryPoliciesField)
+            .SetType("Blueprint.Retry.RetryPolicy[]")
+            .WithReadonlyValue();
     }
 
     private static void AddExecuteCoreAsyncMethod(
@@ -91,13 +147,13 @@ internal static class PipelineCodeGenerator
             .WithReturnType("System.Threading.Tasks.ValueTask<Blueprint.OperationResult>")
             .AddParameter("Blueprint.Runtime.Exec.ApiOperationContext", "context");
 
-        // [RetryOn("db-concurrency-conflict")]: the body is one attempt, which the runtime reruns in a fresh scope after a refused save
-        // (ADR 0001). The wrapper is not async: it hands back the helper's task.
-        if (plan.RefusedSaveRetries > 0)
+        // [RetryOn]: the body is one attempt, which the runtime reruns in a fresh scope after a failure one of the operation's
+        // retry policies covers (ADR 0001). The wrapper is not async: it hands back the helper's task.
+        if (plan.RetryPolicies.Count > 0)
         {
             executeMethod.WithBody(
                 writer => writer.AppendLine(
-                    $"return ExecuteRetryingRefusedSaveAsync(this, context, {plan.RefusedSaveRetries}, static (pipeline, attemptContext) => pipeline.ExecuteAttemptAsync(attemptContext), this.Logger);"));
+                    $"return ExecuteRetryingAsync(this, context, this.{RetryPoliciesField}, static (pipeline, attemptContext) => pipeline.ExecuteAttemptAsync(attemptContext), this.Logger);"));
 
             executeMethod = pipelineClass.AddMethod("ExecuteAttemptAsync")
                 .MakePrivateMethod()

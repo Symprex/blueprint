@@ -1047,6 +1047,40 @@ public static class PipelineHelpers
         }
     }
 
+    /// <summary>
+    /// Resolves the retry policies an operation's <c>[RetryOn]</c> names, for its generated pipeline to keep. Called once,
+    /// from the pipeline's constructor, so that a policy no one registered fails the pipeline as it is made rather than
+    /// leave the operation to run without its reruns.
+    /// </summary>
+    /// <remarks>
+    /// The policies come from the <see cref="Blueprint.Retry.IRetryPolicyRegistry"/> in <paramref name="serviceProvider"/>,
+    /// or, where none is registered (a host that did not call <c>AddBlueprintApi</c>), from Blueprint's built-in policies,
+    /// which are always known.
+    /// </remarks>
+    /// <param name="serviceProvider">The root service provider the pipeline is made from.</param>
+    /// <param name="operationTypeName">The operation's type name, which the error for a missing policy names.</param>
+    /// <param name="uses">The policies the operation names, in the order it names them, with the reruns it asks for.</param>
+    /// <returns>Each policy as the operation uses it, in the same order.</returns>
+    /// <exception cref="InvalidOperationException">A policy <paramref name="uses"/> names is not registered.</exception>
+    public static Blueprint.Retry.RetryPolicy[] ResolveRetryPolicies(IServiceProvider serviceProvider, string operationTypeName, Blueprint.Retry.RetryPolicyUse[] uses)
+    {
+        var registry = serviceProvider.GetService<Blueprint.Retry.IRetryPolicyRegistry>() ?? Blueprint.Retry.RetryPolicyRegistry.BuiltIn;
+        var policies = new Blueprint.Retry.RetryPolicy[uses.Length];
+
+        for (var i = 0; i < uses.Length; i++)
+        {
+            if (!registry.TryGet(uses[i].Policy, out var policy))
+            {
+                throw new InvalidOperationException(
+                    $"[RetryOn(\"{uses[i].Policy}\")] on {operationTypeName} names a retry policy that is not registered.");
+            }
+
+            policies[i] = policy.WithTimes(uses[i].Times);
+        }
+
+        return policies;
+    }
+
     private static readonly Action<ILogger, string, int, int, Exception?> _logRefusedSaveRerun =
         LoggerMessage.Define<string, int, int>(
             LogLevel.Information,
@@ -1054,46 +1088,49 @@ public static class PipelineHelpers
             "The save of {OperationType} was refused because another request wrote first; rerunning it in a fresh scope ({Rerun} of {Retries})");
 
     /// <summary>
-    /// Runs an operation marked <c>[RetryOn("db-concurrency-conflict")]</c>, and when its unit of work save is refused because another request
-    /// wrote first, reruns it up to <paramref name="retries"/> times. Every attempt runs in a DI scope of its own. After the
-    /// last rerun is refused too, the refusal (the operation's <c>[ConcurrencyConflictError]</c> 409) goes through.
+    /// Runs an operation marked <c>[RetryOn]</c>, and when an attempt fails in a way one of its retry policies covers,
+    /// reruns it, as many times as that policy allows. Every attempt runs in a DI scope of its own. After the last rerun a
+    /// policy allows fails too, the failure goes through.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A scope of its own is what makes each attempt safe to throw away (ADR 0001). A refused attempt's scope is disposed
+    /// A scope of its own is what makes each attempt safe to throw away (ADR 0001). A failed attempt's scope is disposed
     /// before the rerun begins, so its unit of work's transaction is rolled back (a unit of work over a relational session
     /// opens one in <c>BeginAsync</c> and leaves the rollback to disposal) rather than held open, with its locks, while the
     /// rerun runs; and its <c>IMessageOutbox</c>, background task scheduler and anything else scoped are left behind
     /// uncommitted, so the rerun gets empty ones. The attempt's Rebus transaction scope is its own, disposed uncompleted by
-    /// the refusal. The host's scope is never used for an attempt. The last attempt's scope stays the context's for as long
+    /// the failure. The host's scope is never used for an attempt. The last attempt's scope stays the context's for as long
     /// as the host uses the result: disposed with the HTTP response when there is one; otherwise disposed here, with the
     /// host's provider put back.
     /// </para>
     /// <para>
-    /// Only a refused save is rerun: an <see cref="ApiException"/> whose inner exception is a
-    /// <see cref="Blueprint.Persistence.ConcurrencyConflictException"/>, as <see cref="SaveUnitOfWorkAsync(IServiceProvider, CancellationToken, ApiExceptionFactory)"/>
-    /// and a resource event's self query throw it, or as the result the attempt returns when its handler hands on a nested
-    /// command's refused save. A nested execution is never rerun: it shares its root's scope and unit of work, so the
-    /// refusal goes through to the root. Nor is a cancelled operation. One whose provider has no
-    /// <see cref="IServiceScopeFactory"/> runs once, in the host's scope.
+    /// Only a failure one of <paramref name="policies"/> matches is rerun, whether the attempt throws it or returns it as an
+    /// <see cref="UnhandledExceptionResult"/>, as an attempt does when its handler hands on a nested command's failure. The
+    /// first policy, in the order the operation names them, that matches the failure decides, and counts its reruns apart
+    /// from any other's; once its reruns are spent the failure goes through. A nested execution is never rerun: it shares
+    /// its root's scope and unit of work, so the failure goes through to the root. Nor is a cancelled operation. One whose
+    /// provider has no <see cref="IServiceScopeFactory"/> runs once, in the host's scope.
     /// </para>
     /// <para>
     /// Each attempt starts from the user's authorisation context and the data the host gave the context, so a rerun loads
-    /// the user's own again rather than keep the one the refused attempt loaded, and sees nothing the refused attempt, or a
+    /// the user's own again rather than keep the one the failed attempt loaded, and sees nothing the failed attempt, or a
     /// nested execution it ran, wrote to the shared data.
     /// </para>
     /// </remarks>
     /// <typeparam name="TPipeline">The generated pipeline.</typeparam>
     /// <param name="pipeline">The generated pipeline, handed back to <paramref name="attempt"/>.</param>
     /// <param name="context">The operation's context, whose <see cref="ApiOperationContext.ServiceProvider"/> each attempt replaces.</param>
-    /// <param name="retries">How many times to rerun after a refused save.</param>
+    /// <param name="policies">
+    /// The operation's retry policies, in the order it names them, each allowing the reruns the operation asks for
+    /// (<see cref="ResolveRetryPolicies"/>).
+    /// </param>
     /// <param name="attempt">Runs the pipeline body once.</param>
     /// <param name="logger">The pipeline's logger.</param>
-    /// <returns>The result of the attempt that was not refused, or of the last.</returns>
-    public static async ValueTask<OperationResult> ExecuteRetryingRefusedSaveAsync<TPipeline>(
+    /// <returns>The result of the attempt that did not fail in a way a policy reruns, or of the last.</returns>
+    public static async ValueTask<OperationResult> ExecuteRetryingAsync<TPipeline>(
         TPipeline pipeline,
         ApiOperationContext context,
-        int retries,
+        Blueprint.Retry.RetryPolicy[] policies,
         Func<TPipeline, ApiOperationContext, ValueTask<OperationResult>> attempt,
         ILogger logger)
     {
@@ -1105,10 +1142,10 @@ public static class PipelineHelpers
         }
 
         // What the host gave the context before the first attempt. An attempt loads the user's context only when the
-        // context has none, so one a refused attempt loaded would otherwise be kept, from that attempt's scope.
+        // context has none, so one a failed attempt loaded would otherwise be kept, from that attempt's scope.
         var hostUserContext = context.UserAuthorisationContext;
 
-        // The same for the data, which nested executions share and keep state in (a self query's depth): what a refused
+        // The same for the data, which nested executions share and keep state in (a self query's depth): what a failed
         // attempt wrote there would otherwise carry into the rerun.
         var hostData = context.HasData ? new Dictionary<string, object>(context.Data) : null;
 
@@ -1117,9 +1154,12 @@ public static class PipelineHelpers
         var hostRequestServices = context.HttpContext?.RequestServices;
         AsyncServiceScope? attemptScope = null;
 
+        // The reruns each policy has made, at the same index as the policy.
+        var reruns = new int[policies.Length];
+
         try
         {
-            for (var rerun = 1; ; rerun++)
+            for (var attemptNumber = 1; ; attemptNumber++)
             {
                 attemptScope = scopeFactory.CreateAsyncScope();
                 context.ServiceProvider = attemptScope.Value.ServiceProvider;
@@ -1130,7 +1170,7 @@ public static class PipelineHelpers
                     attemptHttpContext.RequestServices = attemptScope.Value.ServiceProvider;
                 }
 
-                if (rerun > 1 && context.HasData)
+                if (attemptNumber > 1 && context.HasData)
                 {
                     context.Data.Clear();
 
@@ -1140,28 +1180,29 @@ public static class PipelineHelpers
                     }
                 }
 
-                OperationResult? refusedResult = null;
-                System.Runtime.ExceptionServices.ExceptionDispatchInfo? refusal = null;
+                OperationResult? failedResult = null;
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
+                var rerunBy = -1;
 
                 try
                 {
                     var result = await attempt(pipeline, context).ConfigureAwait(false);
 
-                    // A nested command's refused save comes back to its root as the nested shell's result, which the root's
+                    // A nested command's failure comes back to its root as the nested shell's result, which the root's
                     // handler may return as its own.
-                    if (result is not UnhandledExceptionResult { Exception: var returned } || !IsRerunnableRefusal(returned, rerun))
+                    if (result is not UnhandledExceptionResult { Exception: var returned } || (rerunBy = FindRerunningPolicy(returned)) < 0)
                     {
                         return result;
                     }
 
-                    refusedResult = result;
+                    failedResult = result;
                 }
-                catch (ApiException e) when (IsRerunnableRefusal(e, rerun))
+                catch (Exception e) when ((rerunBy = FindRerunningPolicy(e)) >= 0)
                 {
-                    refusal = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);
+                    failure = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);
                 }
 
-                // Nothing will ever see the refused attempt's upstream response, as when the shell handles a failure.
+                // Nothing will ever see the failed attempt's upstream response, as when the shell handles a failure.
                 if (context.UnownedProxyResult is { } abandoned)
                 {
                     context.UnownedProxyResult = null;
@@ -1181,23 +1222,26 @@ public static class PipelineHelpers
                     }
                 }
 
-                // Before the rerun begins: disposing the scope rolls back the refused attempt's transaction.
-                var refused = attemptScope.Value;
+                // Before the rerun begins: disposing the scope rolls back the failed attempt's transaction.
+                var failed = attemptScope.Value;
                 attemptScope = null;
-                await refused.DisposeAsync().ConfigureAwait(false);
+                await failed.DisposeAsync().ConfigureAwait(false);
 
-                // The operation may have been cancelled while that rollback ran: it is answered with its refusal, not rerun.
+                // The operation may have been cancelled while that rollback ran: it is answered with its failure, not rerun.
                 if (context.OperationCancelled.IsCancellationRequested)
                 {
-                    refusal?.Throw();
-                    return refusedResult!;
+                    failure?.Throw();
+                    return failedResult!;
                 }
 
-                _logRefusedSaveRerun(logger, context.Descriptor.Name, rerun, retries, null);
+                var rerun = ++reruns[rerunBy];
+                var times = policies[rerunBy].Times;
+
+                _logRefusedSaveRerun(logger, context.Descriptor.Name, rerun, times, null);
                 context.Activity?.AddEvent(new ActivityEvent(
                     "blueprint.operation.save_refused_retry",
                     default,
-                    new ActivityTagsCollection { { "blueprint.operation.rerun", rerun }, { "blueprint.operation.retries", retries } }));
+                    new ActivityTagsCollection { { "blueprint.operation.rerun", rerun }, { "blueprint.operation.retries", times } }));
             }
         }
         finally
@@ -1217,7 +1261,7 @@ public static class PipelineHelpers
             }
             else
             {
-                // Stopped after a refused attempt's scope was disposed: nothing may resolve from it again.
+                // Stopped after a failed attempt's scope was disposed: nothing may resolve from it again.
                 context.ServiceProvider = hostServices;
 
                 if (context.HttpContext is { } httpContext && hostRequestServices is not null)
@@ -1227,11 +1271,24 @@ public static class PipelineHelpers
             }
         }
 
-        bool IsRerunnableRefusal(Exception exception, int rerun)
+        // The index of the policy that reruns the operation after this failure, or -1 to let it through. The first policy
+        // that matches decides: once its reruns are spent the failure goes through, rather than to a later policy.
+        int FindRerunningPolicy(Exception exception)
         {
-            return exception is ApiException { InnerException: Blueprint.Persistence.ConcurrencyConflictException }
-                   && rerun <= retries
-                   && !context.OperationCancelled.IsCancellationRequested;
+            if (context.OperationCancelled.IsCancellationRequested)
+            {
+                return -1;
+            }
+
+            for (var i = 0; i < policies.Length; i++)
+            {
+                if (policies[i].Matches(exception))
+                {
+                    return reruns[i] < policies[i].Times ? i : -1;
+                }
+            }
+
+            return -1;
         }
     }
 
