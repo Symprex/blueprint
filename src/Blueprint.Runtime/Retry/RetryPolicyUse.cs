@@ -9,5 +9,8 @@ namespace Blueprint.Retry;
 /// Made by generated code from an attribute the generator has already checked (BPP005, BPP008), not by an application.
 /// </remarks>
 /// <param name="Policy">The policy's name, as <see cref="RetryPolicy.Name"/>.</param>
-/// <param name="Times">How many times the operation is rerun under the policy, after its first attempt.</param>
+/// <param name="Times">
+/// How many times the operation is rerun under the policy, after its first attempt, 1 to 5; or 0, for a
+/// <c>[RetryOn]</c> that leaves <c>Times</c> out, for as many as the policy says (<see cref="RetryPolicy.Times"/>).
+/// </param>
 public readonly record struct RetryPolicyUse(string Policy, int Times);

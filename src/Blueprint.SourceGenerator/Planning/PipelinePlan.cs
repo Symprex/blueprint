@@ -707,7 +707,7 @@ public sealed record CachedServiceRegistration(
 /// models here.
 /// </summary>
 /// <param name="Policy">The policy's name, as the attribute gives it.</param>
-/// <param name="Times">How many times the operation asks to be rerun under the policy.</param>
+/// <param name="Times">How many times the operation asks to be rerun under the policy; 0 for as many as the policy says.</param>
 public sealed record RetryPolicyUse(
     string Policy,
     int Times);

@@ -3,10 +3,11 @@ using System.Diagnostics.CodeAnalysis;
 namespace Blueprint.Retry;
 
 /// <summary>
-/// The retry policies an application knows, by name, Blueprint's built-in ones among them
-/// (<see cref="Blueprint.Persistence.RetryOnAttribute.DbConcurrencyConflict"/>). A generated pipeline looks up every policy its
-/// operation's <c>[RetryOn]</c> names here, once, when it is made, and fails there when one is missing rather than run the
-/// operation without its reruns.
+/// The retry policies an application knows, by name: Blueprint's built-in ones
+/// (<see cref="Blueprint.Persistence.RetryOnAttribute.DbConcurrencyConflict"/>) and those registered with
+/// <c>AddRetryPolicy</c> or as a <see cref="RetryPolicyRegistration"/>, as <c>ConfigureRetryPolicy</c> changed them. A
+/// generated pipeline looks up every policy its operation's <c>[RetryOn]</c> names here, once, when it is made, and fails
+/// there when one is missing rather than run the operation without its reruns.
 /// </summary>
 /// <remarks>
 /// A singleton, registered by <c>AddBlueprintApi</c>. A pipeline made where none is registered knows Blueprint's built-in

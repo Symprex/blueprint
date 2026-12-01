@@ -686,6 +686,57 @@ public sealed class BlueprintServiceBuilder
     }
 
     /// <summary>
+    /// Registers a named retry policy, which reruns an operation marked <c>[RetryOn("<paramref name="name"/>")]</c> when an
+    /// attempt fails in a way the policy matches: <c>AddRetryPolicy("flaky-upstream", p =&gt; p.On&lt;HttpRequestException&gt;().Times(2))</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The policy matches the exception an attempt fails with, thrown or returned, or any exception inside it: its inner
+    /// exceptions, and each of an <see cref="AggregateException"/>'s. A cancelled operation is never rerun, whatever its
+    /// policy matches. An operation's own <c>Times</c> wins over the policy's.
+    /// </para>
+    /// <para>
+    /// Each name may be registered once, and never as one of Blueprint's built-in policies'
+    /// (<see cref="Blueprint.Persistence.RetryOnAttribute.DbConcurrencyConflict"/>); that is refused when the policies are
+    /// first resolved. To change how many times a registered policy reruns, use <see cref="ConfigureRetryPolicy"/>. A
+    /// package without this builder registers a <see cref="Blueprint.Retry.RetryPolicyRegistration"/> itself.
+    /// </para>
+    /// </remarks>
+    /// <param name="name">The name an operation's <c>[RetryOn]</c> names the policy by, compared ordinally.</param>
+    /// <param name="configure">Describes the policy: what it reruns on, and how many times.</param>
+    /// <returns>This builder for chaining.</returns>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is null, empty or whitespace.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The policy's Times is outside 1 to 5.</exception>
+    /// <exception cref="InvalidOperationException">The policy reruns on nothing.</exception>
+    public BlueprintServiceBuilder AddRetryPolicy(string name, Action<Blueprint.Retry.RetryPolicyBuilder> configure)
+    {
+        this.Services.AddSingleton(new Blueprint.Retry.RetryPolicyRegistration(name, configure));
+
+        return this;
+    }
+
+    /// <summary>
+    /// Changes how many times a registered retry policy reruns an operation that does not ask for its own number, a
+    /// built-in policy or one registered by the app or a package: <c>ConfigureRetryPolicy("db-concurrency-conflict", p =&gt; p.Times(2))</c>.
+    /// What the policy reruns on cannot be changed.
+    /// </summary>
+    /// <remarks>
+    /// It may be called before or after the policy is registered. A policy that is not registered at all is refused when
+    /// the policies are first resolved. Called more than once for one policy, the last call's Times wins.
+    /// </remarks>
+    /// <param name="name">The registered policy's name.</param>
+    /// <param name="configure">Sets what to change.</param>
+    /// <returns>This builder for chaining.</returns>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is null, empty or whitespace.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The Times set is outside 1 to 5.</exception>
+    public BlueprintServiceBuilder ConfigureRetryPolicy(string name, Action<Blueprint.Retry.RetryPolicyOverrides> configure)
+    {
+        this.Services.AddSingleton(new Blueprint.Retry.RetryPolicyChange(name, configure));
+
+        return this;
+    }
+
+    /// <summary>
     /// Configures background task infrastructure options such as the default queue name
     /// and retry count. Providers read these from <c>IOptions&lt;BlueprintTaskOptions&gt;</c>.
     /// </summary>

@@ -129,7 +129,7 @@ public readonly struct PipelineContributorContext
     /// after those already added.
     /// </summary>
     /// <param name="policy">The policy's name, as the attribute gives it.</param>
-    /// <param name="times">How many reruns, at least one.</param>
+    /// <param name="times">How many reruns, 1 to 5; or 0, for as many as the registered policy says.</param>
     public void RetryOn(string policy, int times)
     {
         this._plan.AddRetryPolicy(new RetryPolicyUse(policy, times));

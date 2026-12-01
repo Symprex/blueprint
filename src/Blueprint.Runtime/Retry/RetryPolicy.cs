@@ -1,8 +1,12 @@
+using Blueprint.Persistence;
+
 namespace Blueprint.Retry;
 
 /// <summary>
-/// A named retry policy: which failures rerun an operation whose <c>[RetryOn]</c> names it, and how many times. A generated
-/// pipeline finds each policy its operation names in the <see cref="IRetryPolicyRegistry"/>, once, when it is made.
+/// A named retry policy: which failures rerun an operation whose <c>[RetryOn]</c> names it, and how many times. Blueprint
+/// has <see cref="RetryOnAttribute.DbConcurrencyConflict"/> built in; an application registers its own with
+/// <c>AddRetryPolicy(name, p =&gt; …)</c> (<see cref="RetryPolicyBuilder"/>). A generated pipeline finds each policy its
+/// operation names in the <see cref="IRetryPolicyRegistry"/>, once, when it is made.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -38,7 +42,8 @@ public sealed class RetryPolicy
     public string Name { get; }
 
     /// <summary>
-    /// Gets how many times an operation is rerun under the policy, after its first attempt.
+    /// Gets how many times an operation is rerun under the policy, after its first attempt, unless the operation asks for
+    /// its own number.
     /// </summary>
     public int Times { get; }
 
@@ -56,10 +61,29 @@ public sealed class RetryPolicy
     /// <summary>
     /// The policy as an operation that asks for <paramref name="times"/> reruns uses it.
     /// </summary>
-    /// <param name="times">The reruns the operation asks for.</param>
+    /// <param name="times">
+    /// The reruns the operation asks for, 1 to <see cref="RetryOnAttribute.MaxTimes"/>; or 0, which a
+    /// <c>[RetryOn]</c> without <c>Times</c> is generated with, for the policy's own.
+    /// </param>
     /// <returns>This policy when it already allows that many; otherwise a copy that does.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="times"/> is outside 0 to 5.</exception>
     internal RetryPolicy WithTimes(int times)
     {
-        return times == this.Times ? this : new RetryPolicy(this.Name, times, this._matches);
+        return times == 0 || times == this.Times ? this : new RetryPolicy(this.Name, CheckTimes(times), this._matches);
+    }
+
+    /// <summary>
+    /// Refuses a number of reruns outside 1 to <see cref="RetryOnAttribute.MaxTimes"/>, the range BPP005 holds an
+    /// operation's <c>Times</c> to, wherever an application sets one.
+    /// </summary>
+    /// <param name="times">The reruns asked for.</param>
+    /// <returns><paramref name="times"/>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="times"/> is outside 1 to 5.</exception>
+    internal static int CheckTimes(int times)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(times, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(times, RetryOnAttribute.MaxTimes);
+
+        return times;
     }
 }
