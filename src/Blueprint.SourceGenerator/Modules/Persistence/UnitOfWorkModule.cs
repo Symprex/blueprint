@@ -87,7 +87,7 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
         var concurrencyConflictFactory = ResolveConcurrencyConflictFactory(context, operationType);
 
         // Before the save is looked for: a policy other than db-concurrency-conflict reruns an operation that does not save.
-        if (ResolveRetryPolicyUse(context, operationType) is { } retryPolicy)
+        foreach (var retryPolicy in ResolveRetryPolicyUses(context, operationType))
         {
             context.RetryOn(retryPolicy.Policy, retryPolicy.Times);
         }
@@ -114,27 +114,38 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     }
 
     /// <summary>
-    /// The retry policy the operation's <c>[RetryOn]</c> names and the reruns it asks for, <see cref="PolicyTimes"/> when it
-    /// leaves <c>Times</c> out; <see langword="null"/> when it has none, or when it cannot be honoured, which this module
-    /// reports: BPP008 for a null, empty or whitespace name, BPP003 for <c>db-concurrency-conflict</c> under
-    /// <c>[DoNotSaveChanges]</c>, BPP004 under <c>[NoRebusTransaction]</c>, BPP005 for a <c>Times</c> given outside 1 to 5,
-    /// BPP006 with a <c>Stream</c> property, BPP007 on a background task (ADR 0001).
+    /// The retry policies the operation's <c>[RetryOn]</c> attributes name, in source order, each with the reruns it asks
+    /// for, <see cref="PolicyTimes"/> when it leaves <c>Times</c> out. An attribute that cannot be honoured is left out,
+    /// and this module reports it: BPP008 for a null, empty or whitespace name, or a name an earlier attribute already
+    /// has, BPP003 for <c>db-concurrency-conflict</c> under <c>[DoNotSaveChanges]</c>, BPP004 under
+    /// <c>[NoRebusTransaction]</c>, BPP005 for a <c>Times</c> given outside 1 to 5, BPP006 with a <c>Stream</c> property,
+    /// BPP007 on a background task (ADR 0001).
     /// </summary>
     /// <remarks>
     /// Any other name is accepted: the policies are registered by the application, which the generator cannot see, and
-    /// the generated pipeline fails as it is made when its policy is not registered.
+    /// the generated pipeline fails as it is made when its policy is not registered. Each attribute is checked and
+    /// reported on its own, so two wrong ones are two diagnostics at their own locations.
     /// </remarks>
-    private static RetryPolicyUse? ResolveRetryPolicyUse(PipelineContributorContext context, INamedTypeSymbol operationType)
+    private static List<RetryPolicyUse> ResolveRetryPolicyUses(PipelineContributorContext context, INamedTypeSymbol operationType)
     {
-        var attribute = operationType.GetAttributes().FirstOrDefault(static attr =>
-            attr.AttributeClass is { Name: "RetryOnAttribute" } attributeClass
-            && attributeClass.IsInNamespace("Blueprint", "Persistence"));
+        var uses = new List<RetryPolicyUse>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        if (attribute is null)
+        foreach (var attribute in operationType.GetAttributes())
         {
-            return null;
+            if (attribute.AttributeClass is { Name: "RetryOnAttribute" } attributeClass
+                && attributeClass.IsInNamespace("Blueprint", "Persistence")
+                && ResolveRetryPolicyUse(context, operationType, attribute, seen) is { } use)
+            {
+                uses.Add(use);
+            }
         }
 
+        return uses;
+    }
+
+    private static RetryPolicyUse? ResolveRetryPolicyUse(PipelineContributorContext context, INamedTypeSymbol operationType, AttributeData attribute, HashSet<string> seen)
+    {
         var location = attribute.ApplicationSyntaxReference is { } reference
             ? LocationInfo.CreateFrom(reference.GetSyntax())
             : LocationInfo.CreateFrom(operationType.Locations.First());
@@ -146,7 +157,20 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
 
         if (string.IsNullOrWhiteSpace(policy))
         {
-            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnWithoutPolicyName, location, [written, operationType.Name]));
+            context.AddDiagnostic(new DiagnosticInfo(
+                PersistenceDiagnosticDescriptors.RetryOnWithoutPolicyName,
+                location,
+                [written, operationType.Name, "names no retry policy: give the name of one Blueprint has built in, such as \"db-concurrency-conflict\", or one the application registers with AddRetryPolicy"]));
+            return null;
+        }
+
+        // The first attribute for a name owns every failure its policy matches, so a second could never be reached.
+        if (!seen.Add(policy!))
+        {
+            context.AddDiagnostic(new DiagnosticInfo(
+                PersistenceDiagnosticDescriptors.RetryOnWithoutPolicyName,
+                location,
+                [written, operationType.Name, "names a retry policy the operation already names: an operation names each policy once, with the Times it asks for"]));
             return null;
         }
 

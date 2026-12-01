@@ -210,6 +210,108 @@ public class RetryPolicyIntegrationTests
         outcome.Failure.Should().BeOfType<FlakyException>();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Each_of_several_policies_reruns_its_own_failure_and_counts_its_own_reruns(bool returned)
+    {
+        await using var provider = BuildProvider(static b =>
+        {
+            b.AddRetryPolicy("flaky-a", static p => p.On<FlakyException>());
+            b.AddRetryPolicy("timeouts-b", static p => p.On<TimeoutException>());
+        });
+
+        // flaky-a allows 1 rerun and timeouts-b 2: a Flaky, then two Timeouts, are three reruns in all, and the fourth run succeeds.
+        var attempts = new Attempts(
+            returned,
+            Fails(static () => new FlakyException(), static () => new TimeoutException(), static () => new TimeoutException()));
+
+        var outcome = await RunAsync(provider, [new RetryPolicyUse("flaky-a", 1), new RetryPolicyUse("timeouts-b", 2)], attempts);
+
+        attempts.Runs.Should().Be(4);
+        outcome.Result.Should().BeSameAs(NoResultOperationResult.Instance);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_policys_reruns_are_not_counted_against_another_policy(bool returned)
+    {
+        await using var provider = BuildProvider(static b =>
+        {
+            b.AddRetryPolicy("flaky-a", static p => p.On<FlakyException>());
+            b.AddRetryPolicy("timeouts-b", static p => p.On<TimeoutException>());
+        });
+
+        // Each allows one rerun: the Flaky uses flaky-a's, the first Timeout timeouts-b's, and the second Timeout goes through.
+        var attempts = new Attempts(returned, static run => run == 0 ? new FlakyException() : new TimeoutException());
+
+        var outcome = await RunAsync(provider, [new RetryPolicyUse("flaky-a", 1), new RetryPolicyUse("timeouts-b", 1)], attempts);
+
+        attempts.Runs.Should().Be(3);
+        outcome.Failure.Should().BeOfType<TimeoutException>();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_policy_that_is_spent_does_not_borrow_the_reruns_of_another(bool returned)
+    {
+        await using var provider = BuildProvider(static b =>
+        {
+            b.AddRetryPolicy("flaky-a", static p => p.On<FlakyException>());
+            b.AddRetryPolicy("timeouts-b", static p => p.On<TimeoutException>());
+        });
+        var attempts = new Attempts(returned, Always(static () => new FlakyException()));
+
+        var outcome = await RunAsync(provider, [new RetryPolicyUse("flaky-a", 1), new RetryPolicyUse("timeouts-b", 3)], attempts);
+
+        attempts.Runs.Should().Be(2);
+        outcome.Failure.Should().BeOfType<FlakyException>();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_failure_two_policies_match_goes_to_the_first_in_source_order(bool returned)
+    {
+        await using var provider = BuildProvider(static b =>
+        {
+            b.AddRetryPolicy("any", static p => p.On<Exception>());
+            b.AddRetryPolicy("flaky-a", static p => p.On<FlakyException>());
+        });
+
+        // "any" is first, so it owns the failure and its single rerun is all there is; "flaky-a" is never asked.
+        var attempts = new Attempts(returned, Always(static () => new FlakyException()));
+
+        var outcome = await RunAsync(provider, [new RetryPolicyUse("any", 1), new RetryPolicyUse("flaky-a", 4)], attempts);
+
+        attempts.Runs.Should().Be(2);
+        outcome.Failure.Should().BeOfType<FlakyException>();
+
+        // And the other way round, the narrower policy is first and allows the 4 reruns.
+        var reversed = new Attempts(returned, Always(static () => new FlakyException()));
+
+        await RunAsync(provider, [new RetryPolicyUse("flaky-a", 4), new RetryPolicyUse("any", 1)], reversed);
+
+        reversed.Runs.Should().Be(5);
+    }
+
+    [Theory]
+    [InlineData("unregistered", "unregistered")]
+    [InlineData(null, "")]
+    public void A_policy_no_one_registered_fails_the_pipeline_with_the_shared_message(string? policy, string written)
+    {
+        using var provider = BuildProvider(static _ => { });
+
+        var act = () => PipelineHelpers.ResolveRetryPolicies(provider, "EnsureReferenceCommand", [new RetryPolicyUse(policy!, 0)]);
+
+        act.Should().Throw<InvalidOperationException>().Which.Message
+            .Should().Contain("is not registered")
+            .And.Contain($"[RetryOn(\"{written}\")] on EnsureReferenceCommand")
+            .And.Contain("AddRetryPolicy");
+    }
+
     [Fact]
     public async Task Db_concurrency_conflict_still_matches_only_a_refused_save_as_the_pipeline_answers_it()
     {
@@ -301,13 +403,26 @@ public class RetryPolicyIntegrationTests
     /// Runs <paramref name="attempts"/> as the retry wrapper of an operation whose <c>[RetryOn]</c> is
     /// <paramref name="use"/>, with the policies resolved as the operation's generated pipeline resolves them.
     /// </summary>
-    private static async Task<(OperationResult? Result, Exception? Failure)> RunAsync(
+    private static Task<(OperationResult? Result, Exception? Failure)> RunAsync(
         ServiceProvider provider,
         RetryPolicyUse use,
         Attempts attempts,
         CancellationToken cancellationToken = default)
     {
-        var policies = PipelineHelpers.ResolveRetryPolicies(provider, nameof(NotRetryingEnsureCommand), [use]);
+        return RunAsync(provider, [use], attempts, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="attempts"/> as the retry wrapper of an operation whose <c>[RetryOn]</c> attributes are
+    /// <paramref name="uses"/>, in source order.
+    /// </summary>
+    private static async Task<(OperationResult? Result, Exception? Failure)> RunAsync(
+        ServiceProvider provider,
+        RetryPolicyUse[] uses,
+        Attempts attempts,
+        CancellationToken cancellationToken = default)
+    {
+        var policies = PipelineHelpers.ResolveRetryPolicies(provider, nameof(NotRetryingEnsureCommand), uses);
         var app = provider.GetRequiredService<IntegrationTestBlueprintApp>();
 
         using var hostScope = provider.CreateScope();

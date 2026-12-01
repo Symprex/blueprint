@@ -1069,10 +1069,10 @@ public static class PipelineHelpers
 
         for (var i = 0; i < uses.Length; i++)
         {
-            if (!registry.TryGet(uses[i].Policy, out var policy))
+            // A null name is no policy's: the registry is keyed by name and would throw on it.
+            if (uses[i].Policy is not { } name || !registry.TryGet(name, out var policy))
             {
-                throw new InvalidOperationException(
-                    $"[RetryOn(\"{uses[i].Policy}\")] on {operationTypeName} names a retry policy that is not registered.");
+                throw new InvalidOperationException(Blueprint.Retry.RetryPolicyErrors.NotRegistered([(uses[i].Policy, operationTypeName)]));
             }
 
             policies[i] = policy.WithTimes(uses[i].Times);

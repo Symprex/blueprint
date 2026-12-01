@@ -8,7 +8,9 @@ namespace Blueprint.Persistence;
 /// (<see cref="ConcurrencyConflictException"/>), so a handler that reads before it writes — a find-or-create — sees what the
 /// other request wrote and can answer with it; after the last rerun is refused too, the answer is the operation's
 /// <see cref="ConcurrencyConflictErrorAttribute"/> 409. An application registers its own policies by name with
-/// <c>AddRetryPolicy</c>.
+/// <c>AddRetryPolicy</c>. An operation may carry several, each naming a different policy: a failure goes to the first, in
+/// the order the attributes are written, whose policy matches it, and each policy counts its own reruns, so one that is spent
+/// lets the failure through rather than hand it to a later one.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -27,7 +29,7 @@ namespace Blueprint.Persistence;
 /// <para>
 /// The policy is named by a string, so any name compiles: whether a policy has it is known only to the running
 /// application, whose generated pipeline fails as it is made when none does, rather than run the operation without its
-/// reruns. The generator refuses a null, empty or whitespace name (BPP008); the attribute on an operation with
+/// reruns. The generator refuses a null, empty or whitespace name, and the same name twice on one operation (BPP008); the attribute on an operation with
 /// <c>[NoRebusTransaction]</c>, whose sends would survive a failed attempt (BPP004); <see cref="Times"/> outside 1–5
 /// (BPP005); the attribute on an operation with a <c>Stream</c> property (BPP006) and on a background task (BPP007).
 /// <see cref="DbConcurrencyConflict"/> alone needs the pipeline's save, so it is refused on an operation that does not
@@ -35,7 +37,7 @@ namespace Blueprint.Persistence;
 /// </para>
 /// </remarks>
 [PublicAPI]
-[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
+[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = true)]
 public sealed class RetryOnAttribute : Attribute
 {
     /// <summary>

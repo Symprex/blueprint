@@ -276,6 +276,118 @@ public class RetryOnTests
             .Which.GetMessage().Should().Contain($"[RetryOn(\"transient-db\", Times = {times})]").And.Contain("EnsureReferenceCommand");
     }
 
+    [Fact]
+    public async Task When_operation_retries_on_two_policies_then_its_pipeline_declares_both_in_source_order()
+    {
+        var result = Generate(Command(attributes: "[RetryOn(\"transient-db\", Times = 3)]\n    [RetryOn(\"db-concurrency-conflict\")]"));
+
+        result.Diagnostics.Should().BeEmpty();
+
+        var outputText = new StringBuilder();
+        foreach (var s in result.GetGeneratedSources(nameof(OperationExecutorPipelineSourceGenerator)).OrderBy(static s => s.HintName))
+        {
+            outputText.AppendLine(s.HintName + ":");
+            outputText.AppendLine();
+            outputText.AppendLine(s.SourceText);
+            outputText.AppendLine();
+        }
+
+        await Verify(outputText)
+            .UseDirectory("Snapshots");
+    }
+
+    [Fact]
+    public void When_operation_retries_on_two_policies_then_each_keeps_its_own_times_in_the_order_written()
+    {
+        var result = Generate(Command(attributes: "[RetryOn(\"first\", Times = 2)][RetryOn(\"second\")][RetryOn(\"third\", Times = 5)]"));
+
+        result.Diagnostics.Should().BeEmpty();
+        PipelineSource(result).Should().Contain("[new(\"first\", 2), new(\"second\", 0), new(\"third\", 5)]");
+    }
+
+    [Fact]
+    public void When_operation_retries_on_the_same_policy_twice_then_BPP008()
+    {
+        var result = Generate(Command(attributes: "[RetryOn(\"transient-db\")][RetryOn(\"transient-db\", Times = 2)]"));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP008")
+            .Which.GetMessage().Should().Contain("[RetryOn(\"transient-db\")]").And.Contain("already").And.Contain("EnsureReferenceCommand");
+    }
+
+    [Fact]
+    public void When_operation_that_does_not_save_retries_on_two_policies_then_only_a_refused_save_is_BPP003()
+    {
+        var result = Generate(Command(attributes: "[RetryOn(\"transient-db\")][RetryOn(\"db-concurrency-conflict\")][DoNotSaveChanges]"));
+
+        // transient-db alone needs no save, so the one refusal is for the policy that does.
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP003");
+    }
+
+    [Fact]
+    public void When_one_of_two_policies_asks_for_times_outside_one_to_five_then_BPP005_names_only_it()
+    {
+        var result = Generate(Command(attributes: "[RetryOn(\"first\")][RetryOn(\"second\", Times = 9)]"));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP005")
+            .Which.GetMessage().Should().Contain("[RetryOn(\"second\", Times = 9)]");
+    }
+
+    [Fact]
+    public void When_operation_with_a_stream_retries_on_two_policies_then_BPP006_is_reported_for_each()
+    {
+        var result = Generate(Command(attributes: "[RetryOn(\"first\")][RetryOn(\"second\")]", members: "public System.IO.Stream? Content { get; set; }"));
+
+        result.Diagnostics.Where(static d => d.Id == "BPP006").Select(static d => d.GetMessage()).Should().HaveCount(2)
+            .And.Contain(static m => m.Contains("[RetryOn(\"first\")]"))
+            .And.Contain(static m => m.Contains("[RetryOn(\"second\")]"));
+    }
+
+    [Fact]
+    public void When_operation_with_no_rebus_transaction_retries_on_two_policies_then_BPP004_is_reported_for_each()
+    {
+        var source = Command(attributes: "[RetryOn(\"first\")][RetryOn(\"second\")][Blueprint.Rebus.NoRebusTransaction]") + """
+
+            namespace Blueprint.Rebus
+            {
+                [System.AttributeUsage(System.AttributeTargets.Class)]
+                public sealed class NoRebusTransactionAttribute : System.Attribute { }
+            }
+            """;
+
+        var result = Generate(source);
+
+        result.Diagnostics.Count(static d => d.Id == "BPP004").Should().Be(2);
+    }
+
+    [Fact]
+    public void When_a_background_task_retries_on_two_policies_then_BPP007_is_reported_for_each()
+    {
+        const string source = """
+            using Blueprint;
+            using Blueprint.Model;
+            using Blueprint.Persistence;
+            using Blueprint.Tasks;
+            using System.Threading.Tasks;
+
+            namespace TestNamespace
+            {
+                [BlueprintAppScan]
+                public partial class TestApp : BlueprintApp { }
+
+                [RetryOn("first")]
+                [RetryOn("second")]
+                public partial class EnsureReferenceTask : IBackgroundTask
+                {
+                    public static Task InvokeAsync() => Task.CompletedTask;
+                }
+            }
+            """;
+
+        var result = Generate(source);
+
+        result.Diagnostics.Count(static d => d.Id == "BPP007").Should().Be(2);
+    }
+
     private static string Command(string attributes, string members = "")
     {
         return $$"""

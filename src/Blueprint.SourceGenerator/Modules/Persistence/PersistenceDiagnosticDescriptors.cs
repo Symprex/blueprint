@@ -93,10 +93,10 @@ internal static class PersistenceDiagnosticDescriptors
     /// </summary>
     public static readonly DiagnosticDescriptor RetryOnWithoutPolicyName = new(
         id: "BPP008",
-        title: "[RetryOn] must name a retry policy",
-        messageFormat: "[RetryOn({0})] on '{1}' names no retry policy: give the name of one Blueprint has built in, such as \"db-concurrency-conflict\", or one the application registers with AddRetryPolicy",
+        title: "[RetryOn] must name a retry policy, once",
+        messageFormat: "[RetryOn({0})] on '{1}' {2}",
         category: Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "[RetryOn] reruns an operation when an attempt fails in a way its named retry policy covers. A policy is registered under a name that is not empty or whitespace: \"db-concurrency-conflict\" (RetryOnAttribute.DbConcurrencyConflict) is built in, and the application registers others with AddRetryPolicy. Whether a non-empty name is registered is checked when the application's pipelines are made.");
+        description: "[RetryOn] reruns an operation when an attempt fails in a way its named retry policy covers. A policy is registered under a name that is not empty or whitespace: \"db-concurrency-conflict\" (RetryOnAttribute.DbConcurrencyConflict) is built in, and the application registers others with AddRetryPolicy. An operation names each policy once, since a second attribute for it would never be reached: the first, in source order, owns every failure the policy matches. Whether a non-empty name is registered is checked when the application's pipelines are made.");
 }

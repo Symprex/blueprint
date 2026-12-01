@@ -101,6 +101,10 @@ public static class ServiceCollectionExtensions
         // holds the built-in ones itself, so registering it twice, or never, still leaves them known.
         services.TryAddSingleton<Blueprint.Retry.IRetryPolicyRegistry, Blueprint.Retry.RetryPolicyRegistry>();
 
+        // Fails the host's start for a [RetryOn] naming a policy no one registered, and, by resolving the registry, for a
+        // registry that cannot be built. Once however many apps register, as it checks the provider's BlueprintApp.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Microsoft.Extensions.Hosting.IHostedService, Blueprint.Retry.RetryPolicyValidator>());
+
         // What configure declares about where the API is mapped and how it is described, for MapBlueprintApi and for the
         // BlueprintEmitOpenApi build target, which runs the app only until its host is built, to write that document.
         services.AddKeyedSingleton<BlueprintApiMapping>(typeof(TApp), builder.Mapping);
