@@ -213,9 +213,11 @@ Persistence IDs:
 - `BPP008` (error) reports `[RetryOn]` naming a policy other than `"db-concurrency-conflict"`, the only one yet; named policies
   registered by the application are planned.
 - `BPP009` (error) reports an `[IdempotencyKey]` operation without `[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]`: a concurrent
-  duplicate's record would be refused and answered with a conflict, not the first request's result.
+  duplicate's record would be refused and answered with a conflict, not the first request's result. `[RetryOn]` is not
+  inherited, so one declared only on a base class still reports it: declare it on the operation.
 - `BPP010` (error) reports an `[IdempotencyKey]` operation that is `[AllowAnonymous]`: a key is scoped to the caller, and an
-  anonymous request has none.
+  anonymous request has none. `[AllowAnonymous]` is not inherited either, so one on a base class leaves the operation
+  authenticated and is not reported. The `[IdempotencyKey]` property itself may be declared on a base class.
 - `BPP011` (error) reports an operation with more than one `[IdempotencyKey]` property, one that is not a `string`, or a `RetainForHours` that is not between 1 and 87600 (ten years).
 - `BPP012` (error) reports an `[IdempotencyKey]` operation whose declared result cannot be stored and replayed: a file, stream,
   proxied or plain text result; a resource event (replay is follow-up #213); content with `Expandable<T>` properties; or a

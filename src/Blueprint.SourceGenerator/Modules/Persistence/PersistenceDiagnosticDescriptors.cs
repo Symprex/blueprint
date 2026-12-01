@@ -105,7 +105,7 @@ internal static class PersistenceDiagnosticDescriptors
     public static readonly DiagnosticDescriptor IdempotencyKeyWithoutRetry = new(
         id: "BPP009",
         title: "[IdempotencyKey] needs [RetryOn(RetryOnAttribute.DbConcurrencyConflict)]",
-        messageFormat: "'{0}' has an [IdempotencyKey] but no [RetryOn(RetryOnAttribute.DbConcurrencyConflict)]: a concurrent duplicate's record would be refused and answered with a conflict instead of the first request's result. Add [RetryOn(RetryOnAttribute.DbConcurrencyConflict)].",
+        messageFormat: "'{0}' has an [IdempotencyKey] but no [RetryOn(RetryOnAttribute.DbConcurrencyConflict)]: a concurrent duplicate's record would be refused and answered with a conflict instead of the first request's result. Add [RetryOn(RetryOnAttribute.DbConcurrencyConflict)] to '{0}' itself: it is not inherited from a base class.",
         category: Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
