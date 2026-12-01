@@ -1081,11 +1081,11 @@ public static class PipelineHelpers
         return policies;
     }
 
-    private static readonly Action<ILogger, string, int, int, Exception?> _logRefusedSaveRerun =
-        LoggerMessage.Define<string, int, int>(
+    private static readonly Action<ILogger, string, string, double, int, int, Exception?> _logOperationRetry =
+        LoggerMessage.Define<string, string, double, int, int>(
             LogLevel.Information,
-            new EventId(35, "RefusedSaveRerun"),
-            "The save of {OperationType} was refused because another request wrote first; rerunning it in a fresh scope ({Rerun} of {Retries})");
+            new EventId(35, "OperationRetry"),
+            "{OperationType} failed in a way its retry policy {RetryPolicy} reruns; rerunning it in a fresh scope after a {CooldownMs} ms cooldown ({Rerun} of {Times})");
 
     /// <summary>
     /// Runs an operation marked <c>[RetryOn]</c>, and when an attempt fails in a way one of its retry policies covers,
@@ -1110,6 +1110,14 @@ public static class PipelineHelpers
     /// from any other's; once its reruns are spent the failure goes through. A nested execution is never rerun: it shares
     /// its root's scope and unit of work, so the failure goes through to the root. Nor is a cancelled operation. One whose
     /// provider has no <see cref="IServiceScopeFactory"/> runs once, in the host's scope.
+    /// </para>
+    /// <para>
+    /// A policy with cooldowns waits before each rerun (<see cref="Blueprint.Retry.RetryPolicyBuilder.RetryWithCooldown"/>):
+    /// once the failed attempt's scope is disposed, so its transaction is not held open through the wait, and on the host's
+    /// <see cref="TimeProvider"/>, or the system clock when the host's services have none. An operation cancelled while it
+    /// waits is not rerun: it is answered with the failure it waited after, thrown or returned as the attempt did. Each
+    /// rerun is logged (event 35) and recorded on the operation's activity as <c>blueprint.operation.retry</c>, with the
+    /// policy, the rerun, the policy's reruns and the wait in milliseconds, jittered or not, before the wait begins.
     /// </para>
     /// <para>
     /// Each attempt starts from the user's authorisation context and the data the host gave the context, so a rerun loads
@@ -1156,6 +1164,10 @@ public static class PipelineHelpers
 
         // The reruns each policy has made, at the same index as the policy.
         var reruns = new int[policies.Length];
+
+        // What a cooldown waits on, found when the first one is waited, so an operation that is never cooled down never
+        // looks for it.
+        TimeProvider? clock = null;
 
         try
         {
@@ -1234,14 +1246,40 @@ public static class PipelineHelpers
                     return failedResult!;
                 }
 
+                var policy = policies[rerunBy];
                 var rerun = ++reruns[rerunBy];
-                var times = policies[rerunBy].Times;
+                var cooldown = policy.CooldownBefore(rerun, Random.Shared);
 
-                _logRefusedSaveRerun(logger, context.Descriptor.Name, rerun, times, null);
+                _logOperationRetry(logger, context.Descriptor.Name, policy.Name, cooldown.TotalMilliseconds, rerun, policy.Times, null);
                 context.Activity?.AddEvent(new ActivityEvent(
-                    "blueprint.operation.save_refused_retry",
+                    "blueprint.operation.retry",
                     default,
-                    new ActivityTagsCollection { { "blueprint.operation.rerun", rerun }, { "blueprint.operation.retries", times } }));
+                    new ActivityTagsCollection
+                    {
+                        { "blueprint.retry.policy", policy.Name },
+                        { "blueprint.operation.rerun", rerun },
+                        { "blueprint.retry.times", policy.Times },
+                        { "blueprint.retry.cooldown_ms", cooldown.TotalMilliseconds },
+                    }));
+
+                if (cooldown > TimeSpan.Zero)
+                {
+                    // The clock is the host's, not the failed attempt's: that scope is disposed, and nothing may resolve
+                    // from it again.
+                    clock ??= hostServices.GetService<TimeProvider>() ?? TimeProvider.System;
+
+                    try
+                    {
+                        await Task.Delay(cooldown, clock, context.OperationCancelled).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (context.OperationCancelled.IsCancellationRequested)
+                    {
+                        // Cancelled while it waited: answered with the failure it waited after, as when cancelled
+                        // during the rollback.
+                        failure?.Throw();
+                        return failedResult!;
+                    }
+                }
             }
         }
         finally

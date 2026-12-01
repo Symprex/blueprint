@@ -4,12 +4,13 @@ namespace Blueprint.Retry;
 
 /// <summary>
 /// Describes a retry policy an application registers with <c>AddRetryPolicy(name, p =&gt; …)</c>: which failures it
-/// reruns an operation on (<see cref="On{TException}"/>) and how many times (<see cref="Times"/>).
+/// reruns an operation on (<see cref="On{TException}"/>), how many times (<see cref="Times"/>), and how long it waits
+/// before each rerun (<see cref="RetryWithCooldown"/>, <see cref="WithJitter"/>).
 /// </summary>
 /// <remarks>
 /// <para>
 /// The policy is made from the builder once, when it is registered, and is immutable from then on: a builder kept and
-/// changed afterwards changes nothing. Only the policy's <see cref="Times"/> can be changed after that, by
+/// changed afterwards changes nothing. Only the policy's <see cref="Times"/> and cooldowns can be changed after that, by
 /// <c>ConfigureRetryPolicy</c>, never what it matches.
 /// </para>
 /// <para>
@@ -21,6 +22,8 @@ public sealed class RetryPolicyBuilder
 {
     private readonly List<Func<Exception, bool>> _matchers = [];
     private int _times = 1;
+    private TimeSpan[] _cooldowns = [];
+    private bool _jitter;
 
     /// <summary>
     /// Initialises a new instance of the <see cref="RetryPolicyBuilder"/> class, for <see cref="RetryPolicyRegistration"/>
@@ -77,6 +80,48 @@ public sealed class RetryPolicyBuilder
     }
 
     /// <summary>
+    /// Waits before each rerun: the first cooldown before the first rerun, the second before the second, and the last
+    /// before any rerun beyond the list, as when an operation asks for more reruns than it has cooldowns:
+    /// <c>RetryWithCooldown(TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(1))</c>. Without cooldowns, or until this
+    /// is called, an operation is rerun at once. A later call replaces the list.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The wait begins once the failed attempt's DI scope is disposed, so its transaction is rolled back, not held open with
+    /// its locks while the operation waits. It is on the host's <see cref="TimeProvider"/>, or the system clock when the
+    /// host's services have none. An operation cancelled while it waits is not rerun: it is answered with the failure it
+    /// waited after.
+    /// </para>
+    /// <para>
+    /// There is no budget across the waits: an operation answering a request keeps the caller waiting for the sum of its
+    /// cooldowns as well as its attempts, so keep them short where a caller is waiting.
+    /// </para>
+    /// </remarks>
+    /// <param name="cooldowns">The wait before each rerun, in order; each from zero to about 49.7 days, the longest a timer waits.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="cooldowns"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A cooldown is negative, or longer than a timer waits.</exception>
+    public RetryPolicyBuilder RetryWithCooldown(params TimeSpan[] cooldowns)
+    {
+        this._cooldowns = RetryPolicy.CheckCooldowns(cooldowns);
+
+        return this;
+    }
+
+    /// <summary>
+    /// Waits a random part of each cooldown rather than all of it: full jitter, a delay drawn uniformly from zero to the
+    /// cooldown, afresh for every rerun. Requests that failed together, as when a store restarts, are then not all rerun
+    /// against it at the same moment again. A cooldown of zero stays zero.
+    /// </summary>
+    /// <returns>This builder.</returns>
+    public RetryPolicyBuilder WithJitter()
+    {
+        this._jitter = true;
+
+        return this;
+    }
+
+    /// <summary>
     /// Makes the policy the builder describes.
     /// </summary>
     /// <param name="name">The policy's name.</param>
@@ -92,7 +137,8 @@ public sealed class RetryPolicyBuilder
 
         var matchers = this._matchers.ToArray();
 
-        return new RetryPolicy(name, this._times, exception => MatchesAnywhere(matchers, exception));
+        // The cooldowns are the builder's own copy, which a later RetryWithCooldown replaces rather than changes.
+        return new RetryPolicy(name, this._times, exception => MatchesAnywhere(matchers, exception), this._cooldowns, this._jitter);
     }
 
     /// <summary>
