@@ -128,7 +128,8 @@ Run time:
 - every attempt in a scope of its own, disposed before the next begins, so scoped buffers (unit of work,
   `IMessageOutbox`, background task scheduler, Rebus scope) cannot carry a refused attempt's effects into a later one,
   and a refused attempt's transaction is rolled back rather than held open;
-- root executions only; never after cancellation;
+- root executions only; never after cancellation, nor for a failure after a save that succeeded (see *Named retry
+  policies*);
 - during a request, `HttpContext.RequestServices` is the attempt's scope too, so what resolves from it (a handler, or a
   service through `IHttpContextAccessor`) gets the instances the pipeline commits;
 - each rerun starts from the host's user authorisation context and context data, not the refused attempt's (the data is shared with nested executions, which keep state in it, such as a self query's depth);
@@ -203,8 +204,9 @@ that the failure that reruns an operation is no longer fixed. Each decision belo
 - **D6 — Cooldowns.** `RetryWithCooldown(a, b, ...)`: `a` before the first rerun, `b` before the second, the last before
   any rerun beyond the list. The wait begins after the failed attempt's scope is disposed, so the rollback has happened and
   the transaction's locks are not held through it. It is on the host's `TimeProvider`, or the system clock. An operation
-  cancelled while it waits is answered with the failure it waited after, not rerun. There is no budget across the waits: a
-  caller waits for their sum as well as the attempts.
+  cancelled while it waits, or once the wait is over but before the rerun begins, is answered with the failure it waited
+  after, not rerun with a cancelled token. There is no budget across the waits: a caller waits for their sum as well as the
+  attempts.
 - **D7 — Jitter.** `WithJitter()` is full jitter: a delay uniform from zero to the cooldown, in whole milliseconds, drawn
   afresh for every rerun, so requests that failed together do not all return together. A cooldown of zero stays zero.
   `ConfigureRetryPolicy` can turn jitter on but cannot turn it off: its `WithJitter()` is a flag with no counterpart, and
@@ -212,11 +214,14 @@ that the failure that reruns an operation is no longer fixed. Each decision belo
 - **D8 — Cooldowns are validated at registration.** Each from zero to about 49.7 days, the longest a timer waits, and not
   `null`; the list is copied. A cooldown no timer can wait is refused where it is set, not by the timer after an
   operation's first failure.
-- **D9 — An unknown name fails at start-up.** A hosted service (`RetryPolicyValidator`) reads every operation's
-  `[RetryOn]` as the host starts and fails with every unregistered name and its operation in one message (the first ten
-  named, then a count). A pipeline made without it fails in its constructor with the same message, so an operation is
-  never run without its reruns. The registry refuses a name registered twice, a built-in's name, and a
-  `ConfigureRetryPolicy` for a policy no one registered; resolving it at start-up makes those start-up errors too.
+- **D9 — An unknown name fails at start-up.** `RetryPolicyValidator` reads every operation's `[RetryOn]` in every app the
+  host registered (one per `AddBlueprintApi` call; a declaration two apps share is reported once) and fails with every
+  unregistered name and its operation in one message (the first ten named, then a count). It runs where the executor
+  `AddBlueprintApi` registers is made, before any of its pipelines, because `MapBlueprintApi` and a Rebus handler make the
+  executor before the host's hosted services start, and as a hosted service, for a host that never makes it. A pipeline made
+  by an executor from elsewhere fails in its constructor with the same message for its own names, so an operation is never
+  run without its reruns. The registry refuses a name registered twice, a built-in's name, and a `ConfigureRetryPolicy` for
+  a policy no one registered; resolving it at start-up makes those start-up errors too.
 - **D12 — `transient-db`.** `AddBlueprintMarten` registers `MartenRetryPolicies.TransientDb`: it reruns on a
   `NpgsqlException` that `IsTransient`, or a `PostgresException` with SQLSTATE `57P01`, `57P02`, `57P03` or `08P01`, twice,
   after 200 ms then 1 s, jittered. Marten 6.4.2 does not retry internally and wraps the driver's exception: `40001` arrives
@@ -231,6 +236,17 @@ that the failure that reruns an operation is no longer fixed. Each decision belo
 - **D14 — An ambiguous commit.** Documented, not detected: a connection lost during `COMMIT` may have committed. The
   rerun then repeats a blind insert (a refused save) and a committed outbox row. `transient-db` suits operations that are
   safe to rerun after a commit that landed (a find-or-create); others need #203.
+- **Never after a save that succeeded.** A failure that comes after a save of the attempt's unit of work succeeded is not
+  rerun, whatever the policies match, thrown or returned. The generated attempt saves, then commits its `IMessageOutbox`,
+  audits and flushes its background tasks: a `TimeoutException` from the outbox commit, which an app's
+  `On<TimeoutException>()` matches, comes once the save has committed, and a rerun would write the attempt's documents and
+  send its messages again. `PipelineHelpers.SaveUnitOfWorkAsync` records, on the attempt `ExecuteRetryingAsync` is running,
+  whether the latest save made with that attempt's own scope succeeded (the root's, a self query's, or a nested command's
+  on the shared session), and every attempt starts with none. A save's own failure is still rerun, however many saves
+  succeeded before it: `db-concurrency-conflict`, whose refusal is the save's own failure, and a `transient-db` failure of the
+  save are unaffected, and what was saved part-way stays the rerun's to tolerate, as the table above says. A save made in a
+  scope of its own (an in-process task, another root operation) saves another unit of work and does not count. A handler's
+  own `SaveChangesAsync` is not seen.
 - **Telemetry.** Each rerun is logged (`OperationRetry`, event 35) and recorded on the activity as the
   `blueprint.operation.retry` event, before the wait begins, with the tags `blueprint.retry.policy`,
   `blueprint.operation.rerun`, `blueprint.retry.times` and `blueprint.retry.cooldown_ms`. It replaces

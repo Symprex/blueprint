@@ -1014,12 +1014,19 @@ public static class PipelineHelpers
     /// <paramref name="concurrencyConflict"/>'s problem, so the caller gets the operation's 409 rather than a 500.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The generated pipeline passes the factory an operation names with
     /// <see cref="Blueprint.Persistence.ConcurrencyConflictErrorAttribute"/>. Only the pipeline's own saves are answered so. A
     /// handler that saves for itself gets no 409: through <c>IDocumentSession.SaveChangesAsync</c> it sees the store's
     /// exception, as before, and through <c>IUnitOfWork.SaveChangesAsync</c> a
     /// <see cref="Blueprint.Persistence.ConcurrencyConflictException"/>. The problem's detail is the conflict's message, not the
     /// store's, which can name tables and keys.
+    /// </para>
+    /// <para>
+    /// In an attempt of a <c>[RetryOn]</c> operation (<see cref="ExecuteRetryingAsync{TPipeline}"/>), a save made with the
+    /// attempt's own scope, as the root's, a self query's and a nested operation's are, records whether it succeeded: what a
+    /// save that succeeded wrote is committed, so a failure after it is not rerun, while the save's own failure still is.
+    /// </para>
     /// </remarks>
     /// <param name="serviceProvider">The scoped service provider for the current operation.</param>
     /// <param name="cancellationToken">Cancellation token to observe during the save.</param>
@@ -1031,11 +1038,18 @@ public static class PipelineHelpers
         var unitOfWork = serviceProvider.GetService<Blueprint.Persistence.IUnitOfWork>();
 
         return unitOfWork != null
-            ? SaveAsync(unitOfWork, concurrencyConflict, cancellationToken)
+            ? SaveAsync(unitOfWork, serviceProvider, concurrencyConflict, cancellationToken)
             : Task.CompletedTask;
 
-        static async Task SaveAsync(Blueprint.Persistence.IUnitOfWork unitOfWork, ApiExceptionFactory concurrencyConflict, CancellationToken cancellationToken)
+        static async Task SaveAsync(Blueprint.Persistence.IUnitOfWork unitOfWork, IServiceProvider serviceProvider, ApiExceptionFactory concurrencyConflict, CancellationToken cancellationToken)
         {
+            // A save made in another scope saved another unit of work.
+            var attempt = _retryingAttempt.Value is { } running && ReferenceEquals(running.Services, serviceProvider) ? running : null;
+
+            // Cleared first, so a save that fails, refused or transient, leaves its failure the save's own, which
+            // db-concurrency-conflict and transient-db rerun however many saves succeeded before it.
+            attempt?.LastSaveSucceeded = false;
+
             try
             {
                 await unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -1044,6 +1058,8 @@ public static class PipelineHelpers
             {
                 throw concurrencyConflict.Create(e, e.Message);
             }
+
+            attempt?.LastSaveSucceeded = true;
         }
     }
 
@@ -1053,9 +1069,15 @@ public static class PipelineHelpers
     /// leave the operation to run without its reruns.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The policies come from the <see cref="Blueprint.Retry.IRetryPolicyRegistry"/> in <paramref name="serviceProvider"/>,
     /// or, where none is registered (a host that did not call <c>AddBlueprintApi</c>), from Blueprint's built-in policies,
     /// which are always known.
+    /// </para>
+    /// <para>
+    /// The executor <c>AddBlueprintApi</c> registers checks every app's operations before it makes a pipeline, and reports
+    /// every unregistered name together; this check is what an executor made any other way relies on.
+    /// </para>
     /// </remarks>
     /// <param name="serviceProvider">The root service provider the pipeline is made from.</param>
     /// <param name="operationTypeName">The operation's type name, which the error for a missing policy names.</param>
@@ -1087,6 +1109,10 @@ public static class PipelineHelpers
             new EventId(35, "OperationRetry"),
             "{OperationType} failed in a way its retry policy {RetryPolicy} reruns; rerunning it in a fresh scope after a {CooldownMs} ms cooldown ({Rerun} of {Times})");
 
+    // The attempt ExecuteRetryingAsync is running, which SaveUnitOfWorkAsync marks once it has saved that attempt's unit of
+    // work. Set inside the async wrapper, so it flows into the attempt and nested executions and never back to the host.
+    private static readonly AsyncLocal<RetryingAttempt?> _retryingAttempt = new();
+
     /// <summary>
     /// Runs an operation marked <c>[RetryOn]</c>, and when an attempt fails in a way one of its retry policies covers,
     /// reruns it, as many times as that policy allows. Every attempt runs in a DI scope of its own. After the last rerun a
@@ -1112,12 +1138,23 @@ public static class PipelineHelpers
     /// provider has no <see cref="IServiceScopeFactory"/> runs once, in the host's scope.
     /// </para>
     /// <para>
+    /// Nor is an attempt that fails after a save of its unit of work through
+    /// <see cref="SaveUnitOfWorkAsync(IServiceProvider, CancellationToken, ApiExceptionFactory)"/> succeeded, by the root, a
+    /// self query or a nested operation, whatever its policies match: what the save wrote is committed, so a rerun would
+    /// write it again, and send again what the attempt then commits to its outbox. A generated attempt saves before it
+    /// commits its outbox, audits and flushes its background tasks, so a failure of any of those goes through. A save's own
+    /// failure, refused or transient, is still rerun, even after an earlier save succeeded, as a refused save always was:
+    /// what was saved part-way is the rerun's to tolerate (ADR 0001). A handler's own save, through the unit of work or its
+    /// session, is not seen.
+    /// </para>
+    /// <para>
     /// A policy with cooldowns waits before each rerun (<see cref="Blueprint.Retry.RetryPolicyBuilder.RetryWithCooldown"/>):
     /// once the failed attempt's scope is disposed, so its transaction is not held open through the wait, and on the host's
     /// <see cref="TimeProvider"/>, or the system clock when the host's services have none. An operation cancelled while it
-    /// waits is not rerun: it is answered with the failure it waited after, thrown or returned as the attempt did. Each
-    /// rerun is logged (event 35) and recorded on the operation's activity as <c>blueprint.operation.retry</c>, with the
-    /// policy, the rerun, the policy's reruns and the wait in milliseconds, jittered or not, before the wait begins.
+    /// waits, or once the wait is over but before the rerun begins, is not rerun: it is answered with the failure it waited
+    /// after, thrown or returned as the attempt did. Each rerun is logged (event 35) and recorded on the operation's activity
+    /// as <c>blueprint.operation.retry</c>, with the policy, the rerun, the policy's reruns and the wait in milliseconds,
+    /// jittered or not, before the wait begins.
     /// </para>
     /// <para>
     /// Each attempt starts from the user's authorisation context and the data the host gave the context, so a rerun loads
@@ -1169,6 +1206,9 @@ public static class PipelineHelpers
         // looks for it.
         TimeProvider? clock = null;
 
+        // The attempt running, which knows whether its unit of work has been saved.
+        RetryingAttempt? current = null;
+
         try
         {
             for (var attemptNumber = 1; ; attemptNumber++)
@@ -1176,6 +1216,11 @@ public static class PipelineHelpers
                 attemptScope = scopeFactory.CreateAsyncScope();
                 context.ServiceProvider = attemptScope.Value.ServiceProvider;
                 context.UserAuthorisationContext = hostUserContext;
+
+                // A fresh mark for every attempt, keyed to its own scope: only a save of this attempt's unit of work stops it
+                // being rerun.
+                current = new RetryingAttempt(attemptScope.Value.ServiceProvider);
+                _retryingAttempt.Value = current;
 
                 if (context.HttpContext is { } attemptHttpContext)
                 {
@@ -1274,8 +1319,14 @@ public static class PipelineHelpers
                     }
                     catch (OperationCanceledException) when (context.OperationCancelled.IsCancellationRequested)
                     {
-                        // Cancelled while it waited: answered with the failure it waited after, as when cancelled
-                        // during the rollback.
+                        // Answered below.
+                    }
+
+                    // Cancelled while it waited, or once the wait was over but before the rerun began, which leaves the wait
+                    // completed: answered with the failure it waited after, as when cancelled during the rollback, rather
+                    // than rerun with a cancelled token.
+                    if (context.OperationCancelled.IsCancellationRequested)
+                    {
                         failure?.Throw();
                         return failedResult!;
                     }
@@ -1313,7 +1364,9 @@ public static class PipelineHelpers
         // that matches decides: once its reruns are spent the failure goes through, rather than to a later policy.
         int FindRerunningPolicy(Exception exception)
         {
-            if (context.OperationCancelled.IsCancellationRequested)
+            // Past a save that succeeded, what it wrote is committed and a rerun would write it again; only a later save's own
+            // failure is rerun, as a refused save always has been.
+            if (context.OperationCancelled.IsCancellationRequested || current!.LastSaveSucceeded)
             {
                 return -1;
             }
@@ -3199,6 +3252,24 @@ public static class PipelineHelpers
             {
             }
         }
+    }
+
+    /// <summary>
+    /// One attempt of a <c>[RetryOn]</c> operation, which <see cref="SaveUnitOfWorkAsync(IServiceProvider, CancellationToken, ApiExceptionFactory)"/>
+    /// marks as each save of the attempt's unit of work begins and succeeds, so <see cref="ExecuteRetryingAsync{TPipeline}"/>
+    /// does not rerun it after a save that committed.
+    /// </summary>
+    /// <param name="services">The attempt's scope, which every save of its unit of work is made with.</param>
+    private sealed class RetryingAttempt(IServiceProvider services)
+    {
+        /// <summary>Gets the attempt's scope.</summary>
+        public IServiceProvider Services { get; } = services;
+
+        /// <summary>
+        /// Gets or sets a value indicating whether the latest save of the attempt's unit of work succeeded, so a failure now is
+        /// not that save's own and comes after what it wrote was committed.
+        /// </summary>
+        public bool LastSaveSucceeded { get; set; }
     }
 }
 

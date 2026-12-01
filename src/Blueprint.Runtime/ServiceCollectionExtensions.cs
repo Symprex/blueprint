@@ -46,7 +46,16 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IPostConfigureOptions<BlueprintJsonOptions>>(static sp => sp.GetRequiredService<BlueprintAppSerializerContextInstaller<TApp>>());
         services.AddSingleton<TApp>(static sp => sp.GetRequiredService<BlueprintAppSerializerContextInstaller<TApp>>().ResolveApp());
         services.AddSingleton<BlueprintApp>(static sp => sp.GetRequiredService<TApp>());
-        services.AddSingleton<TExec>();
+
+        // Every [RetryOn] of every app is checked before the first pipeline is made, which would fail for its own names
+        // alone. MapBlueprintApi and a Rebus handler make the executor before the host's hosted services start, so the
+        // hosted check below would never be reached with the rest.
+        services.AddSingleton<TExec>(static sp =>
+        {
+            Blueprint.Retry.RetryPolicyValidator.ThrowIfAnyUnregistered(sp);
+
+            return ActivatorUtilities.CreateInstance<TExec>(sp);
+        });
 
         // Register the base executor type so handlers and infrastructure can inject
         // BlueprintAppExecutor for nested operation execution without knowing the concrete type.
@@ -102,7 +111,8 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<Blueprint.Retry.IRetryPolicyRegistry, Blueprint.Retry.RetryPolicyRegistry>();
 
         // Fails the host's start for a [RetryOn] naming a policy no one registered, and, by resolving the registry, for a
-        // registry that cannot be built. Once however many apps register, as it checks the provider's BlueprintApp.
+        // registry that cannot be built, in a host that never makes the executor. Once however many apps register, as it
+        // checks every BlueprintApp the provider has.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Microsoft.Extensions.Hosting.IHostedService, Blueprint.Retry.RetryPolicyValidator>());
 
         // What configure declares about where the API is mapped and how it is described, for MapBlueprintApi and for the

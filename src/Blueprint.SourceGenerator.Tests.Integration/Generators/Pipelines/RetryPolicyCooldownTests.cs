@@ -160,6 +160,34 @@ public class RetryPolicyCooldownTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Cancelled_once_its_cooldown_is_over_but_before_the_rerun_starts_the_operation_is_answered_with_its_last_failure_and_not_rerun(bool returned)
+    {
+        // The wait has ended when the cancellation comes, so nothing cancels the wait itself: the operation must look again
+        // before it reruns, or the rerun runs with a cancelled token.
+        using var cancellation = new CancellationTokenSource();
+        await using var provider = this.BuildProvider(
+            static b => b.AddRetryPolicy(Flaky, static p => p.On<FlakyException>().Times(3).RetryWithCooldown(Ms(100))),
+            clock: new CancelledAsTheWaitEnds(cancellation));
+        var attempts = new Attempts(returned, failures: int.MaxValue);
+
+        var outcome = await RunAsync(provider, new RetryPolicyUse(Flaky, 0), attempts, cancellation.Token).WaitAsync(TimeSpan.FromSeconds(30));
+
+        attempts.Runs.Should().Be(1);
+
+        if (returned)
+        {
+            outcome.Thrown.Should().BeNull();
+            outcome.Result.Should().BeSameAs(attempts.Results[0], "the failure it waited after is answered as it was returned");
+        }
+        else
+        {
+            outcome.Thrown.Should().BeSameAs(attempts.Failures[0], "the failure it waited after is answered as it was thrown");
+        }
+    }
+
     [Fact]
     public async Task A_jittered_rerun_starts_by_the_time_its_cooldown_has_passed()
     {
@@ -456,7 +484,7 @@ public class RetryPolicyCooldownTests
         return Task.Run(() => this._clock.Advance(Ms(milliseconds)));
     }
 
-    private ServiceProvider BuildProvider(Action<BlueprintServiceBuilder> configure, bool withClock = true)
+    private ServiceProvider BuildProvider(Action<BlueprintServiceBuilder> configure, bool withClock = true, TimeProvider? clock = null)
     {
         var services = new ServiceCollection().AddLogging();
         services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(configure);
@@ -464,7 +492,7 @@ public class RetryPolicyCooldownTests
 
         if (withClock)
         {
-            services.AddSingleton<TimeProvider>(this._clock);
+            services.AddSingleton<TimeProvider>(clock ?? this._clock);
         }
 
         return services.BuildServiceProvider();
@@ -526,6 +554,39 @@ public class RetryPolicyCooldownTests
         public void Dispose()
         {
             this.Disposed = true;
+        }
+    }
+
+    /// <summary>
+    /// A clock on which every wait is over as soon as it begins, and which then cancels <paramref name="cancellation"/>,
+    /// before what waited can go on: the timer fires inside <see cref="Task.Delay(TimeSpan, TimeProvider, CancellationToken)"/>,
+    /// so the delay has completed, not been cancelled, by the time the token is.
+    /// </summary>
+    private sealed class CancelledAsTheWaitEnds(CancellationTokenSource cancellation) : TimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            callback(state);
+            cancellation.Cancel();
+
+            return new SpentTimer();
+        }
+
+        private sealed class SpentTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                return false;
+            }
+
+            public void Dispose()
+            {
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                return ValueTask.CompletedTask;
+            }
         }
     }
 

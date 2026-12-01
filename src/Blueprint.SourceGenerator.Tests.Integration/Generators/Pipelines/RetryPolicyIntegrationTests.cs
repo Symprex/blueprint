@@ -213,6 +213,105 @@ public class RetryPolicyIntegrationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task A_failure_after_the_attempts_unit_of_work_has_saved_is_not_rerun_and_goes_through(bool returned)
+    {
+        // A generated attempt commits its outbox, audits and flushes its background tasks after the save, and any of them
+        // may fail in a way a policy matches. What the save wrote is committed by then: a rerun would write it, and send
+        // its messages, again.
+        await using var provider = BuildProvider(static b => b.AddRetryPolicy(Flaky, static p => p.On<TimeoutException>().Times(2)), withUnitOfWork: true);
+        var attempts = new SavingAttempts(returned, Failing.AfterTheSave, Failing.AfterTheSave, Failing.AfterTheSave);
+
+        var outcome = await RunAsync(provider, [new RetryPolicyUse(Flaky, 0)], attempts.RunAsync);
+
+        attempts.Runs.Should().Be(1);
+        provider.GetRequiredService<SaveCount>().Saves.Should().Be(1);
+        outcome.Failure.Should().BeOfType<TimeoutException>();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_failure_before_the_attempts_unit_of_work_saves_is_still_rerun(bool returned)
+    {
+        await using var provider = BuildProvider(static b => b.AddRetryPolicy(Flaky, static p => p.On<TimeoutException>().Times(2)), withUnitOfWork: true);
+        var attempts = new SavingAttempts(returned, Failing.BeforeTheSave);
+
+        var outcome = await RunAsync(provider, [new RetryPolicyUse(Flaky, 0)], attempts.RunAsync);
+
+        attempts.Runs.Should().Be(2);
+        provider.GetRequiredService<SaveCount>().Saves.Should().Be(1, "only the rerun reached its save");
+        outcome.Result.Should().BeSameAs(NoResultOperationResult.Instance);
+    }
+
+    [Fact]
+    public async Task A_failure_after_a_nested_operation_has_saved_the_shared_unit_of_work_is_not_rerun()
+    {
+        // A nested command's pipeline saves the unit of work it shares with its root, which commits the root's writes too.
+        await using var provider = BuildProvider(static b => b.AddRetryPolicy(Flaky, static p => p.On<TimeoutException>().Times(2)), withUnitOfWork: true);
+        var attempts = new SavingAttempts(returned: false, Failing.AfterTheSave, Failing.AfterTheSave, Failing.AfterTheSave) { SavesNested = true };
+
+        var outcome = await RunAsync(provider, [new RetryPolicyUse(Flaky, 0)], attempts.RunAsync);
+
+        attempts.Runs.Should().Be(1);
+        outcome.Failure.Should().BeOfType<TimeoutException>();
+    }
+
+    [Fact]
+    public async Task A_save_refused_after_a_nested_operation_saved_the_shared_unit_of_work_is_still_rerun()
+    {
+        // db-concurrency-conflict's refusal is the save's own failure, so it reruns as it always has, though a nested
+        // command saved part-way first (ADR 0001: the rerun must tolerate what was saved part-way).
+        var saves = new Queue<bool>([true, false, true, true]);
+        await using var provider = BuildProvider(static _ => { }, services => services.AddScoped<IUnitOfWork>(_ => new ScriptedUnitOfWork(saves)));
+        var runs = 0;
+
+        var outcome = await RunAsync(
+            provider,
+            [new RetryPolicyUse(RetryOnAttribute.DbConcurrencyConflict, 0)],
+            async context =>
+            {
+                runs++;
+                var nested = context.CreateNested(new NotRetryingEnsureCommand(), skipAuthorisation: true);
+                await PipelineHelpers.SaveUnitOfWorkAsync(nested.ServiceProvider, nested.OperationCancelled);
+                await PipelineHelpers.SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled);
+
+                return NoResultOperationResult.Instance;
+            });
+
+        runs.Should().Be(2);
+        outcome.Result.Should().BeSameAs(NoResultOperationResult.Instance);
+    }
+
+    [Fact]
+    public async Task A_save_refused_in_a_scope_of_its_own_does_not_reopen_the_rerun_of_an_attempt_that_has_saved()
+    {
+        // What runs in a scope of its own, an in-process task or another root operation, saves another unit of work: its
+        // refusal is not the attempt's, whose own save has committed.
+        var saves = new Queue<bool>([true, false]);
+        await using var provider = BuildProvider(static _ => { }, services => services.AddScoped<IUnitOfWork>(_ => new ScriptedUnitOfWork(saves)));
+        var runs = 0;
+
+        var outcome = await RunAsync(
+            provider,
+            [new RetryPolicyUse(RetryOnAttribute.DbConcurrencyConflict, 0)],
+            async context =>
+            {
+                runs++;
+                await PipelineHelpers.SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled);
+
+                await using var own = provider.CreateAsyncScope();
+                await PipelineHelpers.SaveUnitOfWorkAsync(own.ServiceProvider, context.OperationCancelled);
+
+                return NoResultOperationResult.Instance;
+            });
+
+        runs.Should().Be(1);
+        outcome.Failure.Should().BeOfType<ApiException>();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Each_of_several_policies_reruns_its_own_failure_and_counts_its_own_reruns(bool returned)
     {
         await using var provider = BuildProvider(static b =>
@@ -423,10 +522,23 @@ public class RetryPolicyIntegrationTests
         return new ApiException("Refused", new ConcurrencyConflictException("refused", new InvalidOperationException("the store's own")), 409);
     }
 
-    private static ServiceProvider BuildProvider(Action<BlueprintServiceBuilder> configure)
+    private static ServiceProvider BuildProvider(Action<BlueprintServiceBuilder> configure, bool withUnitOfWork = false)
+    {
+        return BuildProvider(configure, services =>
+        {
+            if (withUnitOfWork)
+            {
+                services.AddSingleton<SaveCount>();
+                services.AddScoped<IUnitOfWork, CountingUnitOfWork>();
+            }
+        });
+    }
+
+    private static ServiceProvider BuildProvider(Action<BlueprintServiceBuilder> configure, Action<IServiceCollection> register)
     {
         var services = new ServiceCollection().AddLogging();
         services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(configure);
+        register(services);
 
         return services.BuildServiceProvider();
     }
@@ -448,10 +560,23 @@ public class RetryPolicyIntegrationTests
     /// Runs <paramref name="attempts"/> as the retry wrapper of an operation whose <c>[RetryOn]</c> attributes are
     /// <paramref name="uses"/>, in source order.
     /// </summary>
-    private static async Task<(OperationResult? Result, Exception? Failure)> RunAsync(
+    private static Task<(OperationResult? Result, Exception? Failure)> RunAsync(
         ServiceProvider provider,
         RetryPolicyUse[] uses,
         Attempts attempts,
+        CancellationToken cancellationToken = default)
+    {
+        return RunAsync(provider, uses, attempts.RunAsync, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="attempt"/> as each attempt of the retry wrapper of an operation whose <c>[RetryOn]</c>
+    /// attributes are <paramref name="uses"/>, in source order.
+    /// </summary>
+    private static async Task<(OperationResult? Result, Exception? Failure)> RunAsync(
+        ServiceProvider provider,
+        RetryPolicyUse[] uses,
+        Func<ApiOperationContext, ValueTask<OperationResult>> attempt,
         CancellationToken cancellationToken = default)
     {
         var policies = PipelineHelpers.ResolveRetryPolicies(provider, nameof(NotRetryingEnsureCommand), uses);
@@ -462,7 +587,7 @@ public class RetryPolicyIntegrationTests
 
         try
         {
-            var result = await PipelineHelpers.ExecuteRetryingAsync(attempts, context, policies, static (a, c) => a.RunAsync(c), NullLogger.Instance);
+            var result = await PipelineHelpers.ExecuteRetryingAsync(attempt, context, policies, static (a, c) => a(c), NullLogger.Instance);
 
             return result is UnhandledExceptionResult { Exception: var returned } ? (null, returned) : (result, null);
         }
@@ -518,6 +643,80 @@ public class RetryPolicyIntegrationTests
             return returned
                 ? new ValueTask<OperationResult>(new UnhandledExceptionResult(failure))
                 : ValueTask.FromException<OperationResult>(failure);
+        }
+    }
+
+    /// <summary>Where a <see cref="SavingAttempts"/> run fails, if it does.</summary>
+    private enum Failing
+    {
+        No,
+        BeforeTheSave,
+        AfterTheSave,
+    }
+
+    /// <summary>
+    /// The attempts of an operation that saves its unit of work through the pipeline's own save
+    /// (<see cref="PipelineHelpers.SaveUnitOfWorkAsync(IServiceProvider, CancellationToken)"/>), as a generated attempt does
+    /// before it commits its outbox, audits and flushes its background tasks. Each run fails with a
+    /// <see cref="TimeoutException"/>, thrown or returned, where <paramref name="failing"/> says for it, in order; the rest
+    /// save and succeed.
+    /// </summary>
+    private sealed class SavingAttempts(bool returned, params Failing[] failing)
+    {
+        public int Runs { get; private set; }
+
+        /// <summary>Gets a value indicating whether the save is made by a nested operation, of the unit of work it shares.</summary>
+        public bool SavesNested { get; init; }
+
+        public async ValueTask<OperationResult> RunAsync(ApiOperationContext context)
+        {
+            var failingAt = this.Runs < failing.Length ? failing[this.Runs] : Failing.No;
+            this.Runs++;
+
+            if (failingAt == Failing.BeforeTheSave)
+            {
+                return this.Fail();
+            }
+
+            var saving = this.SavesNested ? context.CreateNested(new NotRetryingEnsureCommand(), skipAuthorisation: true) : context;
+            await PipelineHelpers.SaveUnitOfWorkAsync(saving.ServiceProvider, saving.OperationCancelled);
+
+            return failingAt == Failing.AfterTheSave ? this.Fail() : NoResultOperationResult.Instance;
+        }
+
+        private OperationResult Fail()
+        {
+            var failure = new TimeoutException("the outbox commit timed out");
+
+            return returned ? new UnhandledExceptionResult(failure) : throw failure;
+        }
+    }
+
+    /// <summary>How many times a <see cref="CountingUnitOfWork"/> has saved, in every scope.</summary>
+    private sealed class SaveCount
+    {
+        public int Saves { get; set; }
+    }
+
+    /// <summary>Saves, counting each save.</summary>
+    private sealed class CountingUnitOfWork(SaveCount count) : IUnitOfWork
+    {
+        public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            count.Saves++;
+
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Saves or refuses each save, in every scope, as <paramref name="saves"/> says in turn.</summary>
+    private sealed class ScriptedUnitOfWork(Queue<bool> saves) : IUnitOfWork
+    {
+        public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            return saves.Dequeue()
+                ? Task.CompletedTask
+                : Task.FromException(new ConcurrencyConflictException("refused", new InvalidOperationException("the store's own")));
         }
     }
 

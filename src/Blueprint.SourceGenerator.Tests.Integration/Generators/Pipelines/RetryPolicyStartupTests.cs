@@ -3,6 +3,8 @@ using Blueprint.Persistence;
 using Blueprint.Retry;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using FluentAssertions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -116,6 +118,47 @@ public class RetryPolicyStartupTests
     }
 
     [Fact]
+    public async Task Every_registered_apps_operations_are_checked_and_a_declaration_two_apps_share_is_reported_once()
+    {
+        // Each AddBlueprintApi call registers a BlueprintApp, and one app may scan the operations of another.
+        using var provider = Build([AppOf(typeof(NamesUnknownPolicy), typeof(Op01)), AppOf(typeof(NamesUnknownPolicy), typeof(Op02))]);
+
+        var act = () => StartAsync(provider);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain(
+            "is not registered: [RetryOn(\"no-such-policy\")] on NamesUnknownPolicy, [RetryOn(\"p1\")] on Op01, [RetryOn(\"p2\")] on Op02.");
+    }
+
+    [Theory]
+    [InlineData(typeof(IntegrationTestBlueprintAppExecutor))]
+    [InlineData(typeof(BlueprintAppExecutor))]
+    public void Resolving_the_executor_fails_with_every_unregistered_name_before_any_pipeline_is_made(Type executor)
+    {
+        // MapBlueprintApi and a Rebus handler resolve the executor before the host's hosted services start, and a pipeline
+        // made first would fail for its own operation's names alone.
+        using var provider = Build(AppOf(typeof(NamesUnknownPolicy), typeof(NamesBuiltInThenUnknownPolicy)));
+
+        var act = () => provider.GetRequiredService(executor);
+
+        act.Should().Throw<InvalidOperationException>().Which.Message.Should().Contain(
+            "is not registered: [RetryOn(\"second-unknown\")] on NamesBuiltInThenUnknownPolicy, [RetryOn(\"no-such-policy\")] on NamesUnknownPolicy.");
+    }
+
+    [Fact]
+    public void MapBlueprintApi_fails_with_every_unregistered_name()
+    {
+        // The provider lets MapBlueprintApi past its own check of this assembly's app, which has scope pairs.
+        using var provider = Build(
+            AppOf(typeof(NamesUnknownPolicy), typeof(NamesBuiltInThenUnknownPolicy)),
+            static b => b.AddResourceAuthorizationProvider<PermitAllResourceAuthorizationProvider>());
+
+        var act = () => new TestEndpointRouteBuilder(provider).MapBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>("api/");
+
+        act.Should().Throw<InvalidOperationException>().Which.Message.Should().Contain(
+            "is not registered: [RetryOn(\"second-unknown\")] on NamesBuiltInThenUnknownPolicy, [RetryOn(\"no-such-policy\")] on NamesUnknownPolicy.");
+    }
+
+    [Fact]
     public void The_pipelines_message_for_one_operation_is_the_validators_format_for_that_operation()
     {
         RetryPolicyErrors.NotRegistered([("no-such-policy", "SomeOperation")])
@@ -147,11 +190,23 @@ public class RetryPolicyStartupTests
 
     private static ServiceProvider Build(BlueprintApp app, Action<BlueprintServiceBuilder>? configure = null)
     {
+        return Build([app], configure);
+    }
+
+    /// <summary>
+    /// Builds a provider with this assembly's app, whose operations name built-in policies only, and
+    /// <paramref name="apps"/> beside it, each registered as a <see cref="BlueprintApp"/>, as another AddBlueprintApi call
+    /// would register it.
+    /// </summary>
+    private static ServiceProvider Build(BlueprintApp[] apps, Action<BlueprintServiceBuilder>? configure = null)
+    {
         var services = new ServiceCollection().AddLogging();
         services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(configure);
 
-        // The last registration of BlueprintApp is the one the validator is given.
-        services.AddSingleton(app);
+        foreach (var app in apps)
+        {
+            services.AddSingleton(app);
+        }
 
         return services.BuildServiceProvider();
     }
@@ -161,6 +216,18 @@ public class RetryPolicyStartupTests
         foreach (var hosted in provider.GetServices<IHostedService>())
         {
             await hosted.StartAsync(CancellationToken.None);
+        }
+    }
+
+    private sealed class TestEndpointRouteBuilder(IServiceProvider serviceProvider) : IEndpointRouteBuilder
+    {
+        public ICollection<EndpointDataSource> DataSources { get; } = [];
+
+        public IServiceProvider ServiceProvider { get; } = serviceProvider;
+
+        public IApplicationBuilder CreateApplicationBuilder()
+        {
+            return new ApplicationBuilder(this.ServiceProvider);
         }
     }
 

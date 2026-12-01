@@ -137,6 +137,13 @@ public class TransientDbPostgresTests
             {
                 this._clock.Advance(TimeSpan.FromSeconds(1));
                 await Task.WhenAny(run, Task.Delay(20, timeout.Token));
+
+                // WhenAny completes when the delay is cancelled too, so the bound is only kept by looking at it here: the loop
+                // used to spin past it for as long as the run stalled.
+                if (!run.IsCompleted && timeout.IsCancellationRequested)
+                {
+                    throw new TimeoutException("The run had not finished 60 seconds after it started.");
+                }
             }
 
             try

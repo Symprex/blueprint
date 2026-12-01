@@ -237,16 +237,28 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(blueprint => blueprint
   once its reruns are spent the failure goes through, not to a later policy.
 - **Cooldowns.** `RetryWithCooldown(a, b, ...)` waits `a` before the first rerun, `b` before the second, and the last
   before any rerun beyond the list. The wait begins after the failed attempt's scope is disposed, so its transaction is rolled
-  back and not held open, and runs on the host's `TimeProvider`, or the system clock. An operation cancelled while it waits is
-  not rerun: it is answered with the failure it waited after. There is no budget across the waits, so a caller waits for their
-  sum as well as the attempts. Cooldowns are validated when they are registered (zero to about 49.7 days, no `null`).
+  back and not held open, and runs on the host's `TimeProvider`, or the system clock. An operation cancelled while it waits, or
+  once the wait is over but before the rerun begins, is not rerun: it is answered with the failure it waited after. There is
+  no budget across the waits, so a caller waits for their sum as well as the attempts. Cooldowns are validated when they are
+  registered (zero to about 49.7 days, no `null`).
 - **Jitter.** `WithJitter()` waits a random part of each cooldown (full jitter: uniform from zero to the cooldown, in whole
   milliseconds, afresh for every rerun), so requests that failed together do not all return together. `ConfigureRetryPolicy`
   can turn it on but not off.
-- **An unknown name fails at startup.** A hosted service reads every operation's `[RetryOn]` as the host starts and fails with
-  every unregistered name and its operation in one error. A pipeline made where that did not run (a host with no hosted
-  services) fails when it is made, so an operation is never run without its reruns. A name registered twice, or a built-in
-  name, or a `ConfigureRetryPolicy` for a policy no one registered, fails too.
+- **Never after a save that succeeded.** A failure that comes after a save of the attempt's unit of work succeeded goes
+  through, whatever the policies match: the save has committed, and a rerun would write the attempt's documents and send its
+  messages again. The pipeline saves before it commits its `IMessageOutbox`, audits and flushes its background tasks, so a
+  `TimeoutException` from the outbox commit is not rerun by an `On<TimeoutException>()` policy. The save may be the root's,
+  a self query's or a nested command's on the shared session. A save's own failure is still rerun, even after an earlier
+  save succeeded, so a refused save (`db-concurrency-conflict`) and a transient failure of the save (`transient-db`) rerun as
+  before, and what was saved part-way stays the rerun's to tolerate (the table above). A handler's own `SaveChangesAsync`, and
+  a save in a scope of its own, are not counted.
+- **An unknown name fails at startup.** Every operation's `[RetryOn]`, in every app registered (each `AddBlueprintApi` call
+  registers one), is checked when the executor is made, before any of its pipelines, so `MapBlueprintApi` and a Rebus
+  handler, which make it before the host's hosted services start, report every name; and by a hosted service as the host
+  starts, for a host that never makes the executor. Either fails with every unregistered name and its operation in one
+  error, each once however many apps have its operation. A pipeline made by an executor from elsewhere fails when it is
+  made, so an operation is never run without its reruns. A name registered twice, or a built-in name, or a
+  `ConfigureRetryPolicy` for a policy no one registered, fails too.
 - **Telemetry.** Each rerun is logged (`OperationRetry`, event 35) and recorded on the operation's activity as the
   `blueprint.operation.retry` event, with the tags `blueprint.retry.policy`, `blueprint.operation.rerun`,
   `blueprint.retry.times` and `blueprint.retry.cooldown_ms`, before the wait begins.
