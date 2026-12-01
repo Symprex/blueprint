@@ -16,7 +16,7 @@ public class DiRegistrationTests
     public void AddBlueprintApi_registers_concrete_app_type()
     {
         var services = new ServiceCollection().AddLogging();
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>();
+        services.AddIntegrationTestBlueprintApi();
         using var sp = services.BuildServiceProvider();
 
         sp.GetService<IntegrationTestBlueprintApp>().Should().NotBeNull();
@@ -26,7 +26,7 @@ public class DiRegistrationTests
     public void AddBlueprintApi_registers_base_BlueprintApp_type()
     {
         var services = new ServiceCollection().AddLogging();
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>();
+        services.AddIntegrationTestBlueprintApi();
         using var sp = services.BuildServiceProvider();
 
         var baseApp = sp.GetService<BlueprintApp>();
@@ -38,7 +38,7 @@ public class DiRegistrationTests
     public void AddBlueprintApi_registers_concrete_executor_type()
     {
         var services = new ServiceCollection().AddLogging();
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>();
+        services.AddIntegrationTestBlueprintApi();
         using var sp = services.BuildServiceProvider();
 
         sp.GetService<IntegrationTestBlueprintAppExecutor>().Should().NotBeNull();
@@ -48,7 +48,7 @@ public class DiRegistrationTests
     public void AddBlueprintApi_registers_base_BlueprintAppExecutor_type()
     {
         var services = new ServiceCollection().AddLogging();
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>();
+        services.AddIntegrationTestBlueprintApi();
         using var sp = services.BuildServiceProvider();
 
         var baseExec = sp.GetService<BlueprintAppExecutor>();
@@ -60,7 +60,7 @@ public class DiRegistrationTests
     public void AddBlueprintApi_base_and_concrete_resolve_same_instance()
     {
         var services = new ServiceCollection().AddLogging();
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>();
+        services.AddIntegrationTestBlueprintApi();
         using var sp = services.BuildServiceProvider();
 
         var concreteApp = sp.GetRequiredService<IntegrationTestBlueprintApp>();

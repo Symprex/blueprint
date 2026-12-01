@@ -73,6 +73,11 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             return;
         }
 
+        if (!Validate(context, operationType))
+        {
+            return;
+        }
+
         var keyPropertyName = keyProperty.Name;
         var contentTypeName = GetReplayedContentTypeName(context, operationType);
         var makesLinks = HttpHostExposureHelper.HasHttpHostExposure(operationType);
@@ -98,9 +103,7 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         {
             foreach (var member in current.GetMembers())
             {
-                if (member is IPropertySymbol { IsStatic: false } property && property.GetAttributes().Any(static attribute =>
-                        attribute.AttributeClass is { Name: "IdempotencyKeyAttribute" } attributeClass
-                        && attributeClass.IsInNamespace("Blueprint", "Persistence")))
+                if (member is IPropertySymbol { IsStatic: false } property && IsIdempotencyKey(property))
                 {
                     return property;
                 }
@@ -108,6 +111,181 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Reports what an <c>[IdempotencyKey]</c> operation cannot honour, as compile errors (ADR 0002): BPP009 without
+    /// <c>[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]</c>, BPP010 under <c>[AllowAnonymous]</c>, BPP011 for a key
+    /// property that is not one string, and BPP012 for a declared result a record cannot hold and a replay cannot rebuild.
+    /// </summary>
+    /// <returns>Whether the operation can be opted in.</returns>
+    private static bool Validate(PipelineContributorContext context, INamedTypeSymbol operationType)
+    {
+        var operationLocation = LocationInfo.CreateFrom(operationType.Locations.First());
+        var valid = true;
+
+        if (!HasAttribute(operationType, "RetryOnAttribute", "Blueprint", "Persistence"))
+        {
+            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.IdempotencyKeyWithoutRetry, operationLocation, [operationType.Name]));
+            valid = false;
+        }
+
+        if (HasAttribute(operationType, "AllowAnonymousAttribute", "Blueprint", "Model", "Attributes"))
+        {
+            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.IdempotencyKeyOnAnonymousOperation, operationLocation, [operationType.Name]));
+            valid = false;
+        }
+
+        var keyProperties = FindIdempotencyKeyProperties(operationType);
+
+        if (keyProperties.Count > 1)
+        {
+            context.AddDiagnostic(new DiagnosticInfo(
+                PersistenceDiagnosticDescriptors.IdempotencyKeyPropertyInvalid,
+                operationLocation,
+                [operationType.Name, $"more than one property has [IdempotencyKey] ({string.Join(", ", keyProperties.Select(static p => p.Name))}); an operation has one key"]));
+            valid = false;
+        }
+
+        foreach (var property in keyProperties.Where(static p => p.Type.SpecialType != SpecialType.System_String))
+        {
+            context.AddDiagnostic(new DiagnosticInfo(
+                PersistenceDiagnosticDescriptors.IdempotencyKeyPropertyInvalid,
+                operationLocation,
+                [operationType.Name, $"'{property.Name}' is a {property.Type.ToDisplayString()}, and the key must be a string"]));
+            valid = false;
+        }
+
+        if (GetResultRefusal(context, operationType) is { } refusal)
+        {
+            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.IdempotencyKeyResultNotReplayable, operationLocation, [operationType.Name, refusal]));
+            valid = false;
+        }
+
+        return valid;
+    }
+
+    /// <summary>
+    /// Why the operation's declared result cannot be stored and replayed, with the fix, or <see langword="null"/> when it can.
+    /// </summary>
+    private static string? GetResultRefusal(PipelineContributorContext context, INamedTypeSymbol operationType)
+    {
+        if (OperationResultContractHelper.GetDeclaredOperationResultType(operationType) is not { } declared)
+        {
+            return null;
+        }
+
+        var operationResultType = context.FindTypeByMetadataName("Blueprint.OperationResult");
+        var expandableType = context.FindTypeByMetadataName("Blueprint.Model.Expandable`1");
+        var members = OperationResultContractHelper.TryGetResultsUnionMembers(declared, out var unionMembers)
+            ? unionMembers
+            : [declared];
+
+        string? contentTypeName = null;
+
+        foreach (var member in members)
+        {
+            if (GetUnstorableKind(member) is { } kind)
+            {
+                return $"is {kind}. Remove [IdempotencyKey], or declare a result with JSON content";
+            }
+
+            if (GetContentType(member, operationResultType) is not { } content)
+            {
+                continue;
+            }
+
+            var name = content.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+            if (contentTypeName is not null && contentTypeName != name)
+            {
+                return "is a Results<> union of more than one content type, which a replay cannot read back as one. Remove [IdempotencyKey], or give the union members one content type";
+            }
+
+            contentTypeName = name;
+
+            if (expandableType is not null
+                && content is INamedTypeSymbol namedContent
+                && ResourceExpansionModule.HasExpandableProperty(namedContent, expandableType))
+            {
+                return $"has content, '{content.Name}', with Expandable<T> properties, which a replay would answer unexpanded. Remove [IdempotencyKey], or return content with none";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// What a result of this type is, when its answer cannot be stored: a file or stream, plain text, a proxied response, or a
+    /// resource event (whose replay is follow-up Symprex/blueprint#213; the runtime refuses one as a backstop).
+    /// </summary>
+    private static string? GetUnstorableKind(ITypeSymbol resultType)
+    {
+        for (var current = resultType as INamedTypeSymbol; current is not null; current = current.BaseType)
+        {
+            if (current.IsInNamespace("Blueprint", "Runtime", "Exec"))
+            {
+                switch (current.Name)
+                {
+                    case "FileStreamResult":
+                        return "a file or stream, which has no content to store";
+                    case "PlainTextResult":
+                        return "plain text, which has no JSON content to store";
+                    case "ResourceEventResult" or "KeyOnlyResourceEventResult" or "DeferredResourceEventResult":
+                        return "a resource event, which a replay cannot rebuild yet";
+                }
+            }
+            else if (current.IsInNamespace("Blueprint", "Http"))
+            {
+                switch (current.Name)
+                {
+                    case "ProxyResult":
+                        return "a proxied downstream response, which has no content to store";
+                    case "ResourceEvent":
+                        return "a resource event, which a replay cannot rebuild yet";
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static bool HasAttribute(INamedTypeSymbol operationType, string name, params string[] namespaceParts)
+    {
+        return operationType.GetAttributes().Any(attribute =>
+            attribute.AttributeClass is { } attributeClass
+            && attributeClass.Name == name
+            && (namespaceParts.Length == 2
+                ? attributeClass.IsInNamespace(namespaceParts[0], namespaceParts[1])
+                : attributeClass.IsInNamespace(namespaceParts[0], namespaceParts[1], namespaceParts[2])));
+    }
+
+    /// <summary>
+    /// Every <c>[IdempotencyKey]</c> property of the operation, its own and its bases', nearest first.
+    /// </summary>
+    private static List<IPropertySymbol> FindIdempotencyKeyProperties(INamedTypeSymbol operationType)
+    {
+        var properties = new List<IPropertySymbol>();
+
+        for (var current = operationType; current is not null; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers())
+            {
+                if (member is IPropertySymbol { IsStatic: false } property && IsIdempotencyKey(property))
+                {
+                    properties.Add(property);
+                }
+            }
+        }
+
+        return properties;
+    }
+
+    private static bool IsIdempotencyKey(IPropertySymbol property)
+    {
+        return property.GetAttributes().Any(static attribute =>
+            attribute.AttributeClass is { Name: "IdempotencyKeyAttribute" } attributeClass
+            && attributeClass.IsInNamespace("Blueprint", "Persistence"));
     }
 
     /// <summary>

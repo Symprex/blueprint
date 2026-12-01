@@ -211,6 +211,14 @@ Persistence IDs:
   the task's own scope, which an attempt's scope of its own would not have.
 - `BPP008` (error) reports `[RetryOn]` naming a policy other than `"db-concurrency-conflict"`, the only one yet; named policies
   registered by the application are planned.
+- `BPP009` (error) reports an `[IdempotencyKey]` operation without `[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]`: a concurrent
+  duplicate's record would be refused and answered with a conflict, not the first request's result.
+- `BPP010` (error) reports an `[IdempotencyKey]` operation that is `[AllowAnonymous]`: a key is scoped to the caller, and an
+  anonymous request has none.
+- `BPP011` (error) reports an operation with more than one `[IdempotencyKey]` property, or one that is not a `string`.
+- `BPP012` (error) reports an `[IdempotencyKey]` operation whose declared result cannot be stored and replayed: a file, stream,
+  proxied or plain text result; a resource event (replay is follow-up #213); content with `Expandable<T>` properties; or a
+  `Results<>` union of more than one content type. An `[Expose]` forwarder is not opted in, so none of these apply to one.
 - `BPP001` (retired in v1.0.3) warned that `[DoNotSaveChanges]` on a non-command operation had no effect. The
   `UnitOfWorkModule` now saves after any operation without `[DoNotSaveChanges]`, queries included, as legacy
   Blueprint's save middleware did, so the attribute has effect on every operation and nothing is reported.

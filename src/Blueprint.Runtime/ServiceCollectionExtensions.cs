@@ -102,6 +102,9 @@ public static class ServiceCollectionExtensions
         services.AddKeyedSingleton<BlueprintApiMapping>(typeof(TApp), builder.Mapping);
         BlueprintOpenApiDocumentMode.EnableIfRequested<TApp>(services);
 
+        // Refuses to start a host whose app has an operation with an [IdempotencyKey] and no IIdempotencyStore registered.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, Blueprint.Runtime.Idempotency.IdempotencyStoreStartupCheck>());
+
         configure?.Invoke(builder);
 
         return services;

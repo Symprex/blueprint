@@ -72,7 +72,7 @@ public sealed class ApiCatalogConcurrencyTests
     private static ServiceProvider CreateProvider()
     {
         var services = new ServiceCollection().AddLogging();
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(
+        services.AddIntegrationTestBlueprintApi(
             static blueprint => blueprint.AddResourceAuthorizationProvider<PermitAllResourceAuthorizationProvider>());
 
         return services.BuildServiceProvider();

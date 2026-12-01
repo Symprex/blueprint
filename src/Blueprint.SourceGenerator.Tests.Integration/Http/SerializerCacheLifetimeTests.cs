@@ -41,7 +41,7 @@ public sealed class SerializerCacheLifetimeTests
     {
         using var services = new ServiceCollection()
             .AddLogging()
-            .AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>()
+            .AddIntegrationTestBlueprintApi()
             .BuildServiceProvider();
 
         var app = services.GetRequiredService<IntegrationTestBlueprintApp>();

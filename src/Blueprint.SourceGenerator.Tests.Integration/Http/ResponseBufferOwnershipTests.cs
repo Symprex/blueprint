@@ -113,7 +113,7 @@ public sealed class ResponseBufferOwnershipTests
     {
         var services = new ServiceCollection()
             .AddLogging()
-            .AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>()
+            .AddIntegrationTestBlueprintApi()
             .BuildServiceProvider();
         var app = services.GetRequiredService<IntegrationTestBlueprintApp>();
 

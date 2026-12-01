@@ -113,7 +113,7 @@ public sealed class RebusIncomingMessageOutboxIntegrationTests : IDisposable
                 o.SetMaxParallelism(1);
                 o.Decorate<ITransport>(c => new OutboxTransport(c.Get<ITransport>(), this._probe));
             }));
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>();
+        services.AddIntegrationTestBlueprintApi();
 
         this._services = services.BuildServiceProvider();
 

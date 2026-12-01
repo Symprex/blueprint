@@ -1,0 +1,111 @@
+using Blueprint.Authorization;
+using Blueprint.Persistence;
+using Blueprint.Runtime.Exec;
+using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
+using Blueprint.Testing;
+using FluentAssertions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using NSubstitute;
+
+namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
+
+/// <summary>
+/// Issue #203: an app with an operation that opted in to idempotency with an <c>[IdempotencyKey]</c> property refuses to
+/// start when no <see cref="IIdempotencyStore"/> is registered, listing the operations, and its first call says the same
+/// where the check was not run (ADR 0002, D3).
+/// </summary>
+public class IdempotencyStartupTests
+{
+    [Fact]
+    public async Task A_host_started_with_no_store_fails_naming_every_opted_in_operation()
+    {
+        await using var app = BuildApp(static _ => { });
+
+        var start = () => app.StartAsync();
+
+        var failure = (await start.Should().ThrowAsync<InvalidOperationException>()).Which;
+        failure.Message.Should().Contain("CreateIdempotentWidget");
+        failure.Message.Should().Contain("CreateIdempotentCreatedWidget");
+        failure.Message.Should().Contain("AddMartenIdempotencyStore");
+        failure.Message.Should().Contain("AddInMemoryIdempotencyStore");
+    }
+
+    [Fact]
+    public async Task A_host_started_with_a_store_starts()
+    {
+        await using var app = BuildApp(static services => services.AddInMemoryIdempotencyStore());
+
+        var start = () => app.StartAsync();
+
+        await start.Should().NotThrowAsync();
+        await app.StopAsync();
+    }
+
+    [Fact]
+    public void A_test_host_built_with_no_store_fails_naming_the_operations()
+    {
+        var build = () => BlueprintTestHostBuilder<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>.Create().Build();
+
+        build.Should().Throw<InvalidOperationException>().WithMessage("*CreateIdempotentWidget*");
+    }
+
+    [Fact]
+    public async Task An_http_test_host_built_with_no_store_fails_naming_the_operations()
+    {
+        var build = () => BlueprintHttpTestHostBuilder<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>.Create()
+            .ConfigureServices(static services => services.AddSingleton<IResourceAuthorizationProvider, PermitAllResourceAuthorizationProvider>())
+            .BuildAsync();
+
+        (await build.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("CreateIdempotentWidget");
+    }
+
+    [Fact]
+    public void A_test_host_built_with_a_store_builds()
+    {
+        var build = () => BlueprintTestHostBuilder<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>.Create()
+            .ConfigureServices(static services => services.AddInMemoryIdempotencyStore())
+            .Build();
+
+        build.Should().NotThrow();
+    }
+
+    [Fact]
+    public void The_first_call_with_no_store_names_the_operation_and_how_to_register_one()
+    {
+        var services = new ServiceCollection();
+        services.AddScoped(_ => Substitute.For<IUnitOfWork>());
+
+        using var provider = services.BuildServiceProvider();
+        var app = new IntegrationTestBlueprintApp();
+        var user = Substitute.For<IUserAuthorisationContext>();
+        user.Id.Returns("user-1");
+
+        var context = new ApiOperationContext(provider, app, app.FindOperation(typeof(CreateIdempotentWidgetCommand)), CancellationToken.None)
+        {
+            Operation = new CreateIdempotentWidgetCommand { IdempotencyKey = "key-1" },
+            HttpContext = new DefaultHttpContext(),
+            UserAuthorisationContext = user,
+        };
+
+        var create = () => PipelineHelpers.CreateIdempotentRequest(context, "key-1", "IdempotencyKey");
+
+        create.Should().Throw<InvalidOperationException>()
+            .WithMessage("*CreateIdempotentWidget*AddMartenIdempotencyStore*AddInMemoryIdempotencyStore*");
+    }
+
+    private static WebApplication BuildApp(Action<IServiceCollection> configure)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>();
+        configure(builder.Services);
+
+        return builder.Build();
+    }
+}

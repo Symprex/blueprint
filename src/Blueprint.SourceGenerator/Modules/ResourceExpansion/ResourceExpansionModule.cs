@@ -346,6 +346,18 @@ public sealed class ResourceExpansionModule : IBlueprintSourceGeneratorModule, I
         }
     }
 
+    /// <summary>
+    /// Whether <paramref name="type"/> has an <c>Expandable&lt;T&gt;</c> property, or one on a complex type it holds, which
+    /// this module's expansion step would expand: the same walk, so a type that is expanded is a type that answers true.
+    /// </summary>
+    /// <param name="type">The content type.</param>
+    /// <param name="expandableOpenGeneric">The compilation's <c>Blueprint.Model.Expandable&lt;T&gt;</c>.</param>
+    /// <returns>Whether the type has an expandable property.</returns>
+    internal static bool HasExpandableProperty(INamedTypeSymbol type, INamedTypeSymbol expandableOpenGeneric)
+    {
+        return FindExpandableProperties(type, expandableOpenGeneric, alwaysExpandAttribute: null, currentPath: null, visited: []).Count > 0;
+    }
+
     private static List<ExpandablePropertyInfo> FindExpandableProperties(
         INamedTypeSymbol type,
         INamedTypeSymbol expandableOpenGeneric,

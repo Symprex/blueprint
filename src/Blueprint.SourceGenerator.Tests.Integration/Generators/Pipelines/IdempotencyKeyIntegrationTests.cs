@@ -326,20 +326,6 @@ public class IdempotencyKeyIntegrationTests
     }
 
     [Fact]
-    public async Task A_resource_event_result_is_refused_before_the_save_rather_than_left_unrecorded()
-    {
-        await using var provider = BuildProvider();
-        var app = new IntegrationTestBlueprintApp();
-
-        var refused = await SendAsync(provider, app, new CreateIdempotentWidgetEventCommand { IdempotencyKey = "key-1" });
-
-        refused.Result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<NotSupportedException>();
-        var probe = provider.GetRequiredService<IdempotencyProbe>();
-        probe.Attempts.Should().Be(1);
-        probe.Saves.Should().Be(0, "nothing the handler did is committed without its record");
-    }
-
-    [Fact]
     public async Task A_replay_is_logged_with_the_operation_it_answered_for()
     {
         var logged = new List<string>();
@@ -973,29 +959,6 @@ public partial class AcceptIdempotentWidgetsCommand : ICommand<StatusCodeResult>
     {
         probe.Handle();
         return Task.FromResult(probe.Answer ?? StatusCodeResult.Accepted.Instance);
-    }
-}
-
-/// <summary>Makes a widget, answering with a resource event.</summary>
-[RootLink("/idempotency/widget-events")]
-[HttpPost]
-[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
-public partial class CreateIdempotentWidgetEventCommand : ICommand<ResourceEventResult<IdempotentWidgetApiResource>>
-{
-    /// <summary>Gets or sets the client's idempotency key.</summary>
-    [IdempotencyKey]
-    [FromHeader("Idempotency-Key")]
-    public string? IdempotencyKey { get; set; }
-
-    /// <summary>Handles the command.</summary>
-    /// <param name="command">The command.</param>
-    /// <param name="probe">The probe.</param>
-    /// <returns>The event.</returns>
-    public static Task<ResourceEventResult<IdempotentWidgetApiResource>> HandleAsync(CreateIdempotentWidgetEventCommand command, IdempotencyProbe probe)
-    {
-        var widget = new IdempotentWidgetApiResource { Id = "widget-" + probe.Handle() };
-
-        return Task.FromResult(new ResourceEventResult<IdempotentWidgetApiResource>(ChangeType.Created, "widget.created", widget.Id, widget));
     }
 }
 

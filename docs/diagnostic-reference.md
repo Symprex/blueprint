@@ -213,6 +213,10 @@ These attributes inspect an item count, so they only make sense on a collection 
 | BPP006 | Error | `[RetryOn("db-concurrency-conflict")]` cannot rerun an operation that reads a stream |
 | BPP007 | Error | `[RetryOn("db-concurrency-conflict")]` cannot rerun a background task |
 | BPP008 | Error | `[RetryOn]` must name a known retry policy: only `"db-concurrency-conflict"` yet |
+| BPP009 | Error | `[IdempotencyKey]` needs `[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]` |
+| BPP010 | Error | `[IdempotencyKey]` cannot be used on an `[AllowAnonymous]` operation |
+| BPP011 | Error | `[IdempotencyKey]` must be on one `string` property |
+| BPP012 | Error | `[IdempotencyKey]` needs a result that can be stored and replayed: not a file, stream, proxied, plain text or resource event result, nor content with `Expandable<T>` properties, nor a `Results<>` union of more than one content type |
 
 ## Messaging (BPM)
 

@@ -113,7 +113,7 @@ public sealed class ResourceKeyAuthorizationWireTests
             var directory = new GrantFolderDirectory();
             builder.Services.AddSingleton(directory);
 
-            builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(blueprint => blueprint
+            builder.Services.AddIntegrationTestBlueprintApi(blueprint => blueprint
                 .AddResourceKeyAuthorization()
                 .AddResourceGrantSource(new ScopePairClaimResourceGrantSource("grant", "::"))
                 .AddResourceKeyExpander<GrantFolderKeyExpander>());

@@ -186,7 +186,116 @@ public class IdempotencyKeyTests
         PipelineSource(result, "ArchiveWidgetsCommand").Should().Contain("CreateIdempotentRequest(context, operation.RequestKey, \"RequestKey\")");
     }
 
-    private static string Command(string resultType, string body, string keyAttribute = "[IdempotencyKey]")
+    [Fact]
+    public void When_an_anonymous_operation_declares_an_idempotency_key_then_BPP010()
+    {
+        // An anonymous caller has no identity to scope the key to, so one caller could replay another's answer.
+        var result = Generate(Command(resultType: "WidgetApiResource", body: "throw new System.NotImplementedException()", operationAttributes: "[AllowAnonymous]"));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP010")
+            .Which.GetMessage().Should().Contain("CreateWidgetCommand").And.Contain("[AllowAnonymous]");
+    }
+
+    [Fact]
+    public void When_an_operation_declares_an_idempotency_key_without_retrying_on_a_concurrency_conflict_then_BPP009()
+    {
+        var result = Generate(Command(resultType: "WidgetApiResource", body: "throw new System.NotImplementedException()", retryAttribute: string.Empty));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP009")
+            .Which.GetMessage().Should().Contain("CreateWidgetCommand").And.Contain("[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]");
+    }
+
+    [Fact]
+    public void When_an_operation_declares_a_second_idempotency_key_then_BPP011()
+    {
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "throw new System.NotImplementedException()",
+            members: "[IdempotencyKey] public string OtherKey { get; set; } = \"\";"));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP011")
+            .Which.GetMessage().Should().Contain("CreateWidgetCommand").And.Contain("more than one");
+    }
+
+    [Fact]
+    public void When_an_idempotency_key_is_not_a_string_then_BPP011()
+    {
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "throw new System.NotImplementedException()",
+            keyProperty: "public int IdempotencyKey { get; set; }"));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP011")
+            .Which.GetMessage().Should().Contain("IdempotencyKey").And.Contain("string");
+    }
+
+    [Theory]
+    [InlineData("Blueprint.Runtime.Exec.FileStreamResult", "file or stream")]
+    [InlineData("Blueprint.Runtime.Exec.PlainTextResult", "plain text")]
+    [InlineData("Blueprint.Http.ProxyResult", "proxied")]
+    [InlineData("Blueprint.Runtime.Exec.ResourceEventResult<WidgetApiResource>", "resource event")]
+    [InlineData("Blueprint.Runtime.Exec.ResourceEventResult", "resource event")]
+    [InlineData("Blueprint.Runtime.Exec.KeyOnlyResourceEventResult", "resource event")]
+    [InlineData("Blueprint.Runtime.Exec.DeferredResourceEventResult<WidgetApiResource>", "resource event")]
+    [InlineData("Blueprint.Http.ResourceEvent<WidgetApiResource>", "resource event")]
+    [InlineData("Blueprint.Model.Results<Blueprint.Runtime.Exec.CreatedResult<WidgetApiResource>, Blueprint.Runtime.Exec.FileStreamResult>", "file or stream")]
+    public void When_the_declared_result_cannot_be_stored_then_BPP012(string resultType, string reason)
+    {
+        var result = Generate(Command(resultType: resultType, body: "throw new System.NotImplementedException()"));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP012")
+            .Which.GetMessage().Should().Contain("CreateWidgetCommand").And.Contain(reason);
+    }
+
+    [Theory]
+    [InlineData("WidgetApiResource")]
+    [InlineData("Blueprint.Runtime.Exec.CreatedResult<WidgetApiResource>")]
+    [InlineData("Blueprint.Model.Results<Blueprint.Runtime.Exec.CreatedResult<WidgetApiResource>, Blueprint.Runtime.Exec.NotFoundResult<WidgetApiResource>>")]
+    public void When_the_declared_result_can_be_stored_then_there_is_no_BPP012(string resultType)
+    {
+        var result = Generate(Command(resultType: resultType, body: "throw new System.NotImplementedException()"));
+
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("WidgetApiResource")]
+    [InlineData("Blueprint.Runtime.Exec.OkResult<WidgetApiResource>")]
+    public void When_the_declared_results_content_has_an_expandable_property_then_BPP012(string resultType)
+    {
+        // A replay is not expanded again, so the stored answer would hold the identifiers an expansion once replaced.
+        var result = Generate(Command(
+            resultType: resultType,
+            body: "throw new System.NotImplementedException()",
+            declarations: "public partial class OwnerApiResource : ApiResource { }",
+            contentMembers: "public Expandable<OwnerApiResource>? Owner { get; set; }"));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP012")
+            .Which.GetMessage().Should().Contain("Expandable").And.Contain("WidgetApiResource");
+    }
+
+    [Fact]
+    public void When_the_declared_union_has_more_than_one_content_type_then_BPP012()
+    {
+        var result = Generate(Command(
+            resultType: "Blueprint.Model.Results<Blueprint.Runtime.Exec.CreatedResult<WidgetApiResource>, Blueprint.Runtime.Exec.OkResult<OwnerApiResource>>",
+            body: "throw new System.NotImplementedException()",
+            declarations: "public partial class OwnerApiResource : ApiResource { }"));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP012")
+            .Which.GetMessage().Should().Contain("more than one content type");
+    }
+
+    private static string Command(
+        string resultType,
+        string body,
+        string keyAttribute = "[IdempotencyKey]",
+        string operationAttributes = "",
+        string retryAttribute = "[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]",
+        string members = "",
+        string keyProperty = "public string IdempotencyKey { get; set; } = \"\";",
+        string declarations = "",
+        string contentMembers = "")
     {
         return $$"""
             using Blueprint;
@@ -203,18 +312,25 @@ public class IdempotencyKeyTests
                 public partial class WidgetApiResource : ApiResource
                 {
                     public string Id { get; set; } = "";
+
+                    {{contentMembers}}
                 }
+
+                {{declarations}}
 
                 [RootLink("/widgets")]
                 [HttpPost]
-                [RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
+                {{retryAttribute}}
+                {{operationAttributes}}
                 public partial class CreateWidgetCommand : ICommand<{{resultType}}>
                 {
                     {{keyAttribute}}
                     [FromHeader("Idempotency-Key")]
-                    public string IdempotencyKey { get; set; } = "";
+                    {{keyProperty}}
 
                     public string Name { get; set; } = "";
+
+                    {{members}}
 
                     public static Task<{{resultType}}> HandleAsync(CreateWidgetCommand operation) => {{body}};
                 }

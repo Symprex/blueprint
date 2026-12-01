@@ -811,6 +811,31 @@ public class ExposeGeneratorTests
     }
 
     [Fact]
+    public void An_exposed_idempotency_key_is_forwarded_but_the_forwarder_is_not_opted_in()
+    {
+        // D15 of the idempotency store (#203): the copied [IdempotencyKey] property forwards the header to the inner
+        // operation, which holds the store. The forwarder itself gets no flag, no replay or record step, and none of the
+        // BPP009 to BPP012 refusals, though it has no [RetryOn] and the key is the only thing that marks it.
+        var inner = InnerSource.Replace(
+            "[FromHeader(\"X-Region\")]",
+            "[FromHeader(\"Idempotency-Key\")]\n        [Blueprint.Persistence.IdempotencyKey]",
+            StringComparison.Ordinal);
+        var contract = TestHelpers.CreateReferenceFromSource<OperationDescriptorSourceGenerator>(inner, "InnerContract");
+
+        var run = RunAllGenerators([ClientSource, GatewaySource, AppSource], contract);
+
+        run.GeneratorErrors.Should().BeEmpty();
+        run.EmitErrors.Should().BeEmpty();
+        run.GeneratorDiagnostics.Should().NotContain(static d => d.Id.StartsWith("BPP", StringComparison.Ordinal));
+
+        var properties = run.Source("Gateway.GetGatewayWidgetQuery_ExposedProperties.g.cs");
+        properties.Should().Contain("[global::Blueprint.Persistence.IdempotencyKeyAttribute]")
+            .And.Contain("[global::Blueprint.Model.Attributes.FromHeaderAttribute(\"Idempotency-Key\")]");
+        run.Source("Gateway.GetGatewayWidgetQuery_Descriptor.g.cs").Should().NotContain("IdempotencyKeyRequired");
+        run.Source("Gateway.GetGatewayWidgetQueryExecutorPipeline.g.cs").Should().NotContain("idempotentRequest").And.NotContain("IdempotencyRecord");
+    }
+
+    [Fact]
     public void A_self_link_placeholder_binds_a_contributed_property()
     {
         var gateway = GatewaySource.Replace(

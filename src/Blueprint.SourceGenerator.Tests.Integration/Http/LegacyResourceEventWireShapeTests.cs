@@ -71,7 +71,7 @@ public sealed class LegacyResourceEventWireShapeTests
         // as the legacy event is, so the two agree. It used to be written as "data": null.
         await using var services = new ServiceCollection()
             .AddLogging()
-            .AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>()
+            .AddIntegrationTestBlueprintApi()
             .BuildServiceProvider();
         var app = services.GetRequiredService<IntegrationTestBlueprintApp>();
         var context = new ApiOperationContext(services, app, app.FindOperation(typeof(GetHrefWidgetQuery)), CancellationToken.None);

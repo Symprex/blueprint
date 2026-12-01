@@ -97,4 +97,53 @@ internal static class PersistenceDiagnosticDescriptors
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "[RetryOn] reruns an operation when the failure its named policy covers happens. \"db-concurrency-conflict\" (RetryOnAttribute.DbConcurrencyConflict), a unit of work save refused because another request wrote first, is the only policy yet; named policies registered by the application are planned.");
+
+    /// <summary>
+    /// BPP009: an <c>[IdempotencyKey]</c> operation without <c>[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]</c>, so a concurrent
+    /// duplicate whose record insert is refused would be answered with the 409 rather than the winner's replay.
+    /// </summary>
+    public static readonly DiagnosticDescriptor IdempotencyKeyWithoutRetry = new(
+        id: "BPP009",
+        title: "[IdempotencyKey] needs [RetryOn(RetryOnAttribute.DbConcurrencyConflict)]",
+        messageFormat: "'{0}' has an [IdempotencyKey] but no [RetryOn(RetryOnAttribute.DbConcurrencyConflict)]: a concurrent duplicate's record would be refused and answered with a conflict instead of the first request's result. Add [RetryOn(RetryOnAttribute.DbConcurrencyConflict)].",
+        category: Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "Two requests with one key can both find no record and both try to add it; the unit of work save refuses the second. [RetryOn(RetryOnAttribute.DbConcurrencyConflict)] reruns it, and the rerun finds the first's record and replays it. Without it the second caller is told of a conflict.");
+
+    /// <summary>
+    /// BPP010: an <c>[IdempotencyKey]</c> operation that is <c>[AllowAnonymous]</c>, whose key has no caller to be scoped to.
+    /// </summary>
+    public static readonly DiagnosticDescriptor IdempotencyKeyOnAnonymousOperation = new(
+        id: "BPP010",
+        title: "[IdempotencyKey] cannot be used on an [AllowAnonymous] operation",
+        messageFormat: "'{0}' has an [IdempotencyKey] and [AllowAnonymous]: a key is scoped to the caller, and an anonymous caller has none, so one caller could replay another's result. Remove [AllowAnonymous], or the [IdempotencyKey].",
+        category: Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "A stored result is looked up by the operation, the caller and the key. An anonymous request has no caller, so any request that guessed or reused a key would be answered with another's result. Require authentication, or do not store the operation's results.");
+
+    /// <summary>
+    /// BPP011: an operation with more than one <c>[IdempotencyKey]</c> property, or one that is not a <see cref="string"/>.
+    /// </summary>
+    public static readonly DiagnosticDescriptor IdempotencyKeyPropertyInvalid = new(
+        id: "BPP011",
+        title: "[IdempotencyKey] must be on one string property",
+        messageFormat: "'{0}' has an invalid [IdempotencyKey]: {1}",
+        category: Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "An operation's key is one string, usually bound from the Idempotency-Key header. Put [IdempotencyKey] on exactly one property of type string.");
+
+    /// <summary>
+    /// BPP012: an <c>[IdempotencyKey]</c> operation whose declared result cannot be stored and replayed.
+    /// </summary>
+    public static readonly DiagnosticDescriptor IdempotencyKeyResultNotReplayable = new(
+        id: "BPP012",
+        title: "[IdempotencyKey] needs a result that can be stored and replayed",
+        messageFormat: "'{0}' has an [IdempotencyKey], but its declared result {1}",
+        category: Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "A replay answers a repeat from the stored status code, headers and JSON content. A file, stream, proxied or plain text result has no content to store; a resource event is not replayed yet (Symprex/blueprint#213); content with Expandable<T> properties would be stored unexpanded, as a replay does not expand it again; and a Results<> union of more than one content type cannot be read back as one. Remove [IdempotencyKey], or return a result with one stored content type.");
 }

@@ -100,6 +100,14 @@ public static partial class PipelineHelpers
                 + "IIdempotencyStore writes through.");
         }
 
+        // The host refuses to start without a store, so this is reached only where that check did not run.
+        if (context.ServiceProvider.GetService<IIdempotencyStore>() is null)
+        {
+            throw new InvalidOperationException(
+                $"{scope} has an idempotency key, but no IIdempotencyStore is registered to answer a repeat of a request with. "
+                + "Register one with AddMartenIdempotencyStore() or, in tests, AddInMemoryIdempotencyStore().");
+        }
+
         if (string.IsNullOrWhiteSpace(key))
         {
             throw _idempotencyKeyInvalid.Create($"{scope} needs an idempotency key, and none was sent.");
