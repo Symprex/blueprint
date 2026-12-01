@@ -1,5 +1,6 @@
 using System.Net;
 using Blueprint.Marten;
+using Blueprint.Marten.Tests.Postgres;
 using Blueprint.Model;
 using Blueprint.Persistence;
 using Blueprint.Runtime.Exec;
@@ -20,12 +21,12 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// whose lookup finds the winner, and answers with it.
 /// </summary>
 /// <remarks>
-/// <see cref="RequiresPostgresFactAttribute"/>s: skipped, with the reason, where <c>BLUEPRINT_TEST_POSTGRES</c> is not
-/// set. <see cref="RetryOnIntegrationTests"/> proves the rerun with no database.
+/// <see cref="PostgresFactAttribute"/>s, run against the dev database <c>dev/docker-compose.yml</c> starts or the one
+/// <c>BLUEPRINT_TEST_POSTGRES</c> names. <see cref="RetryOnIntegrationTests"/> proves the rerun with no database.
 /// </remarks>
 public class RetryOnPostgresIntegrationTests
 {
-    [RequiresPostgresFact]
+    [PostgresFact]
     public async Task A_find_or_create_that_loses_the_race_is_rerun_and_answers_with_the_winner()
     {
         await using var database = await RaceDatabase.CreateAsync();
@@ -37,7 +38,7 @@ public class RetryOnPostgresIntegrationTests
         database.Race.Lookups.Should().Be(2, "the rerun looked again and found the winner");
     }
 
-    [RequiresPostgresFact]
+    [PostgresFact]
     public async Task A_find_or_create_that_loses_the_race_without_the_attribute_is_answered_with_its_409()
     {
         await using var database = await RaceDatabase.CreateAsync();
@@ -70,8 +71,7 @@ public class RetryOnPostgresIntegrationTests
 
         public static Task<RaceDatabase> CreateAsync()
         {
-            var connectionString = RequiresPostgresFactAttribute.ConnectionString
-                                   ?? throw new InvalidOperationException($"{RequiresPostgresFactAttribute.ConnectionStringVariable} is not set.");
+            var connectionString = PostgresFactAttribute.ConnectionString;
             var schema = "bp_test_" + Guid.NewGuid().ToString("N")[..12];
 
             var options = new StoreOptions();

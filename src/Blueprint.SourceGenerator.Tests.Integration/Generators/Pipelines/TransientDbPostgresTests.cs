@@ -1,4 +1,5 @@
 using Blueprint.Marten;
+using Blueprint.Marten.Tests.Postgres;
 using Blueprint.Persistence;
 using Blueprint.Retry;
 using Blueprint.Runtime.Exec;
@@ -32,20 +33,20 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// does not retry the command itself: the failing statement bumps a sequence, which a rollback does not undo, and the
 /// sequence is at 1 after the failure and 1 at the end, so the server ran the failing statement once.
 /// </para>
-/// <see cref="RequiresPostgresFactAttribute"/>s: skipped, with the reason, where <c>BLUEPRINT_TEST_POSTGRES</c> is not set.
+/// <see cref="PostgresFactAttribute"/>s, run against the dev database <c>dev/docker-compose.yml</c> starts or the one <c>BLUEPRINT_TEST_POSTGRES</c> names.
 /// </remarks>
 public class TransientDbPostgresTests
 {
     private readonly FakeTimeProvider _clock = new();
 
-    [RequiresPostgresFact]
+    [PostgresFact]
     public async Task A_save_the_server_fails_with_a_serialisation_failure_is_rerun_and_commits_one_document()
     {
         // 40001 is not among the SQL states MartenRetryPolicies.IsTransient names: Npgsql 7.0.7 reports it as transient itself.
         await this.AssertRerunOnceAsync("40001", typeof(global::Marten.Exceptions.ConcurrentUpdateException));
     }
 
-    [RequiresPostgresFact]
+    [PostgresFact]
     public async Task A_save_the_server_fails_with_an_administrator_shutdown_is_rerun_and_commits_one_document()
     {
         await this.AssertRerunOnceAsync("57P01", typeof(global::Marten.Exceptions.MartenCommandException));
@@ -86,8 +87,7 @@ public class TransientDbPostgresTests
 
         public static async Task<TransientDatabase> CreateAsync(FakeTimeProvider clock)
         {
-            var connectionString = RequiresPostgresFactAttribute.ConnectionString
-                                   ?? throw new InvalidOperationException($"{RequiresPostgresFactAttribute.ConnectionStringVariable} is not set.");
+            var connectionString = PostgresFactAttribute.ConnectionString;
             var schema = "bp_test_" + Guid.NewGuid().ToString("N")[..12];
 
             var options = new StoreOptions();
