@@ -1,4 +1,5 @@
 using Blueprint.Marten;
+using Blueprint.Marten.Tests.Postgres;
 using Blueprint.Model;
 using Blueprint.Persistence;
 using Blueprint.Runtime.Exec;
@@ -20,13 +21,13 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// <c>Microsoft365AddOnConnectQuery.cs:64</c> stores one) — and that one the query marked with it stores is not.
 /// </summary>
 /// <remarks>
-/// These need a database, so they are <see cref="RequiresPostgresFactAttribute"/>s: skipped, with the reason, where
-/// <c>BLUEPRINT_TEST_POSTGRES</c> is not set, as in CI. <see cref="QueryUnitOfWorkIntegrationTests"/> proves the same
-/// decision with no database.
+/// These need a database, so they are <see cref="PostgresFactAttribute"/>s, run against the dev database
+/// <c>dev/docker-compose.yml</c> starts or the one <c>BLUEPRINT_TEST_POSTGRES</c> names.
+/// <see cref="QueryUnitOfWorkIntegrationTests"/> proves the same decision with no database.
 /// </remarks>
 public class QueryUnitOfWorkPostgresIntegrationTests
 {
-    [RequiresPostgresFact]
+    [PostgresFact]
     public async Task When_a_query_stores_a_document_then_its_pipeline_saves_it()
     {
         await using var database = await QueryDocumentDatabase.CreateAsync();
@@ -37,7 +38,7 @@ public class QueryUnitOfWorkPostgresIntegrationTests
         (await database.LoadAsync("stored-by-a-query")).Should().NotBeNull("the query's pipeline saved the session");
     }
 
-    [RequiresPostgresFact]
+    [PostgresFact]
     public async Task When_a_query_marked_DoNotSaveChanges_stores_a_document_then_its_pipeline_does_not_save_it()
     {
         await using var database = await QueryDocumentDatabase.CreateAsync();
@@ -66,8 +67,7 @@ public class QueryUnitOfWorkPostgresIntegrationTests
 
         public static Task<QueryDocumentDatabase> CreateAsync()
         {
-            var connectionString = RequiresPostgresFactAttribute.ConnectionString
-                                   ?? throw new InvalidOperationException($"{RequiresPostgresFactAttribute.ConnectionStringVariable} is not set.");
+            var connectionString = PostgresFactAttribute.ConnectionString;
             var schema = "bp_test_" + Guid.NewGuid().ToString("N")[..12];
 
             var options = new StoreOptions();
@@ -123,29 +123,6 @@ public class QueryUnitOfWorkPostgresIntegrationTests
             await command.ExecuteNonQueryAsync();
         }
     }
-}
-
-/// <summary>
-/// A fact that needs a real PostgreSQL database: it runs only when <see cref="ConnectionStringVariable"/> holds a
-/// connection string, and is reported as skipped, with the reason, when it does not — as <c>Blueprint.Marten.Tests</c>'
-/// <c>PostgresFactAttribute</c> does.
-/// </summary>
-public sealed class RequiresPostgresFactAttribute : FactAttribute
-{
-    /// <summary>The environment variable that holds the connection string of a disposable database.</summary>
-    public const string ConnectionStringVariable = "BLUEPRINT_TEST_POSTGRES";
-
-    /// <summary>Initialises the attribute, skipping the test when no connection string is set.</summary>
-    public RequiresPostgresFactAttribute()
-    {
-        if (string.IsNullOrWhiteSpace(ConnectionString))
-        {
-            this.Skip = $"Needs PostgreSQL: set {ConnectionStringVariable} to the connection string of a disposable database.";
-        }
-    }
-
-    /// <summary>Gets the connection string <see cref="ConnectionStringVariable"/> holds, or <see langword="null"/>.</summary>
-    public static string? ConnectionString => Environment.GetEnvironmentVariable(ConnectionStringVariable);
 }
 
 /// <summary>A document a query's handler stores (R138).</summary>

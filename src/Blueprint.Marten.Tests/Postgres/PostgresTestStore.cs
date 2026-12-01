@@ -46,15 +46,25 @@ public sealed class PostgresTestStore : IAsyncDisposable
     /// <returns>The store, which the caller must dispose.</returns>
     public static async Task<PostgresTestStore> CreateAsync(Action<StoreOptions>? configure = null)
     {
-        var connectionString = PostgresFactAttribute.ConnectionString
-                               ?? throw new InvalidOperationException(
-                                   $"{PostgresFactAttribute.ConnectionStringVariable} is not set; mark the test [PostgresFact].");
+        var connectionString = PostgresFactAttribute.ConnectionString;
 
         var schema = "bp_test_" + Guid.NewGuid().ToString("N")[..12];
 
-        await ExecuteAsync(
-            connectionString,
-            $"create schema {schema}; create table {schema}.test_outbox (id text primary key, body text not null);");
+        try
+        {
+            await ExecuteAsync(
+                connectionString,
+                $"create schema {schema}; create table {schema}.test_outbox (id text primary key, body text not null);");
+        }
+        catch (NpgsqlException e) when (e is not PostgresException)
+        {
+            // No server answered, as opposed to one that refused the SQL. Say how to start one rather than leave a bare
+            // socket error.
+            throw new InvalidOperationException(
+                $"Could not connect to PostgreSQL. Start the dev database with `{PostgresFactAttribute.StartCommand}`, or set " +
+                $"{PostgresFactAttribute.ConnectionStringVariable} to the connection string of another.",
+                e);
+        }
 
         var options = new StoreOptions();
         options.Connection(connectionString);
