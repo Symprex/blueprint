@@ -25,14 +25,22 @@ public static partial class PipelineHelpers
     /// <summary>
     /// The longest idempotency key a request may send.
     /// </summary>
-    private const int MaxIdempotencyKeyLength = 255;
+    internal const int MaxIdempotencyKeyLength = 255;
 
-    private static readonly ApiExceptionFactory _idempotencyKeyInvalid = new(
+    /// <summary>
+    /// The problem an operation with an <see cref="IdempotencyKeyAttribute"/> property answers a request with when its key is
+    /// missing, empty, only whitespace or over 255 characters: a 400. Its OpenAPI document lists it.
+    /// </summary>
+    public static readonly ApiExceptionFactory IdempotencyKeyInvalid = new(
         "Invalid idempotency key",
         "https://tools.ietf.org/html/rfc7231#section-6.5.1",
         400);
 
-    private static readonly ApiExceptionFactory _idempotencyKeyReused = new(
+    /// <summary>
+    /// The problem an operation with an <see cref="IdempotencyKeyAttribute"/> property answers a request with when its key
+    /// was used for a different request: a 422. Its OpenAPI document lists it.
+    /// </summary>
+    public static readonly ApiExceptionFactory IdempotencyKeyReused = new(
         "Idempotency key reused for a different request",
         "https://tools.ietf.org/html/rfc4918#section-11.2",
         422);
@@ -110,12 +118,12 @@ public static partial class PipelineHelpers
 
         if (string.IsNullOrWhiteSpace(key))
         {
-            throw _idempotencyKeyInvalid.Create($"{scope} needs an idempotency key, and none was sent.");
+            throw IdempotencyKeyInvalid.Create($"{scope} needs an idempotency key, and none was sent.");
         }
 
         if (key.Length > MaxIdempotencyKeyLength)
         {
-            throw _idempotencyKeyInvalid.Create($"The idempotency key is {key.Length} characters long, and may be at most {MaxIdempotencyKeyLength}.");
+            throw IdempotencyKeyInvalid.Create($"The idempotency key is {key.Length} characters long, and may be at most {MaxIdempotencyKeyLength}.");
         }
 
         return new IdempotentRequest(scope, caller, key, HashIdempotentRequest(context, keyPropertyName), GetIdempotencyRetention(context, scope, retainForHours));
@@ -160,7 +168,7 @@ public static partial class PipelineHelpers
         // A different request sent with the same key is not answered with this one's result, nor run.
         if (!string.Equals(record.RequestHash, request.RequestHash, StringComparison.Ordinal))
         {
-            throw _idempotencyKeyReused.Create(
+            throw IdempotencyKeyReused.Create(
                 $"The idempotency key '{request.Key}' was used for a different request, so this one is not answered with that one's result.");
         }
 

@@ -672,24 +672,30 @@ public sealed partial record OpenApiOperationRenderingContext(
                     break;
 
                 case PropertyBindingSource.Header:
+                    // ADR 0002: the pipeline answers a request without an idempotency key, or with an empty one or one over
+                    // 255 characters, with a 400, so the key is described as the required, bounded string it is.
+                    var isIdempotencyKey = descriptor.IdempotencyKeyRequired
+                        && clrProperty?.GetCustomAttribute<Blueprint.Persistence.IdempotencyKeyAttribute>() is not null;
+                    var boundsIdempotencyKey = isIdempotencyKey && naming != OpenApiSchemaNaming.Legacy;
+
                     parameters.Add(new OpenApiParameterModel(
                         entry.BindingName ?? entry.PropertyName,
                         "header",
-                        Required: isRequired,
+                        Required: isRequired || isIdempotencyKey,
                         schemaType,
                         parameterFormat)
                     {
                         Description = description,
                         ClrPropertyName = entry.PropertyName,
-                        MinLength = parameterConstraints.MinLength,
-                        MaxLength = parameterConstraints.MaxLength,
+                        MinLength = boundsIdempotencyKey ? 1 : parameterConstraints.MinLength,
+                        MaxLength = boundsIdempotencyKey ? Blueprint.Runtime.Exec.PipelineHelpers.MaxIdempotencyKeyLength : parameterConstraints.MaxLength,
                         Pattern = parameterConstraints.Pattern,
                         Minimum = parameterConstraints.Minimum,
                         Maximum = parameterConstraints.Maximum,
                         ExclusiveMinimum = parameterConstraints.ExclusiveMinimum,
                         ExclusiveMaximum = parameterConstraints.ExclusiveMaximum,
                         EnumValues = enumValues,
-                        IsNullable = entry.IsNullable,
+                        IsNullable = entry.IsNullable && !isIdempotencyKey,
                         IsDeprecated = isDeprecated,
                         DeprecationReason = propertyDeprecationReason,
                         ExampleValue = exampleValueAttr?.Value,

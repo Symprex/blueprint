@@ -285,6 +285,10 @@ The document is conjoined (one set of records per tenant) and its schema migrate
   hosted services. Running the handler without idempotency is never a fallback.
 - A request with **no key** is a **400**. An empty or whitespace-only key counts as missing, and a key over 255 characters is also a 400.
 
+The OpenAPI document says so:
+- the `Idempotency-Key` header is `required`, with `minLength: 1` and `maxLength: 255` (the lengths are not written under Legacy naming, which writes no parameter constraints);
+- the 400 and the 422 below are listed as problem responses, as the `PipelineHelpers.IdempotencyKeyInvalid` and `PipelineHelpers.IdempotencyKeyReused` factories, so under Legacy naming they carry those factories' examples as well.
+
 #### What the pipeline does
 
 After authorisation and validation, before the unit of work begins, the generated pipeline looks the key up:

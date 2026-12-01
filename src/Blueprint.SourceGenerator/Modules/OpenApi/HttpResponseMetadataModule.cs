@@ -365,7 +365,28 @@ public sealed class HttpResponseMetadataModule : IBlueprintSourceGeneratorModule
             });
         }
 
+        // [IdempotencyKey] (ADR 0002): the pipeline answers a missing or invalid key with a 400 and a key reused for a
+        // different request with a 422, through PipelineHelpers' own factories, so both are documented as those factories.
+        if (IdempotencyKeyModule.FindIdempotencyKeyProperty(context.GetOperationTypeSymbol()) is not null)
+        {
+            responses.Add(CreateResponse(400, true, "Blueprint.ApiException", problemDetailsBody) with
+            {
+                ProblemExamples = ImmutableArray.Create(RenderPipelineProblemExample("IdempotencyKeyInvalid")),
+            });
+            responses.Add(CreateResponse(422, true, "Blueprint.ApiException", problemDetailsBody) with
+            {
+                ProblemExamples = ImmutableArray.Create(RenderPipelineProblemExample("IdempotencyKeyReused")),
+            });
+        }
+
         return responses.ToImmutable();
+
+        static string RenderPipelineProblemExample(string factoryName)
+        {
+            const string Factory = "global::Blueprint.Runtime.Exec.PipelineHelpers.";
+
+            return $"new global::Blueprint.Model.OperationProblemExample({Factory}{factoryName}.Title, {Factory}{factoryName}.Type)";
+        }
     }
 
     private static bool TryGetFailureResponseShape(
