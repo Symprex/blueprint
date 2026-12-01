@@ -51,6 +51,8 @@ Repository conventions — scopes, commands, the gate — are in `.symprex/confi
 
 ## Pull requests and releases
 
+- Every change starts from an issue raised with an issue form in `.github/ISSUE_TEMPLATE/` (Bug, Enhancement, Tech work, Operational); blank issues are off.
+- A PR body follows `.github/pull_request_template.md` and keeps a literal `Closes #<n>` line under `# Issues`.
 - PR titles are Conventional Commits, `type(scope): description`, with `!` for a breaking change. The **PR title** check enforces it and labels the PR for the release notes.
 - Only the **Publish** workflow (`publish.yml`, started by hand on `main`) releases a version. Never push a `v*` tag by hand.
 - Types, the major/minor/patch rules and the publish steps: `docs/releasing.md`. The `releasing-blueprint` skill is the short form.
