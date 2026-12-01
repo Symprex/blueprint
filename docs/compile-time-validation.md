@@ -201,16 +201,18 @@ Persistence IDs:
   the operation class that the generated pipeline can read (not private, nor a private getter; public on an operation
   from a referenced assembly), so the pipeline would have no factory to answer a concurrency conflict with.
 - `BPP003` (error) reports `[RetryOn("db-concurrency-conflict")]` on an operation with `[DoNotSaveChanges]`, whose pipeline makes no unit
-  of work save to be refused and rerun.
-- `BPP004` (error) reports `[RetryOn("db-concurrency-conflict")]` on an operation with `[NoRebusTransaction]`: without the pipeline's own
-  Rebus transaction, a refused attempt's sends join the host's and are not discarded with it.
-- `BPP005` (error) reports `[RetryOn("db-concurrency-conflict")]` with `Times` outside 1 to 5.
-- `BPP006` (error) reports `[RetryOn("db-concurrency-conflict")]` on an operation with a `Stream` property, or one of a type derived from it: the first attempt reads it
+  of work save to be refused and rerun. Other policies rerun on what the operation throws, and are allowed there.
+- `BPP004` (error) reports `[RetryOn]`, whatever its policy, on an operation with `[NoRebusTransaction]`: without the pipeline's own
+  Rebus transaction, a failed attempt's sends join the host's and are not discarded with it.
+- `BPP005` (error) reports `[RetryOn]` with `Times` outside 1 to 5. Leave `Times` out for as many as the policy says.
+- `BPP006` (error) reports `[RetryOn]` on an operation with a `Stream` property, or one of a type derived from it: the first attempt reads it
   to its end, so a rerun would see an empty body.
-- `BPP007` (error) reports `[RetryOn("db-concurrency-conflict")]` on a background task: the task executor restores its context into
+- `BPP007` (error) reports `[RetryOn]` on a background task: the task executor restores its context into
   the task's own scope, which an attempt's scope of its own would not have.
-- `BPP008` (error) reports `[RetryOn]` naming a policy other than `"db-concurrency-conflict"`, the only one yet; named policies
-  registered by the application are planned.
+- `BPP008` (error) reports `[RetryOn]` naming no policy (a null, empty or whitespace name), or naming the same policy twice on one
+  operation, since the first attribute, in source order, owns every failure the policy matches. Any other name compiles: whether
+  a policy is registered under it is checked when the application starts (see
+  [Named retry policies](integration-packages.md#named-retry-policies)).
 - `BPP001` (retired in v1.0.3) warned that `[DoNotSaveChanges]` on a non-command operation had no effect. The
   `UnitOfWorkModule` now saves after any operation without `[DoNotSaveChanges]`, queries included, as legacy
   Blueprint's save middleware did, so the attribute has effect on every operation and nothing is reported.

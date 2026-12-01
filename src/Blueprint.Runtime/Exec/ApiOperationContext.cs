@@ -135,7 +135,7 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// <summary>
     /// Gets the <see cref="Blueprint.Http.ProxyResult"/>s handlers returned during an HTTP request, this context's own and
     /// those of the nested executions under it, whose upstream responses are registered for disposal with the request's
-    /// response. Kept on the root context. A <c>[RetryOn]</c> rerun disposes a refused attempt's at once, rather than leave
+    /// response. Kept on the root context. A <c>[RetryOn]</c> rerun disposes a failed attempt's at once, rather than leave
     /// their upstream connections open until the request ends.
     /// </summary>
     internal List<Blueprint.Http.ProxyResult>? RequestOwnedProxyResults { get; set; }

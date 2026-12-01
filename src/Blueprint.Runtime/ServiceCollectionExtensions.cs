@@ -702,12 +702,18 @@ public sealed class BlueprintServiceBuilder
     /// <para>
     /// Each name may be registered once, and never as one of Blueprint's built-in policies'
     /// (<see cref="Blueprint.Persistence.RetryOnAttribute.DbConcurrencyConflict"/>); that is refused when the policies are
-    /// first resolved. To change how many times a registered policy reruns, use <see cref="ConfigureRetryPolicy"/>. A
-    /// package without this builder registers a <see cref="Blueprint.Retry.RetryPolicyRegistration"/> itself.
+    /// first resolved. To change how many times a registered policy reruns, or its cooldowns, use
+    /// <see cref="ConfigureRetryPolicy"/>. A package without this builder registers a
+    /// <see cref="Blueprint.Retry.RetryPolicyRegistration"/> itself.
+    /// </para>
+    /// <para>
+    /// The policy may also wait before each rerun (<see cref="Blueprint.Retry.RetryPolicyBuilder.RetryWithCooldown"/>), a
+    /// random part of each wait with <see cref="Blueprint.Retry.RetryPolicyBuilder.WithJitter"/>. Cooldowns are checked
+    /// here, when the policy is registered, not when an operation first fails.
     /// </para>
     /// </remarks>
     /// <param name="name">The name an operation's <c>[RetryOn]</c> names the policy by, compared ordinally.</param>
-    /// <param name="configure">Describes the policy: what it reruns on, and how many times.</param>
+    /// <param name="configure">Describes the policy: what it reruns on, how many times, and how long it waits before each rerun.</param>
     /// <returns>This builder for chaining.</returns>
     /// <exception cref="ArgumentException"><paramref name="name"/> is null, empty or whitespace.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The policy's Times is outside 1 to 5.</exception>
@@ -720,19 +726,29 @@ public sealed class BlueprintServiceBuilder
     }
 
     /// <summary>
-    /// Changes how many times a registered retry policy reruns an operation that does not ask for its own number, a
-    /// built-in policy or one registered by the app or a package: <c>ConfigureRetryPolicy("db-concurrency-conflict", p =&gt; p.Times(2))</c>.
+    /// Changes how many times a registered retry policy reruns an operation that does not ask for its own number, and how
+    /// long it waits before each rerun, of a built-in policy or one registered by the app or a package:
+    /// <c>ConfigureRetryPolicy("db-concurrency-conflict", p =&gt; p.Times(2).RetryWithCooldown(TimeSpan.FromMilliseconds(200)))</c>.
     /// What the policy reruns on cannot be changed.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// It may be called before or after the policy is registered. A policy that is not registered at all is refused when
-    /// the policies are first resolved. Called more than once for one policy, the last call's Times wins.
+    /// the policies are first resolved. Called more than once for one policy, the calls apply in order, so for each setting
+    /// the last call that sets it wins.
+    /// </para>
+    /// <para>
+    /// <c>RetryWithCooldown</c> replaces the policy's cooldowns, and with none removes the wait. <c>WithJitter</c> can only
+    /// turn jitter on: a policy that jitters its cooldowns keeps doing so, whatever cooldowns replace its own. Cooldowns are
+    /// checked here, when the change is registered.
+    /// </para>
     /// </remarks>
     /// <param name="name">The registered policy's name.</param>
     /// <param name="configure">Sets what to change.</param>
     /// <returns>This builder for chaining.</returns>
     /// <exception cref="ArgumentException"><paramref name="name"/> is null, empty or whitespace.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The Times set is outside 1 to 5.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The Times set is outside 1 to 5, or a cooldown is negative or longer than a timer waits.</exception>
+    /// <exception cref="ArgumentNullException">The cooldowns set are <see langword="null"/>.</exception>
     public BlueprintServiceBuilder ConfigureRetryPolicy(string name, Action<Blueprint.Retry.RetryPolicyOverrides> configure)
     {
         this.Services.AddSingleton(new Blueprint.Retry.RetryPolicyChange(name, configure));

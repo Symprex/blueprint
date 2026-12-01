@@ -203,9 +203,73 @@ So a handler that executes a nested operation is safe to rerun only while nothin
 the outbox or as background tasks would harm being sent twice. A nested operation's Rebus sends are not affected: they
 join the root's transaction and are dropped with it.
 
-The generator refuses it on an operation with `[DoNotSaveChanges]` (BPP003), with `[NoRebusTransaction]`, whose sends
-would survive the refusal (BPP004), with a count outside 1 to 5 (BPP005), and on an operation with a `Stream` property (or one of a derived type, such as a `MemoryStream`),
-which the first attempt reads to its end (BPP006), and on a background task, whose context the task executor restores into the task's own scope; the task runner's retry covers it (BPP007). The policy is named so that named policies registered by the application can be added later; until then any name but `"db-concurrency-conflict"` is refused (BPP008). A JSON or multipart body is safe to rerun.
+The generator refuses `[RetryOn("db-concurrency-conflict")]` on an operation with `[DoNotSaveChanges]` (BPP003), which makes
+no save to refuse. It refuses any `[RetryOn]`, whatever its policy, with `[NoRebusTransaction]`, whose sends would survive
+a failed attempt (BPP004), with a count outside 1 to 5 (BPP005), on an operation with a `Stream` property (or one of a derived type, such as a `MemoryStream`),
+which the first attempt reads to its end (BPP006), and on a background task, whose context the task executor restores into the task's own scope; the task runner's retry covers it (BPP007). It also refuses a name that is null, empty or whitespace, and the same name twice on one operation (BPP008). A JSON or multipart body is safe to rerun.
+
+#### Named retry policies
+
+`[RetryOn("<policy>")]` names the policy that decides which failures rerun the operation. Blueprint has
+`db-concurrency-conflict` built in (`RetryOnAttribute.DbConcurrencyConflict`, the refused save above) and
+`AddBlueprintMarten` registers `transient-db` (`MartenRetryPolicies.TransientDb`). An application registers its own in
+`AddBlueprintApi`:
+
+```csharp
+services.AddBlueprintApi<MyApp, MyAppExecutor>(blueprint => blueprint
+    .AddRetryPolicy("flaky-upstream", p => p
+        .On<HttpRequestException>(e => e.StatusCode is HttpStatusCode.BadGateway)
+        .Times(2)
+        .RetryWithCooldown(TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(1))
+        .WithJitter())
+    .ConfigureRetryPolicy("db-concurrency-conflict", p => p.Times(2)));
+```
+
+- **What it matches.** Each `On<TException>(when?)` adds an exception type, with an optional predicate; the policy matches
+  when any does. The exception is looked for in the failure itself, its `InnerException` chain and each of an
+  `AggregateException`'s inner exceptions, so a refused save (an `ApiException` around the store's exception) and a driver's
+  exception inside the store's own are found. A predicate that throws is taken as not matching. A policy that matches
+  nothing is refused when it is registered. What a built-in policy matches cannot be changed.
+- **How often.** `Times(n)`, 1 to 5, once if never set; an operation's own `Times` wins over the policy's. `ConfigureRetryPolicy`
+  changes `Times` or the cooldowns of any registered policy, built-in ones included, before or after its registration.
+- **Several policies on one operation.** `[RetryOn]` allows more than one, each naming a different policy. A failure goes
+  to the first, in the order the attributes are written, whose policy matches it, and each policy counts its own reruns;
+  once its reruns are spent the failure goes through, not to a later policy.
+- **Cooldowns.** `RetryWithCooldown(a, b, ...)` waits `a` before the first rerun, `b` before the second, and the last
+  before any rerun beyond the list. The wait begins after the failed attempt's scope is disposed, so its transaction is rolled
+  back and not held open, and runs on the host's `TimeProvider`, or the system clock. An operation cancelled while it waits is
+  not rerun: it is answered with the failure it waited after. There is no budget across the waits, so a caller waits for their
+  sum as well as the attempts. Cooldowns are validated when they are registered (zero to about 49.7 days, no `null`).
+- **Jitter.** `WithJitter()` waits a random part of each cooldown (full jitter: uniform from zero to the cooldown, in whole
+  milliseconds, afresh for every rerun), so requests that failed together do not all return together. `ConfigureRetryPolicy`
+  can turn it on but not off.
+- **An unknown name fails at startup.** A hosted service reads every operation's `[RetryOn]` as the host starts and fails with
+  every unregistered name and its operation in one error. A pipeline made where that did not run (a host with no hosted
+  services) fails when it is made, so an operation is never run without its reruns. A name registered twice, or a built-in
+  name, or a `ConfigureRetryPolicy` for a policy no one registered, fails too.
+- **Telemetry.** Each rerun is logged (`OperationRetry`, event 35) and recorded on the operation's activity as the
+  `blueprint.operation.retry` event, with the tags `blueprint.retry.policy`, `blueprint.operation.rerun`,
+  `blueprint.retry.times` and `blueprint.retry.cooldown_ms`, before the wait begins.
+
+The policy decides which failures rerun, never whether the operation is safe to run again: marking the operation is that
+statement, and the table above applies to every policy.
+
+##### `transient-db`
+
+`AddBlueprintMarten` registers `transient-db`, which reruns an operation whose database call failed in a way a rerun can get
+past, a `NpgsqlException` (anywhere inside the failure) that says it is transient (`NpgsqlException.IsTransient`), or a
+`PostgresException` with SQLSTATE `57P01` (administrator shutdown), `57P02` (crash shutdown), `57P03` (cannot connect now) or
+`08P01` (protocol violation). It reruns twice, after 200 ms and then 1 s, with jitter. Marten 6.4.2 does not retry
+internally, and surfaces `40001` (serialisation failure) as `ConcurrentUpdateException` and `57P01` as `MartenCommandException`,
+each wrapping the `PostgresException`; the policy finds it inside.
+
+An ambiguous commit is documented, not detected: a connection lost during `COMMIT` may have committed. The rerun then repeats
+what the first attempt did, so a blind insert is refused as a duplicate and an outbox row already committed is written again.
+`transient-db` suits an operation that is safe to rerun after a commit that landed, such as a find-or-create; others need
+the work tracked in #203.
+
+A rerun multiplies with Rebus's own redelivery: an operation that handles a message and fails after its last rerun is
+redelivered by Rebus, and each delivery reruns again.
 
 `MartenUnitOfWork` makes its own scope `MartenScopeAccessor.Current` for the save, so the listeners also run for a
 plain handler's save, where no generated pipeline has set it.
