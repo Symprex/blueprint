@@ -1,0 +1,124 @@
+# ADR 0002: Replaying a repeated request from an idempotency store
+
+- **Status:** Accepted (2026-12-01)
+- **Date:** 2026-12-01
+- **Issues:** Symprex/blueprint#203, part of #199. Builds on #200 / #202 (ADR 0001).
+
+## Context
+
+A client request that starts work can be sent twice: a double submit, or a retry after a network error or a 5xx.
+Without a key each send does the work again. Blueprint's client can already send an `Idempotency-Key` header
+(`CallOptions.ModifyRequest`), but nothing on the server reads it, stores it or replays a result.
+
+The first version of #203 also tried to make a handler's **outside calls** repeatable, with ids and downstream keys
+derived from the request key. That direction was dropped on 2026-12-01 ("Our State First", agreed with barclayadam):
+an API handler makes no third-party writes; it changes our own state, and outside writes go through the outbox to
+message handlers keyed by message id. So this store is about one thing: **a repeated request gets the first request's
+answer, and its change is committed once.**
+
+ADR 0001 already gives the concurrency half: an operation marked `[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]`
+(`[RetryOn("db-concurrency-conflict")]`, named `[RetryOnConflict]` when ADR 0001 was written) is rerun in a fresh scope and unit of work when its save is refused
+because another request wrote first.
+
+## Decision
+
+### Opting in
+
+An operation opts in by declaring **one string property marked `[IdempotencyKey]`**, bound from the
+`Idempotency-Key` header (`[FromHeader("Idempotency-Key")]`). Being a property, the key travels through `[Expose]`
+gateways and typed clients like any other header-bound property. The key is stored **where the work commits**: an
+`[Expose]` forwarder carries the property and forwards the header, but is not itself opted in and needs no store.
+
+The generator marks the operation's descriptor as idempotent, as it marks `AnonymousAccessAllowed`, and refuses at
+compile time:
+
+- `[IdempotencyKey]` without `[RetryOn("db-concurrency-conflict")]` — a concurrent duplicate needs the rerun to replay the
+  winner. Requiring it keeps the rerun the author's explicit statement (ADR 0001), and brings ADR 0001's own refusals
+  with it (`[DoNotSaveChanges]`, streams, background tasks);
+- `[IdempotencyKey]` on an `[AllowAnonymous]` operation — with no caller, the scope cannot keep one client from
+  replaying another's result;
+- more than one `[IdempotencyKey]` property, or one that is not a string;
+- an operation whose result cannot be stored and replayed (a file, stream, proxy or plain-text result).
+
+### Failing hard
+
+- An opted-in operation and **no `IIdempotencyStore` registered**: the host fails at startup, listing the operations,
+  test hosts included. The first call throws too, for a host that skips hosted services. Running the handler without
+  idempotency is never a fallback.
+- **A missing key** on an opted-in operation: a **400**.
+
+### The store
+
+`IIdempotencyStore`, in `Blueprint.Persistence`, is optional; an app with no idempotent operations registers nothing.
+Its contract:
+
+- **find** a record by scope, caller and key;
+- **add** a record that commits atomically with the operation's `IUnitOfWork` save, where adding a record that already
+  exists makes that save throw `ConcurrencyConflictException` (#198's refused save).
+
+Blueprint ships one implementation, over Marten: `AddMartenIdempotencyStore()`. It `Insert`s the record into the
+operation's own `IDocumentSession` (a `Store` or upsert would not clash), so the record and the change commit in one
+transaction, in the owning app's database (records hold tenant data). It also registers a hosted service that deletes
+expired records; no Hangfire is needed. Other stores (EF Core, a test store) follow the same contract.
+
+### The record
+
+One Blueprint-owned document, `IdempotencyRecord`:
+
+| Field | |
+| --- | --- |
+| `Id` | `{scope}/{caller}/{key}`. The scope is the operation's name; a later Rebus inbox uses the handler's name and the message id as the key. |
+| tenant | From the session's conjoined tenancy, not the id. So the key is scoped to **operation + caller + tenant**. |
+| `RequestHash` | SHA-256 of the bound operation, serialised with the app's JSON context, leaving out the `[IdempotencyKey]` property and properties bound from the caller's auth context. The raw body is not kept by Blueprint; the bound operation is, and survives reruns. |
+| `StatusCode`, `Headers` | What the result set. |
+| `Content` | The result's content as JSON, read back as the operation's declared result type. Absent for a record that only says "processed" (the inbox's shape). |
+| `CreatedAt`, `ExpiresAt` | `ExpiresAt` is indexed, for the clean-up. 24 hours by default, settable per operation. |
+
+### The pipeline
+
+After authorisation (the caller is known) and validation, before the unit of work begins:
+
+1. no key → 400;
+2. a live record for scope + caller + key in the tenant:
+   - same `RequestHash` → **replay**: rebuild the result from the record, regenerate its links (so a 201's `Location`
+     comes back), restore its status code and headers, add `Idempotent-Replayed: true`, and return without running
+     the handler or beginning the unit of work;
+   - different `RequestHash` → **422**;
+3. no live record → run the handler; on a successful result, add the record to the store before the save, so the
+   record and the change commit together. A failed result commits nothing, so a retry runs the handler again.
+
+An expired record is treated as absent. A **concurrent duplicate** finds no record, runs, and clashes on the insert: a
+refused save, which `[RetryOn("db-concurrency-conflict")]` reruns in a fresh scope, and the rerun finds the winner's record and
+replays it. A **nested** execution ignores the key, as it ignores `[RetryOn]`: its root owns the save.
+
+## Consequences
+
+- A client that sends a key can retry a create freely: it gets the first answer, and the change happens once.
+- A double submit that races is answered from the winner's record, at the cost of one rerun's front half.
+- A replay costs a key lookup on every opted-in request, one indexed read, before the unit of work.
+- Blueprint owns a Marten document type for the first time; a consumer registers it with
+  `AddMartenIdempotencyStore()` and its schema migrates with theirs.
+- A request that succeeded but whose response was lost is replayed for 24 hours; after that the key is free and a
+  retry does the work again.
+- A replay is not byte-identical: links are regenerated against the current request's base URI.
+- The store is shaped for a Rebus inbox (a later piece under #199): a record with no content, scoped by handler, keyed
+  by message id.
+
+## Alternatives considered
+
+- **Derive ids and downstream keys from the request key**, so a handler's outside calls repeat safely (the first
+  #203). Rejected by "Our State First": outside writes leave the API handler, so nothing in it needs a stable outside
+  key.
+- **Read the raw header in a module** instead of a property. Rejected: a gateway would drop it, and it could not be
+  set by a typed client or a test without an HTTP request.
+- **Run without idempotency when no store is registered**, with a warning. Rejected: it fails silently on exactly the
+  path the key exists to protect.
+- **Hash the raw request body.** Rejected: Blueprint does not keep it once bound, and a non-HTTP caller has none.
+- **Store the response bytes and replay them raw.** Simpler, but links and `Location` would point at the first
+  request's base URI, and there is no raw-replay path in the result executor.
+- **Let `[IdempotencyKey]` turn on one rerun by itself.** Friendlier, but a rerun also answers other refused saves,
+  which is the author's statement to make (ADR 0001).
+- **Scope a key by key alone, or allow anonymous operations.** Rejected: one caller could replay another's result.
+- **Find opted-in operations by reflection at startup.** Rejected: the generated descriptor already carries such
+  flags and works trimmed.
+- **Recurring task (Hangfire) for clean-up.** Rejected: a dependency the Marten store does not otherwise need.

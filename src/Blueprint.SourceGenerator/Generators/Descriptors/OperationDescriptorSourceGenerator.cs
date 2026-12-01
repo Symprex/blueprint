@@ -431,6 +431,7 @@ public class OperationDescriptorSourceGenerator : IIncrementalGenerator, ITracke
             new SensitivePropertyManifestModule(),
             new OperationGroupManifestModule(),
             new GatewayModule(),
+            new IdempotencyKeyModule(),
             .. additionalModules,
         ]);
     }

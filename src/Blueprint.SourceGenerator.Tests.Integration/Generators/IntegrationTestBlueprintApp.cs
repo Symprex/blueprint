@@ -79,6 +79,7 @@ public partial class IntegrationTestBlueprintApp : BlueprintApp;
 [JsonSerializable(typeof(Http.ConverterWrittenBodyId))]
 [JsonSerializable(typeof(Http.HrefWidgetApiResource))]
 [JsonSerializable(typeof(Http.HrefWidgetSecretPartialApiResource))]
+[JsonSerializable(typeof(IdempotentWidgetApiResource))]
 [JsonSerializable(typeof(Http.HrefUnlinkedApiResource))]
 [JsonSerializable(typeof(Http.DictionaryShapeApiResource))]
 [JsonSerializable(typeof(Http.ExtensionShapeApiResource))]

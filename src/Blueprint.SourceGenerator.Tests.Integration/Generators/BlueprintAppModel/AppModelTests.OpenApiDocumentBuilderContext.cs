@@ -64,6 +64,7 @@ public class AppModelOpenApiDocumentBuilderContextTests
             "Blueprint.SourceGenerator.Tests.Integration.Http.ConverterWrittenBodyId",
             "Blueprint.SourceGenerator.Tests.Integration.Http.HrefWidgetApiResource",
             "Blueprint.SourceGenerator.Tests.Integration.Http.HrefWidgetSecretPartialApiResource",
+            "Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines.IdempotentWidgetApiResource",
             "Blueprint.SourceGenerator.Tests.Integration.Http.HrefUnlinkedApiResource",
             "Blueprint.SourceGenerator.Tests.Integration.Http.DictionaryShapeApiResource",
             "Blueprint.SourceGenerator.Tests.Integration.Http.ExtensionShapeApiResource",

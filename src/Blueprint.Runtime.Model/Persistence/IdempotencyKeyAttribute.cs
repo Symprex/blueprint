@@ -1,0 +1,28 @@
+using JetBrains.Annotations;
+
+namespace Blueprint.Persistence;
+
+/// <summary>
+/// Marks the one <see cref="string"/> property of an operation that carries the client's idempotency key, bound from the
+/// <c>Idempotency-Key</c> header with <c>[FromHeader("Idempotency-Key")]</c>, so that a repeat of a request already answered
+/// gets the first answer again instead of being run again.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Once the request is authorised and validated, and before its unit of work begins, the generated pipeline looks the key
+/// up in the <see cref="IIdempotencyStore"/>. A record for the same operation, caller and tenant whose request hash matches
+/// is replayed: its status code, headers and content are restored, its links are made again for this request, and the
+/// handler does not run. Otherwise the handler runs, and its successful result is added to the store before the unit of
+/// work save, so the record and the change commit together or not at all.
+/// </para>
+/// <para>
+/// The key is scoped to the operation, the caller (<c>IUserAuthorisationContext.Id</c>) and the tenant, so one caller never
+/// gets another's result. A nested execution ignores it: its root owns the save. The operation also declares
+/// <c>[RetryOn(RetryOnAttribute.SaveRefused)]</c>, so a concurrent duplicate, whose insert of the record is refused, is
+/// rerun and replays the winner's record. Being a property, the key travels through an <c>[Expose]</c> gateway as any
+/// other header-bound property does. See <c>docs/adr/0002-replaying-a-repeated-request-from-an-idempotency-store.md</c>.
+/// </para>
+/// </remarks>
+[PublicAPI]
+[AttributeUsage(AttributeTargets.Property, Inherited = false, AllowMultiple = false)]
+public sealed class IdempotencyKeyAttribute : Attribute;

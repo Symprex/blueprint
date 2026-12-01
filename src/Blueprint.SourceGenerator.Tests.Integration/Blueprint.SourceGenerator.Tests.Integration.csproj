@@ -38,6 +38,8 @@
     <ProjectReference Include="..\Blueprint.SourceGenerator.Sample.Gateway\Blueprint.SourceGenerator.Sample.Gateway.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Blueprint.SourceGenerator\Blueprint.SourceGenerator.csproj" OutputItemType="Analyzer" />
     <ProjectReference Include="..\Blueprint.Runtime\Blueprint.Runtime.csproj" />
+    <!-- The in-memory idempotency store the idempotency key tests run the generated pipeline over. -->
+    <ProjectReference Include="..\Blueprint.Testing\Blueprint.Testing.csproj" />
   </ItemGroup>
 </Project>
 

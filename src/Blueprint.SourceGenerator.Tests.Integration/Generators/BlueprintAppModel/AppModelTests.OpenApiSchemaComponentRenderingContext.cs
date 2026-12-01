@@ -61,6 +61,7 @@ public class AppModelOpenApiSchemaComponentRenderingContextTests
             "HrefUnlinkedApiResource",
             "HrefWidgetApiResource",
             "HrefWidgetSecretPartialApiResource",
+            "IdempotentWidgetApiResource",
             "LegacyEventWidgetApiResource",
             "LegacyShapeAddress",
             "LegacyShapeBillingAccount",
