@@ -90,7 +90,7 @@ namespace Blueprint.Generated
                 await BeginUnitOfWorkAsync(context).ConfigureAwait(false);
             }
 
-            using var rebusTransactionScope = this._hasRebus ? new global::Rebus.Transport.RebusTransactionScope() : null;
+            using var rebusTransactionScope = this._hasRebus && !context.IsNested ? new global::Rebus.Transport.RebusTransactionScope() : null;
             if (rebusTransactionScope != null && this.HasUnitOfWork)
             {
                 await global::Blueprint.Rebus.RebusTransactionEnlistment.EnlistAsync(rebusTransactionScope.TransactionContext, context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
@@ -105,7 +105,7 @@ namespace Blueprint.Generated
 
             if (this.HasMessageOutbox)
             {
-                await CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
+                await CommitMessageOutboxAsync(context).ConfigureAwait(false);
             }
 
             if (this.AuditSink != null)
@@ -113,7 +113,9 @@ namespace Blueprint.Generated
                 await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, "PlaceOrderCommand").ConfigureAwait(false);
             }
 
-            if (this.HasBackgroundTaskScheduler)
+            await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+
+            if (this.HasBackgroundTaskScheduler && !context.IsNested)
             {
                 await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
             }

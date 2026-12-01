@@ -47,7 +47,7 @@ namespace Blueprint.Generated
     internal sealed partial class GetWidgetQueryExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "AuthenticationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "AuditingModule", "BackgroundTaskFlushModule", "LinkGenerationModule", "PipelineReturnModule"];
+            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "AuthenticationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "LinkGenerationModule", "PipelineReturnModule"];
 
         internal GetWidgetQueryExecutorPipeline(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Blueprint.Runtime.Exec.PipelineServices pipelineServices)
             : base(loggerFactory, "GetWidgetQuery", pipelineServices)
@@ -108,12 +108,19 @@ namespace Blueprint.Generated
                 await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
             }
 
+            if (this.HasMessageOutbox)
+            {
+                await CommitDeferredMessageOutboxAsync(context).ConfigureAwait(false);
+            }
+
             if (this.AuditSink != null)
             {
                 await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, "GetWidgetQuery").ConfigureAwait(false);
             }
 
-            if (this.HasBackgroundTaskScheduler)
+            await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+
+            if (this.HasBackgroundTaskScheduler && !context.IsNested)
             {
                 await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
             }
@@ -224,7 +231,7 @@ namespace Blueprint.Generated
 
                 if (this.HasMessageOutbox)
                 {
-                    await CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
+                    await CommitMessageOutboxAsync(context).ConfigureAwait(false);
                 }
 
                 if (this.AuditSink != null)
@@ -232,7 +239,9 @@ namespace Blueprint.Generated
                     await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, "UpdateWidgetCommand").ConfigureAwait(false);
                 }
 
-                if (this.HasBackgroundTaskScheduler)
+                await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+
+                if (this.HasBackgroundTaskScheduler && !context.IsNested)
                 {
                     await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
                 }

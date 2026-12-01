@@ -362,12 +362,105 @@ public class RetryOnIntegrationTests
 
         result.WasSuccessful.Should().BeTrue();
 
-        // The nested query's own audit and task flush, which happen before the root's save, are #204's.
-        log.Entries.Where(static e => e != "audit" && !e.StartsWith("task flush", StringComparison.Ordinal)).Take(4).Should().Equal(
+        // Since #204 the nested query leaves its audit and task flush to the root, so nothing of it comes before the refusal.
+        log.Entries.Take(4).Should().Equal(
             "root handler in scope 1",
             "save refused in scope 1",
             "nested upstream disposed in scope 1",
             "root handler in scope 2");
+    }
+
+    [Fact]
+    public async Task A_nested_commands_messages_tasks_audit_and_rebus_sends_are_dropped_with_its_roots_refused_save()
+    {
+        // Issue #204: a nested command used to commit the outbox and flush the task scheduler it shares with its root,
+        // audit itself and complete a Rebus transaction of its own as it returned, before its root saved. Only its
+        // part-way save stays.
+        await using var provider = BuildProvider(refusals: 0);
+        using var hostScope = provider.CreateScope();
+        var context = CreateContext<NestingCommand>(hostScope.ServiceProvider);
+        var log = provider.GetRequiredService<RetryLog>();
+        log.RefusedSaves.Add(2);
+
+        var result = await ExecuteAsync<NestingCommand>(provider, context);
+
+        result.WasSuccessful.Should().BeFalse();
+        log.Entries.Should().Equal(
+            "root handler in scope 1",
+            "handler in scope 1",
+            "save in scope 1",
+            "save refused in scope 1");
+    }
+
+    [Fact]
+    public async Task A_nested_commands_messages_tasks_audit_and_rebus_sends_go_once_after_its_rerun_roots_save()
+    {
+        await using var provider = BuildProvider(refusals: 0);
+        using var hostScope = provider.CreateScope();
+        var context = CreateContext<RetryingNestingCommand>(hostScope.ServiceProvider);
+        var log = provider.GetRequiredService<RetryLog>();
+        log.RefusedSaves.Add(2);
+
+        var result = await ExecuteAsync<RetryingNestingCommand>(provider, context);
+
+        result.WasSuccessful.Should().BeTrue();
+        log.Entries.Should().Equal(
+            "root handler in scope 1",
+            "handler in scope 1",
+            "save in scope 1",
+            "save refused in scope 1",
+            "root handler in scope 2",
+            "handler in scope 2",
+            "save in scope 2",
+            "save in scope 2",
+            "outbox commit in scope 2",
+            "audit",
+            "audit nested",
+            "task flush in scope 2",
+            "rebus commit in scope 2");
+    }
+
+    [Fact]
+    public async Task A_query_root_commits_the_messages_of_a_command_it_ran_nested_after_its_own_save()
+    {
+        // A query commits no outbox of its own, so it commits one only when a nested command left it one.
+        await using var provider = BuildProvider(refusals: 0);
+        using var hostScope = provider.CreateScope();
+        var context = CreateContext<DispatchingQuery>(hostScope.ServiceProvider);
+        var log = provider.GetRequiredService<RetryLog>();
+
+        var result = await ExecuteAsync<DispatchingQuery>(provider, context);
+
+        result.WasSuccessful.Should().BeTrue();
+        log.Entries.Should().Equal(
+            "query handler in scope 1",
+            "handler in scope 1",
+            "save in scope 1",
+            "save in scope 1",
+            "outbox commit in scope 1",
+            "audit",
+            "audit nested",
+            "task flush in scope 1",
+            "rebus commit in scope 1");
+    }
+
+    [Fact]
+    public async Task A_query_root_that_ran_nothing_nested_commits_no_outbox()
+    {
+        await using var provider = BuildProvider(refusals: 0);
+        using var hostScope = provider.CreateScope();
+        var context = CreateContext<NotDispatchingQuery>(hostScope.ServiceProvider);
+        var log = provider.GetRequiredService<RetryLog>();
+
+        var result = await ExecuteAsync<NotDispatchingQuery>(provider, context);
+
+        result.WasSuccessful.Should().BeTrue();
+        log.Entries.Should().Equal(
+            "query handler in scope 1",
+            "save in scope 1",
+            "audit",
+            "task flush in scope 1",
+            "rebus commit in scope 1");
     }
 
     private static System.Security.Claims.ClaimsPrincipal AuthenticatedUser()
@@ -452,9 +545,11 @@ public class RetryOnIntegrationTests
                 return Task.FromException(failure);
             }
 
-            if (log.RefusalsLeft > 0)
+            var save = ++log.Saves;
+
+            if (log.RefusalsLeft > 0 || log.RefusedSaves.Contains(save))
             {
-                log.RefusalsLeft--;
+                log.RefusalsLeft = Math.Max(0, log.RefusalsLeft - 1);
                 probe.Add("save refused");
                 log.OnRefusal?.Invoke();
 
@@ -564,7 +659,7 @@ public class RetryOnIntegrationTests
     {
         public Task RecordAsync(ApiOperationContext context, OperationResult result, CancellationToken cancellationToken)
         {
-            log.Entries.Add("audit");
+            log.Entries.Add(context.IsNested ? "audit nested" : "audit");
             return Task.CompletedTask;
         }
     }
@@ -583,6 +678,12 @@ public sealed class RetryLog
 
     /// <summary>Gets or sets how many more saves to refuse.</summary>
     public int RefusalsLeft { get; set; }
+
+    /// <summary>Gets the numbers, from one and across every scope, of the saves to refuse besides those.</summary>
+    public HashSet<int> RefusedSaves { get; } = [];
+
+    /// <summary>Gets or sets how many saves have been made, refused ones included.</summary>
+    public int Saves { get; set; }
 
     /// <summary>Gets or sets a failure every save fails with instead.</summary>
     public Exception? Failure { get; set; }
@@ -669,6 +770,85 @@ public partial class RetryingDispatchCommand : ICommand
         var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
 
         return await executor.ExecuteAsync(context.CreateNested(new NotRetryingEnsureCommand(), skipAuthorisation: true));
+    }
+}
+
+/// <summary>A command that executes <see cref="NotRetryingEnsureCommand"/> nested and then saves itself.</summary>
+public partial class NestingCommand : ICommand
+{
+    /// <summary>Handles the command.</summary>
+    /// <param name="operation">The command instance.</param>
+    /// <param name="context">The command's context.</param>
+    /// <param name="probe">The scope's probe.</param>
+    /// <returns>A completed task.</returns>
+    public static Task HandleAsync(NestingCommand operation, ApiOperationContext context, RetryProbe probe)
+    {
+        return NestedExecution.RunAsync(context, probe, "root handler");
+    }
+}
+
+/// <summary><see cref="NestingCommand"/>, rerun twice after a refused save.</summary>
+[RetryOn("db-concurrency-conflict", Times = 2)]
+public partial class RetryingNestingCommand : ICommand
+{
+    /// <summary>Handles the command.</summary>
+    /// <param name="operation">The command instance.</param>
+    /// <param name="context">The command's context.</param>
+    /// <param name="probe">The scope's probe.</param>
+    /// <returns>A completed task.</returns>
+    public static Task HandleAsync(RetryingNestingCommand operation, ApiOperationContext context, RetryProbe probe)
+    {
+        return NestedExecution.RunAsync(context, probe, "root handler");
+    }
+}
+
+/// <summary>A query that executes <see cref="NotRetryingEnsureCommand"/> nested.</summary>
+public partial class DispatchingQuery : IQuery<string>
+{
+    /// <summary>Handles the query.</summary>
+    /// <param name="operation">The query instance.</param>
+    /// <param name="context">The query's context.</param>
+    /// <param name="probe">The scope's probe.</param>
+    /// <returns>A value.</returns>
+    public static async Task<string> HandleAsync(DispatchingQuery operation, ApiOperationContext context, RetryProbe probe)
+    {
+        await NestedExecution.RunAsync(context, probe, "query handler");
+        return "done";
+    }
+}
+
+/// <summary>A query that executes nothing nested.</summary>
+public partial class NotDispatchingQuery : IQuery<string>
+{
+    /// <summary>Handles the query.</summary>
+    /// <param name="operation">The query instance.</param>
+    /// <param name="probe">The scope's probe.</param>
+    /// <returns>A value.</returns>
+    public static string Handle(NotDispatchingQuery operation, RetryProbe probe)
+    {
+        probe.Add("query handler");
+        return "done";
+    }
+}
+
+/// <summary>Runs <see cref="NotRetryingEnsureCommand"/> nested, as a root's handler would.</summary>
+internal static class NestedExecution
+{
+    /// <summary>Records <paramref name="entry"/>, then executes the nested command and fails if it did.</summary>
+    /// <param name="context">The root's context.</param>
+    /// <param name="probe">The scope's probe.</param>
+    /// <param name="entry">What to record for the root's handler.</param>
+    /// <returns>A task that completes when the nested command has.</returns>
+    public static async Task RunAsync(ApiOperationContext context, RetryProbe probe, string entry)
+    {
+        probe.Add(entry);
+        var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
+        var nested = await executor.ExecuteAsync(context.CreateNested(new NotRetryingEnsureCommand(), skipAuthorisation: true));
+
+        if (!nested.WasSuccessful)
+        {
+            throw new InvalidOperationException("The nested command failed.");
+        }
     }
 }
 

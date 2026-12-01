@@ -96,7 +96,7 @@ namespace Blueprint.Generated
 
             if (this.HasMessageOutbox)
             {
-                await CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
+                await CommitMessageOutboxAsync(context).ConfigureAwait(false);
             }
 
             if (this.AuditSink != null)
@@ -104,7 +104,9 @@ namespace Blueprint.Generated
                 await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, "SetReferenceCommand").ConfigureAwait(false);
             }
 
-            if (this.HasBackgroundTaskScheduler)
+            await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+
+            if (this.HasBackgroundTaskScheduler && !context.IsNested)
             {
                 await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
             }

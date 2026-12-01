@@ -78,8 +78,8 @@ has already written to. A cancelled operation is not rerun.
 | **Domain events** (`DomainEventDispatchingSessionListener`, `OutboxPublishingSessionListener`) | In-process handlers **ran**; their store writes and bus publishes are discarded as above | They run in `BeforeSaveChangesAsync`, inside the refused save. | Documented: an in-process domain event handler is part of the operation for this rule; its outside calls repeat (below). |
 | **Background tasks** (`BackgroundTaskFlushModule`) | Discarded | `BackgroundTaskScheduler` buffers per scope and dispatches in `RunNowAsync`, success-guarded after the save. Blueprint registers it scoped. | Enforced: fresh scope. Documented: a custom scheduler must be scoped. |
 | **Audit** (`AuditingModule`, resource event audit) | Not written | The audit sink runs success-guarded after the save. A refusal is not audited; the attempt that succeeds is audited once. | Enforced by the pipeline order. |
-| **Nested operations' Rebus sends** | Discarded | A nested execution opens no Rebus scope of its own (`RebusTransactionModule` skips it when nested), so its sends join the attempt's, which the refusal disposes uncompleted. | Enforced: the attempt's Rebus scope. |
-| **What a nested operation commits when it returns**: the shared `IMessageOutbox`, the shared background tasks, its own audit record | **Committed** — before the root's save | `MessageOutboxModule`, `BackgroundTaskFlushModule` and `AuditingModule` have no nested guard: each nested pipeline commits the outbox and flushes the scheduler it shares with its root, taking whatever the root had buffered so far, and audits itself. A refusal of the root's later save cannot take them back, and the rerun commits them again. | Documented: a handler that executes a nested operation is not safe to rerun while it buffers outbox messages or background tasks, unless they are idempotent. Deferring a nested execution's commits to its root is #204 (see *Later*). |
+| **Nested operations' Rebus sends** | Discarded | A nested execution opens no Rebus scope of its own (`RebusTransactionModule`, for every kind of operation since #204: a nested command used to open and complete one), so its sends join the attempt's, which the refusal disposes uncompleted. | Enforced: the attempt's Rebus scope (ADR 0002). |
+| **What a nested operation used to commit when it returned**: the shared `IMessageOutbox`, the shared background tasks, its own audit record | Discarded | Since #204 a nested execution commits none of them: it leaves the outbox commit and the task flush to its root's own steps, and queues its audit record on the root context, which writes it after its own. All run after the root's save, and a refusal disposes them with the attempt; the retry wrapper clears the queue before each attempt. | Enforced: ADR 0002. A nested command's messages follow the root, not its part-way save. |
 | **Direct outside calls** (HTTP, Chargebee, email, anything not through the above) | **Repeated** | Nothing Blueprint holds can take them back. | Documented, with the rule below. Not detectable at compile time in general. |
 
 ### The rule for outside calls
@@ -178,9 +178,7 @@ The proposal is on #200. Building it is a separate decision.
 - **Carry a background task's restored context on the operation context**, as the Rebus host carries a message's,
   instead of writing it into scoped services. Then an attempt's scope needs nothing seeded, BPP007 can go, and a task
   reads its context where a Wolverine-style handler reads its envelope's.
-- **Defer a nested execution's commits to its root** (#204). A nested operation would leave the shared outbox commit and
-  background task flush, and its audit record, to its root's success, so a refused root save, rerun or not, takes
-  them back with it.
+- ~~**Defer a nested execution's commits to its root** (#204).~~ Done: ADR 0002.
 - **An attempt-stable operation key.** A key Blueprint gives every root execution, kept across reruns: the
   `Idempotency-Key` header when the caller sent one, the Rebus message id for a message, otherwise one made once per
   execution. Handlers derive outside-call keys from it.

@@ -332,7 +332,7 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     }
 
     /// <summary>
-    /// Whether the unit of work save, and the Rebus transaction scope and enlistment, are left out of a nested execution of
+    /// Whether the unit of work begin and save are left out of a nested execution of
     /// the pipeline generated for <paramref name="operationType"/>: any operation that is neither a command nor a
     /// background task.
     /// </summary>
@@ -340,9 +340,9 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     /// Legacy left all of them out of every nested execution (<c>SupportsNestedExecution =&gt; false</c> on
     /// <c>SaveMartenChangesMiddleware</c>, <c>UseMartenAsOutboxMiddleware</c> and the Rebus scope middlewares;
     /// <c>Blueprint/CodeGennedExecutor.cs:99-100</c>). The one nested execution this framework makes is a resource event's
-    /// self query, which shares its command's scope and session, so a query must not open a scope of its own, enlist the
-    /// session again or save it there. Commands and background tasks took part before queries did, nested or not, and
-    /// still do: their nested behaviour is not changed.
+    /// self query, which shares its command's scope and session, so a query must not save it there. Commands and background
+    /// tasks took part before queries did, nested or not, and still save part-way when nested (ADR 0001, ADR 0002). The Rebus
+    /// transaction scope is left out of every nested execution (#204).
     /// </remarks>
     /// <param name="operationType">The operation type.</param>
     /// <returns><see langword="true"/> when the generated code checks <c>context.IsNested</c> first.</returns>
