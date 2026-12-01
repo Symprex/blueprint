@@ -31,8 +31,13 @@ public class TransientDbRetryPolicyTests
             { Postgres("57P03"), true },
             { Postgres("08P01"), true },
 
+            // Serialisation failure and deadlock: Npgsql reports both as transient, so a bare one is matched too.
+            { Postgres("40001"), true },
+            { Postgres("40P01"), true },
+
             // A failure of the statement itself, which a rerun would only repeat.
             { Postgres("23505"), false },
+            { Postgres("42P01"), false },
             { Postgres("42601"), false },
             { Postgres("22003"), false },
             { new NpgsqlException("no cause"), false },

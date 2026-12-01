@@ -24,6 +24,7 @@ public sealed class RetryPolicyBuilder
     private int _times = 1;
     private TimeSpan[] _cooldowns = [];
     private bool _jitter;
+    private bool _unlessCancelled;
 
     /// <summary>
     /// Initialises a new instance of the <see cref="RetryPolicyBuilder"/> class, for <see cref="RetryPolicyRegistration"/>
@@ -122,6 +123,19 @@ public sealed class RetryPolicyBuilder
     }
 
     /// <summary>
+    /// Makes the policy match no failure that is itself an <see cref="OperationCanceledException"/>, whatever it wraps: the
+    /// exceptions inside a cancellation are not looked at. For a package whose policy names a driver's exception that a
+    /// cancelled call may be wrapped around, which a rerun cannot get past.
+    /// </summary>
+    /// <returns>This builder.</returns>
+    internal RetryPolicyBuilder UnlessCancelled()
+    {
+        this._unlessCancelled = true;
+
+        return this;
+    }
+
+    /// <summary>
     /// Makes the policy the builder describes.
     /// </summary>
     /// <param name="name">The policy's name.</param>
@@ -138,7 +152,14 @@ public sealed class RetryPolicyBuilder
         var matchers = this._matchers.ToArray();
 
         // The cooldowns are the builder's own copy, which a later RetryWithCooldown replaces rather than changes.
-        return new RetryPolicy(name, this._times, exception => MatchesAnywhere(matchers, exception), this._cooldowns, this._jitter);
+        var unlessCancelled = this._unlessCancelled;
+
+        return new RetryPolicy(
+            name,
+            this._times,
+            exception => !(unlessCancelled && exception is OperationCanceledException) && MatchesAnywhere(matchers, exception),
+            this._cooldowns,
+            this._jitter);
     }
 
     /// <summary>

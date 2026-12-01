@@ -22,6 +22,15 @@ public static class MartenRetryPolicies
     /// </remarks>
     public const string TransientDb = "transient-db";
 
+    private static readonly RetryPolicyRegistration _transientDb = new(
+        TransientDb,
+        static p => p
+            .On<NpgsqlException>(IsTransient)
+            .UnlessCancelled()
+            .Times(2)
+            .RetryWithCooldown(TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(1))
+            .WithJitter());
+
     /// <summary>
     /// Whether <paramref name="exception"/>, the Npgsql exception somewhere inside a failed save or query, is one a rerun
     /// can get past: it says itself that it is transient (<see cref="NpgsqlException.IsTransient"/>), or it is the
@@ -44,19 +53,13 @@ public static class MartenRetryPolicies
     /// <param name="services">The service collection.</param>
     internal static void AddTransientDb(IServiceCollection services)
     {
-        // The registry refuses a name registered twice, and a host may call both AddBlueprintMarten overloads or either twice.
-        if (services.Any(static d => d.ImplementationInstance is RetryPolicyRegistration { Policy.Name: TransientDb }))
+        // A host may call both AddBlueprintMarten overloads or either twice, so this registration is added once. Only this
+        // instance counts: a transient-db the app registered itself, before or after, is for the registry to refuse.
+        if (services.Any(static d => ReferenceEquals(d.ImplementationInstance, _transientDb)))
         {
             return;
         }
 
-        services.Add(ServiceDescriptor.Singleton(
-            new RetryPolicyRegistration(
-                TransientDb,
-                static p => p
-                    .On<NpgsqlException>(IsTransient)
-                    .Times(2)
-                    .RetryWithCooldown(TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(1))
-                    .WithJitter())));
+        services.Add(ServiceDescriptor.Singleton(_transientDb));
     }
 }

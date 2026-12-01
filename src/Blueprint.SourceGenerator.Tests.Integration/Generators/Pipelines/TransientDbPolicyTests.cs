@@ -54,6 +54,54 @@ public class TransientDbPolicyTests
         Resolve().Matches(failure).Should().BeFalse();
     }
 
+    [Fact]
+    public void The_policy_does_not_match_a_bare_cancellation()
+    {
+        Resolve().Matches(new OperationCanceledException()).Should().BeFalse();
+    }
+
+    [Fact]
+    public void The_policy_does_not_match_a_cancellation_that_wraps_a_transient_failure()
+    {
+        // The chain walk finds the shutdown inside, but the operation was cancelled: it is not a failure a rerun gets past.
+        Resolve().Matches(new OperationCanceledException("cancelled", Postgres("57P01"))).Should().BeFalse();
+        Resolve().Matches(new TaskCanceledException("cancelled", new NpgsqlException("lost", new IOException("reset")))).Should().BeFalse();
+    }
+
+    [Fact]
+    public void The_policy_matches_a_transient_failure_that_wraps_nothing_cancelled()
+    {
+        Resolve().Matches(new InvalidOperationException("wrapped", Postgres("57P01"))).Should().BeTrue();
+    }
+
+    [Fact]
+    public void An_app_policy_named_transient_db_conflicts_when_it_is_registered_before_AddBlueprintMarten()
+    {
+        var services = new ServiceCollection().AddLogging();
+        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(
+            static b => b.AddRetryPolicy(MartenRetryPolicies.TransientDb, static p => p.On<TimeoutException>()));
+        services.AddBlueprintMarten();
+        using var provider = services.BuildServiceProvider();
+
+        var act = () => provider.GetRequiredService<IRetryPolicyRegistry>();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*\"transient-db\"*registered more than once*");
+    }
+
+    [Fact]
+    public void An_app_policy_named_transient_db_conflicts_when_it_is_registered_after_AddBlueprintMarten()
+    {
+        var services = new ServiceCollection().AddLogging();
+        services.AddBlueprintMarten();
+        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(
+            static b => b.AddRetryPolicy(MartenRetryPolicies.TransientDb, static p => p.On<TimeoutException>()));
+        using var provider = services.BuildServiceProvider();
+
+        var act = () => provider.GetRequiredService<IRetryPolicyRegistry>();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*\"transient-db\"*registered more than once*");
+    }
+
     private static RetryPolicy Resolve()
     {
         var services = new ServiceCollection().AddLogging();

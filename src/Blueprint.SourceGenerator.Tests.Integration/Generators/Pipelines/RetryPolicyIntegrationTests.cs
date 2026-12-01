@@ -298,6 +298,38 @@ public class RetryPolicyIntegrationTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_built_in_policy_and_an_app_policy_each_rerun_their_own_failure(bool returned)
+    {
+        await using var provider = BuildProvider(static b => b.AddRetryPolicy(Flaky, static p => p.On<FlakyException>()));
+
+        // A refused save, then a flaky failure: each is the first to match its own policy, which allows one rerun.
+        var attempts = new Attempts(returned, Fails(static () => RefusedSave(), static () => new FlakyException()));
+
+        var outcome = await RunAsync(provider, [new RetryPolicyUse(RetryOnAttribute.DbConcurrencyConflict, 0), new RetryPolicyUse(Flaky, 0)], attempts);
+
+        attempts.Runs.Should().Be(3);
+        outcome.Result.Should().BeSameAs(NoResultOperationResult.Instance);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_built_in_policys_reruns_are_spent_on_its_own_failures_only(bool returned)
+    {
+        await using var provider = BuildProvider(static b => b.AddRetryPolicy(Flaky, static p => p.On<FlakyException>()));
+
+        // The built-in's one rerun goes to the first refusal; the second goes through, though the app policy is unspent.
+        var attempts = new Attempts(returned, Fails(static () => RefusedSave(), static () => RefusedSave()));
+
+        var outcome = await RunAsync(provider, [new RetryPolicyUse(RetryOnAttribute.DbConcurrencyConflict, 0), new RetryPolicyUse(Flaky, 0)], attempts);
+
+        attempts.Runs.Should().Be(2);
+        outcome.Failure.Should().BeOfType<ApiException>();
+    }
+
+    [Theory]
     [InlineData("unregistered", "unregistered")]
     [InlineData(null, "")]
     public void A_policy_no_one_registered_fails_the_pipeline_with_the_shared_message(string? policy, string written)

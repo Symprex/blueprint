@@ -261,7 +261,9 @@ past, a `NpgsqlException` (anywhere inside the failure) that says it is transien
 `PostgresException` with SQLSTATE `57P01` (administrator shutdown), `57P02` (crash shutdown), `57P03` (cannot connect now) or
 `08P01` (protocol violation). It reruns twice, after 200 ms and then 1 s, with jitter. Marten 6.4.2 does not retry
 internally, and surfaces `40001` (serialisation failure) as `ConcurrentUpdateException` and `57P01` as `MartenCommandException`,
-each wrapping the `PostgresException`; the policy finds it inside.
+each wrapping the `PostgresException`; the policy finds it inside. A failure that is itself an `OperationCanceledException`
+is never matched, whatever it wraps. An application's own policy cannot take the name `transient-db` once `AddBlueprintMarten`
+is called, in whichever order the two are registered: the registry refuses it when it is made.
 
 An ambiguous commit is documented, not detected: a connection lost during `COMMIT` may have committed. The rerun then repeats
 what the first attempt did, so a blind insert is refused as a duplicate and an outbox row already committed is written again.

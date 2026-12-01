@@ -221,7 +221,8 @@ that the failure that reruns an operation is no longer fixed. Each decision belo
   `NpgsqlException` that `IsTransient`, or a `PostgresException` with SQLSTATE `57P01`, `57P02`, `57P03` or `08P01`, twice,
   after 200 ms then 1 s, jittered. Marten 6.4.2 does not retry internally and wraps the driver's exception: `40001` arrives
   as `ConcurrentUpdateException` and `57P01` as `MartenCommandException`, each around the `PostgresException`, which D3's
-  search finds. Without Marten the name is unknown, and D9 applies.
+  search finds. A failure that is itself an `OperationCanceledException` never matches, whatever it wraps. An app's own
+  `transient-db` is refused by the registry in either registration order. Without Marten the name is unknown, and D9 applies.
 - **D13 — BPP003 narrows, BPP004 to BPP007 widen.** BPP003 refuses only `db-concurrency-conflict` with
   `[DoNotSaveChanges]`, as that policy matches the pipeline's own save, which that operation does not make; a policy that
   reruns on what the handler throws needs no save. Every policy is refused with `[NoRebusTransaction]` (BPP004), a
