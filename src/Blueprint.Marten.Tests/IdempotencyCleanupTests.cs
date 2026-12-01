@@ -34,6 +34,46 @@ public class IdempotencyCleanupTests
     }
 
     [Fact]
+    public async Task A_host_whose_document_store_is_scoped_builds_with_scope_validation_and_starts_the_cleanup()
+    {
+        // Issue #219: Signature365 registers IDocumentStore as a scoped decorator. The cleanup service used to take the store in
+        // its constructor, so a singleton consumed a scoped service and the host refused to build.
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddScoped(static _ => StoreWithConjoinedRecords());
+        services.AddMartenIdempotencyStore();
+        services.Configure<ExpiredIdempotencyRecordCleanupOptions>(static options => options.Enabled = false);
+
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        var service = provider.GetServices<IHostedService>().OfType<ExpiredIdempotencyRecordCleanupService>().Single();
+
+        await service.StartAsync(CancellationToken.None);
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task A_host_whose_document_store_is_scoped_still_refuses_to_start_on_records_that_are_not_conjoined()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddScoped(static _ =>
+        {
+            var store = Substitute.For<IDocumentStore>();
+            store.Options.Returns(new StoreOptions());
+
+            return store;
+        });
+        services.AddMartenIdempotencyStore();
+
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        var service = provider.GetServices<IHostedService>().OfType<ExpiredIdempotencyRecordCleanupService>().Single();
+
+        var start = () => service.StartAsync(CancellationToken.None);
+
+        (await start.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("not conjoined");
+    }
+
+    [Fact]
     public void Calling_AddMartenIdempotencyStore_twice_registers_the_cleanup_service_once()
     {
         var services = new ServiceCollection();
@@ -153,7 +193,9 @@ public class IdempotencyCleanupTests
 
     private static ExpiredIdempotencyRecordCleanupService Service(IDocumentStore store, ILogger<ExpiredIdempotencyRecordCleanupService> logger, ExpiredIdempotencyRecordCleanupOptions options)
     {
-        return new ExpiredIdempotencyRecordCleanupService(store, Options.Create(options), logger);
+        var scopeFactory = new ServiceCollection().AddSingleton(store).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+
+        return new ExpiredIdempotencyRecordCleanupService(scopeFactory, Options.Create(options), logger);
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)

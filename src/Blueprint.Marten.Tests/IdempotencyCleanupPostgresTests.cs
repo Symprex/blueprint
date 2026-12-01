@@ -2,9 +2,13 @@ using Blueprint.Marten.Idempotency;
 using Blueprint.Marten.Tests.Postgres;
 using Blueprint.Persistence;
 using FluentAssertions;
+using Marten;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using NSubstitute;
 
 namespace Blueprint.Marten.Tests;
 
@@ -89,10 +93,41 @@ public class IdempotencyCleanupPostgresTests
         (await RemainingAsync(database)).Should().Equal("tenant-a/live-a");
     }
 
+    [PostgresFact]
+    public async Task A_host_whose_document_store_is_scoped_cleans_up_in_every_tenant()
+    {
+        // Issue #219: as Signature365 registers it, a scoped decorator over the one real store.
+        await using var database = await PostgresTestStore.CreateAsync(static options => options.AddBlueprintIdempotencyRecords());
+        await SeedAsync(database, "tenant-a", "expired-a", _now.AddHours(-1));
+        await SeedAsync(database, "tenant-b", "expired-b", _now.AddHours(-1));
+        await SeedAsync(database, "tenant-a", "live-a", _now.AddHours(1));
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<TimeProvider>(new FixedTimeProvider(_now));
+        services.AddScoped(_ =>
+        {
+            var view = Substitute.For<IDocumentStore>();
+            view.Options.Returns(database.Store.Options);
+            view.Storage.Returns(database.Store.Storage);
+
+            return view;
+        });
+        services.AddMartenIdempotencyStore();
+
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        var service = provider.GetServices<IHostedService>().OfType<ExpiredIdempotencyRecordCleanupService>().Single();
+
+        var deleted = await service.CleanUpAsync();
+
+        deleted.Should().Be(2);
+        (await RemainingAsync(database)).Should().Equal("tenant-a/live-a");
+    }
+
     private static ExpiredIdempotencyRecordCleanupService Service(PostgresTestStore database, DateTimeOffset? now = null, int batchSize = 10_000)
     {
         return new ExpiredIdempotencyRecordCleanupService(
-            database.Store,
+            new ServiceCollection().AddSingleton<IDocumentStore>(database.Store).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             Options.Create(new ExpiredIdempotencyRecordCleanupOptions { BatchSize = batchSize }),
             NullLogger<ExpiredIdempotencyRecordCleanupService>.Instance,
             new FixedTimeProvider(now ?? _now));

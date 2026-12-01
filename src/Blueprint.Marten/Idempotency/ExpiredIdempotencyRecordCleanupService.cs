@@ -1,5 +1,6 @@
 using Blueprint.Persistence;
 using Marten;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -23,10 +24,15 @@ namespace Blueprint.Marten.Idempotency;
 /// start when the records are not conjoined, which is a configuration error rather than a failed pass.
 /// <see cref="CleanUpAsync"/> is one pass, for a caller or test that does not want to wait on the timer.
 /// </para>
+/// <para>
+/// The <see cref="IDocumentStore"/> is resolved in a scope of its own for the start check and for each pass, never held,
+/// so the service works whether the app registers the store as a singleton or, as Signature365 does, as a scoped decorator
+/// over it (Symprex/blueprint#219).
+/// </para>
 /// </remarks>
 public sealed partial class ExpiredIdempotencyRecordCleanupService : BackgroundService
 {
-    private readonly IDocumentStore _store;
+    private readonly IServiceScopeFactory _scopeFactory;
     private readonly ExpiredIdempotencyRecordCleanupOptions _options;
     private readonly ILogger<ExpiredIdempotencyRecordCleanupService> _logger;
     private readonly TimeProvider _timeProvider;
@@ -34,21 +40,21 @@ public sealed partial class ExpiredIdempotencyRecordCleanupService : BackgroundS
     /// <summary>
     /// Initialises a new instance of the <see cref="ExpiredIdempotencyRecordCleanupService"/> class.
     /// </summary>
-    /// <param name="store">The document store the records are in.</param>
+    /// <param name="scopeFactory">Makes the scope the document store the records are in is resolved from.</param>
     /// <param name="options">The cleanup options.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="timeProvider">The clock expiry is judged by, or <see langword="null"/> for the system clock.</param>
     public ExpiredIdempotencyRecordCleanupService(
-        IDocumentStore store,
+        IServiceScopeFactory scopeFactory,
         IOptions<ExpiredIdempotencyRecordCleanupOptions> options,
         ILogger<ExpiredIdempotencyRecordCleanupService> logger,
         TimeProvider? timeProvider = null)
     {
-        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(scopeFactory);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(logger);
 
-        this._store = store;
+        this._scopeFactory = scopeFactory;
         this._options = options.Value;
         this._logger = logger;
         this._timeProvider = timeProvider ?? TimeProvider.System;
@@ -60,9 +66,12 @@ public sealed partial class ExpiredIdempotencyRecordCleanupService : BackgroundS
     /// options' <see cref="ExpiredIdempotencyRecordCleanupOptions.Interval"/> or
     /// <see cref="ExpiredIdempotencyRecordCleanupOptions.BatchSize"/> is not positive.
     /// </exception>
-    public override Task StartAsync(CancellationToken cancellationToken)
+    public override async Task StartAsync(CancellationToken cancellationToken)
     {
-        MartenIdempotencyStore.ThrowIfNotConjoined(this._store.Options);
+        await using (var scope = this._scopeFactory.CreateAsyncScope())
+        {
+            MartenIdempotencyStore.ThrowIfNotConjoined(scope.ServiceProvider.GetRequiredService<IDocumentStore>().Options);
+        }
 
         if (this._options.Interval <= TimeSpan.Zero)
         {
@@ -74,7 +83,7 @@ public sealed partial class ExpiredIdempotencyRecordCleanupService : BackgroundS
             throw new InvalidOperationException($"ExpiredIdempotencyRecordCleanupOptions.BatchSize is {this._options.BatchSize}, and must be positive.");
         }
 
-        return base.StartAsync(cancellationToken);
+        await base.StartAsync(cancellationToken);
     }
 
     /// <summary>
@@ -89,11 +98,13 @@ public sealed partial class ExpiredIdempotencyRecordCleanupService : BackgroundS
     /// <returns>The number of records deleted.</returns>
     public async Task<int> CleanUpAsync(CancellationToken cancellationToken = default)
     {
-        var database = this._store.Storage.Database;
+        await using var scope = this._scopeFactory.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IDocumentStore>();
+        var database = store.Storage.Database;
 
         await database.EnsureStorageExistsAsync(typeof(IdempotencyRecord), cancellationToken);
 
-        var table = this._store.Options.FindOrResolveDocumentType(typeof(IdempotencyRecord)).TableName.QualifiedName;
+        var table = store.Options.FindOrResolveDocumentType(typeof(IdempotencyRecord)).TableName.QualifiedName;
         var now = this._timeProvider.GetUtcNow();
         var batchSize = this._options.BatchSize;
 

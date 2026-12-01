@@ -361,6 +361,9 @@ database, configured with `ExpiredIdempotencyRecordCleanupOptions`:
 It runs on the **default database only**: a database-per-tenant store's tenant databases are not cleaned, so remove their
 expired records another way.
 
+It resolves `IDocumentStore` in a scope of its own for each pass and for its start check, so an app may register the store
+as a singleton or as a scoped decorator over one (as Signature365 does), with scope validation on.
+
 #### Other things to know
 
 - **An `[Expose]` gateway** carries the key property and forwards the `Idempotency-Key` header, but is not itself opted in
