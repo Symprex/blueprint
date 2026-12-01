@@ -191,6 +191,11 @@ The generated audit pipeline emits `System.Diagnostics.Activity` events with `bl
 - `blueprint.audit.succeeded` — emitted after successful audit recording with a `blueprint.operation.type` tag
 - `blueprint.audit.failed` — emitted on audit sink failure with `blueprint.operation.type`, `exception.type`, `exception.message`, and `exception.stacktrace` tags
 
+An operation marked `[RetryOn("db-concurrency-conflict")]` records each rerun after a refused save as a
+`blueprint.operation.save_refused_retry` event on its activity, with `blueprint.operation.rerun` (1 for the first rerun)
+and `blueprint.operation.retries` (the most it may make) tags. Each rerun is also logged at `Information` as event 35,
+`RefusedSaveRerun`. See [ADR 0001](adr/0001-rerunning-an-operation-after-a-refused-save.md).
+
 Trace correlation is inherent: events are emitted on the enclosing `Activity`, so they carry the parent trace ID and span ID automatically. `IAuditSink` implementations can read `context.Activity?.TraceId` and `context.Activity?.SpanId` to persist alongside the audit record for cross-system correlation.
 
 ### Exception handling and HTTP status translation

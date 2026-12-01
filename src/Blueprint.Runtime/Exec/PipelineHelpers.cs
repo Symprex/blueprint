@@ -38,6 +38,11 @@ public static class PipelineHelpers
     /// Outside an HTTP request there is no request to dispose it with. The result is kept on the context instead, and
     /// <see cref="OperationExecutorShell"/> disposes its response only if a later stage fails, so a caller handed the
     /// result still owns it.
+    /// <para>
+    /// During a request to a <c>[RetryOn]</c> operation, the result is also added to the root context's list for the
+    /// attempt, so that the rerun wrapper can dispose a refused attempt's responses at once rather than at the request's
+    /// end. For any other operation there is no list, and nothing is added.
+    /// </para>
     /// </remarks>
     /// <param name="context">The operation's context.</param>
     /// <param name="result">The handler's result.</param>
@@ -58,7 +63,9 @@ public static class PipelineHelpers
                 root = parent;
             }
 
-            (root.RequestOwnedProxyResults ??= []).Add(proxy);
+            // Only a [RetryOn] root, whose wrapper creates the list for each attempt, disposes a refused attempt's responses
+            // early; every other operation leaves them to the request.
+            root.RequestOwnedProxyResults?.Add(proxy);
         }
         else
         {
@@ -1128,6 +1135,9 @@ public static class PipelineHelpers
                 if (context.HttpContext is { } attemptHttpContext)
                 {
                     attemptHttpContext.RequestServices = attemptScope.Value.ServiceProvider;
+
+                    // Collects this attempt's upstream responses, which DisposeWithRequest records only while the list exists.
+                    context.RequestOwnedProxyResults = [];
                 }
 
                 if (rerun > 1 && context.HasData)
