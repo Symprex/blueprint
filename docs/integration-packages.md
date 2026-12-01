@@ -243,6 +243,121 @@ Marten also creates a document type's storage before it runs the listeners, so a
 session did not already hold needs that type's schema in place beforehand, as it is once a deployed app has applied
 its schema. SQL queued with `QueueSqlCommand` is unaffected.
 
+### Idempotency keys
+
+A client that sends a request twice (a double submit, or a retry after a network error or a 5xx) can have the second send
+answered with the first's result, its change committed once. An operation opts in; the store keeps one record per
+request, committed in the same unit of work save as the operation's change. The decision and its reasoning are
+[ADR 0002](adr/0002-replaying-a-repeated-request-from-an-idempotency-store.md).
+
+#### Opting in
+
+```csharp
+[HttpPost]
+[MustBeAuthenticated]
+[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
+public partial class StartTemplateExportCommand : ICommand<ExportJobApiResource>
+{
+    [IdempotencyKey]
+    [FromHeader("Idempotency-Key")]
+    public string? IdempotencyKey { get; set; }
+}
+```
+
+One `string` property marked `[IdempotencyKey]`, bound from the `Idempotency-Key` header, and
+`[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]` (see [Rerunning an operation whose save is refused](#rerunning-an-operation-whose-save-is-refused)),
+which is how a concurrent duplicate ends up replaying the winner. The sample app's `StartTemplateExportCommand` is a worked example.
+
+#### Registration
+
+| Where | Call |
+| --- | --- |
+| An app using `AddMarten()` | `services.AddMartenIdempotencyStore()`, next to `AddBlueprintMarten()` (or `AddBlueprintMartenWithTenancy()`): the records are inserted into the operation's own `IDocumentSession`, so they live in the app's database and commit with its change |
+| An app that builds its own `StoreOptions` | `options.AddBlueprintIdempotencyRecords()` on them as well: the `ConfigureMarten` callback `AddMartenIdempotencyStore()` registers is only applied to a store `AddMarten()` builds, and until the document is configured the store refuses to find or add a record |
+| Tests | `services.AddInMemoryIdempotencyStore()` (Blueprint.Testing), after the app's own `IUnitOfWork` is registered: it wraps that unit of work so its save writes the scope's records |
+
+The document is conjoined (one set of records per tenant) and its schema migrates with the app's.
+
+#### Failing hard
+
+- An opted-in operation and no `IIdempotencyStore` registered: **the host does not start**, and the error lists the
+  operations (`IdempotencyStoreStartupCheck`; test hosts included). The first call throws too, for a host that skips
+  hosted services. Running the handler without idempotency is never a fallback.
+- A request with **no key** is a **400**. An empty or whitespace-only key counts as missing, and a key over 255 characters is also a 400.
+
+#### What the pipeline does
+
+After authorisation and validation, before the unit of work begins, the generated pipeline looks the key up:
+
+| Finds | Answer |
+| --- | --- |
+| No live record | Runs the handler. A result with a status below 400 is added to the store before the save, so the record and the change commit together. Any other result records nothing, so a retry runs the handler again |
+| A record with the same request hash | A **replay**: the result is rebuilt from the record, its links are regenerated against the current request's base URI, its status code is restored (and, for a 200, the headers the result set), and `Idempotent-Replayed: true` is added. The handler does not run and no unit of work begins |
+| A record with a different request hash | **422**: the key was used for a different request |
+| An expired record | Treated as absent |
+
+The request hash is SHA-256 of the bound operation serialised with the app's JSON context, without the key property,
+properties bound from the caller's auth context, and system properties such as a `CancellationToken`.
+
+A **concurrent duplicate** finds no record, runs, and clashes on the insert: a refused save, which `[RetryOn]` reruns in a
+fresh scope, where the lookup finds the winner's record and replays it. That guarantee holds under READ COMMITTED (Marten's
+and PostgreSQL's default); under REPEATABLE READ or SERIALIZABLE the second writer is refused with SQLSTATE 40001
+instead. A nested execution ignores the key: its root owns the save.
+
+On a replay a Blueprint pipeline logs the key at Information level (`IdempotentReplay`), so a key that is sensitive in your
+system is logged.
+
+#### Scope
+
+A key is scoped to the **operation, the caller (`IUserAuthorisationContext.Id`) and the tenant**, so one caller never
+gets another's result. An `[AllowAnonymous]` operation is refused at compile time (BPP010), and a request that reaches the
+pipeline with no caller id is refused when it runs, as the scope could not keep one client from replaying another's.
+
+#### What a replay does not repeat
+
+A replay returns before the steps after the save, so it does **not** run the outbox commit, the audit, the background
+task flush or resource expansion again: those happened for the first request. For the same reason an `[IdempotencyKey]`
+result with expandable properties is refused (BPP012). Resource-event results are not supported yet
+([Symprex/blueprint#213](https://github.com/Symprex/blueprint/issues/213)).
+
+#### Compile errors
+
+| ID | Refuses |
+| --- | --- |
+| [BPP009](diagnostic-reference.md) | `[IdempotencyKey]` without `[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]` |
+| [BPP010](diagnostic-reference.md) | `[IdempotencyKey]` on an `[AllowAnonymous]` operation |
+| [BPP011](diagnostic-reference.md) | More than one `[IdempotencyKey]` property, one that is not a `string`, or a `RetainForHours` outside 1 to 87600 |
+| [BPP012](diagnostic-reference.md) | A result that cannot be stored and replayed: a file, stream, proxy, plain-text or resource-event result, content with `Expandable<T>` properties, or a `Results<>` union of more than one content type |
+
+The `[RetryOn]` refusals (BPP003 to BPP008) apply as well.
+
+#### Retention and clean-up
+
+A record answers a repeat for **24 hours** by default. Set it for one operation with `[IdempotencyKey(RetainForHours = n)]`
+(1 to 87600, ten years), or for all of them with `services.Configure<IdempotencyOptions>(o => o.Retention = ...)`. After
+that the key is free and a retry does the work again.
+
+`AddMartenIdempotencyStore()` also registers a hosted service that deletes expired records in every tenant of the default
+database, configured with `ExpiredIdempotencyRecordCleanupOptions`:
+
+| Option | Default | |
+| --- | --- | --- |
+| `Interval` | 1 hour | How often expired records are deleted |
+| `Enabled` | `true` | Turn it off where another job removes them; an expired record is never replayed whether or not it is deleted |
+| `BatchSize` | 10000 | Records one delete statement removes; a pass repeats until one deletes fewer |
+
+It runs on the **default database only**: a database-per-tenant store's tenant databases are not cleaned, so remove their
+expired records another way.
+
+#### Other things to know
+
+- **An `[Expose]` gateway** carries the key property and forwards the `Idempotency-Key` header, but is not itself opted in
+  and needs no store: the store belongs where the work commits.
+- **A strict serializer policy or an AOT app** must register each opted-in operation in its serializer context
+  (`[JsonSerializable(typeof(StartTemplateExportCommand))]`), because the request hash falls back to reflection for an
+  operation the context does not know.
+- A replay is not byte-identical to the first answer: links are made again for the current request.
+
 ### Multi-Tenancy Gap
 
 Blueprint.Rebus does **not** extract tenant context from message headers. S365 services that propagate tenant ID via Rebus headers should implement a custom `IBackgroundTaskContextProvider` or extract headers in a pipeline contribution.

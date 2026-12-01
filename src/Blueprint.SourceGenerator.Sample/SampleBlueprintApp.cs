@@ -39,6 +39,7 @@ public partial class SampleBlueprintApp : BlueprintApp;
 [JsonSerializable(typeof(TemplateNotificationRuleApiResource))]
 [JsonSerializable(typeof(TemplateNotificationRuleApiResource[]))]
 [JsonSerializable(typeof(ExportJobApiResource))]
+[JsonSerializable(typeof(StartTemplateExportCommand))]
 [JsonSerializable(typeof(AuthManifestApiResource))]
 [JsonSerializable(typeof(ProblemDetails))]
 [JsonSerializable(typeof(ValidationProblemDetails))]

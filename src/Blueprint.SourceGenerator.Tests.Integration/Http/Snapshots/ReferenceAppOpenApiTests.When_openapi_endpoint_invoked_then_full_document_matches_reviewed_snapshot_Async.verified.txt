@@ -659,6 +659,104 @@
         ]
       }
     },
+    "/templates/export-jobs": {
+      "post": {
+        "operationId": "StartTemplateExport",
+        "summary": "Start an export job for templates, safe to repeat with the same Idempotency-Key.",
+        "tags": [
+          "Templates"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "A unique key for this request. Repeating the request with the same key returns the first response.",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartTemplateExport"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportJobApiResource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/templates/paged": {
       "get": {
         "operationId": "GetPagedTemplates",
@@ -3622,6 +3720,19 @@
             }
           }
         ]
+      },
+      "StartTemplateExport": {
+        "title": "StartTemplateExport",
+        "description": "Start an export job for templates, safe to repeat with the same Idempotency-Key.",
+        "type": "object",
+        "properties": {
+          "nameFilter": {
+            "type": "string",
+            "nullable": true,
+            "description": "Optional name filter to restrict exported templates."
+          }
+        },
+        "additionalProperties": false
       },
       "TemplateApiResource": {
         "title": "Email Template",

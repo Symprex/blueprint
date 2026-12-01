@@ -45,7 +45,7 @@ compile time:
 - An opted-in operation and **no `IIdempotencyStore` registered**: the host fails at startup, listing the operations,
   test hosts included. The first call throws too, for a host that skips hosted services. Running the handler without
   idempotency is never a fallback.
-- **A missing key** on an opted-in operation: a **400**.
+- **A missing key** on an opted-in operation: a **400**. So is an empty or whitespace-only key, or one over 255 characters.
 
 ### The store
 
@@ -80,8 +80,8 @@ After authorisation (the caller is known) and validation, before the unit of wor
 
 1. no key → 400;
 2. a live record for scope + caller + key in the tenant:
-   - same `RequestHash` → **replay**: rebuild the result from the record, regenerate its links (so a 201's `Location`
-     comes back), restore its status code and headers, add `Idempotent-Replayed: true`, and return without running
+   - same `RequestHash` → **replay**: rebuild the result from the record, regenerate its links against the current request's base
+     URI, restore its status code (and, for a 200, the headers the result set), add `Idempotent-Replayed: true`, and return without running
      the handler or beginning the unit of work;
    - different `RequestHash` → **422**;
 3. no live record → run the handler; on a successful result with a status below 400, add the record to the store
