@@ -325,6 +325,28 @@ public class RetryOnIntegrationTests
             "proxy handler in scope 2");
     }
 
+    [Fact]
+    public async Task Over_http_the_request_services_are_each_attempts_own_scope()
+    {
+        // A handler, or a service through IHttpContextAccessor, that resolves from the request's services must get the
+        // instances the pipeline commits: the attempt's, not the request scope's.
+        var log = new RetryLog { RefusalsLeft = 1 };
+
+        await using var host = await Http.KestrelTestHost.StartAsync(services => services
+            .AddSingleton(log)
+            .AddScoped<RetryProbe>()
+            .AddScoped<ScopeDisposalHook>()
+            .AddScoped<IUnitOfWork, ProbeUnitOfWork>());
+
+        using var content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+        using var response = await host.Client.PostAsync("api/e2e/retrying-request-services", content);
+
+        response.IsSuccessStatusCode.Should().BeTrue("the server raised: {0}", string.Join(" | ", host.ServerErrors.Select(static e => e.Message)));
+        log.Entries.Where(static e => e.StartsWith("handler", StringComparison.Ordinal)).Should().Equal(
+            "handler resolved the attempt's own probe from the request services in scope 1",
+            "handler resolved the attempt's own probe from the request services in scope 2");
+    }
+
     private static System.Security.Claims.ClaimsPrincipal AuthenticatedUser()
     {
         return new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("sub", "u-1")], "test"));
@@ -700,5 +722,28 @@ public partial class RetryingProxyCommand : ICommand<Blueprint.Http.ProxyResult>
 
             base.Dispose(disposing);
         }
+    }
+}
+
+/// <summary>A command over HTTP, rerun once after a refused save, which resolves from the request's services.</summary>
+[Blueprint.Model.Attributes.RootLink("/e2e/retrying-request-services")]
+[Blueprint.Model.Attributes.HttpPost]
+[Blueprint.Model.Attributes.AllowAnonymous]
+[DoNotAudit]
+[RetryOn("save-refused")]
+public partial class RetryingRequestServicesCommand : ICommand
+{
+    /// <summary>Handles the command.</summary>
+    /// <param name="operation">The command instance.</param>
+    /// <param name="context">The command's context.</param>
+    /// <param name="probe">The scope's probe.</param>
+    /// <returns>A completed task.</returns>
+    public static Task HandleAsync(RetryingRequestServicesCommand operation, ApiOperationContext context, RetryProbe probe)
+    {
+        var fromRequest = context.HttpContext!.RequestServices.GetRequiredService<RetryProbe>();
+        probe.Add(ReferenceEquals(fromRequest, probe)
+            ? "handler resolved the attempt's own probe from the request services"
+            : $"handler resolved scope {fromRequest.Scope}'s probe from the request services");
+        return Task.CompletedTask;
     }
 }

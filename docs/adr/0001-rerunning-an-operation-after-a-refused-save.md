@@ -128,6 +128,8 @@ Run time:
   `IMessageOutbox`, background task scheduler, Rebus scope) cannot carry a refused attempt's effects into a later one,
   and a refused attempt's transaction is rolled back rather than held open;
 - root executions only; never after cancellation;
+- during a request, `HttpContext.RequestServices` is the attempt's scope too, so what resolves from it (a handler, or a
+  service through `IHttpContextAccessor`) gets the instances the pipeline commits;
 - each rerun starts from the host's user authorisation context and context data, not the refused attempt's (the data is shared with nested executions, which keep state in it, such as a self query's depth);
 - each rerun logged and recorded on the operation's activity (`blueprint.operation.save_refused_retry`).
 

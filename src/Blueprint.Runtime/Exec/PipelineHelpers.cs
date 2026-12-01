@@ -1104,6 +1104,10 @@ public static class PipelineHelpers
         // The same for the data, which nested executions share and keep state in (a self query's depth): what a refused
         // attempt wrote there would otherwise carry into the rerun.
         var hostData = context.HasData ? new Dictionary<string, object>(context.Data) : null;
+
+        // During a request, what resolves from the request's services (a handler, or a service through
+        // IHttpContextAccessor) must get the attempt's instances, which the pipeline commits, not the request scope's.
+        var hostRequestServices = context.HttpContext?.RequestServices;
         AsyncServiceScope? attemptScope = null;
 
         try
@@ -1113,6 +1117,11 @@ public static class PipelineHelpers
                 attemptScope = scopeFactory.CreateAsyncScope();
                 context.ServiceProvider = attemptScope.Value.ServiceProvider;
                 context.UserAuthorisationContext = hostUserContext;
+
+                if (context.HttpContext is { } attemptHttpContext)
+                {
+                    attemptHttpContext.RequestServices = attemptScope.Value.ServiceProvider;
+                }
 
                 if (rerun > 1 && context.HasData)
                 {
@@ -1185,6 +1194,7 @@ public static class PipelineHelpers
             {
                 if (context.HttpContext is { } httpContext)
                 {
+                    // The last attempt's scope stays the request's services too while its result is written.
                     httpContext.Response.RegisterForDisposeAsync(last);
                 }
                 else
@@ -1195,7 +1205,13 @@ public static class PipelineHelpers
             }
             else
             {
+                // Stopped after a refused attempt's scope was disposed: nothing may resolve from it again.
                 context.ServiceProvider = hostServices;
+
+                if (context.HttpContext is { } httpContext && hostRequestServices is not null)
+                {
+                    httpContext.RequestServices = hostRequestServices;
+                }
             }
         }
 
