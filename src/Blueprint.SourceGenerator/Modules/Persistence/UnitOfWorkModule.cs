@@ -41,10 +41,15 @@ namespace Blueprint.SourceGenerator.Modules;
 public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelineContributor
 {
     /// <summary>
-    /// The most reruns <c>[RetryOnConflict]</c> may ask for: <c>Blueprint.Persistence.RetryOnConflictAttribute.MaxRetries</c>,
-    /// which the generator, a netstandard2.0 assembly that does not reference the runtime, cannot read.
+    /// The most reruns <c>[RetryOn]</c> may ask for: <c>Blueprint.Persistence.RetryOnAttribute.MaxTimes</c>, which the
+    /// generator, a netstandard2.0 assembly that does not reference the runtime, cannot read.
     /// </summary>
     private const int MaxRefusedSaveRetries = 5;
+
+    /// <summary>
+    /// The one policy <c>[RetryOn]</c> accepts today: <c>Blueprint.Persistence.RetryOnAttribute.SaveRefused</c>.
+    /// </summary>
+    private const string SaveRefusedPolicy = "save-refused";
 
     /// <inheritdoc />
     public string ModuleId => nameof(UnitOfWorkModule);
@@ -101,15 +106,15 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     }
 
     /// <summary>
-    /// How many times the operation's <c>[RetryOnConflict]</c> asks for its pipeline to be rerun after a refused save; zero
-    /// when it has none, or when it cannot be honoured, which this module reports: BPP003 under <c>[DoNotSaveChanges]</c>,
-    /// BPP004 under <c>[NoRebusTransaction]</c>, BPP005 for a count outside 1 to 5, BPP006 with a <c>Stream</c> property, BPP007 on a background task
-    /// (ADR 0001).
+    /// How many times the operation's <c>[RetryOn("save-refused")]</c> asks for its pipeline to be rerun after a refused
+    /// save; zero when it has none, or when it cannot be honoured, which this module reports: BPP008 for a policy other than
+    /// <c>save-refused</c>, BPP003 under <c>[DoNotSaveChanges]</c>, BPP004 under <c>[NoRebusTransaction]</c>, BPP005 for
+    /// <c>Times</c> outside 1 to 5, BPP006 with a <c>Stream</c> property, BPP007 on a background task (ADR 0001).
     /// </summary>
     private static int ResolveRefusedSaveRetries(PipelineContributorContext context, INamedTypeSymbol operationType)
     {
         var attribute = operationType.GetAttributes().FirstOrDefault(static attr =>
-            attr.AttributeClass is { Name: "RetryOnConflictAttribute" } attributeClass
+            attr.AttributeClass is { Name: "RetryOnAttribute" } attributeClass
             && attributeClass.IsInNamespace("Blueprint", "Persistence"));
 
         if (attribute is null)
@@ -121,37 +126,54 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
             ? LocationInfo.CreateFrom(reference.GetSyntax())
             : LocationInfo.CreateFrom(operationType.Locations.First());
 
+        // A registry of named policies may add more names later; until then only one is known.
+        var policy = attribute.ConstructorArguments is [{ Value: string name }] ? name : null;
+
+        if (policy != SaveRefusedPolicy)
+        {
+            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnUnknownPolicy, location, [policy ?? "null", operationType.Name]));
+            return 0;
+        }
+
         if (!SavesUnitOfWork(operationType))
         {
-            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnConflictWithoutSave, location, [operationType.Name]));
+            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnWithoutSave, location, [operationType.Name]));
             return 0;
         }
 
         if (RebusTransactionModule.HasNoRebusTransactionAttribute(operationType))
         {
-            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnConflictWithoutRebusTransaction, location, [operationType.Name]));
+            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnWithoutRebusTransaction, location, [operationType.Name]));
             return 0;
         }
 
         if (IsBackgroundTask(operationType))
         {
-            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnConflictOnBackgroundTask, location, [operationType.Name]));
+            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnOnBackgroundTask, location, [operationType.Name]));
             return 0;
         }
 
         if (FindStreamProperty(operationType) is { } stream)
         {
-            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnConflictWithStream, location, [operationType.Name, stream.Name]));
+            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnWithStream, location, [operationType.Name, stream.Name]));
             return 0;
         }
 
-        // The constructor's default (1) is in ConstructorArguments when the attribute is written without one.
-        var retries = attribute.ConstructorArguments is [{ Value: int count }] ? count : 1;
+        // Times defaults to 1 when it is not named.
+        var retries = 1;
+
+        foreach (var argument in attribute.NamedArguments)
+        {
+            if (argument is { Key: "Times", Value.Value: int times })
+            {
+                retries = times;
+            }
+        }
 
         if (retries is < 1 or > MaxRefusedSaveRetries)
         {
             context.AddDiagnostic(new DiagnosticInfo(
-                PersistenceDiagnosticDescriptors.RetryOnConflictCountOutOfRange,
+                PersistenceDiagnosticDescriptors.RetryOnCountOutOfRange,
                 location,
                 [retries.ToString(System.Globalization.CultureInfo.InvariantCulture), operationType.Name]));
             return 0;

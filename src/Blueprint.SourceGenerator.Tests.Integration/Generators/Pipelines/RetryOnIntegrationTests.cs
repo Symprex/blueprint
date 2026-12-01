@@ -18,12 +18,12 @@ using Rebus.Transport;
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 
 /// <summary>
-/// Issue #200: an operation with <c>[RetryOnConflict]</c> whose unit of work save is refused is rerun in a fresh scope.
+/// Issue #200: an operation with <c>[RetryOn("save-refused")]</c> whose unit of work save is refused is rerun in a fresh scope.
 /// What the refused attempt buffered in its scope — its Rebus transaction, its <see cref="IMessageOutbox"/>, its
 /// background tasks — is never committed, nothing is audited for it, and after the last rerun the answer is the
 /// operation's 409 (ADR 0001).
 /// </summary>
-public class RetryOnConflictIntegrationTests
+public class RetryOnIntegrationTests
 {
     [Fact]
     public async Task A_refused_save_is_rerun_in_a_fresh_scope_and_only_the_rerun_commits_its_messages_tasks_and_audit()
@@ -577,7 +577,7 @@ public sealed class RetryProbe(RetryLog log) : IDisposable
 }
 
 /// <summary>A find-or-create that is rerun twice after a refused save.</summary>
-[RetryOnConflict(2)]
+[RetryOn("save-refused", Times = 2)]
 [ConcurrencyConflictError(nameof(Claimed))]
 public partial class RetryingEnsureCommand : ICommand
 {
@@ -595,7 +595,7 @@ public partial class RetryingEnsureCommand : ICommand
     }
 }
 
-/// <summary>The same find-or-create without <c>[RetryOnConflict]</c>.</summary>
+/// <summary>The same find-or-create without <c>[RetryOn("save-refused")]</c>.</summary>
 public partial class NotRetryingEnsureCommand : ICommand
 {
     /// <summary>Handles the command.</summary>
@@ -610,7 +610,7 @@ public partial class NotRetryingEnsureCommand : ICommand
 }
 
 /// <summary>A command that is rerun after a refused save and executes <see cref="NotRetryingEnsureCommand"/> nested, returning its result.</summary>
-[RetryOnConflict(2)]
+[RetryOn("save-refused", Times = 2)]
 public partial class RetryingDispatchCommand : ICommand
 {
     /// <summary>Handles the command.</summary>
@@ -632,7 +632,7 @@ public partial class RetryingDispatchCommand : ICommand
 [Blueprint.Model.Attributes.HttpPost]
 [Blueprint.Model.Attributes.AllowAnonymous]
 [DoNotAudit]
-[RetryOnConflict]
+[RetryOn("save-refused")]
 public partial class RetryingHttpEnsureCommand : ICommand
 {
     /// <summary>Gets or sets the reference to find or create.</summary>
@@ -650,7 +650,7 @@ public partial class RetryingHttpEnsureCommand : ICommand
 }
 
 /// <summary>A command rerun once after a refused save, which reads and writes its context's data.</summary>
-[RetryOnConflict]
+[RetryOn("save-refused")]
 public partial class RetryingDataCommand : ICommand
 {
     /// <summary>Handles the command.</summary>
@@ -669,7 +669,7 @@ public partial class RetryingDataCommand : ICommand
 }
 
 /// <summary>A command rerun once after a refused save, which hands on an upstream response.</summary>
-[RetryOnConflict]
+[RetryOn("save-refused")]
 public partial class RetryingProxyCommand : ICommand<Blueprint.Http.ProxyResult>
 {
     /// <summary>Handles the command.</summary>

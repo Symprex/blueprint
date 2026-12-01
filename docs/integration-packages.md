@@ -172,7 +172,7 @@ exception. A generated pipeline answers it with a 409: the factory the operation
 #### Rerunning an operation whose save is refused
 
 A find-or-create loses its race after its handler has returned, so it cannot answer with the winner itself. Mark it
-`[RetryOnConflict]` (or `[RetryOnConflict(n)]`, 1 to 5) and the generated pipeline reruns the whole operation when its
+`[RetryOn("save-refused")]` (or `[RetryOn("save-refused", Times = n)]`, 1 to 5) and the generated pipeline reruns the whole operation when its
 save is refused. Every attempt, the first included, runs in a DI scope of its own, disposed before the next begins, so a refused attempt's transaction is rolled back rather than left open and the rerun gets a fresh session whose lookup finds the winner. After the last rerun
 the answer is the 409 above. Only a root execution is rerun (a nested one lets the refusal through to its root, which
 also reruns when its handler returns a nested command's refused save as its result), and never a cancelled one. Each
@@ -205,7 +205,7 @@ join the root's transaction and are dropped with it.
 
 The generator refuses it on an operation with `[DoNotSaveChanges]` (BPP003), with `[NoRebusTransaction]`, whose sends
 would survive the refusal (BPP004), with a count outside 1 to 5 (BPP005), and on an operation with a `Stream` property (or one of a derived type, such as a `MemoryStream`),
-which the first attempt reads to its end (BPP006), and on a background task, whose context the task executor restores into the task's own scope; the task runner's retry covers it (BPP007). A JSON or multipart body is safe to rerun.
+which the first attempt reads to its end (BPP006), and on a background task, whose context the task executor restores into the task's own scope; the task runner's retry covers it (BPP007). The policy is named so that named policies registered by the application can be added later; until then any name but `"save-refused"` is refused (BPP008). A JSON or multipart body is safe to rerun.
 
 `MartenUnitOfWork` makes its own scope `MartenScopeAccessor.Current` for the save, so the listeners also run for a
 plain handler's save, where no generated pipeline has set it.

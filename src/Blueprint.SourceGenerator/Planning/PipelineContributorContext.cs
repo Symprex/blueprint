@@ -125,7 +125,7 @@ public readonly struct PipelineContributorContext
 
     /// <summary>
     /// Makes the generated pipeline rerun its body, in a fresh scope, up to <paramref name="retries"/> times after its unit
-    /// of work save is refused (<c>[RetryOnConflict]</c>).
+    /// of work save is refused (<c>[RetryOn("save-refused")]</c>).
     /// </summary>
     /// <param name="retries">How many reruns, at least one.</param>
     public void RetryRefusedSave(int retries)

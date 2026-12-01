@@ -134,7 +134,7 @@ public sealed class ApiOperationContext : IHttpOperationContext
 
     /// <summary>
     /// Gets or sets the <see cref="Blueprint.Http.ProxyResult"/> the handler returned during an HTTP request, whose upstream
-    /// response is registered for disposal with the request's response. A <c>[RetryOnConflict]</c> rerun disposes a refused
+    /// response is registered for disposal with the request's response. A <c>[RetryOn("save-refused")]</c> rerun disposes a refused
     /// attempt's at once, rather than leave its upstream connection open until the request ends.
     /// </summary>
     internal Blueprint.Http.ProxyResult? RequestOwnedProxyResult { get; set; }

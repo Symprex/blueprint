@@ -23,66 +23,78 @@ internal static class PersistenceDiagnosticDescriptors
         description: "[ConcurrencyConflictError] names, usually with nameof, a static ApiExceptionFactory field or property declared on the operation class itself. The generated pipeline, a class of its own, reads it to answer a unit of work save that meets a concurrency conflict, so it cannot be private or have a private getter, and must be public when the operation comes from a referenced assembly.");
 
     /// <summary>
-    /// BPP003: <c>[RetryOnConflict]</c> on an operation with <c>[DoNotSaveChanges]</c>, whose pipeline has no unit of work
+    /// BPP003: <c>[RetryOn("save-refused")]</c> on an operation with <c>[DoNotSaveChanges]</c>, whose pipeline has no unit of work
     /// save to be refused.
     /// </summary>
-    public static readonly DiagnosticDescriptor RetryOnConflictWithoutSave = new(
+    public static readonly DiagnosticDescriptor RetryOnWithoutSave = new(
         id: "BPP003",
-        title: "[RetryOnConflict] needs a unit of work save",
-        messageFormat: "[RetryOnConflict] on '{0}' has nothing to rerun: the operation has [DoNotSaveChanges], so its pipeline makes no unit of work save to be refused",
+        title: "[RetryOn(\"save-refused\")] needs a unit of work save",
+        messageFormat: "[RetryOn(\"save-refused\")] on '{0}' has nothing to rerun: the operation has [DoNotSaveChanges], so its pipeline makes no unit of work save to be refused",
         category: Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "[RetryOnConflict] reruns an operation whose unit of work save, made by the generated pipeline after the handler, is refused. An operation with [DoNotSaveChanges] saves for itself, and its own save's refusal is not rerun. Remove one of the two attributes.");
+        description: "[RetryOn(\"save-refused\")] reruns an operation whose unit of work save, made by the generated pipeline after the handler, is refused. An operation with [DoNotSaveChanges] saves for itself, and its own save's refusal is not rerun. Remove one of the two attributes.");
 
     /// <summary>
-    /// BPP004: <c>[RetryOnConflict]</c> on an operation with <c>[NoRebusTransaction]</c>, whose sends join the host's
+    /// BPP004: <c>[RetryOn("save-refused")]</c> on an operation with <c>[NoRebusTransaction]</c>, whose sends join the host's
     /// transaction and so survive a refused attempt.
     /// </summary>
-    public static readonly DiagnosticDescriptor RetryOnConflictWithoutRebusTransaction = new(
+    public static readonly DiagnosticDescriptor RetryOnWithoutRebusTransaction = new(
         id: "BPP004",
-        title: "[RetryOnConflict] needs the pipeline's Rebus transaction",
-        messageFormat: "[RetryOnConflict] on '{0}' would send a refused attempt's messages: with [NoRebusTransaction] they join the host's transaction, which the rerun does not discard",
+        title: "[RetryOn(\"save-refused\")] needs the pipeline's Rebus transaction",
+        messageFormat: "[RetryOn(\"save-refused\")] on '{0}' would send a refused attempt's messages: with [NoRebusTransaction] they join the host's transaction, which the rerun does not discard",
         category: Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "A rerun is safe only if what the refused attempt sent is discarded with it. The pipeline's own Rebus transaction is disposed uncompleted on a refusal, dropping its messages. With [NoRebusTransaction] there is none, and a message sent through IBus goes out with the host's transaction (a received message's) or at once. Remove one of the two attributes.");
 
     /// <summary>
-    /// BPP005: <c>[RetryOnConflict]</c> asks for a number of reruns outside 1 to <c>RetryOnConflictAttribute.MaxRetries</c>.
+    /// BPP005: <c>[RetryOn("save-refused")]</c> asks for a number of reruns outside 1 to <c>RetryOnAttribute.MaxTimes</c>.
     /// </summary>
-    public static readonly DiagnosticDescriptor RetryOnConflictCountOutOfRange = new(
+    public static readonly DiagnosticDescriptor RetryOnCountOutOfRange = new(
         id: "BPP005",
-        title: "[RetryOnConflict] must rerun 1 to 5 times",
-        messageFormat: "[RetryOnConflict({0})] on '{1}' must ask for 1 to 5 reruns",
+        title: "[RetryOn(\"save-refused\")] must rerun 1 to 5 times",
+        messageFormat: "[RetryOn(\"save-refused\", Times = {0})] on '{1}' must ask for 1 to 5 reruns",
         category: Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "Each rerun runs the whole pipeline again in a fresh scope. Fewer than one does nothing; a save refused more than five times in a row is contention that rerunning will not fix, and the caller is better answered with the 409.");
 
     /// <summary>
-    /// BPP006: <c>[RetryOnConflict]</c> on an operation with a <c>Stream</c> property, which the first attempt reads to
+    /// BPP006: <c>[RetryOn("save-refused")]</c> on an operation with a <c>Stream</c> property, which the first attempt reads to
     /// its end and a rerun would be handed at its end.
     /// </summary>
-    public static readonly DiagnosticDescriptor RetryOnConflictWithStream = new(
+    public static readonly DiagnosticDescriptor RetryOnWithStream = new(
         id: "BPP006",
-        title: "[RetryOnConflict] cannot rerun an operation that reads a stream",
-        messageFormat: "[RetryOnConflict] on '{0}' would rerun it with '{1}' already read: a stream is read once, so the rerun would see an empty body",
+        title: "[RetryOn(\"save-refused\")] cannot rerun an operation that reads a stream",
+        messageFormat: "[RetryOn(\"save-refused\")] on '{0}' would rerun it with '{1}' already read: a stream is read once, so the rerun would see an empty body",
         category: Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "A Stream property, or one of a type derived from Stream, is handed the request body as it arrives, unbuffered, or a stream its in-process caller made. The first attempt reads it, and a rerun is handed the same stream at its end, so it would save an empty upload. Remove [RetryOnConflict], or take the body as something that can be read again, such as a byte array or a multipart file.");
+        description: "A Stream property, or one of a type derived from Stream, is handed the request body as it arrives, unbuffered, or a stream its in-process caller made. The first attempt reads it, and a rerun is handed the same stream at its end, so it would save an empty upload. Remove [RetryOn], or take the body as something that can be read again, such as a byte array or a multipart file.");
 
     /// <summary>
-    /// BPP007: <c>[RetryOnConflict]</c> on a background task, whose context the task executor restores into the task's own
+    /// BPP007: <c>[RetryOn("save-refused")]</c> on a background task, whose context the task executor restores into the task's own
     /// scope, which an attempt's scope would not have.
     /// </summary>
-    public static readonly DiagnosticDescriptor RetryOnConflictOnBackgroundTask = new(
+    public static readonly DiagnosticDescriptor RetryOnOnBackgroundTask = new(
         id: "BPP007",
-        title: "[RetryOnConflict] cannot rerun a background task",
-        messageFormat: "[RetryOnConflict] on '{0}' would run it without its restored context: a background task's tenant and user are restored into its own scope, and each attempt runs in a scope of its own",
+        title: "[RetryOn(\"save-refused\")] cannot rerun a background task",
+        messageFormat: "[RetryOn(\"save-refused\")] on '{0}' would run it without its restored context: a background task's tenant and user are restored into its own scope, and each attempt runs in a scope of its own",
         category: Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "The task executor restores the context captured when the task was scheduled (IBackgroundTaskContextProvider.RestoreContext) into the scope it creates for the task. Every [RetryOnConflict] attempt runs in a scope of its own, which would not have it. Remove [RetryOnConflict] and let the task runner retry the failed task, which restores its context each time.");
+        description: "The task executor restores the context captured when the task was scheduled (IBackgroundTaskContextProvider.RestoreContext) into the scope it creates for the task. Every [RetryOn] attempt runs in a scope of its own, which would not have it. Remove [RetryOn] and let the task runner retry the failed task, which restores its context each time.");
+
+    /// <summary>
+    /// BPP008: <c>[RetryOn]</c> names a policy other than <c>save-refused</c>, the only one there is yet.
+    /// </summary>
+    public static readonly DiagnosticDescriptor RetryOnUnknownPolicy = new(
+        id: "BPP008",
+        title: "[RetryOn] must name a known retry policy",
+        messageFormat: "[RetryOn(\"{0}\")] on '{1}' names no retry policy: the only one is \"save-refused\"",
+        category: Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "[RetryOn] reruns an operation when the failure its named policy covers happens. \"save-refused\" (RetryOnAttribute.SaveRefused), a unit of work save refused because another request wrote first, is the only policy yet; named policies registered by the application are planned.");
 }

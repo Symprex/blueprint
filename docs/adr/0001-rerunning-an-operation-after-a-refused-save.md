@@ -36,7 +36,12 @@ Steps 7 and 8 are success-guarded: a refused save throws past them.
 
 ### The rerun
 
-An operation opts in with **`[RetryOnConflict(retries)]`** (default 1, at most 5). When an attempt throws the refused
+The policy is named, by a string: `[RetryOn("save-refused")]` (`RetryOnAttribute.SaveRefused`). It was
+`[RetryOnConflict(n)]` until it was renamed before its first release (decision Q2 of the "Our State First" plan), so
+that a registry of named policies can add more names later without changing the attribute. Until there is one,
+`"save-refused"` is the only name and the generator refuses any other (BPP008). Named policies themselves (a
+registry, a `"transient-db"` policy, backoff, an unknown name failing at startup) are a separate piece under #199.
+An operation opts in with **`[RetryOn("save-refused", Times = n)]`** (`Times` defaults to 1, at most 5). When an attempt throws the refused
 save's problem (an `ApiException` whose inner exception is `ConcurrencyConflictException`, from step 5 or 6), or
 returns it as its result (a handler handing on a nested command's refused save, which the nested shell returned as an
 `UnhandledExceptionResult`), Blueprint:
@@ -67,7 +72,7 @@ has already written to. A cancelled operation is not rerun.
 | --- | --- | --- | --- |
 | **Store writes** in the unit of work | Discarded | `MartenUnitOfWork.SaveChangesAsync` is one transaction; the refusal rolls it back. The rerun gets a fresh session from the fresh scope, with none of the refused attempt's tracked documents. | Enforced: fresh scope. |
 | **Writes a handler saved part-way** (its own `SaveChangesAsync`, or a nested command's save on the shared session) | **Kept** — committed before the refusal | A nested command saves its root's session (`UnitOfWorkModule.IsSkippedWhenNested` is false for commands). | Documented. The rerun must tolerate them, as a find-or-create does by finding them. |
-| **Outbox: Rebus sends and publishes** (`IBus`, inside the pipeline's `RebusTransactionScope`) | Discarded | The scope is `using`-declared inside the attempt and is completed only at step 8; a refusal disposes it uncompleted, and Rebus drops its outgoing messages. The ambient context is set inside the async attempt, so it does not leak to the rerun. | Enforced: the generator refuses `[RetryOnConflict]` with `[NoRebusTransaction]`, where sends join the host's transaction and survive the refusal. |
+| **Outbox: Rebus sends and publishes** (`IBus`, inside the pipeline's `RebusTransactionScope`) | Discarded | The scope is `using`-declared inside the attempt and is completed only at step 8; a refusal disposes it uncompleted, and Rebus drops its outgoing messages. The ambient context is set inside the async attempt, so it does not leak to the rerun. | Enforced: the generator refuses `[RetryOn("save-refused")]` with `[NoRebusTransaction]`, where sends join the host's transaction and survive the refusal. |
 | **Outbox rows a drain writes into the session** (`AddBlueprintOutboxListener`) | Discarded | Written during the refused save, in its transaction. | Enforced by the store transaction. |
 | **`IMessageOutbox`** (`MessageOutboxModule`) | Discarded | `CommitAsync` is success-guarded after the save; the contract says an uncommitted outbox discards on dispose. It is scoped, so the rerun gets an empty one. | Enforced: fresh scope. Documented: an `IMessageOutbox` must be scoped (as `IMessageOutbox`'s docs already say). |
 | **Domain events** (`DomainEventDispatchingSessionListener`, `OutboxPublishingSessionListener`) | In-process handlers **ran**; their store writes and bus publishes are discarded as above | They run in `BeforeSaveChangesAsync`, inside the refused save. | Documented: an in-process domain event handler is part of the operation for this rule; its outside calls repeat (below). |
@@ -79,7 +84,7 @@ has already written to. A cancelled operation is not rerun.
 
 ### The rule for outside calls
 
-`[RetryOnConflict]` is the author's statement that the handler is safe to run again. A handler that calls outside
+`[RetryOn("save-refused")]` is the author's statement that the handler is safe to run again. A handler that calls outside
 directly is safe only if every such call is **idempotent across reruns**:
 
 - it carries an idempotency key that is **the same on every rerun** of the operation, and
@@ -96,6 +101,10 @@ handler sends through the outbox, handled by its own handler keyed by message id
 discarded with it (table above) and the call happens once, after the save that made it right. That is what makes a
 handler rerunnable without a rule to follow.
 
+Signature365 now makes that the rule: an API handler makes no third-party writes, and sends them through the outbox
+instead. Under that rule nothing an API handler does directly needs a key that survives a rerun, so its rerun is safe
+apart from what the generator refuses: BPP004 (no pipeline Rebus transaction, so sends escape), BPP006 (a stream the
+first attempt has read) and BPP007 (a background task, whose context is in a scope the attempt does not have).
 Blueprint does not yet give an HTTP operation a key that stays the same across reruns and is not from the caller.
 That is a separate piece (see *Later*).
 
@@ -103,12 +112,13 @@ That is a separate piece (see *Later*).
 
 Compile time (`BPP` diagnostics in `PersistenceDiagnosticDescriptors`):
 
-- `[RetryOnConflict]` on an operation that does not save (`[DoNotSaveChanges]`) — there is no save to refuse.
-- `[RetryOnConflict]` with `[NoRebusTransaction]` — sends would survive the refusal.
-- `retries` outside 1–5.
-- `[RetryOnConflict]` on a background task (BPP007) — its context is restored into the task's own scope, which an
+- `[RetryOn("save-refused")]` on an operation that does not save (`[DoNotSaveChanges]`) — there is no save to refuse.
+- `[RetryOn("save-refused")]` with `[NoRebusTransaction]` — sends would survive the refusal.
+- `Times` outside 1–5.
+- `[RetryOn]` naming a policy other than `"save-refused"` (BPP008).
+- `[RetryOn("save-refused")]` on a background task (BPP007) — its context is restored into the task's own scope, which an
   attempt's scope would not have; the task runner retries it instead.
-- `[RetryOnConflict]` on an operation with a `Stream` property, or one of a type derived from it — the first attempt reads it to its end, so a rerun
+- `[RetryOn("save-refused")]` on an operation with a `Stream` property, or one of a type derived from it — the first attempt reads it to its end, so a rerun
   would see an empty body. A JSON body is safe: the rerun reads nothing more and keeps what the first attempt bound to
   the same operation instance. A multipart body is safe: ASP.NET Core caches the form it read.
 
@@ -132,7 +142,7 @@ The proposal is on #200. Building it is a separate decision.
 
 ## Consequences
 
-- A find-or-create handler drops its part-way save and its own catch, and gains `[RetryOnConflict]`.
+- A find-or-create handler drops its part-way save and its own catch, and gains `[RetryOn("save-refused")]`.
 - The generated pipeline of an opted-in operation splits into an attempt method and a wrapper that reruns it. Other
   operations' output is unchanged.
 - An opted-in operation costs one DI scope more than another, and a rerun a second run of the pipeline's front half
@@ -142,7 +152,7 @@ The proposal is on #200. Building it is a separate decision.
   uses the request scope as it is, and the Rebus host keeps message state on the context and in
   `IncomingMessageContext`, an async local. The background task executor does seed its scope: it calls
   `IBackgroundTaskContextProvider.RestoreContext` on it to restore the tenant and user captured at scheduling. So the
-  generator refuses `[RetryOnConflict]` on a background task (BPP007), and the task runner's own retry, which restores
+  generator refuses `[RetryOn("save-refused")]` on a background task (BPP007), and the task runner's own retry, which restores
   the context each time, covers it. A consumer host that seeds a scope must carry that state on the context instead.
 - In a Rebus handler, Rebus's own redelivery still follows if the last rerun is refused.
 
@@ -157,7 +167,7 @@ The proposal is on #200. Building it is a separate decision.
   get none. Rejected for now; the scope seeding consequence above is the cost of not doing this.
 - **Rely on the client or Rebus to retry.** Rebus already redelivers a failed message, but an HTTP caller gets a 409
   it must understand, and every client of every find-or-create must. Rejected: the server knows the rerun is safe.
-- **Refuse `[RetryOnConflict]` on any handler that injects an HTTP client.** Catches the obvious case and misses the
+- **Refuse `[RetryOn("save-refused")]` on any handler that injects an HTTP client.** Catches the obvious case and misses the
   rest (a typed client, a domain service wrapping one, a domain event handler). Not done; may be revisited as a
   warning.
 

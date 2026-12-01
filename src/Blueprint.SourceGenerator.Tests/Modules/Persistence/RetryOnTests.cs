@@ -6,13 +6,13 @@ using FluentAssertions;
 namespace Blueprint.SourceGenerator.Tests.Modules.Persistence;
 
 /// <summary>
-/// Issue #200: <c>[RetryOnConflict]</c> reruns an operation whose unit of work save is refused, in a fresh scope. The
+/// Issue #200: <c>[RetryOn("save-refused")]</c> reruns an operation whose unit of work save is refused, in a fresh scope. The
 /// pipeline body becomes one attempt, run by a wrapper that reruns it; misuse is BPP003, BPP004 and BPP005.
 /// </summary>
-public class RetryOnConflictTests
+public class RetryOnTests
 {
     [Fact]
-    public async Task When_operation_retries_on_conflict_then_its_pipeline_body_is_an_attempt_the_wrapper_reruns()
+    public async Task When_operation_retries_on_a_refused_save_then_its_pipeline_body_is_an_attempt_the_wrapper_reruns()
     {
         const string source = """
             using System.Net;
@@ -26,7 +26,7 @@ public class RetryOnConflictTests
                 [BlueprintAppScan]
                 public partial class TestApp : BlueprintApp { }
 
-                [RetryOnConflict(2)]
+                [RetryOn("save-refused", Times = 2)]
                 [ConcurrencyConflictError(nameof(ConcurrentUpdate))]
                 public partial class EnsureReferenceCommand : ICommand
                 {
@@ -55,7 +55,7 @@ public class RetryOnConflictTests
     }
 
     [Fact]
-    public void When_operation_does_not_retry_on_conflict_then_its_pipeline_has_no_attempt_method()
+    public void When_operation_does_not_retry_on_a_refused_save_then_its_pipeline_has_no_attempt_method()
     {
         var result = Generate(Command(attributes: string.Empty));
 
@@ -64,28 +64,28 @@ public class RetryOnConflictTests
     }
 
     [Fact]
-    public void When_operation_retries_on_conflict_with_no_count_then_it_reruns_once()
+    public void When_operation_retries_on_a_refused_save_without_times_then_it_reruns_once()
     {
-        var result = Generate(Command(attributes: "[RetryOnConflict]"));
+        var result = Generate(Command(attributes: "[RetryOn(\"save-refused\")]"));
 
         result.Diagnostics.Should().BeEmpty();
         PipelineSource(result).Should().Contain("ExecuteRetryingRefusedSaveAsync(this, context, 1, ");
     }
 
     [Fact]
-    public void When_operation_that_does_not_save_retries_on_conflict_then_BPP003()
+    public void When_operation_that_does_not_save_retries_on_a_refused_save_then_BPP003()
     {
-        var result = Generate(Command(attributes: "[RetryOnConflict][DoNotSaveChanges]"));
+        var result = Generate(Command(attributes: "[RetryOn(\"save-refused\")][DoNotSaveChanges]"));
 
         result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP003")
             .Which.GetMessage().Should().Contain("EnsureReferenceCommand");
     }
 
     [Fact]
-    public void When_operation_with_no_rebus_transaction_retries_on_conflict_then_BPP004()
+    public void When_operation_with_no_rebus_transaction_retries_on_a_refused_save_then_BPP004()
     {
         // Without the pipeline's own Rebus transaction, a send joins the host's and survives the refused attempt (ADR 0001).
-        var source = Command(attributes: "[RetryOnConflict][Blueprint.Rebus.NoRebusTransaction]") + """
+        var source = Command(attributes: "[RetryOn(\"save-refused\")][Blueprint.Rebus.NoRebusTransaction]") + """
 
             namespace Blueprint.Rebus
             {
@@ -104,9 +104,9 @@ public class RetryOnConflictTests
     [InlineData(0)]
     [InlineData(-1)]
     [InlineData(6)]
-    public void When_operation_retries_on_conflict_a_count_outside_one_to_five_times_then_BPP005(int retries)
+    public void When_operation_retries_on_a_refused_save_times_outside_one_to_five_then_BPP005(int retries)
     {
-        var result = Generate(Command(attributes: $"[RetryOnConflict({retries})]"));
+        var result = Generate(Command(attributes: $"[RetryOn(\"save-refused\", Times = {retries})]"));
 
         result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP005")
             .Which.GetMessage().Should().Contain(retries.ToString(System.Globalization.CultureInfo.InvariantCulture)).And.Contain("EnsureReferenceCommand");
@@ -115,18 +115,18 @@ public class RetryOnConflictTests
     [Theory]
     [InlineData("System.IO.Stream")]
     [InlineData("System.IO.MemoryStream")]
-    public void When_operation_with_a_stream_retries_on_conflict_then_BPP006(string streamType)
+    public void When_operation_with_a_stream_retries_on_a_refused_save_then_BPP006(string streamType)
     {
         // The stream is read once, by the first attempt; a rerun would be handed it at its end and see an empty body. A
         // stream of a derived type, which an in-process caller can hand over, is read once just the same.
-        var result = Generate(Command(attributes: "[RetryOnConflict]", members: $"public {streamType}? Content {{ get; set; }}"));
+        var result = Generate(Command(attributes: "[RetryOn(\"save-refused\")]", members: $"public {streamType}? Content {{ get; set; }}"));
 
         result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP006")
             .Which.GetMessage().Should().Contain("EnsureReferenceCommand").And.Contain("Content");
     }
 
     [Fact]
-    public void When_a_background_task_retries_on_conflict_then_BPP007()
+    public void When_a_background_task_retries_on_a_refused_save_then_BPP007()
     {
         // The task executor restores the captured tenant and user into the task's own scope, which an attempt's scope of
         // its own would not have; the task runner retries a failed task with its context restored instead.
@@ -142,7 +142,7 @@ public class RetryOnConflictTests
                 [BlueprintAppScan]
                 public partial class TestApp : BlueprintApp { }
 
-                [RetryOnConflict]
+                [RetryOn("save-refused")]
                 public partial class EnsureReferenceTask : IBackgroundTask
                 {
                     public static Task InvokeAsync() => Task.CompletedTask;
@@ -154,6 +154,19 @@ public class RetryOnConflictTests
 
         result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP007")
             .Which.GetMessage().Should().Contain("EnsureReferenceTask");
+    }
+
+    [Theory]
+    [InlineData("\"transient-db\"", "transient-db")]
+    [InlineData("\"Save-Refused\"", "Save-Refused")]
+    [InlineData("null", "null")]
+    public void When_operation_retries_on_an_unknown_policy_then_BPP008(string policyArgument, string reported)
+    {
+        // Only save-refused is known until named policies are registered; a typo must not compile to no retry at all.
+        var result = Generate(Command(attributes: $"[RetryOn({policyArgument})]"));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP008")
+            .Which.GetMessage().Should().Contain(reported).And.Contain("EnsureReferenceCommand");
     }
 
     private static string Command(string attributes, string members = "")

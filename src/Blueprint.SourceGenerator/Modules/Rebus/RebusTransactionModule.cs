@@ -178,7 +178,7 @@ public sealed class RebusTransactionModule : IBlueprintSourceGeneratorModule, IP
 
     /// <summary>
     /// Whether <paramref name="operationType"/> opts out of the pipeline's Rebus transaction with <c>[NoRebusTransaction]</c>.
-    /// Shared with <see cref="UnitOfWorkModule"/>, which refuses <c>[RetryOnConflict]</c> there (BPP004).
+    /// Shared with <see cref="UnitOfWorkModule"/>, which refuses <c>[RetryOn("save-refused")]</c> there (BPP004).
     /// </summary>
     /// <param name="operationType">The operation type.</param>
     /// <returns><see langword="true"/> when the operation has <c>[NoRebusTransaction]</c>.</returns>

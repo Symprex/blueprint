@@ -1047,7 +1047,7 @@ public static class PipelineHelpers
             "The save of {OperationType} was refused because another request wrote first; rerunning it in a fresh scope ({Rerun} of {Retries})");
 
     /// <summary>
-    /// Runs an operation marked <c>[RetryOnConflict]</c>, and when its unit of work save is refused because another request
+    /// Runs an operation marked <c>[RetryOn("save-refused")]</c>, and when its unit of work save is refused because another request
     /// wrote first, reruns it up to <paramref name="retries"/> times. Every attempt runs in a DI scope of its own. After the
     /// last rerun is refused too, the refusal (the operation's <c>[ConcurrencyConflictError]</c> 409) goes through.
     /// </summary>
