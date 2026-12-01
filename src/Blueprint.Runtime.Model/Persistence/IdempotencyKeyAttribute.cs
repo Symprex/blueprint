@@ -25,4 +25,12 @@ namespace Blueprint.Persistence;
 /// </remarks>
 [PublicAPI]
 [AttributeUsage(AttributeTargets.Property, Inherited = false, AllowMultiple = false)]
-public sealed class IdempotencyKeyAttribute : Attribute;
+public sealed class IdempotencyKeyAttribute : Attribute
+{
+    /// <summary>
+    /// Gets or sets how many hours a record of this operation answers a repeat of its key, instead of the store-wide
+    /// <see cref="IdempotencyOptions.Retention"/> (a day by default). Left unset it is the
+    /// store-wide retention; setting one that is not positive, or is more than 87600 (ten years), is refused at compile time (BPP011).
+    /// </summary>
+    public int RetainForHours { get; set; }
+}

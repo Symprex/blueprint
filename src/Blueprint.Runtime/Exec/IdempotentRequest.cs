@@ -19,8 +19,10 @@ public sealed class IdempotentRequest
     /// <param name="caller">The caller's id.</param>
     /// <param name="key">The key the caller sent.</param>
     /// <param name="requestHash">The hash of the request.</param>
-    internal IdempotentRequest(string scope, string caller, string key, string requestHash)
+    /// <param name="retention">How long the request's record answers a repeat of its key.</param>
+    internal IdempotentRequest(string scope, string caller, string key, string requestHash, TimeSpan retention)
     {
+        this.Retention = retention;
         this.Scope = scope;
         this.Caller = caller;
         this.Key = key;
@@ -46,4 +48,10 @@ public sealed class IdempotentRequest
     /// Gets the lowercase hex SHA-256 of the request.
     /// </summary>
     public string RequestHash { get; }
+
+    /// <summary>
+    /// Gets how long the request's record answers a repeat of its key: the operation's <c>RetainForHours</c>, else the
+    /// store-wide <c>IdempotencyOptions.Retention</c>.
+    /// </summary>
+    public TimeSpan Retention { get; }
 }

@@ -7,6 +7,7 @@ using Blueprint.Http;
 using Blueprint.Model;
 using Blueprint.Persistence;
 using Blueprint.Runtime.Http;
+using Microsoft.Extensions.Options;
 
 namespace Blueprint.Runtime.Exec;
 
@@ -25,11 +26,6 @@ public static partial class PipelineHelpers
     /// The longest idempotency key a request may send.
     /// </summary>
     private const int MaxIdempotencyKeyLength = 255;
-
-    /// <summary>
-    /// How long a record answers a repeat of its key: a day (ADR 0002).
-    /// </summary>
-    private static readonly TimeSpan _idempotencyRetention = TimeSpan.FromHours(24);
 
     private static readonly ApiExceptionFactory _idempotencyKeyInvalid = new(
         "Invalid idempotency key",
@@ -74,12 +70,16 @@ public static partial class PipelineHelpers
     /// <param name="context">The operation's context.</param>
     /// <param name="key">The key the caller sent.</param>
     /// <param name="keyPropertyName">The name of the operation's key property, which is not hashed.</param>
+    /// <param name="retainForHours">
+    /// The key attribute's <c>RetainForHours</c>, or zero to use <see cref="IdempotencyOptions.Retention"/>.
+    /// </param>
     /// <returns>The request.</returns>
     /// <exception cref="InvalidOperationException">
-    /// The context has no authenticated caller to scope the key to, or no unit of work is registered to write the record.
+    /// The context has no authenticated caller to scope the key to, or no unit of work is registered to write the record, or the
+    /// store-wide retention is not positive.
     /// </exception>
     /// <exception cref="ApiException">The key is missing, empty or over 255 characters: a 400.</exception>
-    public static IdempotentRequest CreateIdempotentRequest(ApiOperationContext context, string? key, string keyPropertyName)
+    public static IdempotentRequest CreateIdempotentRequest(ApiOperationContext context, string? key, string keyPropertyName, int retainForHours = 0)
     {
         var scope = context.Descriptor.Name;
 
@@ -118,7 +118,7 @@ public static partial class PipelineHelpers
             throw _idempotencyKeyInvalid.Create($"The idempotency key is {key.Length} characters long, and may be at most {MaxIdempotencyKeyLength}.");
         }
 
-        return new IdempotentRequest(scope, caller, key, HashIdempotentRequest(context, keyPropertyName));
+        return new IdempotentRequest(scope, caller, key, HashIdempotentRequest(context, keyPropertyName), GetIdempotencyRetention(context, scope, retainForHours));
     }
 
     /// <summary>
@@ -269,8 +269,25 @@ public static partial class PipelineHelpers
             Headers = headers ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
             Content = content is null ? null : JsonSerializer.Serialize(content, GetIdempotencyTypeInfo(context, content.GetType())),
             CreatedAt = now,
-            ExpiresAt = now + _idempotencyRetention,
+            ExpiresAt = now + request.Retention,
         });
+    }
+
+    private static TimeSpan GetIdempotencyRetention(ApiOperationContext context, string scope, int retainForHours)
+    {
+        if (retainForHours > 0)
+        {
+            return TimeSpan.FromHours(retainForHours);
+        }
+
+        var retention = context.ServiceProvider.GetService<IOptions<IdempotencyOptions>>()?.Value.Retention ?? new IdempotencyOptions().Retention;
+
+        if (retention <= TimeSpan.Zero)
+        {
+            throw new InvalidOperationException($"IdempotencyOptions.Retention is {retention}, so the idempotency record of {scope} would expire as soon as it is made. Set it to a positive time, or set RetainForHours on the operation's [IdempotencyKey].");
+        }
+
+        return retention;
     }
 
     private static OperationResult RebuildIdempotentResult<TContent>(ApiOperationContext context, IdempotencyRecord record)

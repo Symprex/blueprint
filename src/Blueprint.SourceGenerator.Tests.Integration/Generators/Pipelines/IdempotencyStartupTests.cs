@@ -45,6 +45,36 @@ public class IdempotencyStartupTests
         await app.StopAsync();
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public async Task A_host_started_with_a_retention_that_is_not_positive_fails_naming_the_option(int hours)
+    {
+        await using var app = BuildApp(services =>
+        {
+            services.AddInMemoryIdempotencyStore();
+            services.Configure<IdempotencyOptions>(options => options.Retention = TimeSpan.FromHours(hours));
+        });
+
+        var start = () => app.StartAsync();
+
+        (await start.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("IdempotencyOptions.Retention");
+    }
+
+    [Fact]
+    public void A_test_host_built_with_a_retention_that_is_not_positive_fails_naming_the_option()
+    {
+        var build = () => BlueprintTestHostBuilder<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>.Create()
+            .ConfigureServices(static services =>
+            {
+                services.AddInMemoryIdempotencyStore();
+                services.Configure<IdempotencyOptions>(static options => options.Retention = TimeSpan.Zero);
+            })
+            .Build();
+
+        build.Should().Throw<InvalidOperationException>().WithMessage("*IdempotencyOptions.Retention*");
+    }
+
     [Fact]
     public void A_test_host_built_with_no_store_fails_naming_the_operations()
     {

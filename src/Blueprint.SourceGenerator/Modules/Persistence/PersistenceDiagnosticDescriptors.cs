@@ -124,16 +124,17 @@ internal static class PersistenceDiagnosticDescriptors
         description: "A stored result is looked up by the operation, the caller and the key. An anonymous request has no caller, so any request that guessed or reused a key would be answered with another's result. Require authentication, or do not store the operation's results.");
 
     /// <summary>
-    /// BPP011: an operation with more than one <c>[IdempotencyKey]</c> property, or one that is not a <see cref="string"/>.
+    /// BPP011: an operation with more than one <c>[IdempotencyKey]</c> property, one that is not a <see cref="string"/>, or a
+    /// <c>RetainForHours</c> that is not between 1 and 87600.
     /// </summary>
     public static readonly DiagnosticDescriptor IdempotencyKeyPropertyInvalid = new(
         id: "BPP011",
-        title: "[IdempotencyKey] must be on one string property",
+        title: "[IdempotencyKey] must be on one string property, with a RetainForHours of 1 to 87600 if set",
         messageFormat: "'{0}' has an invalid [IdempotencyKey]: {1}",
         category: Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "An operation's key is one string, usually bound from the Idempotency-Key header. Put [IdempotencyKey] on exactly one property of type string.");
+        description: "An operation's key is one string, usually bound from the Idempotency-Key header. Put [IdempotencyKey] on exactly one property of type string. If RetainForHours is set it must be a positive number of hours, at most 87600 (ten years); leave it unset to use the store-wide retention.");
 
     /// <summary>
     /// BPP012: an <c>[IdempotencyKey]</c> operation whose declared result cannot be stored and replayed.

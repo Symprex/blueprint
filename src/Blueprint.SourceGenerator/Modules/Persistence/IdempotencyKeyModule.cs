@@ -28,6 +28,11 @@ namespace Blueprint.SourceGenerator.Modules;
 /// </remarks>
 public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDescriptorContributor, IPipelineContributor
 {
+    /// <summary>
+    /// The most hours an <c>[IdempotencyKey]</c>'s <c>RetainForHours</c> may be: ten years.
+    /// </summary>
+    private const int MaxRetainForHours = 87600;
+
     /// <inheritdoc />
     public string ModuleId => nameof(IdempotencyKeyModule);
 
@@ -79,6 +84,7 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         }
 
         var keyPropertyName = keyProperty.Name;
+        var retainForHours = GetRetainForHours(keyProperty);
         var contentTypeName = GetReplayedContentTypeName(context, operationType);
         var makesLinks = HttpHostExposureHelper.HasHttpHostExposure(operationType);
 
@@ -87,7 +93,7 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             new VariableKey(HandlerExecutionModule.HandlerResultTypeName, HandlerExecutionModule.HandlerResultPurpose),
             requiredBy: PipelineStage.PostExecution);
 
-        context.AddRenderStep(PipelineStage.Validation, ctx => RenderReplay(ctx, keyPropertyName, contentTypeName, makesLinks));
+        context.AddRenderStep(PipelineStage.Validation, ctx => RenderReplay(ctx, keyPropertyName, retainForHours, contentTypeName, makesLinks));
         context.AddSuccessGuardedRenderStep(PipelineStage.PostExecution, RenderRecord);
     }
 
@@ -154,6 +160,20 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
                 operationLocation,
                 [operationType.Name, $"'{property.Name}' is a {property.Type.ToDisplayString()}, and the key must be a string"]));
             valid = false;
+        }
+
+        foreach (var property in keyProperties)
+        {
+            var retainForHours = GetRetainForHours(property);
+
+            if (retainForHours is <= 0 or > MaxRetainForHours)
+            {
+                context.AddDiagnostic(new DiagnosticInfo(
+                    PersistenceDiagnosticDescriptors.IdempotencyKeyPropertyInvalid,
+                    operationLocation,
+                    [operationType.Name, $"RetainForHours on '{property.Name}' must be a positive number of hours, at most {MaxRetainForHours} (ten years); leave it unset to use the store-wide retention"]));
+                valid = false;
+            }
         }
 
         if (GetResultRefusal(context, operationType) is { } refusal)
@@ -281,6 +301,31 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         return properties;
     }
 
+    /// <summary>
+    /// The <c>RetainForHours</c> the property's <c>[IdempotencyKey]</c> sets, or <see langword="null"/> when it leaves it unset.
+    /// </summary>
+    private static int? GetRetainForHours(IPropertySymbol property)
+    {
+        var attribute = property.GetAttributes().FirstOrDefault(static attribute =>
+            attribute.AttributeClass is { Name: "IdempotencyKeyAttribute" } attributeClass
+            && attributeClass.IsInNamespace("Blueprint", "Persistence"));
+
+        if (attribute is null)
+        {
+            return null;
+        }
+
+        foreach (var argument in attribute.NamedArguments)
+        {
+            if (argument.Key == "RetainForHours" && argument.Value.Value is int hours)
+            {
+                return hours;
+            }
+        }
+
+        return null;
+    }
+
     private static bool IsIdempotencyKey(IPropertySymbol property)
     {
         return property.GetAttributes().Any(static attribute =>
@@ -351,11 +396,11 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         return null;
     }
 
-    private static void RenderReplay(PipelineRenderContext context, string keyPropertyName, string contentTypeName, bool makesLinks)
+    private static void RenderReplay(PipelineRenderContext context, string keyPropertyName, int? retainForHours, string contentTypeName, bool makesLinks)
     {
         context.WriteBlankLine();
         context.WriteStatement("// [IdempotencyKey]: a repeat of a request already answered is answered again, without running its handler");
-        context.WriteStatement($"var idempotentRequest = context.IsNested ? null : CreateIdempotentRequest(context, operation.{keyPropertyName}, \"{keyPropertyName}\");");
+        context.WriteStatement($"var idempotentRequest = context.IsNested ? null : CreateIdempotentRequest(context, operation.{keyPropertyName}, \"{keyPropertyName}\"{(retainForHours is { } hours ? $", {hours}" : string.Empty)});");
         context.WriteStatement($"if (idempotentRequest != null && await FindIdempotentReplayAsync<{contentTypeName}>(context, idempotentRequest, this.Logger).ConfigureAwait(false) is {{ }} idempotentReplay)");
         context.WriteStatement("{");
 

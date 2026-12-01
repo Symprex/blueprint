@@ -229,6 +229,55 @@ public class IdempotencyKeyTests
             .Which.GetMessage().Should().Contain("IdempotencyKey").And.Contain("string");
     }
 
+    [Fact]
+    public void When_an_idempotency_key_retains_for_hours_then_its_pipeline_passes_them_to_the_request()
+    {
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "Task.FromResult(new WidgetApiResource())",
+            keyAttribute: "[IdempotencyKey(RetainForHours = 48)]"));
+
+        result.Diagnostics.Should().BeEmpty();
+        PipelineSource(result).Should().Contain("CreateIdempotentRequest(context, operation.IdempotencyKey, \"IdempotencyKey\", 48)");
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-3")]
+    public void When_an_idempotency_key_retains_for_no_hours_then_BPP011(string hours)
+    {
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "throw new System.NotImplementedException()",
+            keyAttribute: $"[IdempotencyKey(RetainForHours = {hours})]"));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP011")
+            .Which.GetMessage().Should().Contain("RetainForHours").And.Contain("positive");
+    }
+
+    [Fact]
+    public void When_an_idempotency_key_retains_for_more_than_ten_years_then_BPP011()
+    {
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "throw new System.NotImplementedException()",
+            keyAttribute: "[IdempotencyKey(RetainForHours = 87601)]"));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP011")
+            .Which.GetMessage().Should().Contain("RetainForHours").And.Contain("87600");
+    }
+
+    [Fact]
+    public void When_an_idempotency_key_retains_for_exactly_ten_years_then_there_is_no_BPP011()
+    {
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "Task.FromResult(new WidgetApiResource())",
+            keyAttribute: "[IdempotencyKey(RetainForHours = 87600)]"));
+
+        result.Diagnostics.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData("Blueprint.Runtime.Exec.FileStreamResult", "file or stream")]
     [InlineData("Blueprint.Runtime.Exec.PlainTextResult", "plain text")]

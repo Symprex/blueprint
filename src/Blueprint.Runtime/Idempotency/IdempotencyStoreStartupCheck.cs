@@ -1,5 +1,6 @@
 using Blueprint.Model;
 using Blueprint.Persistence;
+using Microsoft.Extensions.Options;
 
 namespace Blueprint.Runtime.Idempotency;
 
@@ -68,6 +69,15 @@ public sealed class IdempotencyStoreStartupCheck(IServiceProvider services) : IH
 
         if (isService.IsService(typeof(IIdempotencyStore)))
         {
+            var retention = services.GetService<IOptions<IdempotencyOptions>>()?.Value.Retention ?? new IdempotencyOptions().Retention;
+
+            if (retention <= TimeSpan.Zero)
+            {
+                throw new InvalidOperationException(
+                    $"IdempotencyOptions.Retention is {retention}, so an idempotency record would expire as soon as it is made. "
+                    + "Set it to a positive time.");
+            }
+
             return;
         }
 
