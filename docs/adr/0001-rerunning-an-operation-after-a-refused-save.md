@@ -157,6 +157,12 @@ The proposal is on #200. Building it is a separate decision.
   generator refuses `[RetryOn("db-concurrency-conflict")]` on a background task (BPP007), and the task runner's own retry, which restores
   the context each time, covers it. A consumer host that seeds a scope must carry that state on the context instead.
 - In a Rebus handler, Rebus's own redelivery still follows if the last rerun is refused.
+- Only what the unit of work raises as a concurrency conflict is rerun. With Marten that is a version clash or a lost
+  `Insert`, not a unique-index violation (PostgreSQL `23505`), which escapes as a 500. A find-or-create keyed on a unique
+  index must insert by id, or catch the violation itself.
+- A conflict the caller can force, such as a write checked against a client-supplied version or ETag, fails every
+  attempt the same way, at the cost of up to `Times` + 1 pipeline runs with no backoff. Such an operation should not opt
+  in.
 
 ## Alternatives considered
 

@@ -169,47 +169,6 @@ exception. A generated pipeline answers it with a 409: the factory the operation
 `ConcurrencyConflictErrors.Default` (`concurrency-conflict`). Any other failure of the save escapes unchanged.
 `MartenUnitOfWorkConcurrencyConflictPostgresTests` pins which exceptions Marten raises.
 
-#### Rerunning an operation whose save is refused
-
-A find-or-create loses its race after its handler has returned, so it cannot answer with the winner itself. Mark it
-`[RetryOn("db-concurrency-conflict")]` (or `[RetryOn("db-concurrency-conflict", Times = n)]`, 1 to 5) and the generated pipeline reruns the whole operation when its
-save is refused. Every attempt, the first included, runs in a DI scope of its own, disposed before the next begins, so a refused attempt's transaction is rolled back rather than left open and the rerun gets a fresh session whose lookup finds the winner. After the last rerun
-the answer is the 409 above. Only a root execution is rerun (a nested one lets the refusal through to its root, which
-also reruns when its handler returns a nested command's refused save as its result), and never a cancelled one. Each
-rerun loads the user's authorisation context again, unless the host supplied one. The decision and its reasoning are
-[ADR 0001](adr/0001-rerunning-an-operation-after-a-refused-save.md).
-
-A rerun is safe when what the refused attempt did is thrown away or repeatable:
-
-| The refused attempt's | On a rerun |
-| --- | --- |
-| Store writes in the unit of work | Rolled back with the refused save |
-| Rebus sends and publishes in the pipeline's transaction | Dropped: the transaction is disposed uncompleted |
-| Outbox rows a drain writes during the save | Rolled back with the refused save |
-| `IMessageOutbox` messages, background tasks | Never committed: left in the refused attempt's scope (both must be scoped) |
-| Audit | Not written: the audit sink runs only after a successful save |
-| In-process domain event handlers | Ran during the refused save; their writes and sends are thrown away as above |
-| Writes saved part-way (the handler's own save, a nested command's) | **Kept**: the rerun must tolerate them |
-| What a nested operation buffers: `IMessageOutbox` messages, background tasks, Rebus sends, its audit record | Never committed: a nested execution leaves them to its root, which commits them once, after its own save ([ADR 0002](adr/0002-nested-executions-leave-their-commits-to-the-root.md)) |
-| Direct outside calls (HTTP, a payment provider, email) | **Repeated** |
-
-So the attribute is the author's statement that the handler can run again. A handler that calls outside directly is
-safe only if every call carries an idempotency key that is the same on every rerun (made from the operation's identity,
-such as a Rebus message id, and the call's purpose; never per attempt) and sends the same request: Chargebee, for one,
-answers a repeated key with a changed body with a 422. Better, send the call as a message through the outbox to a
-handler of its own, where the refused attempt's message is thrown away with it.
-
-A nested operation commits nothing it shares with its root: its `IMessageOutbox` messages, background tasks and Rebus
-sends go once, after the root's save, and its audit record is written after the root's. A root that fails drops them, even
-where the nested command's own part-way save stays. A query root commits the outbox only when a nested command left it
-messages. One case is left: an outbox drain (`AddBlueprintOutboxListener`) also runs on a nested command's part-way
-save, and writes the messages sent so far in the root's transaction into that save, which stays.
-
-
-The generator refuses it on an operation with `[DoNotSaveChanges]` (BPP003), with `[NoRebusTransaction]`, whose sends
-would survive the refusal (BPP004), with a count outside 1 to 5 (BPP005), and on an operation with a `Stream` property (or one of a derived type, such as a `MemoryStream`),
-which the first attempt reads to its end (BPP006), and on a background task, whose context the task executor restores into the task's own scope; the task runner's retry covers it (BPP007). The policy is named so that named policies registered by the application can be added later; until then any name but `"db-concurrency-conflict"` is refused (BPP008). A JSON or multipart body is safe to rerun.
-
 `MartenUnitOfWork` makes its own scope `MartenScopeAccessor.Current` for the save, so the listeners also run for a
 plain handler's save, where no generated pipeline has set it.
 
@@ -245,6 +204,54 @@ Two Marten 6.4.2 facts the drain depends on, pinned against a real PostgreSQL by
 Marten also creates a document type's storage before it runs the listeners, so a drain that stores a document type the
 session did not already hold needs that type's schema in place beforehand, as it is once a deployed app has applied
 its schema. SQL queued with `QueueSqlCommand` is unaffected.
+
+#### Rerunning an operation whose save is refused
+
+A find-or-create loses its race after its handler has returned, so it cannot answer with the winner itself. Mark it
+`[RetryOn("db-concurrency-conflict")]` (or `[RetryOn("db-concurrency-conflict", Times = n)]`, 1 to 5) and the generated pipeline reruns the whole operation when its
+save is refused. Every attempt, the first included, runs in a DI scope of its own, disposed before the next begins, so a refused attempt's transaction is rolled back rather than left open and the rerun gets a fresh session whose lookup finds the winner. After the last rerun
+the answer is the concurrency-conflict 409 described earlier in this section. Only a root execution is rerun (a nested one lets the refusal through to its root, which
+also reruns when its handler returns a nested command's refused save as its result), and never a cancelled one. Each
+rerun loads the user's authorisation context again, unless the host supplied one. The decision and its reasoning are
+[ADR 0001](adr/0001-rerunning-an-operation-after-a-refused-save.md).
+
+Only the races `MartenUnitOfWork` raises as a concurrency conflict are rerun: a document's or a stream's version, or an
+`Insert` of a document another request inserted first. A race on a unique index (PostgreSQL `23505`, which Marten raises
+as a `MartenCommandException`) is not one of them, so it escapes the save unchanged, as a 500, and is not rerun. A
+find-or-create keyed on a unique index must insert the document by its id instead, or catch that failure itself.
+
+Don't use it where the caller can force the conflict, such as a write checked against a version or ETag the client
+sent: every attempt then fails the same way, costing up to `Times` + 1 full pipeline runs, with no backoff between them.
+
+A rerun is safe when what the refused attempt did is thrown away or repeatable:
+
+| The refused attempt's | On a rerun |
+| --- | --- |
+| Store writes in the unit of work | Rolled back with the refused save |
+| Rebus sends and publishes in the pipeline's transaction | Dropped: the transaction is disposed uncompleted |
+| Outbox rows a drain writes during the save | Rolled back with the refused save |
+| `IMessageOutbox` messages, background tasks | Never committed: left in the refused attempt's scope (both must be scoped) |
+| Audit | Not written: the audit sink runs only after a successful save |
+| In-process domain event handlers | Ran during the refused save; their writes and sends are thrown away as above |
+| Writes saved part-way (the handler's own save, a nested command's) | **Kept**: the rerun must tolerate them |
+| What a nested operation buffers: `IMessageOutbox` messages, background tasks, Rebus sends, its audit record | Never committed: a nested execution leaves them to its root, which commits them once, after its own save ([ADR 0002](adr/0002-nested-executions-leave-their-commits-to-the-root.md)) |
+| Direct outside calls (HTTP, a payment provider, email) | **Repeated** |
+
+So the attribute is the author's statement that the handler can run again. A handler that calls outside directly is
+safe only if every call carries an idempotency key that is the same on every rerun (made from the operation's identity,
+such as a Rebus message id, and the call's purpose; never per attempt) and sends the same request: Chargebee, for one,
+answers a repeated key with a changed body with a 422. Better, send the call as a message through the outbox to a
+handler of its own, where the refused attempt's message is thrown away with it.
+
+A nested operation commits nothing it shares with its root: its `IMessageOutbox` messages, background tasks and Rebus
+sends go once, after the root's save, and its audit record is written after the root's. A root that fails drops them, even
+where the nested command's own part-way save stays. A query root commits the outbox only when a nested command left it
+messages. One case is left: an outbox drain (`AddBlueprintOutboxListener`) also runs on a nested command's part-way
+save, and writes the messages sent so far in the root's transaction into that save, which stays.
+
+The generator refuses it on an operation with `[DoNotSaveChanges]` (BPP003), with `[NoRebusTransaction]`, whose sends
+would survive the refusal (BPP004), with a count outside 1 to 5 (BPP005), and on an operation with a `Stream` property (or one of a derived type, such as a `MemoryStream`),
+which the first attempt reads to its end (BPP006), and on a background task, whose context the task executor restores into the task's own scope; the task runner's retry covers it (BPP007). The policy is named so that named policies registered by the application can be added later; until then any name but `"db-concurrency-conflict"` is refused (BPP008). A JSON or multipart body is safe to rerun.
 
 ### Multi-Tenancy Gap
 
