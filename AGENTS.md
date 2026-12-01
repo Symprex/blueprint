@@ -15,4 +15,4 @@ The stages are human-invoked: `/symprex:plan`, `/symprex:execute`, `/symprex:com
 
 ## Pull requests and releases
 
-PR titles are Conventional Commits, and only the hand-started **Publish** workflow releases. Read [`docs/releasing.md`](docs/releasing.md) (or the `releasing-blueprint` skill) before titling a PR or publishing.
+Issues are raised with the forms in [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/), and a PR body follows [`.github/pull_request_template.md`](.github/pull_request_template.md), keeping a literal `Closes #<n>` line. PR titles are Conventional Commits, and only the hand-started **Publish** workflow releases. Read [`docs/releasing.md`](docs/releasing.md) (or the `releasing-blueprint` skill) before titling a PR or publishing.
