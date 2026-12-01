@@ -49,7 +49,7 @@ namespace Blueprint.Generated
     internal sealed partial class GetGatewayWidgetQueryExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "ValidationModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "LinkGenerationModule", "PipelineReturnModule"];
+            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "ValidationModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "LinkGenerationModule", "PipelineReturnModule"];
         private static readonly System.ComponentModel.DataAnnotations.RequiredAttribute _va_Id =
             new global::System.ComponentModel.DataAnnotations.RequiredAttribute();
         private static readonly System.ComponentModel.DataAnnotations.RangeAttribute _va_Revisions =
@@ -148,10 +148,12 @@ namespace Blueprint.Generated
 
             await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
 
-            if (this.HasBackgroundTaskScheduler && !context.IsNested)
+            if (this.HasBackgroundTaskScheduler)
             {
-                await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
+                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
             }
+
+            await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 
             // Populate full HATEOAS links (skip 304 Not Modified)
             await PopulateHateoasLinksAsync(context.ServiceProvider, context, handlerResult).ConfigureAwait(false);

@@ -46,7 +46,7 @@ namespace Blueprint.Generated
     internal sealed partial class UpdateDocCommandExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["MartenScopeModule", "TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "RebusTransactionModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "PipelineReturnModule"];
+            ["MartenScopeModule", "TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "RebusTransactionModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
         readonly bool _hasRebus;
 
         internal UpdateDocCommandExecutorPipeline(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Blueprint.Runtime.Exec.PipelineServices pipelineServices)
@@ -115,12 +115,14 @@ namespace Blueprint.Generated
 
             await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
 
-            if (this.HasBackgroundTaskScheduler && !context.IsNested)
+            if (this.HasBackgroundTaskScheduler)
             {
-                await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
+                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
             }
 
             if (rebusTransactionScope != null) await rebusTransactionScope.CompleteAsync().ConfigureAwait(false);
+
+            await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 
             return handlerResult;
         }

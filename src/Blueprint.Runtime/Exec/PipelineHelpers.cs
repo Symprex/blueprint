@@ -1408,6 +1408,69 @@ public static class PipelineHelpers
         }
     }
 
+    /// <summary>
+    /// Flushes background tasks, as <see cref="FlushBackgroundTasksAsync(IServiceProvider)"/> does, unless
+    /// <paramref name="context"/> is nested: then it leaves the flush of the scheduler it shares to its root (#204, ADR 0002).
+    /// </summary>
+    /// <param name="context">The operation's context.</param>
+    /// <returns>A task that completes when the tasks are flushed, or immediately when the flush is left to the root.</returns>
+    public static Task FlushBackgroundTasksAsync(ApiOperationContext context)
+    {
+        if (context.IsNested)
+        {
+            context.Root.IsBackgroundTaskFlushDeferred = true;
+            return Task.CompletedTask;
+        }
+
+        context.IsBackgroundTaskFlushDeferred = false;
+        return FlushBackgroundTasksAsync(context.ServiceProvider);
+    }
+
+    /// <summary>
+    /// Commits, writes and flushes what operations executed nested under a root that has succeeded left it after its own
+    /// outbox commit, audit and task flush had run: those an <c>IResourceExpander</c> or a later step executes. The last
+    /// PostExecution step of every generated pipeline; it does nothing for a nested context, a root that failed, or a root
+    /// that has nothing left.
+    /// </summary>
+    /// <remarks>
+    /// The root's own steps are success-guarded and rendered together, before resource expansion, so a nested execution an
+    /// expander makes comes after them. Before #204 such an execution committed, audited and flushed for itself at that
+    /// point; this makes those effects at the same point, once, and only for a root that succeeded.
+    /// </remarks>
+    /// <param name="context">The operation's context.</param>
+    /// <param name="handlerResult">The root's result: nothing is done unless it is successful.</param>
+    /// <param name="commitMessageOutbox">
+    /// <see langword="false"/> for a root whose handler commits its outbox itself (<c>[DoNotPublishMessages]</c>).
+    /// </param>
+    /// <returns>A task that completes when what was left has been committed, written and flushed.</returns>
+    public static Task CompleteDeferredNestedEffectsAsync(ApiOperationContext context, OperationResult handlerResult, bool commitMessageOutbox = true)
+    {
+        if (!commitMessageOutbox)
+        {
+            context.IsMessageOutboxCommitDeferred = false;
+        }
+
+        if (context.IsNested
+            || !(context.IsMessageOutboxCommitDeferred || context.DeferredNestedAudits is not null || context.IsBackgroundTaskFlushDeferred)
+            || !handlerResult.WasSuccessful)
+        {
+            return Task.CompletedTask;
+        }
+
+        return CompleteDeferredNestedEffectsCoreAsync(context);
+
+        static async Task CompleteDeferredNestedEffectsCoreAsync(ApiOperationContext context)
+        {
+            await CommitDeferredMessageOutboxAsync(context).ConfigureAwait(false);
+            await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+
+            if (context.IsBackgroundTaskFlushDeferred)
+            {
+                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
+            }
+        }
+    }
+
     /// <summary>Leaves <paramref name="audit"/> to <paramref name="context"/>'s root to write once it succeeds.</summary>
     private static void DeferNestedAudit(ApiOperationContext context, Func<Task> audit)
     {
@@ -2030,7 +2093,9 @@ public static class PipelineHelpers
         // root has saved (#204, ADR 0002).
         if (context.IsNested)
         {
-            DeferNestedAudit(context, () => AuditResourceEventAsync(auditSink, context, handlerResult, logger, operationTypeName));
+            // A copy as this execution's stamp leaves it: a nested command that hands this event on as its own stamps it again.
+            var audited = handlerResult is ResourceEvent resourceEvent ? resourceEvent.CopyForDeferredAudit() : handlerResult;
+            DeferNestedAudit(context, () => AuditResourceEventAsync(auditSink, context, audited, logger, operationTypeName));
             return Task.CompletedTask;
         }
 

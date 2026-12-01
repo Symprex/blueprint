@@ -42,9 +42,9 @@ public sealed class BackgroundTaskFlushModule : IBlueprintSourceGeneratorModule,
     private static void RenderTaskFlush(PipelineRenderContext context)
     {
         context.WriteBlankLine();
-        context.WriteStatement("if (this.HasBackgroundTaskScheduler && !context.IsNested)");
+        context.WriteStatement("if (this.HasBackgroundTaskScheduler)");
         context.WriteStatement("{");
-        context.WriteStatement("    await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);");
+        context.WriteStatement("    await FlushBackgroundTasksAsync(context).ConfigureAwait(false);");
         context.WriteStatement("}");
     }
 }

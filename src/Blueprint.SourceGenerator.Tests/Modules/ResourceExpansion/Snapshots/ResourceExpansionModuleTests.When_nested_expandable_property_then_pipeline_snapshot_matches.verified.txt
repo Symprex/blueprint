@@ -46,7 +46,7 @@ namespace Blueprint.Generated
     internal sealed partial class GetTopQueryExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "ResourceExpansionModule", "PipelineReturnModule"];
+            ["TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "ResourceExpansionModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
 
         internal GetTopQueryExecutorPipeline(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Blueprint.Runtime.Exec.PipelineServices pipelineServices)
             : base(loggerFactory, "GetTopQuery", pipelineServices)
@@ -105,9 +105,9 @@ namespace Blueprint.Generated
 
             await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
 
-            if (this.HasBackgroundTaskScheduler && !context.IsNested)
+            if (this.HasBackgroundTaskScheduler)
             {
-                await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
+                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
             }
 
             if (handlerResult is global::Blueprint.Runtime.Exec.OkResult<global::TestNamespace.TopResource> okResult_A2EBCF80)
@@ -119,6 +119,8 @@ namespace Blueprint.Generated
                     await global::Blueprint.Runtime.Expansion.ResourceExpansionRuntime.TryExpandAsync(context, handlerResult, expansionContent_A2EBCF80?.Groups, "Groups", typeof(global::TestNamespace.GroupResource), true).ConfigureAwait(false);
                 }
             }
+
+            await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 
             return handlerResult;
         }

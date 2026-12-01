@@ -463,6 +463,72 @@ public class RetryOnIntegrationTests
             "rebus commit in scope 1");
     }
 
+    [Fact]
+    public async Task A_nested_commands_resource_event_is_audited_once_after_its_rerun_roots_save_and_never_for_the_refused_attempt()
+    {
+        await using var provider = BuildProvider(refusals: 0);
+        using var hostScope = provider.CreateScope();
+        var context = CreateContext<RetryingResourceEventNestingCommand>(hostScope.ServiceProvider);
+        var log = provider.GetRequiredService<RetryLog>();
+        log.RefusedSaves.Add(2);
+
+        var result = await ExecuteAsync<RetryingResourceEventNestingCommand>(provider, context);
+
+        result.WasSuccessful.Should().BeTrue();
+        log.Entries.Where(static e => e.StartsWith("save", StringComparison.Ordinal) || e.StartsWith("resource event", StringComparison.Ordinal)).Should().Equal(
+            "save in scope 1",
+            "save refused in scope 1",
+            "save in scope 2",
+            "save in scope 2",
+            "resource event sink UpdateRetryWidgetCommand",
+            "resource event repository UpdateRetryWidgetCommand in scope 2");
+    }
+
+    [Fact]
+    public async Task Each_nested_command_that_hands_on_a_resource_event_is_audited_as_itself()
+    {
+        // The root runs ForwardRetryWidgetEventCommand nested, which runs UpdateRetryWidgetCommand nested and returns its event.
+        // Each stamps the same event as it returns, so a record deferred to the root must keep what its own stamp gave it.
+        await using var provider = BuildProvider(refusals: 0);
+        using var hostScope = provider.CreateScope();
+        var context = CreateContext<ForwardingRootCommand>(hostScope.ServiceProvider);
+        var log = provider.GetRequiredService<RetryLog>();
+
+        var result = await ExecuteAsync<ForwardingRootCommand>(provider, context);
+
+        result.WasSuccessful.Should().BeTrue();
+        log.Entries.Where(static e => e.StartsWith("resource event", StringComparison.Ordinal)).Should().Equal(
+            "resource event sink UpdateRetryWidgetCommand",
+            "resource event repository UpdateRetryWidgetCommand in scope 1",
+            "resource event sink ForwardRetryWidgetEventCommand",
+            "resource event repository ForwardRetryWidgetEventCommand in scope 1");
+    }
+
+    [Fact]
+    public async Task A_query_an_expander_runs_nested_is_audited_and_its_tasks_flushed_once_the_root_has_expanded_its_result()
+    {
+        // Expansion runs after the root's own audit and task flush, so what a query an expander runs nested leaves the root
+        // needs a later drain.
+        await using var provider = BuildProvider(refusals: 0);
+        using var hostScope = provider.CreateScope();
+        var context = CreateContext<GetRetryTeamQuery>(hostScope.ServiceProvider);
+        context.HttpContext = new DefaultHttpContext();
+        var log = provider.GetRequiredService<RetryLog>();
+
+        var result = await ExecuteAsync<GetRetryTeamQuery>(provider, context);
+
+        result.Should().BeOfType<OkResult<RetryTeamResource>>().Which.Content.Lead.Value.Should().NotBeNull();
+        log.Entries.Should().Equal(
+            "team handler in scope 1",
+            "save in scope 1",
+            "audit",
+            "task flush in scope 1",
+            "rebus commit in scope 1",
+            "query handler in scope 1",
+            "audit nested",
+            "task flush in scope 1");
+    }
+
     private static System.Security.Claims.ClaimsPrincipal AuthenticatedUser()
     {
         return new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("sub", "u-1")], "test"));
@@ -511,6 +577,9 @@ public class RetryOnIntegrationTests
 
         // A root singleton, as the pipeline shell resolves it from the root provider.
         services.AddSingleton<IAuditSink, ProbeAuditSink>();
+        services.AddSingleton<IResourceEventAuditSink, ProbeResourceEventAuditSink>();
+        services.AddScoped<Blueprint.Http.IResourceEventAuditRepository, ProbeResourceEventAuditRepository>();
+        services.AddSingleton<Blueprint.Runtime.Expansion.IResourceExpander, NestedQueryLeadExpander>();
         services.AddSingleton<Blueprint.Authorization.IUserAuthorisationContextFactory, CountingUserContextFactory>();
 
         // For a handler that executes a nested operation.
@@ -652,6 +721,52 @@ public class RetryOnIntegrationTests
             userContext.Id.Returns($"user {loaded}");
 
             return Task.FromResult<Blueprint.Authorization.IUserAuthorisationContext?>(userContext);
+        }
+    }
+
+    private sealed class ProbeResourceEventAuditSink(RetryLog log) : IResourceEventAuditSink
+    {
+        public Task RecordAsync(string eventId, string resourceId, OperationResult handlerResult, ApiOperationContext context, CancellationToken cancellationToken)
+        {
+            log.Entries.Add($"resource event sink {((Blueprint.Http.ResourceEvent)handlerResult).Operation?.GetType().Name}");
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class ProbeResourceEventAuditRepository(RetryProbe probe) : Blueprint.Http.IResourceEventAuditRepository
+    {
+        public Task<object?> GetCurrentDataAsync(string href, Type resourceType)
+        {
+            return Task.FromResult<object?>(null);
+        }
+
+        public Task AddAsync(Blueprint.Http.ResourceEvent resourceEvent)
+        {
+            probe.Add($"resource event repository {resourceEvent.Operation?.GetType().Name}");
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Expands a team's lead by executing a query nested, as an expander that loads through an operation does.</summary>
+    private sealed class NestedQueryLeadExpander : Blueprint.Runtime.Expansion.IResourceExpander
+    {
+        public bool CanExpand(Type type)
+        {
+            return type == typeof(RetryLeadResource);
+        }
+
+        public async ValueTask ExpandAsync(ApiOperationContext context, object response, System.Collections.IEnumerable entities, CancellationToken cancellationToken = default)
+        {
+            var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
+            await executor.ExecuteAsync(context.CreateNested(new NotDispatchingQuery(), skipAuthorisation: true));
+
+            foreach (var entity in entities)
+            {
+                if (entity is Expandable<RetryLeadResource> expandable)
+                {
+                    expandable.Value = new RetryLeadResource();
+                }
+            }
         }
     }
 
@@ -849,6 +964,100 @@ internal static class NestedExecution
         {
             throw new InvalidOperationException("The nested command failed.");
         }
+    }
+}
+
+/// <summary>A widget whose change a command reports as a resource event.</summary>
+public class RetryWidget : ApiResource
+{
+    /// <inheritdoc />
+    public override string Object => "retry_widget";
+}
+
+/// <summary>A command that reports its change as a resource event.</summary>
+public partial class UpdateRetryWidgetCommand : ICommand<Blueprint.Http.ResourceUpdated<RetryWidget>>
+{
+    /// <summary>Handles the command.</summary>
+    /// <param name="operation">The command instance.</param>
+    /// <returns>The event.</returns>
+    public static Blueprint.Http.ResourceUpdated<RetryWidget> Handle(UpdateRetryWidgetCommand operation)
+    {
+        return new Blueprint.Http.ResourceUpdated<RetryWidget>(new RetryWidget());
+    }
+}
+
+/// <summary>A command that runs <see cref="UpdateRetryWidgetCommand"/> nested and hands on its event as its own.</summary>
+public partial class ForwardRetryWidgetEventCommand : ICommand<Blueprint.Http.ResourceUpdated<RetryWidget>>
+{
+    /// <summary>Handles the command.</summary>
+    /// <param name="operation">The command instance.</param>
+    /// <param name="context">The command's context.</param>
+    /// <returns>The nested command's event.</returns>
+    public static async Task<Blueprint.Http.ResourceUpdated<RetryWidget>> HandleAsync(ForwardRetryWidgetEventCommand operation, ApiOperationContext context)
+    {
+        var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
+        return (Blueprint.Http.ResourceUpdated<RetryWidget>)await executor.ExecuteAsync(context.CreateNested(new UpdateRetryWidgetCommand(), skipAuthorisation: true));
+    }
+}
+
+/// <summary>A command that runs <see cref="ForwardRetryWidgetEventCommand"/> nested.</summary>
+public partial class ForwardingRootCommand : ICommand
+{
+    /// <summary>Handles the command.</summary>
+    /// <param name="operation">The command instance.</param>
+    /// <param name="context">The command's context.</param>
+    /// <returns>A completed task.</returns>
+    public static async Task HandleAsync(ForwardingRootCommand operation, ApiOperationContext context)
+    {
+        var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
+        (await executor.ExecuteAsync(context.CreateNested(new ForwardRetryWidgetEventCommand(), skipAuthorisation: true))).WasSuccessful.Should().BeTrue();
+    }
+}
+
+/// <summary>A command rerun twice after a refused save, which runs <see cref="UpdateRetryWidgetCommand"/> nested.</summary>
+[RetryOn("db-concurrency-conflict", Times = 2)]
+public partial class RetryingResourceEventNestingCommand : ICommand
+{
+    /// <summary>Handles the command.</summary>
+    /// <param name="operation">The command instance.</param>
+    /// <param name="context">The command's context.</param>
+    /// <returns>A completed task.</returns>
+    public static async Task HandleAsync(RetryingResourceEventNestingCommand operation, ApiOperationContext context)
+    {
+        var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
+        (await executor.ExecuteAsync(context.CreateNested(new UpdateRetryWidgetCommand(), skipAuthorisation: true))).WasSuccessful.Should().BeTrue();
+    }
+}
+
+/// <summary>A team lead, expanded by an expander that runs a query nested.</summary>
+public class RetryLeadResource : ApiResource
+{
+    /// <inheritdoc />
+    public override string Object => "retry_lead";
+}
+
+/// <summary>A team whose lead is always expanded.</summary>
+public class RetryTeamResource : ApiResource
+{
+    /// <inheritdoc />
+    public override string Object => "retry_team";
+
+    /// <summary>Gets or sets the team's lead.</summary>
+    [Blueprint.Model.Attributes.AlwaysExpand]
+    public Expandable<RetryLeadResource> Lead { get; set; } = new("lead-1");
+}
+
+/// <summary>A query whose result an expander expands by running a query nested.</summary>
+public partial class GetRetryTeamQuery : IQuery<RetryTeamResource>
+{
+    /// <summary>Handles the query.</summary>
+    /// <param name="operation">The query instance.</param>
+    /// <param name="probe">The scope's probe.</param>
+    /// <returns>The team.</returns>
+    public static RetryTeamResource Handle(GetRetryTeamQuery operation, RetryProbe probe)
+    {
+        probe.Add("team handler");
+        return new RetryTeamResource();
     }
 }
 

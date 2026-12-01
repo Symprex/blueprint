@@ -123,6 +123,12 @@ public sealed class ApiOperationContext : IHttpOperationContext
     internal List<Func<Task>>? DeferredNestedAudits { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether a nested execution left this root a background task flush it has not made
+    /// yet.
+    /// </summary>
+    internal bool IsBackgroundTaskFlushDeferred { get; set; }
+
+    /// <summary>
     /// Forgets what nested executions left this root, so that an attempt that reruns it starts with nothing a refused
     /// attempt's nested executions left.
     /// </summary>
@@ -130,6 +136,7 @@ public sealed class ApiOperationContext : IHttpOperationContext
     {
         this.IsMessageOutboxCommitDeferred = false;
         this.DeferredNestedAudits = null;
+        this.IsBackgroundTaskFlushDeferred = false;
     }
 
     private Dictionary<string, object>? _data;

@@ -35,11 +35,21 @@ when it succeeds. A root that fails, or whose save is refused, drops it; a rerun
 | What a nested execution used to commit | Now |
 | --- | --- |
 | The shared `IMessageOutbox` | Left to the root (`PipelineHelpers.CommitMessageOutboxAsync(context)` marks the root and returns). A root that commits an outbox of its own (a command, a background task) commits the shared one as it always did, the nested messages with it. A root that commits none of its own (a query) commits it only when a nested execution left it the commit (`CommitDeferredMessageOutboxAsync`). |
-| The shared background task scheduler | Not flushed when nested (`if (this.HasBackgroundTaskScheduler && !context.IsNested)`). Every root flushes it. |
-| Its audit record, and its resource event's | Queued on the root context and written after the root's own audit record (`WriteDeferredNestedAuditsAsync`), in the order the nested executions ran. Written even when the root is `[DoNotAudit]`, which leaves out only the root's own record. A resource event is still stamped and given its href at once, since the nested caller uses the result. |
+| The shared background task scheduler | Not flushed when nested (`PipelineHelpers.FlushBackgroundTasksAsync(context)` marks the root and returns). Every root flushes it. |
+| Its audit record, and its resource event's | Queued on the root context and written after the root's own audit record (`WriteDeferredNestedAuditsAsync`), in the order the nested executions ran. Written even when the root is `[DoNotAudit]`, which leaves out only the root's own record. A resource event is still stamped and given its href at once, since the nested caller uses the result; what is queued is a copy as that stamp left it (`ResourceEvent.CopyForDeferredAudit`), because a nested command that hands the event on as its own stamps the same instance again. |
 | A Rebus transaction scope of its own | None, for every kind of operation: `this._hasRebus && !context.IsNested`. Its sends join the root's transaction, are written by the root's enlisted outbox during the root's save, and go out when the root completes it. |
 
 The retry wrapper (ADR 0001) clears what a refused attempt's nested executions left the root before each attempt.
+
+### Nested executions after the root's own steps
+
+The root's outbox commit, audit and task flush are success-guarded, and the generator renders every success-guarded step
+together, where the first falls: before resource expansion and the resource event audit. A query an `IResourceExpander`
+executes nested runs after them. So every pipeline ends PostExecution with one more step, not success-guarded
+(`DeferredNestedEffectsModule`, `CompleteDeferredNestedEffectsAsync`): for a root whose result is successful, it commits,
+writes and flushes what nested executions left after the root's own steps had run, and does nothing when nothing was
+left. That is the point at which such a nested execution used to commit, audit and flush for itself, so its effects
+relative to the root's Rebus completion are unchanged. A `[DoNotPublishMessages]` root's step commits no outbox.
 
 ### A nested command's part-way save
 
@@ -63,9 +73,10 @@ and recorded it again on the rerun.
 
 ## Consequences
 
-- Every generated pipeline gains one line, `await WriteDeferredNestedAuditsAsync(context)`, and its flush a nested guard.
-  Every query pipeline gains a `CommitDeferredMessageOutboxAsync` step. Command and background task pipelines call the
-  outbox helper with the context. A nested command's pipeline no longer opens a Rebus scope.
+- Every generated pipeline gains two lines, `await WriteDeferredNestedAuditsAsync(context)` and the last step's
+  `await CompleteDeferredNestedEffectsAsync(context, handlerResult)`, and passes the context to the flush. Every query
+  pipeline gains a `CommitDeferredMessageOutboxAsync` step. Command and background task pipelines call the outbox helper
+  with the context. A nested command's pipeline no longer opens a Rebus scope.
 - A nested execution's effects now happen after its root's save rather than before it, in the root's order: outbox
   commit, audits (the root's, then the nested ones), background task flush, Rebus completion.
 - The effects are kept as state on the root context, not in new scoped services: the step towards handlers that return
