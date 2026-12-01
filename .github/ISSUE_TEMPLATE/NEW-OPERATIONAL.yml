@@ -1,0 +1,26 @@
+name: Operational
+description: Publishing, nuget.org, GitHub Packages, rulesets, environments, secrets or other work outside the code
+type: Operational
+labels: ["maintenance"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What needs doing or what went wrong? Never paste secret values.
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact
+      description: Who or what is affected (a release, a consumer, CI), and how urgent is it?
+    validations:
+      required: true
+  - type: textarea
+    id: ai_guidance
+    attributes:
+      label: AI Guidance (optional)
+      description: For example, which changes need explicit authority or a human in GitHub or nuget.org settings.
+    validations:
+      required: false
