@@ -46,6 +46,12 @@ public interface IOperationLookup
     /// <param name="syntaxTree">The syntax tree to get a semantic model for.</param>
     /// <returns>The semantic model, or <see langword="null"/>.</returns>
     SemanticModel? GetSemanticModel(SyntaxTree syntaxTree);
+
+    /// <summary>
+    /// Gets the <c>[BlueprintClient]</c> classes that include each operation, by the operation's metadata name, as
+    /// <c>GatewayForward.BuildClientIndex</c> finds them. Empty when the implementation does not have access to a compilation.
+    /// </summary>
+    IReadOnlyDictionary<string, List<string>> GatewayClients { get; }
 }
 
 /// <summary>
@@ -73,6 +79,7 @@ public sealed class CompilationOperationLookup(Compilation compilation, IReadOnl
     private readonly INamedTypeSymbol? _operationInterface = compilation.GetTypeByMetadataName(OperationMetadataName);
     private Dictionary<INamedTypeSymbol, List<SelfLinkBindingInfo>>? _selfLinkCache;
     private Dictionary<string, INamedTypeSymbol?>? _typeByMetadataNameCache;
+    private IReadOnlyDictionary<string, List<string>>? _gatewayClients;
 
     /// <summary>
     /// Creates a <see cref="CompilationOperationLookup"/> scoped to the assemblies targeted by
@@ -173,6 +180,9 @@ public sealed class CompilationOperationLookup(Compilation compilation, IReadOnl
             ? bindings
             : [];
     }
+
+    /// <inheritdoc />
+    public IReadOnlyDictionary<string, List<string>> GatewayClients => this._gatewayClients ??= Modules.Gateway.GatewayForward.GetClientIndex(compilation);
 
     /// <inheritdoc />
     public SemanticModel? GetSemanticModel(SyntaxTree syntaxTree)

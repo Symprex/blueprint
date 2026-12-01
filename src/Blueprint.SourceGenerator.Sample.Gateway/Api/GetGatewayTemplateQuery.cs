@@ -15,7 +15,11 @@ namespace Blueprint.SourceGenerator.Sample.Gateway.Api;
 [SelfLink(typeof(TemplateApiResource), "/templates/{Id}")]
 
 // The create command still answers the gateway's own resource type, so its self link is this operation too.
+// GetTemplateQuery never links it, so the inner service cannot vouch for this link: BPGW036 is silenced on this one link,
+// rather than [IgnoreUpstreamLinks] on the operation, which would also ungate its self link on TemplateApiResource.
+#pragma warning disable BPGW036
 [SelfLink(typeof(GatewayTemplateResource), "/templates/{Id}")]
+#pragma warning restore BPGW036
 [HttpGet]
 [Description("Retrieve a single template from the upstream template service via the gateway.")]
 public partial class GetGatewayTemplateQuery : IQuery<Results<OkResult<TemplateApiResource>, NotFoundResult<TemplateApiResource>>>;

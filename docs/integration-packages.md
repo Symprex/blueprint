@@ -512,7 +512,31 @@ public async Task<Results<OkResult<GatewayTemplateResource>, NotFoundResult<Gate
 - **A fresh instance of the exact type.** A forward sends only `TInner`. An instance of a derived type, such as the gateway's own operation, is refused with an `ArgumentException`, because it would be written with every property of its own.
 - **`TResult` is the type read back**: the inner operation's result, or a `Results<…>` of it, read exactly as a typed client reads it. It is not reshaped; map it in the handler.
 - **An upstream 404 becomes the declared `NotFoundResult<T>`** when `TResult` is a `Results<…>` with one, and the upstream wrote it as that result (its content as JSON). Every other failure, a thrown not-found's problem document included (the content type tells them apart: a forward sends `Accept: application/problem+json`, so even a host with `NegotiateErrorContentType` on writes its problems as `application/problem+json`; it replaces any `Accept` the caller sets through `CallOptions.ModifyRequest`), escapes as the `BlueprintApiException` the transport raises (or `ValidationException` for a 422), so the gateway answers the upstream problem unchanged. A typed client's own calls do not do this: there, a 404 always fails.
-- **Inner `$links` are never forwarded.** `ApiResource.Links` is get-only and marked `JsonObjectCreationHandling.Replace`, so deserialising a forwarded resource, even with options that populate read-only members, drops the inner service's `$links`, which name the inner host. The gateway generates its own links from its own route attributes.
+- **Inner `$links` are never forwarded, but their rels gate the gateway's links.** `ApiResource.Links` is get-only and marked `JsonObjectCreationHandling.Replace`, so deserialising a forwarded resource, even with options that populate read-only members, drops the inner service's `$links`, which name the inner host. The gateway generates its own links from its own route attributes. What the deserialiser keeps is the *set of rels* the inner response carried, as `UpstreamLinkEvidence`, which gates those links (see below).
+
+#### Inner link checks reach the gateway
+
+State-based and authorisation link checkers live once, beside the inner handlers. The inner service writes a link only when its own checks pass, so a gateway link to a gated operation is shown only when the inner resource carried the matching rel. Nothing is duplicated in the gateway, and the inner service needs no change.
+
+- **All-of.** A gateway link to an operation with a gated inner counterpart is written only when the gateway's own checks pass (`IApiAuthoriser`s, `[Resource]`/`[FromResource]` scope pairs, `ILinkVisibilityAuthoriser`s) **and** the resource's evidence contains the inner rel. The inner evidence never shows a link the gateway's checks would hide. `[FromResource]` stays on the gateway operation.
+- **The rel is the one the inner contract declares** for `TInner` on that resource type (the `[Link]`'s `Rel`, else its operation name; a `[SelfLink]` on `TInner` contributes `self`). `[UpstreamLinks<TInner>(Rel = "…")]` names it explicitly.
+- **Fallback: no evidence, no change.** A resource with no evidence, or evidence recorded by another client than the one that includes `TInner`, is decided by the gateway's checks alone. Evidence from the right client *without* the rel hides the link, an empty `$links` included.
+- **Where evidence is recorded.** Only where the inner host generates links: top-level content and collection items, and `OkResult` and event content. A resource held in a property, or the content of `Created`, `Accepted` and `NotFound` results, carries none, so the gateway's checks alone apply. Only clients from `BlueprintClientTransport.Create<TClient>` or `AddBlueprintClient<…>` record it; `BlueprintHttpClient<TApp>` does not.
+- **Rels are compared ordinally** with the declared rel. An inner app whose `DictionaryKeyPolicy` rewrites `$links` keys would mis-gate.
+- **An inner app with `DisableHateoasLinks()`** writes an empty `$links`, so every gated link over its resources hides. Opt out with `[IgnoreUpstreamLinks]`.
+
+Fixing a link the inner service cannot vouch for (BPGW036, a warning; that link stays on the gateway's checks alone):
+- declare the `[Link]` or `[SelfLink]` to that operation on `TInner` in the inner contract, and remove `[UnexposedOperation]` from `TInner` if present (Blueprint writes no link to an unexposed operation); or
+- put `[IgnoreUpstreamLinks]` on the gateway operation, which turns gating off for every link to it and silences BPGW036; or
+- for one link only, wrap it in `#pragma warning disable BPGW036` / `restore` (the diagnostic sits on the link attribute), as the sample gateway's `GetGatewayTemplateQuery` does.
+
+Hand-written handlers and mapped resources:
+- **`[UpstreamLinks<TInner>]`** on a gateway operation with a hand-written handler gives it the same gating against `TInner` (`Rel` optional). The handler must read through the `[BlueprintClient]` that includes `TInner`; through any other path only the gateway's checks apply.
+- **`UpstreamLinkEvidence.CopyTo(source, target)`** carries evidence from the inner resource onto the outer resource you map it to, of any `ApiResource` type. It is per instance, so each collection item needs its own call, and it replaces the target's evidence.
+- **`UpstreamLinkEvidence.TryGet(resource, out var evidence)`** exposes it to a custom `ILinkVisibilityAuthoriser`; `evidence.Client` is the client it came from and `evidence.HasRel(rel)` asks for a rel.
+- The default `UpstreamLinkVisibilityAuthoriser` (internal, registered by default) applies the gate through `UpstreamLinkGateFeatureData` in the operation descriptor. See the sample's `ArchiveMappedGatewayTemplateCommand` and `GetMappedGatewayTemplateQuery` handlers, and `ArchiveGatewayTemplateCommand` / `ArchiveAnywayGatewayTemplateCommand` for the generated and opted-out forms.
+- **BPGW037 (error)** when `[UpstreamLinks<X>]`: sits on an `[Expose]`/`[ForwardsTo]` operation with a different `TInner`; has a blank `Rel`; or is on a hand-written operation whose `TInner` is included by zero or several clients. `[IgnoreUpstreamLinks]` beats `[UpstreamLinks]`, though attribute errors still report.
+- **Gateway tests with `BlueprintClientStub`:** a canned resource without the inner rel now hides the gated link. Add the rel (for example `AddLink`) to the canned resource.
 
 #### Streaming a forward
 

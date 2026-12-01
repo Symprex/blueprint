@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Blueprint.SourceGenerator.Generators.Pipelines.Model;
 using Blueprint.SourceGenerator.Helpers;
 using Blueprint.SourceGenerator.Planning;
@@ -29,6 +30,19 @@ public static class GatewayForward
     /// The transport factory the generated forward calls, with the client type as its type argument.
     /// </summary>
     private const string TransportFactory = "global::Blueprint.HttpClient.BlueprintClientTransport.Create";
+
+    private static readonly ConditionalWeakTable<Compilation, IReadOnlyDictionary<string, List<string>>> _clientIndexes = new();
+
+    /// <summary>
+    /// Gets <see cref="BuildClientIndex"/> for a compilation, built once however many operations ask and however many
+    /// generators run over it.
+    /// </summary>
+    /// <param name="compilation">The compilation to search.</param>
+    /// <returns>The client types, <c>global::</c>-qualified, by the metadata name of each included operation.</returns>
+    public static IReadOnlyDictionary<string, List<string>> GetClientIndex(Compilation compilation)
+    {
+        return _clientIndexes.GetValue(compilation, BuildClientIndex);
+    }
 
     /// <summary>
     /// Finds which <c>[BlueprintClient]</c> classes include each operation: the ones declared in the compilation, by their

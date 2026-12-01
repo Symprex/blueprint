@@ -107,6 +107,15 @@ public sealed class DescriptorContributorContext
     }
 
     /// <summary>
+    /// Gets the <c>[BlueprintClient]</c> classes that include each operation, by the operation's metadata name.
+    /// </summary>
+    /// <returns>The <c>global::</c>-qualified client types.</returns>
+    internal IReadOnlyDictionary<string, List<string>> GetGatewayClients()
+    {
+        return this._operationLookup.GatewayClients;
+    }
+
+    /// <summary>
     /// Gets the resolved exception-translation policy for the active generator configuration when one is available.
     /// </summary>
     /// <returns>The current exception-translation policy, or <see langword="null"/> when the generator could not build one.</returns>

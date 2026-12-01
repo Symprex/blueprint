@@ -163,6 +163,8 @@ For each resource type an operation links from (`[Link]`, `[SelfLink]`), the gen
 - `{Auth.X}` resolves as it does at execution: from the user's context for the properties it has, otherwise from the claim of that name.
 - A token that matches no property of a linked resource type is a compile-time error (`BPAU011`).
 
+**Gateway links add an upstream check.** The default `UpstreamLinkVisibilityAuthoriser` is one more `ILinkVisibilityAuthoriser`, so it composes all-of with the rest: a gateway link to an operation with a gated inner counterpart is also hidden when the inner resource's `$links` lacked the inner rel (`UpstreamLinkEvidence`). A resource with no evidence, or evidence from another client, is decided by the checks above alone. A custom authoriser reads it with `UpstreamLinkEvidence.TryGet`. `[IgnoreUpstreamLinks]` turns it off for an operation. See [Inner link checks reach the gateway](integration-packages.md#inner-link-checks-reach-the-gateway).
+
 A link to a permissioned operation is hidden when no resolver handles the resource's type, or no provider is registered, as its execution would be refused. Providers are not asked about an operation without scope pairs.
 
 ### Listing

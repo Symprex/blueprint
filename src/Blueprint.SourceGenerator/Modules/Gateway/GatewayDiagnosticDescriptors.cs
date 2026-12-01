@@ -375,4 +375,32 @@ internal static class GatewayDiagnosticDescriptors
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    /// <summary>
+    /// BPGW036: a <c>[Link]</c> or <c>[SelfLink]</c> of a gateway operation that the inner operation cannot vouch for (D5): it
+    /// is <c>[UnexposedOperation]</c>, which Blueprint writes no link to, or it writes no link to the resource type. The link
+    /// is shown whenever the gateway's own checks allow it, with nothing of the inner service's gating behind it.
+    /// </summary>
+    public static readonly DiagnosticDescriptor UpstreamCannotVouchForLink = new(
+        id: "BPGW036",
+        title: "The inner operation cannot vouch for a gateway link",
+        messageFormat: "Gateway operation '{0}' links to '{1}', but '{2}' {3}, so the inner service's decision on that link is not applied and it is shown on the gateway's own checks alone. Declare a [Link] or [SelfLink] to '{1}' on '{2}' in the inner contract (and remove [UnexposedOperation] from it, if present), or opt out with [IgnoreUpstreamLinks].",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    /// <summary>
+    /// BPGW037: an <c>[UpstreamLinks&lt;TInner&gt;]</c> that cannot gate its operation's links (D6): the operation forwards to
+    /// another inner operation (<c>[Expose&lt;TInner&gt;]</c> or <c>[ForwardsTo&lt;TInner&gt;]</c>), whose links gate it,
+    /// where the attribute may only name that operation to set the rel; its <c>Rel</c> is blank, which no upstream writes a
+    /// link under; or, on an operation with a hand-written handler, no single <c>[BlueprintClient]</c> includes
+    /// <c>TInner</c>, so no resource is read as its service's.
+    /// </summary>
+    public static readonly DiagnosticDescriptor UpstreamLinksCannotGate = new(
+        id: "BPGW037",
+        title: "[UpstreamLinks<TInner>] cannot gate the operation's links",
+        messageFormat: "Operation '{0}' has [UpstreamLinks<{1}>], which cannot gate its links: {2}. {3}.",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
 }

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text.Json.Serialization;
 using Blueprint.Http;
 using FluentAssertions;
 using Microsoft.Extensions.Options;
@@ -228,7 +229,9 @@ public sealed class BlueprintClientRegistrationTests
     [Fact]
     public async Task The_clients_share_one_set_of_json_options_so_the_plan_is_made_once()
     {
+        var containerConverter = new JsonStringEnumConverter();
         var services = new ServiceCollection();
+        services.AddOptions<BlueprintJsonOptions>().Configure(options => options.SerializerOptions.Converters.Add(containerConverter));
         services.AddBlueprintClient<ILocalOperationsApi, LocalOperationsApi>(static (_, client) => client.BaseAddress = _baseAddress);
 
         await using var provider = services.BuildServiceProvider();
@@ -237,7 +240,10 @@ public sealed class BlueprintClientRegistrationTests
         var second = ((LocalOperationsApi)provider.GetRequiredService<ILocalOperationsApi>()).Transport.JsonOptions;
 
         first.Should().BeSameAs(second);
-        first.Should().BeSameAs(provider.GetRequiredService<IOptions<BlueprintJsonOptions>>().Value.SerializerOptions);
+
+        // The client's copy of the container's one instance, which records the client on what it reads, made once for it.
+        first.Should().NotBeSameAs(provider.GetRequiredService<IOptions<BlueprintJsonOptions>>().Value.SerializerOptions);
+        first.Converters.Should().Contain(containerConverter);
     }
 
     private sealed class RecordingHandler : DelegatingHandler

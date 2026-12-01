@@ -1,17 +1,44 @@
+using System.Collections.Immutable;
 using System.Net;
 using System.Text.Json;
+using Blueprint.Authorization;
 using Blueprint.EndToEnd.Tests.SampleSystem;
+using Blueprint.HttpClient;
+using Blueprint.Model;
+using Blueprint.Runtime.Exec;
+using Blueprint.SourceGenerator.Sample.Api;
+using Blueprint.SourceGenerator.Sample.Contract.Api;
+using Blueprint.SourceGenerator.Sample.Gateway;
+using Blueprint.SourceGenerator.Sample.Gateway.Api;
+using Blueprint.SourceGenerator.Sample.Gateway.Contract.Api;
 
 namespace Blueprint.EndToEnd.Tests;
 
 /// <summary>
 /// <c>[Expose&lt;TInner&gt;]</c> on real Kestrel (Symprex/blueprint#65): the sample gateway's reads are declared only as
 /// <c>[Expose&lt;GetTemplateQuery&gt;]</c> and <c>[Expose&lt;GetTemplatesQuery&gt;]</c> partial classes, with no properties
-/// and no handler of their own, and answer with the inner service's resource and the gateway's own links.
+/// and no handler of their own, and answer with the inner service's resource and the gateway's own links, each link to an
+/// exposed operation shown only where the inner service showed the inner operation's own.
 /// </summary>
 [Collection(SampleSystemCollection.Name)]
 public sealed class GatewayExposeTests(SampleSystemFixture system)
 {
+    /// <summary>
+    /// An archived template as the inner service writes it: every link it shows the caller but the one its
+    /// <c>ArchiveTemplateLinkChecker</c> hides.
+    /// </summary>
+    private const string ArchivedTemplateJson = """
+        {
+            "$links": {
+                "self": { "href": "http://inner.example/api/templates/t-archived" },
+                "discard": { "href": "http://inner.example/api/templates/t-archived/discard" }
+            },
+            "id": "t-archived",
+            "name": "Archived",
+            "isArchived": true
+        }
+        """;
+
     [Fact]
     public async Task The_exposed_op_returns_the_inner_resource_with_gateway_links()
     {
@@ -35,6 +62,133 @@ public sealed class GatewayExposeTests(SampleSystemFixture system)
             .Should().Be(new Uri(system.Gateway.BaseAddress, $"gateway/templates/{id}").ToString());
         links.EnumerateObject().Select(static link => link.Value.GetProperty("href").GetString())
             .Should().OnlyContain(href => href!.StartsWith(system.Gateway.BaseAddress + "gateway/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_exposed_ops_link_shows_on_a_forwarded_template_only_where_the_inner_service_showed_its_own()
+    {
+        // The inner service's ArchiveTemplateLinkChecker hides its archive link on an archived template. The gateway restates
+        // no such check: its own archive link is gated on the rels the inner service wrote on the template it forwarded.
+        var unarchived = this.SeedTemplateInStore("Unarchived Template");
+        var archived = this.SeedTemplateInStore("Archived Template", isArchived: true);
+
+        // The control: the inner service itself shows its link on the one and hides it on the other.
+        LinksOf(await this.GetInnerJsonAsync($"api/templates/{unarchived}")).Should().ContainKey("archive");
+        LinksOf(await this.GetInnerJsonAsync($"api/templates/{archived}")).Should().NotContainKey("archive");
+
+        using var caller = system.Gateway.CreateClient(system.CreateCallerToken());
+
+        var shown = LinksOf(await GetJsonAsync(caller, $"gateway/templates/{unarchived}"));
+        var hidden = LinksOf(await GetJsonAsync(caller, $"gateway/templates/{archived}"));
+
+        shown.Should().ContainKey("archive")
+            .WhoseValue.Should().Be(new Uri(system.Gateway.BaseAddress, $"gateway/templates/{unarchived}/archive").ToString());
+        hidden.Should().NotContainKey("archive");
+
+        // Only the link the inner service hid: the archived template's other gated links, which it wrote, still show.
+        hidden.Should().ContainKeys("self", "discard");
+    }
+
+    [Fact]
+    public async Task An_exposed_op_that_ignores_upstream_links_shows_its_link_on_a_template_the_inner_service_hid_its_own_on()
+    {
+        var archived = this.SeedTemplateInStore("Archived Template For The Ungated Link", isArchived: true);
+        using var caller = system.Gateway.CreateClient(system.CreateCallerToken());
+
+        var links = LinksOf(await GetJsonAsync(caller, $"gateway/templates/{archived}"));
+
+        // The gated archive link is hidden with the inner service's, the opted-out one is not.
+        links.Should().NotContainKey("archive");
+        links.Should().ContainKey("archive-anyway")
+            .WhoseValue.Should().Be(new Uri(system.Gateway.BaseAddress, $"gateway/templates/{archived}/archive-anyway").ToString());
+    }
+
+    [Fact]
+    public async Task Each_template_of_an_exposed_list_shows_the_link_where_the_inner_service_showed_it_on_that_template()
+    {
+        var unarchived = this.SeedTemplateInStore("Listed Unarchived Template");
+        var archived = this.SeedTemplateInStore("Listed Archived Template", isArchived: true);
+        using var caller = system.Gateway.CreateClient(system.CreateCallerToken());
+
+        var text = await GetJsonAsync(caller, "gateway/templates");
+
+        using var body = JsonDocument.Parse(text);
+        var linksById = body.RootElement.EnumerateArray()
+            .ToDictionary(static t => t.GetProperty("id").GetString()!, static t => LinksOf(t.GetRawText()));
+        linksById[unarchived].Should().ContainKey("archive")
+            .WhoseValue.Should().Be(new Uri(system.Gateway.BaseAddress, $"gateway/templates/{unarchived}/archive").ToString());
+        linksById[archived].Should().NotContainKey("archive");
+        linksById[archived].Should().ContainKey("self");
+    }
+
+    [Fact]
+    public async Task The_gateways_archive_link_archives_the_template_through_the_inner_service()
+    {
+        var id = this.SeedTemplateInStore("Archived Through The Gateway");
+        using var caller = system.Gateway.CreateClient(system.CreateCallerToken());
+        var href = LinksOf(await GetJsonAsync(caller, $"gateway/templates/{id}"))["archive"];
+
+        var response = await caller.DeleteAsync(href);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent, await response.Content.ReadAsStringAsync());
+        using var inner = system.Inner.CreateClient(system.CreateCallerToken());
+        (await inner.GetAsync($"api/templates/{id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    // The tests below ask the running gateway's own link authorisation, as its link generation does for each link, about a
+    // resource a client's transport forwarded: the edges of the gating no sample operation reaches.
+    [Fact]
+    public async Task A_resource_no_client_read_is_decided_by_the_gateways_checks_alone()
+    {
+        var archive = this.GatewayOperation<ArchiveGatewayTemplateCommand>();
+
+        // The control: the same template, as the forward reads it from an inner service that wrote no archive link, hides it.
+        (await this.CanShowLinkAsync(archive, await ForwardAsync<TemplateServiceApi, TemplateApiResource>(ArchivedTemplateJson))).Should().BeFalse();
+
+        // Built in the gateway rather than read upstream, or no resource at all, as a listing asks: no evidence, so today's link.
+        (await this.CanShowLinkAsync(archive, new TemplateApiResource { Id = "t-archived", IsArchived = true })).Should().BeTrue();
+        (await this.CanShowLinkAsync(archive, resource: null)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_resource_another_client_read_is_decided_by_the_gateways_checks_alone()
+    {
+        var archive = this.GatewayOperation<ArchiveGatewayTemplateCommand>();
+
+        // The same template, without the archive link, from the archive command's own service and from another, which never
+        // writes that service's rels.
+        var readByItsClient = await ForwardAsync<TemplateServiceApi, TemplateApiResource>(ArchivedTemplateJson);
+        var readByAnotherClient = await ForwardAsync<AnotherServiceApi, TemplateApiResource>(ArchivedTemplateJson);
+
+        (await this.CanShowLinkAsync(archive, readByItsClient)).Should().BeFalse();
+        (await this.CanShowLinkAsync(archive, readByAnotherClient)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_resource_of_a_type_the_inner_operation_links_none_of_is_decided_by_the_gateways_checks_alone()
+    {
+        // GetGatewayTemplateQuery self-links GatewayTemplateResource too, but its inner GetTemplateQuery self-links only
+        // TemplateApiResource: the inner service cannot vouch for the one, however it was read, and can for the other.
+        var get = this.GatewayOperation<GetGatewayTemplateQuery>();
+
+        (await this.CanShowLinkAsync(get, await ForwardAsync<TemplateServiceApi, TemplateApiResource>("""{"id":"t-unlinked"}"""))).Should().BeFalse();
+        (await this.CanShowLinkAsync(get, await ForwardAsync<TemplateServiceApi, GatewayTemplateResource>("""{"id":"t-unlinked","name":"Unlinked"}"""))).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Any_one_of_the_inner_operations_rels_for_the_resource_type_shows_the_link()
+    {
+        var archive = this.GatewayOperation<ArchiveGatewayTemplateCommand>();
+        var template = await ForwardAsync<TemplateServiceApi, TemplateApiResource>(ArchivedTemplateJson);
+
+        // An inner operation that links a template under two rels, of which the service wrote only the second.
+        var linkedTwice = new ApiOperationDescriptor(typeof(ArchiveGatewayTemplateCommand), archive.Name, "test");
+        linkedTwice.SetFeatureData(new UpstreamLinkGateFeatureData(
+            typeof(TemplateServiceApi),
+            ImmutableDictionary<Type, ImmutableArray<string>>.Empty.Add(typeof(TemplateApiResource), ["archive", "self"])));
+
+        (await this.CanShowLinkAsync(archive, template)).Should().BeFalse();
+        (await this.CanShowLinkAsync(linkedTwice, template)).Should().BeTrue();
     }
 
     [Fact]
@@ -238,6 +392,115 @@ public sealed class GatewayExposeTests(SampleSystemFixture system)
     private static StringContent JsonBody(string json)
     {
         return new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+    }
+
+    internal static async Task<string> GetJsonAsync(System.Net.Http.HttpClient client, string path)
+    {
+        var response = await client.GetAsync(path);
+        var text = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, text);
+
+        return text;
+    }
+
+    /// <summary>
+    /// The <c>$links</c> of a resource, as rel to href; empty when it has none.
+    /// </summary>
+    /// <param name="json">The resource as JSON.</param>
+    /// <returns>The links' hrefs, by rel.</returns>
+    internal static Dictionary<string, string> LinksOf(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+
+        return document.RootElement.TryGetProperty("$links", out var links)
+            ? links.EnumerateObject().ToDictionary(static link => link.Name, static link => link.Value.GetProperty("href").GetString()!)
+            : [];
+    }
+
+    private async Task<string> GetInnerJsonAsync(string path)
+    {
+        using var inner = system.Inner.CreateClient(system.CreateCallerToken());
+
+        return await GetJsonAsync(inner, path);
+    }
+
+    /// <summary>
+    /// Creates a template directly in the inner app's store, archived or not, and returns its id. Archived in the store
+    /// because no inner operation archives a template in place: the archive command removes it. Created there, never by the
+    /// create command, because the store holds the instance it serves, and the links a response writes on it stay on it:
+    /// the create response's would otherwise be the links every later read of the template answers with.
+    /// </summary>
+    private string SeedTemplateInStore(string name, bool isArchived = false)
+    {
+        var template = system.Inner.Services.GetRequiredService<TemplateStore>().Create(name, $"<p>{name}</p>", name);
+        template.IsArchived = isArchived;
+
+        return template.Id;
+    }
+
+    private ApiOperationDescriptor GatewayOperation<TOperation>()
+    {
+        return system.Gateway.Services.GetRequiredService<GatewayBlueprintApp>().FindOperation(typeof(TOperation));
+    }
+
+    /// <summary>
+    /// Forwards a <see cref="GetTemplateQuery"/> through the transport of <typeparamref name="TClient"/>, made as a gateway's
+    /// forward makes it, to an upstream that answers <paramref name="json"/>, and returns the resource it read: with the
+    /// evidence that client's read records, as only a read through a client's transport does.
+    /// </summary>
+    /// <typeparam name="TClient">The client whose transport reads the resource.</typeparam>
+    /// <typeparam name="T">The type the resource is read as.</typeparam>
+    /// <param name="json">The resource as the upstream answers it.</param>
+    /// <returns>The resource, as read.</returns>
+    internal static async Task<T> ForwardAsync<TClient, T>(string json)
+        where TClient : class, IBlueprintClient<TClient>
+        where T : ApiResource
+    {
+        var services = new ServiceCollection();
+        services.AddBlueprintClient<TClient, TClient>(static (_, client) => client.BaseAddress = new Uri("http://inner.example/api/"))
+            .ConfigurePrimaryHttpMessageHandler(() => new JsonAnswer(json));
+        await using var provider = services.BuildServiceProvider();
+
+        return await BlueprintClientTransport.Create<TClient>(provider).ForwardAsync<GetTemplateQuery, T>(new GetTemplateQuery { Id = "t-archived" });
+    }
+
+    /// <summary>
+    /// Asks the gateway whether it would write a link to <paramref name="descriptor"/> on <paramref name="resource"/>, in a
+    /// scope of its own, as one request's link generation asks.
+    /// </summary>
+    private async Task<bool> CanShowLinkAsync(ApiOperationDescriptor descriptor, object? resource)
+    {
+        await using var scope = system.Gateway.Services.CreateAsyncScope();
+        var context = new ApiOperationContext(scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<GatewayBlueprintApp>(), descriptor, CancellationToken.None);
+
+        var result = await scope.ServiceProvider.GetRequiredService<IApiAuthoriserAggregator>().CanShowLinkAsync(context, descriptor, resource);
+
+        return result.IsAllowed;
+    }
+
+    /// <summary>
+    /// Stands in for the <c>[BlueprintClient]</c> of a service other than the template service, made as a generated client is.
+    /// </summary>
+    private sealed class AnotherServiceApi : IBlueprintClient<AnotherServiceApi>
+    {
+        public static AnotherServiceApi Create(IServiceProvider services, BlueprintHttpClient client)
+        {
+            return new AnotherServiceApi();
+        }
+    }
+
+    /// <summary>
+    /// An upstream that answers every request with a 200 and the same JSON body.
+    /// </summary>
+    private sealed class JsonAnswer(string json) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json"),
+            });
+        }
     }
 
     private static async Task<List<string>> FindParametersAsync(System.Net.Http.HttpClient client, string documentPath, string path)

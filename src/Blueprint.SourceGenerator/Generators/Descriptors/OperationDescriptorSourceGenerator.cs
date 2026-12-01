@@ -255,8 +255,27 @@ public class OperationDescriptorSourceGenerator : IIncrementalGenerator, ITracke
                 InnerErrorFacts = innerType is null ? EquatableList<string>.Empty : GetErrorFacts(type!, innerType, compilation, cancellationToken),
                 ExposedHttpMethods = innerType is null ? EquatableList<string>.Empty : EquatableList<string>.TakeOwnership([.. OperationHttpMethodResolver.Resolve(type!).Methods]),
                 ForwardPolicyDiagnostics = forwardPolicyDiagnostics,
+                UpstreamLinkGate = type is null ? string.Empty : GetUpstreamLinkGateKey(type, compilation),
             },
         };
+    }
+
+    /// <summary>
+    /// What the descriptor's upstream link gate, BPGW036 and BPGW037 read of the inner contract and the clients, which may be
+    /// in another file or assembly: the gate itself, the links of the operation it cannot vouch for, with whether the inner
+    /// operation is unexposed, and why an <c>[UpstreamLinks&lt;TInner&gt;]</c> cannot gate it.
+    /// </summary>
+    private static string GetUpstreamLinkGateKey(INamedTypeSymbol type, Compilation compilation)
+    {
+        IReadOnlyDictionary<string, List<string>> ClientIndex() => GatewayForward.GetClientIndex(compilation);
+
+        var gate = UpstreamLinkGate.Resolve(type, ClientIndex)?.Fingerprint() ?? string.Empty;
+        var unvouched = UpstreamLinkGate.FindUnvouchedLinks(type, ClientIndex);
+        var misuse = UpstreamLinkGate.FindMisuse(type, ClientIndex) is { } found ? "|" + found.Cause : string.Empty;
+
+        return (unvouched.Count == 0
+            ? gate
+            : gate + "|" + string.Join(";", unvouched.Select(static u => u.Resource.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + (u.InnerUnexposed ? "!" : "?")))) + misuse;
     }
 
     /// <summary>
@@ -536,6 +555,13 @@ public class OperationDescriptorSourceGenerator : IIncrementalGenerator, ITracke
         /// strategy or a translation factory it names, in another file, re-plans the descriptor that reports it.
         /// </summary>
         public EquatableList<DiagnosticInfo> ForwardPolicyDiagnostics { get; init; } = EquatableList<DiagnosticInfo>.Empty;
+
+        /// <summary>
+        /// Gets the upstream link gate the descriptor sets (<see cref="UpstreamLinkGate"/>), which reads the client that
+        /// includes the inner operation and the inner operation's links, so an edit to either, in a file or assembly that
+        /// is not the operation's, re-plans the descriptor.
+        /// </summary>
+        public string UpstreamLinkGate { get; init; } = string.Empty;
     }
 
     /// <summary>
