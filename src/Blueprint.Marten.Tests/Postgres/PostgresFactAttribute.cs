@@ -49,4 +49,32 @@ public sealed class PostgresFactAttribute : Xunit.FactAttribute
             return string.IsNullOrWhiteSpace(connectionString) ? DevConnectionString : connectionString;
         }
     }
+
+    /// <summary>
+    /// Opens a connection to <see cref="ConnectionString"/>, turning a failure to reach any server into one that says
+    /// how to start the dev database rather than a bare socket error. It lives here, in the one file every project with
+    /// these tests links, so each of their fixtures gives the same message.
+    /// </summary>
+    /// <returns>The open connection, which the caller must dispose.</returns>
+    public static async Task<Npgsql.NpgsqlConnection> OpenConnectionAsync()
+    {
+        var connection = new Npgsql.NpgsqlConnection(ConnectionString);
+
+        try
+        {
+            await connection.OpenAsync();
+
+            return connection;
+        }
+        catch (Npgsql.NpgsqlException e) when (e is not Npgsql.PostgresException)
+        {
+            // No server answered, as opposed to one that refused the login or the SQL.
+            await connection.DisposeAsync();
+
+            throw new InvalidOperationException(
+                $"Could not connect to PostgreSQL. Start the dev database with `{StartCommand}`, or set " +
+                $"{ConnectionStringVariable} to the connection string of another.",
+                e);
+        }
+    }
 }

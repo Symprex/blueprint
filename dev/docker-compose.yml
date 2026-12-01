@@ -21,8 +21,10 @@ services:
     # drop from root to this user itself. postgres refuses to run as root.
     user: postgres
     entrypoint: ['bash', '/postgres-entrypoint-dev.sh']
+    # Published on loopback only, unlike Signature365's: the login's password is checked in and it can create
+    # databases, so the container must not be reachable from other machines on the network.
     ports:
-      - '${BLUEPRINT_PG_HOST_PORT:-5433}:5432'
+      - '127.0.0.1:${BLUEPRINT_PG_HOST_PORT:-5433}:5432'
     environment:
       POSTGRES_USER: blueprint
       POSTGRES_PASSWORD: blueprint_password

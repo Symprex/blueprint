@@ -52,22 +52,24 @@ public class QueryUnitOfWorkPostgresIntegrationTests
     /// <summary>A Marten store on a schema of its own, dropped when disposed, and the pipeline services around it.</summary>
     private sealed class QueryDocumentDatabase : IAsyncDisposable
     {
-        private readonly string _connectionString;
         private readonly string _schema;
         private readonly DocumentStore _store;
         private readonly ServiceProvider _provider;
 
-        private QueryDocumentDatabase(string connectionString, string schema, DocumentStore store, ServiceProvider provider)
+        private QueryDocumentDatabase(string schema, DocumentStore store, ServiceProvider provider)
         {
-            this._connectionString = connectionString;
             this._schema = schema;
             this._store = store;
             this._provider = provider;
         }
 
-        public static Task<QueryDocumentDatabase> CreateAsync()
+        public static async Task<QueryDocumentDatabase> CreateAsync()
         {
             var connectionString = PostgresFactAttribute.ConnectionString;
+
+            // Connect once up front, so a database that is not running fails here with the start command rather than
+            // with a socket error from deep inside Marten.
+            await (await PostgresFactAttribute.OpenConnectionAsync()).DisposeAsync();
             var schema = "bp_test_" + Guid.NewGuid().ToString("N")[..12];
 
             var options = new StoreOptions();
@@ -83,7 +85,7 @@ public class QueryUnitOfWorkPostgresIntegrationTests
             services.AddScoped<IDocumentSession>(_ => store.LightweightSession());
             services.AddScoped<IUnitOfWork>(static sp => new MartenUnitOfWork(sp.GetRequiredService<IDocumentSession>(), sp));
 
-            return Task.FromResult(new QueryDocumentDatabase(connectionString, schema, store, services.BuildServiceProvider()));
+            return new QueryDocumentDatabase(schema, store, services.BuildServiceProvider());
         }
 
         /// <summary>Runs <typeparamref name="TOperation"/>'s generated pipeline in a scope of its own.</summary>
@@ -117,8 +119,7 @@ public class QueryUnitOfWorkPostgresIntegrationTests
             await this._provider.DisposeAsync();
             this._store.Dispose();
 
-            await using var connection = new NpgsqlConnection(this._connectionString);
-            await connection.OpenAsync();
+            await using var connection = await PostgresFactAttribute.OpenConnectionAsync();
             await using var command = new NpgsqlCommand($"drop schema if exists {this._schema} cascade", connection);
             await command.ExecuteNonQueryAsync();
         }
