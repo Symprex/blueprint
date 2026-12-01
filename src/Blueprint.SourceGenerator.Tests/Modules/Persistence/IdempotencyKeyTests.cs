@@ -206,6 +206,28 @@ public class IdempotencyKeyTests
     }
 
     [Fact]
+    public void When_only_a_base_class_declares_retry_on_then_BPP009_says_it_must_be_on_the_operation_itself()
+    {
+        // Signature365's commands derive from base types. [RetryOn] is not inherited (Inherited = false), and the rerun is
+        // generated only for an operation that declares it, so one on a base class reruns nothing and the key would be unsafe.
+        var result = Generate(DerivedCommand(baseAttributes: "[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]", operationAttributes: string.Empty));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP009")
+            .Which.GetMessage().Should().Contain("not inherited from a base class");
+    }
+
+    [Fact]
+    public void When_only_a_base_class_declares_allow_anonymous_then_the_operation_still_requires_a_caller_and_is_not_BPP010()
+    {
+        // [AllowAnonymous] is not inherited either: the operation still requires authentication, so its key has a caller.
+        var result = Generate(DerivedCommand(baseAttributes: "[AllowAnonymous]", operationAttributes: "[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]"));
+
+        result.Diagnostics.Should().NotContain(static d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
+        PipelineSource(result).Should().Contain("CreateIdempotentRequest(");
+        DescriptorSource(result).Should().NotContain("AnonymousAccessAllowed = true");
+    }
+
+    [Fact]
     public void When_an_operation_declares_a_second_idempotency_key_then_BPP011()
     {
         var result = Generate(Command(
@@ -382,6 +404,46 @@ public class IdempotencyKeyTests
                     {{members}}
 
                     public static Task<{{resultType}}> HandleAsync(CreateWidgetCommand operation) => {{body}};
+                }
+            }
+            """;
+    }
+
+    private static string DerivedCommand(string baseAttributes, string operationAttributes)
+    {
+        return $$"""
+            using Blueprint;
+            using Blueprint.Model;
+            using Blueprint.Model.Attributes;
+            using Blueprint.Persistence;
+            using System.Threading.Tasks;
+
+            namespace TestNamespace
+            {
+                [BlueprintAppScan]
+                public partial class TestApp : BlueprintApp { }
+
+                public partial class WidgetApiResource : ApiResource
+                {
+                    public string Id { get; set; } = "";
+                }
+
+                {{baseAttributes}}
+                public abstract class WidgetCommandBase
+                {
+                    [IdempotencyKey]
+                    [FromHeader("Idempotency-Key")]
+                    public string IdempotencyKey { get; set; } = "";
+                }
+
+                [RootLink("/widgets")]
+                [HttpPost]
+                {{operationAttributes}}
+                public partial class CreateWidgetCommand : WidgetCommandBase, ICommand<WidgetApiResource>
+                {
+                    public string Name { get; set; } = "";
+
+                    public static Task<WidgetApiResource> HandleAsync(CreateWidgetCommand operation) => Task.FromResult(new WidgetApiResource());
                 }
             }
             """;
