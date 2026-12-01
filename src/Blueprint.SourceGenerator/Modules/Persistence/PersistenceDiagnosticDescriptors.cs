@@ -23,13 +23,13 @@ internal static class PersistenceDiagnosticDescriptors
         description: "[ConcurrencyConflictError] names, usually with nameof, a static ApiExceptionFactory field or property declared on the operation class itself. The generated pipeline, a class of its own, reads it to answer a unit of work save that meets a concurrency conflict, so it cannot be private or have a private getter, and must be public when the operation comes from a referenced assembly.");
 
     /// <summary>
-    /// BPP003: <c>[RetryOn("db-concurrency-conflict")]</c> on an operation with <c>[DoNotSaveChanges]</c>, whose pipeline has no unit of work
-    /// save to be refused. Another policy reruns on what the handler throws, so it needs no save.
+    /// BPP003: <c>[RetryOn("db-concurrency-conflict")]</c> on an operation with <c>[DoNotSaveChanges]</c>, whose pipeline makes no save of
+    /// its own after the handler to be refused. Another policy reruns on what the handler throws, so it needs no save.
     /// </summary>
     public static readonly DiagnosticDescriptor RetryOnWithoutSave = new(
         id: "BPP003",
         title: "[RetryOn(\"db-concurrency-conflict\")] needs a unit of work save",
-        messageFormat: "[RetryOn(\"db-concurrency-conflict\")] on '{0}' has nothing to rerun: the operation has [DoNotSaveChanges], so its pipeline makes no unit of work save to be refused",
+        messageFormat: "[RetryOn(\"db-concurrency-conflict\")] on '{0}' has nothing to rerun: the operation has [DoNotSaveChanges], so the pipeline makes no save of its own after the handler to be refused",
         category: Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,

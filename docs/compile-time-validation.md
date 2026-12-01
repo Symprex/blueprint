@@ -200,8 +200,9 @@ Persistence IDs:
 - `BPP002` (error) reports a `[ConcurrencyConflictError]` whose name is not a static `ApiExceptionFactory` field or property of
   the operation class that the generated pipeline can read (not private, nor a private getter; public on an operation
   from a referenced assembly), so the pipeline would have no factory to answer a concurrency conflict with.
-- `BPP003` (error) reports `[RetryOn("db-concurrency-conflict")]` on an operation with `[DoNotSaveChanges]`, whose pipeline makes no unit
-  of work save to be refused and rerun. Other policies rerun on what the operation throws, and are allowed there.
+- `BPP003` (error) reports `[RetryOn("db-concurrency-conflict")]` on an operation with `[DoNotSaveChanges]`, whose pipeline makes no save
+  of its own after the handler to be refused and rerun (a resource event's self query still saves, but its refusal is
+  not rerun). Other policies rerun on what the operation throws, and are allowed there.
 - `BPP004` (error) reports `[RetryOn]`, whatever its policy, on an operation with `[NoRebusTransaction]`: without the pipeline's own
   Rebus transaction, a failed attempt's sends join the host's and are not discarded with it.
 - `BPP005` (error) reports `[RetryOn]` with `Times` outside 1 to 5. Leave `Times` out for as many as the policy says.

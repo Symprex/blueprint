@@ -169,15 +169,59 @@ exception. A generated pipeline answers it with a 409: the factory the operation
 `ConcurrencyConflictErrors.Default` (`concurrency-conflict`). Any other failure of the save escapes unchanged.
 `MartenUnitOfWorkConcurrencyConflictPostgresTests` pins which exceptions Marten raises.
 
+`MartenUnitOfWork` makes its own scope `MartenScopeAccessor.Current` for the save, so the listeners also run for a
+plain handler's save, where no generated pipeline has set it.
+
+A limit nothing reaches today and nothing detects: a message sent from a commit callback can be silently lost. Rebus
+8.6's transport sends a transaction's messages from one commit callback of its own, registered only with the
+transaction's first send (`AbstractRebusTransport.Send`, inside its `GetOrAdd("outgoing-messages")` factory). So a send
+made after that callback has run, on either kind of transaction, is never sent. A first send made from a commit callback
+registers the callback too late for the `RebusTransactionScope` a generated pipeline opens, which runs only the callbacks
+it held when it started completing, though a received message's transaction runs it. A send from a callback that runs
+before the transport's gets through: one registered before the transaction's first send, or a received message's first,
+where a plain handler's unit of work is saved. All of it is pinned by `RebusCommitAmbientContextTests`. An enlistment
+must not send from a commit callback it registers, or must send outside the transaction.
+
+Two Marten 6.4.2 facts the drain depends on, pinned against a real PostgreSQL by `MartenSaveListenerPostgresTests`:
+
+- SQL a listener queues with `QueueSqlCommand` during `BeforeSaveChangesAsync` is executed in the same batch and
+  transaction as the session's documents: they commit together and roll back together.
+- Marten runs **no** listener for a session with nothing to save. So for an operation that sends a message but writes
+  nothing, a drain would never run. `MartenUnitOfWork` closes that gap for a drain added with
+  `AddBlueprintOutboxListener`: when the session has nothing to save, it queues `DO $$BEGIN END$$` first, so that the
+  listeners run and what the drain writes is saved. It costs one round trip for such a save, and none where no such
+  drain is added. A drain attached any other way, such as only to a session's own listeners as legacy's
+  `UseMartenSessionAsOutbox` attached its listener, gets no such guarantee.
+- A drain that is not an `IOutboxDrainListener` is run that way on **every** save with nothing to save, so an operation
+  that writes nothing and sends nothing then needs the database: a plain handler is retried and dead-lettered while
+  PostgreSQL is down, where legacy's empty save touched no database (its Rebus commit queued the outbox rows on the
+  session, so the session had work exactly when a message had been sent). A drain that implements
+  `IOutboxDrainListener.HasPendingMessages(session)` — the ambient Rebus transaction has messages it has not drained yet —
+  is run that way only when it says so, which is legacy's behaviour. It is asked only for a session with nothing else to
+  save, before the save, and must not change the session; answering `true` when unsure costs a round trip, answering
+  `false` wrongly loses messages.
+
+Marten also creates a document type's storage before it runs the listeners, so a drain that stores a document type the
+session did not already hold needs that type's schema in place beforehand, as it is once a deployed app has applied
+its schema. SQL queued with `QueueSqlCommand` is unaffected.
+
 #### Rerunning an operation whose save is refused
 
 A find-or-create loses its race after its handler has returned, so it cannot answer with the winner itself. Mark it
 `[RetryOn("db-concurrency-conflict")]` (or `[RetryOn("db-concurrency-conflict", Times = n)]`, 1 to 5) and the generated pipeline reruns the whole operation when its
 save is refused. Every attempt, the first included, runs in a DI scope of its own, disposed before the next begins, so a refused attempt's transaction is rolled back rather than left open and the rerun gets a fresh session whose lookup finds the winner. After the last rerun
-the answer is the 409 above. Only a root execution is rerun (a nested one lets the refusal through to its root, which
+the answer is the concurrency-conflict 409 described earlier in this section. Only a root execution is rerun (a nested one lets the refusal through to its root, which
 also reruns when its handler returns a nested command's refused save as its result), and never a cancelled one. Each
 rerun loads the user's authorisation context again, unless the host supplied one. The decision and its reasoning are
 [ADR 0001](adr/0001-rerunning-an-operation-after-a-refused-save.md).
+
+Only the races `MartenUnitOfWork` raises as a concurrency conflict are rerun: a document's or a stream's version, or an
+`Insert` of a document another request inserted first. A race on a unique index (PostgreSQL `23505`, which Marten raises
+as a `MartenCommandException`) is not one of them, so it escapes the save unchanged, as a 500, and is not rerun. A
+find-or-create keyed on a unique index must insert the document by its id instead, or catch that failure itself.
+
+Don't use it where the caller can force the conflict, such as a write checked against a version or ETag the client
+sent: every attempt then fails the same way, costing up to `Times` + 1 full pipeline runs, with no backoff between them.
 
 A rerun is safe when what the refused attempt did is thrown away or repeatable:
 
@@ -203,8 +247,8 @@ So a handler that executes a nested operation is safe to rerun only while nothin
 the outbox or as background tasks would harm being sent twice. A nested operation's Rebus sends are not affected: they
 join the root's transaction and are dropped with it.
 
-The generator refuses `[RetryOn("db-concurrency-conflict")]` on an operation with `[DoNotSaveChanges]` (BPP003), which makes
-no save to refuse. It refuses any `[RetryOn]`, whatever its policy, with `[NoRebusTransaction]`, whose sends would survive
+The generator refuses `[RetryOn("db-concurrency-conflict")]` on an operation with `[DoNotSaveChanges]` (BPP003), whose pipeline makes
+no save of its own after the handler to refuse. It refuses any `[RetryOn]`, whatever its policy, with `[NoRebusTransaction]`, whose sends would survive
 a failed attempt (BPP004), with a count outside 1 to 5 (BPP005), on an operation with a `Stream` property (or one of a derived type, such as a `MemoryStream`),
 which the first attempt reads to its end (BPP006), and on a background task, whose context the task executor restores into the task's own scope; the task runner's retry covers it (BPP007). It also refuses a name that is null, empty or whitespace, and the same name twice on one operation (BPP008). A JSON or multipart body is safe to rerun.
 
@@ -284,42 +328,6 @@ the work tracked in #203.
 
 A rerun multiplies with Rebus's own redelivery: an operation that handles a message and fails after its last rerun is
 redelivered by Rebus, and each delivery reruns again.
-
-`MartenUnitOfWork` makes its own scope `MartenScopeAccessor.Current` for the save, so the listeners also run for a
-plain handler's save, where no generated pipeline has set it.
-
-A limit nothing reaches today and nothing detects: a message sent from a commit callback can be silently lost. Rebus
-8.6's transport sends a transaction's messages from one commit callback of its own, registered only with the
-transaction's first send (`AbstractRebusTransport.Send`, inside its `GetOrAdd("outgoing-messages")` factory). So a send
-made after that callback has run, on either kind of transaction, is never sent. A first send made from a commit callback
-registers the callback too late for the `RebusTransactionScope` a generated pipeline opens, which runs only the callbacks
-it held when it started completing, though a received message's transaction runs it. A send from a callback that runs
-before the transport's gets through: one registered before the transaction's first send, or a received message's first,
-where a plain handler's unit of work is saved. All of it is pinned by `RebusCommitAmbientContextTests`. An enlistment
-must not send from a commit callback it registers, or must send outside the transaction.
-
-Two Marten 6.4.2 facts the drain depends on, pinned against a real PostgreSQL by `MartenSaveListenerPostgresTests`:
-
-- SQL a listener queues with `QueueSqlCommand` during `BeforeSaveChangesAsync` is executed in the same batch and
-  transaction as the session's documents: they commit together and roll back together.
-- Marten runs **no** listener for a session with nothing to save. So for an operation that sends a message but writes
-  nothing, a drain would never run. `MartenUnitOfWork` closes that gap for a drain added with
-  `AddBlueprintOutboxListener`: when the session has nothing to save, it queues `DO $$BEGIN END$$` first, so that the
-  listeners run and what the drain writes is saved. It costs one round trip for such a save, and none where no such
-  drain is added. A drain attached any other way, such as only to a session's own listeners as legacy's
-  `UseMartenSessionAsOutbox` attached its listener, gets no such guarantee.
-- A drain that is not an `IOutboxDrainListener` is run that way on **every** save with nothing to save, so an operation
-  that writes nothing and sends nothing then needs the database: a plain handler is retried and dead-lettered while
-  PostgreSQL is down, where legacy's empty save touched no database (its Rebus commit queued the outbox rows on the
-  session, so the session had work exactly when a message had been sent). A drain that implements
-  `IOutboxDrainListener.HasPendingMessages(session)` — the ambient Rebus transaction has messages it has not drained yet —
-  is run that way only when it says so, which is legacy's behaviour. It is asked only for a session with nothing else to
-  save, before the save, and must not change the session; answering `true` when unsure costs a round trip, answering
-  `false` wrongly loses messages.
-
-Marten also creates a document type's storage before it runs the listeners, so a drain that stores a document type the
-session did not already hold needs that type's schema in place beforehand, as it is once a deployed app has applied
-its schema. SQL queued with `QueueSqlCommand` is unaffected.
 
 ### Multi-Tenancy Gap
 
