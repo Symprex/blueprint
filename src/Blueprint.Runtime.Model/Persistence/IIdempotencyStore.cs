@@ -19,7 +19,7 @@ namespace Blueprint.Persistence;
 /// </item>
 /// <item>
 /// Adding a record whose <see cref="IdempotencyRecord.Id"/> another request has already committed makes that save throw
-/// <see cref="ConcurrencyConflictException"/>: a refused save, which <c>[RetryOn(RetryOnAttribute.SaveRefused)]</c> reruns,
+/// <see cref="ConcurrencyConflictException"/>: a refused save, which <c>[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]</c> reruns,
 /// and the rerun finds and replays the winner's record. So a store inserts and never upserts.
 /// </item>
 /// <item>

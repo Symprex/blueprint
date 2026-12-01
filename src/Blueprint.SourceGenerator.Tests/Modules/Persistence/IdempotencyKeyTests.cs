@@ -96,7 +96,7 @@ public class IdempotencyKeyTests
 
                 [RootLink("/widgets/archive")]
                 [HttpPost]
-                [RetryOn(RetryOnAttribute.SaveRefused)]
+                [RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
                 public partial class ArchiveWidgetsCommand : ICommand
                 {
                     [IdempotencyKey]
@@ -129,7 +129,7 @@ public class IdempotencyKeyTests
                 [BlueprintAppScan]
                 public partial class TestApp : BlueprintApp { }
 
-                [RetryOn(RetryOnAttribute.SaveRefused)]
+                [RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
                 public partial class ImportWidgetCommand : ICommand
                 {
                     [IdempotencyKey]
@@ -172,7 +172,7 @@ public class IdempotencyKeyTests
 
                 [RootLink("/widgets/archive")]
                 [HttpPost]
-                [RetryOn(RetryOnAttribute.SaveRefused)]
+                [RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
                 public partial class ArchiveWidgetsCommand : IdempotentCommandBase, ICommand
                 {
                     public static Task HandleAsync(ArchiveWidgetsCommand operation) => Task.CompletedTask;
@@ -207,7 +207,7 @@ public class IdempotencyKeyTests
 
                 [RootLink("/widgets")]
                 [HttpPost]
-                [RetryOn(RetryOnAttribute.SaveRefused)]
+                [RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
                 public partial class CreateWidgetCommand : ICommand<{{resultType}}>
                 {
                     {{keyAttribute}}

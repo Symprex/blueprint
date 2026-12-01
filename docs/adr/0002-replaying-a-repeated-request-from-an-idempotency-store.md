@@ -67,9 +67,9 @@ One Blueprint-owned document, `IdempotencyRecord`:
 
 | Field | |
 | --- | --- |
-| `Id` | `{scope}/{caller}/{key}`. The scope is the operation's name; a later Rebus inbox uses the handler's name and the message id as the key. |
+| `Id` | `{scope}/{caller}/{key}`, with `%` and `/` escaped in each part so no two parts can run together. The scope is the operation's name; a later Rebus inbox uses the handler's name and the message id as the key. |
 | tenant | From the session's conjoined tenancy, not the id. So the key is scoped to **operation + caller + tenant**. |
-| `RequestHash` | SHA-256 of the bound operation, serialised with the app's JSON context, leaving out the `[IdempotencyKey]` property and properties bound from the caller's auth context. The raw body is not kept by Blueprint; the bound operation is, and survives reruns. |
+| `RequestHash` | SHA-256 of the bound operation, serialised with the app's JSON context, leaving out the `[IdempotencyKey]` property, properties bound from the caller's auth context, and system properties such as a `CancellationToken`. The raw body is not kept by Blueprint; the bound operation is, and survives reruns. |
 | `StatusCode`, `Headers` | What the result set. |
 | `Content` | The result's content as JSON, read back as the operation's declared result type. Absent for a record that only says "processed" (the inbox's shape). |
 | `CreatedAt`, `ExpiresAt` | `ExpiresAt` is indexed, for the clean-up. 24 hours by default, settable per operation. |
@@ -84,8 +84,14 @@ After authorisation (the caller is known) and validation, before the unit of wor
      comes back), restore its status code and headers, add `Idempotent-Replayed: true`, and return without running
      the handler or beginning the unit of work;
    - different `RequestHash` → **422**;
-3. no live record → run the handler; on a successful result, add the record to the store before the save, so the
-   record and the change commit together. A failed result commits nothing, so a retry runs the handler again.
+3. no live record → run the handler; on a successful result with a status below 400, add the record to the store
+   before the save, so the record and the change commit together. Any other result records nothing, so a retry runs
+   the handler again.
+
+A replay returns before the steps after the save, so it does not repeat the outbox commit, the audit or the background
+task flush. It also skips resource expansion, so the generator refuses `[IdempotencyKey]` on a result with expandable
+properties, as it does on a `Results<>` union of different content types, whose content could not be read back as one
+type.
 
 An expired record is treated as absent. A **concurrent duplicate** finds no record, runs, and clashes on the insert: a
 refused save, which `[RetryOn("db-concurrency-conflict")]` reruns in a fresh scope, and the rerun finds the winner's record and

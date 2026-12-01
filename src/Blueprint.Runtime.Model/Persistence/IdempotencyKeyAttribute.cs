@@ -18,7 +18,7 @@ namespace Blueprint.Persistence;
 /// <para>
 /// The key is scoped to the operation, the caller (<c>IUserAuthorisationContext.Id</c>) and the tenant, so one caller never
 /// gets another's result. A nested execution ignores it: its root owns the save. The operation also declares
-/// <c>[RetryOn(RetryOnAttribute.SaveRefused)]</c>, so a concurrent duplicate, whose insert of the record is refused, is
+/// <c>[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]</c>, so a concurrent duplicate, whose insert of the record is refused, is
 /// rerun and replays the winner's record. Being a property, the key travels through an <c>[Expose]</c> gateway as any
 /// other header-bound property does. See <c>docs/adr/0002-replaying-a-repeated-request-from-an-idempotency-store.md</c>.
 /// </para>

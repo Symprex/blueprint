@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -23,12 +22,30 @@ public static partial class PipelineHelpers
     private const string IdempotentReplayedHeader = "Idempotent-Replayed";
 
     /// <summary>
+    /// The longest idempotency key a request may send.
+    /// </summary>
+    private const int MaxIdempotencyKeyLength = 255;
+
+    /// <summary>
     /// How long a record answers a repeat of its key: a day (ADR 0002).
     /// </summary>
     private static readonly TimeSpan _idempotencyRetention = TimeSpan.FromHours(24);
 
+    private static readonly ApiExceptionFactory _idempotencyKeyInvalid = new(
+        "Invalid idempotency key",
+        "https://tools.ietf.org/html/rfc7231#section-6.5.1",
+        400);
+
+    private static readonly ApiExceptionFactory _idempotencyKeyReused = new(
+        "Idempotency key reused for a different request",
+        "https://tools.ietf.org/html/rfc4918#section-11.2",
+        422);
+
     // What an app with no serializer context of its own writes with, as its HTTP responses are.
     private static readonly JsonSerializerOptions _idempotencyFallbackOptions = new();
+
+    // What a request is hashed with, per operation: the metadata is built once.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ApiOperationDescriptor, JsonTypeInfo> _idempotencyHashTypeInfos = new();
 
     private static readonly Action<ILogger, string, string, Exception?> _logIdempotentReplay =
         LoggerMessage.Define<string, string>(
@@ -61,6 +78,7 @@ public static partial class PipelineHelpers
     /// <exception cref="InvalidOperationException">
     /// The context has no authenticated caller to scope the key to, or no unit of work is registered to write the record.
     /// </exception>
+    /// <exception cref="ApiException">The key is missing, empty or over 255 characters: a 400.</exception>
     public static IdempotentRequest CreateIdempotentRequest(ApiOperationContext context, string? key, string keyPropertyName)
     {
         var scope = context.Descriptor.Name;
@@ -82,7 +100,17 @@ public static partial class PipelineHelpers
                 + "IIdempotencyStore writes through.");
         }
 
-        return new IdempotentRequest(scope, caller, key ?? string.Empty, HashIdempotentRequest(context, keyPropertyName));
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            throw _idempotencyKeyInvalid.Create($"{scope} needs an idempotency key, and none was sent.");
+        }
+
+        if (key.Length > MaxIdempotencyKeyLength)
+        {
+            throw _idempotencyKeyInvalid.Create($"The idempotency key is {key.Length} characters long, and may be at most {MaxIdempotencyKeyLength}.");
+        }
+
+        return new IdempotentRequest(scope, caller, key, HashIdempotentRequest(context, keyPropertyName));
     }
 
     /// <summary>
@@ -108,16 +136,24 @@ public static partial class PipelineHelpers
     /// <param name="request">The request, from <see cref="CreateIdempotentRequest"/>.</param>
     /// <param name="logger">The pipeline's logger, which a replay is logged to.</param>
     /// <returns>The replayed result, or <see langword="null"/>.</returns>
+    /// <exception cref="ApiException">The live record is of a different request: a 422.</exception>
     public static async ValueTask<OperationResult?> FindIdempotentReplayAsync<TContent>(ApiOperationContext context, IdempotentRequest request, ILogger logger)
         where TContent : notnull
     {
         var store = context.ServiceProvider.GetRequiredService<IIdempotencyStore>();
         var record = await store.FindAsync(request.Scope, request.Caller, request.Key, context.OperationCancelled).ConfigureAwait(false);
 
-        // A different request sent with the same key is not answered with this one's result.
-        if (record is null || !string.Equals(record.RequestHash, request.RequestHash, StringComparison.Ordinal))
+        // An expired record is absent, as the store's own save treats it: the request runs, and its record replaces it.
+        if (record is null || record.ExpiresAt <= (context.ServiceProvider.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow())
         {
             return null;
+        }
+
+        // A different request sent with the same key is not answered with this one's result, nor run.
+        if (!string.Equals(record.RequestHash, request.RequestHash, StringComparison.Ordinal))
+        {
+            throw _idempotencyKeyReused.Create(
+                $"The idempotency key '{request.Key}' was used for a different request, so this one is not answered with that one's result.");
         }
 
         var result = RebuildIdempotentResult<TContent>(context, record);
@@ -141,7 +177,7 @@ public static partial class PipelineHelpers
     /// <para>
     /// Called before the save, only for a successful result. Of those it records an <see cref="OkResult"/> (and the headers
     /// it set), a <see cref="CreatedResult"/>, an <see cref="AcceptedResult"/>, a <see cref="StatusCodeResult"/> and a
-    /// <see cref="NoResultOperationResult"/>; any other answer (a 404, a 409, a redirect) is not recorded, and a repeat of
+    /// <see cref="NoResultOperationResult"/>; any other answer (a 404, a 409, a redirect, a <see cref="StatusCodeResult"/> of 400 or above) is not recorded, and a repeat of
     /// it runs again. The content is written with the app's serializer before the link step, so it holds no links.
     /// </para>
     /// <para>
@@ -193,6 +229,12 @@ public static partial class PipelineHelpers
 
             case StatusCodeResult status:
                 statusCode = status.StatusCode;
+
+                if (statusCode >= 400)
+                {
+                    return;
+                }
+
                 break;
 
             case NoResultOperationResult:
@@ -234,9 +276,6 @@ public static partial class PipelineHelpers
                 201 => StatusCodeResult.Created.Instance,
                 202 => StatusCodeResult.Accepted.Instance,
                 204 => StatusCodeResult.NoContent.Instance,
-                400 => StatusCodeResult.BadRequest.Instance,
-                501 => StatusCodeResult.NotImplemented.Instance,
-                503 => StatusCodeResult.ServiceUnavailable.Instance,
                 var other => new ReplayedStatusCodeResult(other),
             };
         }
@@ -271,40 +310,51 @@ public static partial class PipelineHelpers
     private static string HashIdempotentRequest(ApiOperationContext context, string keyPropertyName)
     {
         var operation = context.Operation;
-        var typeInfo = GetIdempotencyTypeInfo(context, operation.GetType());
-        var unhashed = GetUnhashedJsonNames(context.Descriptor, typeInfo, keyPropertyName);
+        var typeInfo = _idempotencyHashTypeInfos.GetValue(
+            context.Descriptor,
+            _ => CreateHashTypeInfo(context, operation.GetType(), keyPropertyName));
 
-        using var document = JsonSerializer.SerializeToDocument(operation, typeInfo);
-        var buffer = new ArrayBufferWriter<byte>();
+        return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(operation, typeInfo)));
+    }
 
-        using (var writer = new Utf8JsonWriter(buffer))
+    /// <summary>
+    /// The metadata the request is hashed with: the app's own for the operation, without the properties
+    /// <see cref="GetUnhashedJsonNames"/> names, which are left out of the serialisation rather than filtered from it, as a
+    /// property the runtime fills (a <see cref="CancellationToken"/>) is one the serializer cannot write.
+    /// </summary>
+    private static JsonTypeInfo CreateHashTypeInfo(ApiOperationContext context, Type operationType, string keyPropertyName)
+    {
+        var appInfo = GetIdempotencyTypeInfo(context, operationType);
+        var unhashed = GetUnhashedJsonNames(context.Descriptor, appInfo, keyPropertyName);
+        var resolver = appInfo.Options.TypeInfoResolver
+            ?? throw new InvalidOperationException($"The serializer options of {context.Descriptor.Name} have no type info resolver to hash its request with.");
+
+        var options = new JsonSerializerOptions(appInfo.Options)
         {
-            if (document.RootElement.ValueKind == JsonValueKind.Object)
-            {
-                writer.WriteStartObject();
-
-                foreach (var property in document.RootElement.EnumerateObject())
+            TypeInfoResolver = resolver.WithAddedModifier(info =>
                 {
-                    if (!unhashed.Contains(property.Name))
+                    if (info.Type != operationType)
                     {
-                        property.WriteTo(writer);
+                        return;
                     }
-                }
 
-                writer.WriteEndObject();
-            }
-            else
-            {
-                document.RootElement.WriteTo(writer);
-            }
-        }
+                    for (var i = info.Properties.Count - 1; i >= 0; i--)
+                    {
+                        // The property ownership records no entry for a property the runtime fills, so those are known by type.
+                        if (unhashed.Contains(info.Properties[i].Name) || info.Properties[i].PropertyType == typeof(CancellationToken) || info.Properties[i].PropertyType == typeof(ILogger))
+                        {
+                            info.Properties.RemoveAt(i);
+                        }
+                    }
+                }),
+        };
 
-        return Convert.ToHexStringLower(SHA256.HashData(buffer.WrittenSpan));
+        return options.GetTypeInfo(operationType);
     }
 
     /// <summary>
     /// The JSON names of the operation's key property and of the properties its binding fills from the caller's auth
-    /// context (as <see cref="OperationPropertyOwnershipFeatureData"/> records them, a route value winning over the auth
+    /// context or the runtime (as <see cref="OperationPropertyOwnershipFeatureData"/> records them, a route value winning over the auth
     /// context), none of which is hashed.
     /// </summary>
     private static HashSet<string> GetUnhashedJsonNames(ApiOperationDescriptor descriptor, JsonTypeInfo typeInfo, string keyPropertyName)
@@ -315,7 +365,7 @@ public static partial class PipelineHelpers
         {
             foreach (var entry in ownership.Entries)
             {
-                if (entry.Source == PropertyBindingSource.AuthContext)
+                if (entry.Source is PropertyBindingSource.AuthContext or PropertyBindingSource.System)
                 {
                     unhashed.Add(entry.PropertyName);
                 }

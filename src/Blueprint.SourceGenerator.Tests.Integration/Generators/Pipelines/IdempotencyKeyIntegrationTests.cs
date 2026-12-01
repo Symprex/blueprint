@@ -354,6 +354,247 @@ public class IdempotencyKeyIntegrationTests
             && message.Contains("idempotency record", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task A_changed_request_sent_with_a_used_key_is_refused_with_a_422_and_the_handler_does_not_run_again()
+    {
+        await using var provider = BuildProvider();
+        var app = new IntegrationTestBlueprintApp();
+
+        await SendAsync(provider, app, Widget("key-1"));
+        var changed = await SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = "key-1", Name = "second" });
+
+        changed.Result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>()
+            .Which.HttpStatus.Should().Be(422);
+        provider.GetRequiredService<IdempotencyProbe>().Attempts.Should().Be(1);
+        provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().ContainSingle().Which.RequestHash
+            .Should().Be(Sha256Hex("""{"Name":"first"}"""), "the refused request leaves the first answer's record as it was");
+    }
+
+    [Fact]
+    public async Task Over_http_a_changed_request_with_a_used_key_gets_a_422_problem()
+    {
+        var probe = new IdempotencyProbe();
+
+        await using var host = await StartHostAsync(probe);
+
+        await PostAsync(host, "api/idempotency/widgets", """{"name":"first"}""", key: "key-1");
+        var (status, body, _) = await PostAsync(host, "api/idempotency/widgets", """{"name":"changed"}""", key: "key-1");
+
+        status.Should().Be(422);
+        using var problem = JsonDocument.Parse(body);
+        problem.RootElement.GetProperty("status").GetInt32().Should().Be(422);
+        probe.Handled.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Over_http_a_request_with_no_key_gets_a_400_problem_and_the_handler_does_not_run()
+    {
+        var probe = new IdempotencyProbe();
+
+        await using var host = await StartHostAsync(probe);
+
+        var (status, body, _) = await PostAsync(host, "api/idempotency/widgets", """{"name":"first"}""", key: null);
+
+        status.Should().Be(400);
+        using var problem = JsonDocument.Parse(body);
+        problem.RootElement.GetProperty("status").GetInt32().Should().Be(400);
+        probe.Attempts.Should().Be(0);
+        host.ServerErrors.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task A_missing_or_empty_key_is_refused_with_a_400_before_the_handler_runs(string? key)
+    {
+        await using var provider = BuildProvider();
+        var app = new IntegrationTestBlueprintApp();
+
+        var refused = await SendAsync(provider, app, Widget(key!));
+
+        refused.Result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>()
+            .Which.HttpStatus.Should().Be(400);
+        provider.GetRequiredService<IdempotencyProbe>().Attempts.Should().Be(0);
+        provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_key_over_255_characters_is_refused_with_a_400_and_one_of_255_is_accepted()
+    {
+        await using var provider = BuildProvider();
+        var app = new IntegrationTestBlueprintApp();
+
+        var accepted = await SendAsync(provider, app, Widget(new string('k', 255)));
+        var refused = await SendAsync(provider, app, Widget(new string('k', 256)));
+
+        accepted.Result.Should().BeOfType<OkResult<IdempotentWidgetApiResource>>();
+        refused.Result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>()
+            .Which.HttpStatus.Should().Be(400);
+        provider.GetRequiredService<IdempotencyProbe>().Attempts.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(1439)]
+    [InlineData(1440)]
+    [InlineData(1441)]
+    public async Task A_record_refuses_a_changed_request_until_its_expiry_and_is_treated_as_absent_from_it(int minutesLater)
+    {
+        var time = new AdjustableTimeProvider(new DateTimeOffset(2026, 12, 1, 9, 30, 0, TimeSpan.Zero));
+
+        await using var provider = BuildProvider(services => services.AddSingleton<TimeProvider>(time));
+        var app = new IntegrationTestBlueprintApp();
+
+        await SendAsync(provider, app, Widget("key-1"));
+        time.Advance(TimeSpan.FromMinutes(minutesLater));
+
+        // A changed request would be refused with a 422 were the record still live.
+        var later = await SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = "key-1", Name = "second" });
+
+        if (minutesLater >= 1440)
+        {
+            later.Result.Should().BeOfType<OkResult<IdempotentWidgetApiResource>>().Which.Content.Name.Should().Be("second");
+            provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(2);
+        }
+        else
+        {
+            later.Result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>()
+                .Which.HttpStatus.Should().Be(422);
+            provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(1);
+        }
+    }
+
+    [Fact]
+    public async Task An_expired_record_of_the_same_request_is_not_replayed_and_the_handler_runs_again()
+    {
+        var time = new AdjustableTimeProvider(new DateTimeOffset(2026, 12, 1, 9, 30, 0, TimeSpan.Zero));
+
+        await using var provider = BuildProvider(services => services.AddSingleton<TimeProvider>(time));
+        var app = new IntegrationTestBlueprintApp();
+
+        await SendAsync(provider, app, Widget("key-1"));
+        time.Advance(TimeSpan.FromHours(24));
+        var again = await SendAsync(provider, app, Widget("key-1"));
+
+        again.Result.Should().BeOfType<OkResult<IdempotentWidgetApiResource>>().Which.Content.Id.Should().Be("widget-2");
+        again.Context.HttpContext!.Response.Headers.ContainsKey("Idempotent-Replayed").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_rerun_after_a_clash_that_finds_a_record_of_a_different_request_is_refused_with_a_422()
+    {
+        await using var provider = BuildProvider();
+        var app = new IntegrationTestBlueprintApp();
+        var probe = provider.GetRequiredService<IdempotencyProbe>();
+
+        // Another request commits the key between this one's lookup and its save: the save clashes, and the rerun looks again.
+        probe.OnHandle = () =>
+        {
+            probe.OnHandle = null;
+            SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = "key-1", Name = "another" }).GetAwaiter().GetResult();
+        };
+
+        var rerun = await SendAsync(provider, app, Widget("key-1"));
+
+        rerun.Result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>()
+            .Which.HttpStatus.Should().Be(422);
+        probe.Handled.Should().Be(2, "the other request and the first attempt ran the handler; the rerun did not");
+    }
+
+    [Fact]
+    public async Task A_clash_with_a_concurrent_winner_of_the_same_request_is_rerun_once_and_replays_the_winners_result()
+    {
+        var logged = new List<string>();
+
+        await using var provider = BuildProvider();
+        var app = new IntegrationTestBlueprintApp();
+        var probe = provider.GetRequiredService<IdempotencyProbe>();
+        OperationResult? winner = null;
+
+        // The winner commits the key between the loser's lookup and its save, so the loser's save clashes.
+        probe.OnHandle = () =>
+        {
+            probe.OnHandle = null;
+            winner = SendAsync(provider, app, Widget("key-1")).GetAwaiter().GetResult().Result;
+        };
+
+        var loser = await SendAsync(provider, app, Widget("key-1"), loggerFactory: new RecordingLoggerFactory(logged));
+
+        winner.Should().BeOfType<OkResult<IdempotentWidgetApiResource>>().Which.Content.Id.Should().Be("widget-1");
+        loser.Result.Should().BeOfType<OkResult<IdempotentWidgetApiResource>>().Which.Content.Id.Should().Be("widget-1", "the rerun answers with the winner's result, not the loser's own (widget-2)");
+        loser.Context.HttpContext!.Response.Headers["Idempotent-Replayed"].ToString().Should().Be("true");
+        probe.Handled.Should().Be(2, "the winner and the loser's first attempt ran the handler; the rerun did not");
+        probe.Saves.Should().Be(1, "the loser's save was refused before its change was committed");
+        provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().ContainSingle().Which.Content.Should().Contain("widget-1");
+        logged.Count(static message => message.Contains("rerunning it in a fresh scope", StringComparison.Ordinal)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Over_http_two_concurrent_requests_with_the_same_key_both_get_one_result_and_the_loser_replays_it()
+    {
+        var probe = new IdempotencyProbe();
+        using var barrier = new Barrier(2);
+        var arrived = 0;
+
+        // Both requests hold at the handler until the other has looked up the key and found nothing, so both then save.
+        probe.OnHandle = () =>
+        {
+            if (Interlocked.Increment(ref arrived) <= 2)
+            {
+                barrier.SignalAndWait(TimeSpan.FromSeconds(30)).Should().BeTrue();
+            }
+        };
+
+        await using var host = await StartHostAsync(probe);
+
+        var results = await Task.WhenAll(
+            PostAsync(host, "api/idempotency/widgets", """{"name":"first"}""", key: "key-1"),
+            PostAsync(host, "api/idempotency/widgets", """{"name":"first"}""", key: "key-1"));
+
+        host.ServerErrors.Should().BeEmpty();
+        results.Select(static r => r.Status).Should().Equal(200, 200);
+        results[1].Body.Should().Be(results[0].Body);
+        results.Count(static r => r.Headers.Contains("Idempotent-Replayed")).Should().Be(1, "only the request whose save clashed is a replay");
+        probe.Handled.Should().Be(2, "both requests ran the handler once; the loser's rerun replayed");
+        probe.Saves.Should().Be(1, "exactly one request's change was committed");
+
+        var (_, laterBody, later) = await PostAsync(host, "api/idempotency/widgets", """{"name":"first"}""", key: "key-1");
+        later.GetValues("Idempotent-Replayed").Should().Equal("true");
+        laterBody.Should().Be(results[0].Body);
+        probe.Handled.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_repeat_of_an_operation_with_a_cancellation_token_property_is_replayed_rather_than_refused_as_changed()
+    {
+        await using var provider = BuildProvider();
+        var app = new IntegrationTestBlueprintApp();
+
+        await SendAsync(provider, app, new CreateIdempotentCancellableWidgetCommand { IdempotencyKey = "key-1", Name = "first" });
+        var replay = await SendAsync(provider, app, new CreateIdempotentCancellableWidgetCommand { IdempotencyKey = "key-1", Name = "first", Cancelled = new CancellationTokenSource().Token });
+
+        replay.Result.Should().BeOfType<OkResult<IdempotentWidgetApiResource>>();
+        provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_status_code_result_of_400_or_above_is_not_recorded_so_a_retry_runs_the_handler_again()
+    {
+        await using var provider = BuildProvider();
+        var app = new IntegrationTestBlueprintApp();
+        var probe = provider.GetRequiredService<IdempotencyProbe>();
+        probe.Answer = StatusCodeResult.ServiceUnavailable.Instance;
+
+        var first = await SendAsync(provider, app, new AcceptIdempotentWidgetsCommand { IdempotencyKey = "key-1" });
+        probe.Answer = null;
+        var retry = await SendAsync(provider, app, new AcceptIdempotentWidgetsCommand { IdempotencyKey = "key-1" });
+
+        first.Result.Should().BeSameAs(StatusCodeResult.ServiceUnavailable.Instance);
+        retry.Result.Should().BeSameAs(StatusCodeResult.Accepted.Instance);
+        probe.Handled.Should().Be(2);
+        provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().ContainSingle().Which.StatusCode.Should().Be(202);
+    }
+
     private static CreateIdempotentWidgetCommand Widget(string key)
     {
         return new CreateIdempotentWidgetCommand { IdempotencyKey = key, Name = "first" };
@@ -439,14 +680,18 @@ public class IdempotencyKeyIntegrationTests
         Http.KestrelTestHost host,
         string path,
         string json,
-        string key)
+        string? key)
     {
         using var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, path)
         {
             Content = new System.Net.Http.StringContent(json, Encoding.UTF8, "application/json"),
         };
 
-        request.Headers.Add("Idempotency-Key", key);
+        if (key is not null)
+        {
+            request.Headers.Add("Idempotency-Key", key);
+        }
+
         request.Headers.Add(TestUserHeader, "user-1");
 
         var response = await host.Client.SendAsync(request);
@@ -500,6 +745,21 @@ public class IdempotencyKeyIntegrationTests
         public override DateTimeOffset GetUtcNow()
         {
             return now;
+        }
+    }
+
+    private sealed class AdjustableTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        private DateTimeOffset _now = now;
+
+        public void Advance(TimeSpan by)
+        {
+            this._now += by;
+        }
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            return this._now;
         }
     }
 
@@ -564,6 +824,9 @@ public sealed class IdempotencyProbe
     /// <summary>Gets or sets what <see cref="AcceptIdempotentWidgetsCommand"/> answers with in place of a 202.</summary>
     public StatusCodeResult? Answer { get; set; }
 
+    /// <summary>Gets or sets what runs in the middle of a handler run, before it answers.</summary>
+    public Action? OnHandle { get; set; }
+
     /// <summary>Records a unit of work save.</summary>
     public void Save()
     {
@@ -575,6 +838,7 @@ public sealed class IdempotencyProbe
     public int Handle()
     {
         Interlocked.Increment(ref this._attempts);
+        this.OnHandle?.Invoke();
 
         if (this.FailuresLeft > 0)
         {
@@ -616,7 +880,7 @@ public partial class GetIdempotentWidgetQuery : IQuery<IdempotentWidgetApiResour
 /// <summary>Makes a widget, answering with it and a header.</summary>
 [RootLink("/idempotency/widgets")]
 [HttpPost]
-[RetryOn(RetryOnAttribute.SaveRefused)]
+[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
 public partial class CreateIdempotentWidgetCommand : ICommand<OkResult<IdempotentWidgetApiResource>>
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
@@ -646,7 +910,7 @@ public partial class CreateIdempotentWidgetCommand : ICommand<OkResult<Idempoten
 /// <summary>Makes a widget, answering with a 201.</summary>
 [RootLink("/idempotency/created-widgets")]
 [HttpPost]
-[RetryOn(RetryOnAttribute.SaveRefused)]
+[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
 public partial class CreateIdempotentCreatedWidgetCommand : ICommand<CreatedResult<IdempotentWidgetApiResource>>
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
@@ -671,7 +935,7 @@ public partial class CreateIdempotentCreatedWidgetCommand : ICommand<CreatedResu
 /// <summary>Archives widgets, answering with nothing.</summary>
 [RootLink("/idempotency/widgets/archive")]
 [HttpPost]
-[RetryOn(RetryOnAttribute.SaveRefused)]
+[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
 public partial class ArchiveIdempotentWidgetsCommand : ICommand
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
@@ -693,7 +957,7 @@ public partial class ArchiveIdempotentWidgetsCommand : ICommand
 /// <summary>Accepts widgets for later, answering with a bare 202.</summary>
 [RootLink("/idempotency/widgets/accept")]
 [HttpPost]
-[RetryOn(RetryOnAttribute.SaveRefused)]
+[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
 public partial class AcceptIdempotentWidgetsCommand : ICommand<StatusCodeResult>
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
@@ -715,7 +979,7 @@ public partial class AcceptIdempotentWidgetsCommand : ICommand<StatusCodeResult>
 /// <summary>Makes a widget, answering with a resource event.</summary>
 [RootLink("/idempotency/widget-events")]
 [HttpPost]
-[RetryOn(RetryOnAttribute.SaveRefused)]
+[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
 public partial class CreateIdempotentWidgetEventCommand : ICommand<ResourceEventResult<IdempotentWidgetApiResource>>
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
@@ -737,3 +1001,30 @@ public partial class CreateIdempotentWidgetEventCommand : ICommand<ResourceEvent
 
 /// <summary>A bodyless 207, a status <see cref="StatusCodeResult"/> has no shared instance of.</summary>
 public sealed class MultiStatusResult() : StatusCodeResult(207);
+
+/// <summary>Makes a widget, with a cancellation token the runtime fills.</summary>
+[RootLink("/idempotency/cancellable-widgets")]
+[HttpPost]
+[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
+public partial class CreateIdempotentCancellableWidgetCommand : ICommand<OkResult<IdempotentWidgetApiResource>>
+{
+    /// <summary>Gets or sets the client's idempotency key.</summary>
+    [IdempotencyKey]
+    [FromHeader("Idempotency-Key")]
+    public string? IdempotencyKey { get; set; }
+
+    /// <summary>Gets or sets the widget's name.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the token the runtime fills, which says nothing of what the request asked for.</summary>
+    public CancellationToken Cancelled { get; set; }
+
+    /// <summary>Handles the command.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="probe">The probe.</param>
+    /// <returns>The widget.</returns>
+    public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(CreateIdempotentCancellableWidgetCommand command, IdempotencyProbe probe)
+    {
+        return Task.FromResult(OkResult.For(new IdempotentWidgetApiResource { Id = "widget-" + probe.Handle(), Name = command.Name }));
+    }
+}
