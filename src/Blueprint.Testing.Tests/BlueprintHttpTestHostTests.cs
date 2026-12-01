@@ -25,6 +25,7 @@ public class BlueprintHttpTestHostTests : IAsyncLifetime
                 services.AddSingleton<TemplateStore>();
                 services.AddScoped<InMemoryUnitOfWork>();
                 services.AddSingleton<Blueprint.Authorization.IResourceAuthorizationProvider, PermitAllResourceAuthorizationProvider>();
+                services.AddInMemoryIdempotencyStore();
             })
             .WithBasePath("/api")
             .BuildAsync();
@@ -126,6 +127,7 @@ public class BlueprintHttpTestHostAuthenticatedTests : IAsyncLifetime
                 services.AddSingleton<TemplateStore>();
                 services.AddScoped<InMemoryUnitOfWork>();
                 services.AddSingleton<Blueprint.Authorization.IResourceAuthorizationProvider, PermitAllResourceAuthorizationProvider>();
+                services.AddInMemoryIdempotencyStore();
             })
             .WithTestAuthentication(claims =>
             {
