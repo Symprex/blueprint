@@ -63,13 +63,16 @@ jobs:
         run: dotnet build Blueprint.sln -c Release --no-restore
 
       # The [PostgresFact] tests need a real PostgreSQL. Service containers run only on Linux runners, and this job is
-      # Windows (see runs-on), so it starts the PostgreSQL the Windows runner image ships, stopped, with PGBIN, PGUSER and
+      # Windows (see runs-on), so it starts the PostgreSQL the Windows runner image ships, disabled, with PGBIN, PGUSER and
       # PGPASSWORD already set for its superuser. The login and database are the ones dev/docker-compose.yml creates
       # locally; only the port differs, so the Test step names this database in BLUEPRINT_TEST_POSTGRES.
       - name: Start PostgreSQL
         shell: pwsh
         run: |
-          Get-Service -Name 'postgresql*' | Start-Service
+          # The image ships the service disabled, and Start-Service refuses a disabled service.
+          $service = Get-Service -Name 'postgresql*'
+          Set-Service -InputObject $service -StartupType Manual
+          Start-Service -InputObject $service
           $psql = Join-Path $env:PGBIN 'psql.exe'
           $isReady = Join-Path $env:PGBIN 'pg_isready.exe'
           for ($i = 0; $i -lt 30; $i++) {
