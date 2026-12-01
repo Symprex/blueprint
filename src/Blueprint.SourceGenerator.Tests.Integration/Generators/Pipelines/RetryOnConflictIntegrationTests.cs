@@ -285,6 +285,25 @@ public class RetryOnConflictIntegrationTests
         log.Entries.Should().Equal("handler in scope 1", "save refused in scope 1");
     }
 
+    [Fact]
+    public async Task Each_attempt_starts_from_the_data_the_host_gave_the_context()
+    {
+        // The data is shared with nested executions, which keep state in it (a self query's depth), so what a refused
+        // attempt wrote there would otherwise carry into the rerun.
+        await using var provider = BuildProvider(refusals: 1);
+        using var hostScope = provider.CreateScope();
+        var context = CreateContext<RetryingDataCommand>(hostScope.ServiceProvider);
+        context.Data["host"] = "kept";
+        var log = provider.GetRequiredService<RetryLog>();
+
+        var result = await ExecuteAsync<RetryingDataCommand>(provider, context);
+
+        result.WasSuccessful.Should().BeTrue();
+        log.Entries.Where(static e => e.StartsWith("handler", StringComparison.Ordinal)).Should().Equal(
+            "handler saw host=kept, mark=none in scope 1",
+            "handler saw host=kept, mark=none in scope 2");
+    }
+
     private static System.Security.Claims.ClaimsPrincipal AuthenticatedUser()
     {
         return new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("sub", "u-1")], "test"));
@@ -605,6 +624,25 @@ public partial class RetryingHttpEnsureCommand : ICommand
     public static Task HandleAsync(RetryingHttpEnsureCommand operation, RetryProbe probe)
     {
         probe.Add($"handler {operation.Reference}");
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>A command rerun once after a refused save, which reads and writes its context's data.</summary>
+[RetryOnConflict]
+public partial class RetryingDataCommand : ICommand
+{
+    /// <summary>Handles the command.</summary>
+    /// <param name="operation">The command instance.</param>
+    /// <param name="context">The command's context.</param>
+    /// <param name="probe">The scope's probe.</param>
+    /// <returns>A completed task.</returns>
+    public static Task HandleAsync(RetryingDataCommand operation, ApiOperationContext context, RetryProbe probe)
+    {
+        var host = context.Data.TryGetValue("host", out var h) ? h : "none";
+        var mark = context.Data.TryGetValue("mark", out var m) ? m : "none";
+        probe.Add($"handler saw host={host}, mark={mark}");
+        context.Data["mark"] = "set by an attempt";
         return Task.CompletedTask;
     }
 }

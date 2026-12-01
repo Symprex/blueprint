@@ -118,7 +118,7 @@ Run time:
   `IMessageOutbox`, background task scheduler, Rebus scope) cannot carry a refused attempt's effects into a later one,
   and a refused attempt's transaction is rolled back rather than held open;
 - root executions only; never after cancellation;
-- each rerun starts from the host's user authorisation context, not the refused attempt's;
+- each rerun starts from the host's user authorisation context and context data, not the refused attempt's (the data is shared with nested executions, which keep state in it, such as a self query's depth);
 - each rerun logged and recorded on the operation's activity (`blueprint.operation.save_refused_retry`).
 
 Everything else in the table is documented, in `docs/integration-packages.md` and the `using-blueprint` skill.

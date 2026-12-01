@@ -1070,8 +1070,9 @@ public static class PipelineHelpers
     /// <see cref="IServiceScopeFactory"/> runs once, in the host's scope.
     /// </para>
     /// <para>
-    /// Each attempt starts from the user's authorisation context the host gave the context, so a rerun loads the user's
-    /// own again rather than keep the one the refused attempt loaded.
+    /// Each attempt starts from the user's authorisation context and the data the host gave the context, so a rerun loads
+    /// the user's own again rather than keep the one the refused attempt loaded, and sees nothing the refused attempt, or a
+    /// nested execution it ran, wrote to the shared data.
     /// </para>
     /// </remarks>
     /// <typeparam name="TPipeline">The generated pipeline.</typeparam>
@@ -1098,6 +1099,10 @@ public static class PipelineHelpers
         // What the host gave the context before the first attempt. An attempt loads the user's context only when the
         // context has none, so one a refused attempt loaded would otherwise be kept, from that attempt's scope.
         var hostUserContext = context.UserAuthorisationContext;
+
+        // The same for the data, which nested executions share and keep state in (a self query's depth): what a refused
+        // attempt wrote there would otherwise carry into the rerun.
+        var hostData = context.HasData ? new Dictionary<string, object>(context.Data) : null;
         AsyncServiceScope? attemptScope = null;
 
         try
@@ -1107,6 +1112,16 @@ public static class PipelineHelpers
                 attemptScope = scopeFactory.CreateAsyncScope();
                 context.ServiceProvider = attemptScope.Value.ServiceProvider;
                 context.UserAuthorisationContext = hostUserContext;
+
+                if (rerun > 1 && context.HasData)
+                {
+                    context.Data.Clear();
+
+                    foreach (var (key, value) in hostData ?? [])
+                    {
+                        context.Data[key] = value;
+                    }
+                }
 
                 OperationResult? refusedResult = null;
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo? refusal = null;
