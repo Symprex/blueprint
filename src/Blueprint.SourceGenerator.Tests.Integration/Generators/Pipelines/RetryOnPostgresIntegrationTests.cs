@@ -16,7 +16,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// <summary>
 /// Issue #200, against a real PostgreSQL through <see cref="MartenUnitOfWork"/>: a find-or-create that loses the race —
 /// another request inserts the same document between its lookup and its save — used to be answered with a 409, as its
-/// save is refused only after the handler has returned. With <c>[RetryOn("save-refused")]</c> it is rerun in a fresh session,
+/// save is refused only after the handler has returned. With <c>[RetryOn("db-concurrency-conflict")]</c> it is rerun in a fresh session,
 /// whose lookup finds the winner, and answers with it.
 /// </summary>
 /// <remarks>
@@ -184,7 +184,7 @@ public sealed class RaceClaim
 }
 
 /// <summary>Ensures a claim, rerun once if its save is refused.</summary>
-[RetryOn("save-refused")]
+[RetryOn("db-concurrency-conflict")]
 public partial class RetryingEnsureClaimCommand : ICommand<string>, IEnsureClaim
 {
     /// <inheritdoc />

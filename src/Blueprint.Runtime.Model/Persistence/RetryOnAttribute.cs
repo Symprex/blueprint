@@ -4,7 +4,7 @@ namespace Blueprint.Persistence;
 
 /// <summary>
 /// Reruns the operation when the failure its named policy covers happens. The one policy today is
-/// <see cref="SaveRefused"/>: the unit of work save is refused because another request wrote first
+/// <see cref="DbConcurrencyConflict"/>: the unit of work save is refused because another request wrote first
 /// (<see cref="ConcurrencyConflictException"/>), so a handler that reads before it writes — a find-or-create — sees what the
 /// other request wrote and can answer with it. After the last rerun is refused too, the answer is the operation's
 /// <see cref="ConcurrencyConflictErrorAttribute"/> 409.
@@ -25,7 +25,7 @@ namespace Blueprint.Persistence;
 /// </para>
 /// <para>
 /// The policy is named by a string so that a registry of named policies can add more later without changing this
-/// attribute. Until then the generator accepts only <see cref="SaveRefused"/> (BPP008 otherwise). It refuses the
+/// attribute. Until then the generator accepts only <see cref="DbConcurrencyConflict"/> (BPP008 otherwise). It refuses the
 /// attribute on an operation that does not save (<c>[DoNotSaveChanges]</c>, BPP003), on one with
 /// <c>[NoRebusTransaction]</c>, whose sends would survive the refusal (BPP004), with <see cref="Times"/> outside 1–5
 /// (BPP005), on one with a <c>Stream</c> property (BPP006) and on a background task (BPP007).
@@ -38,7 +38,7 @@ public sealed class RetryOnAttribute : Attribute
     /// <summary>
     /// The policy that reruns an operation whose unit of work save is refused because another request wrote first.
     /// </summary>
-    public const string SaveRefused = "save-refused";
+    public const string DbConcurrencyConflict = "db-concurrency-conflict";
 
     /// <summary>
     /// The most reruns an operation may ask for.
@@ -48,7 +48,7 @@ public sealed class RetryOnAttribute : Attribute
     /// <summary>
     /// Initialises a new instance of the <see cref="RetryOnAttribute"/> class.
     /// </summary>
-    /// <param name="policy">The named policy whose failure reruns the operation: <see cref="SaveRefused"/>.</param>
+    /// <param name="policy">The named policy whose failure reruns the operation: <see cref="DbConcurrencyConflict"/>.</param>
     public RetryOnAttribute(string policy)
     {
         this.Policy = policy;

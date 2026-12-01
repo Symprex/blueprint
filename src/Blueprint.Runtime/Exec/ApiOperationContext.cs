@@ -133,11 +133,12 @@ public sealed class ApiOperationContext : IHttpOperationContext
     internal Blueprint.Http.ProxyResult? UnownedProxyResult { get; set; }
 
     /// <summary>
-    /// Gets or sets the <see cref="Blueprint.Http.ProxyResult"/> the handler returned during an HTTP request, whose upstream
-    /// response is registered for disposal with the request's response. A <c>[RetryOn("save-refused")]</c> rerun disposes a refused
-    /// attempt's at once, rather than leave its upstream connection open until the request ends.
+    /// Gets the <see cref="Blueprint.Http.ProxyResult"/>s handlers returned during an HTTP request, this context's own and
+    /// those of the nested executions under it, whose upstream responses are registered for disposal with the request's
+    /// response. Kept on the root context. A <c>[RetryOn]</c> rerun disposes a refused attempt's at once, rather than leave
+    /// their upstream connections open until the request ends.
     /// </summary>
-    internal Blueprint.Http.ProxyResult? RequestOwnedProxyResult { get; set; }
+    internal List<Blueprint.Http.ProxyResult>? RequestOwnedProxyResults { get; set; }
 
     /// <summary>
     /// Gets or sets the <see cref="ClaimsPrincipal"/> representing the authenticated user for this operation.

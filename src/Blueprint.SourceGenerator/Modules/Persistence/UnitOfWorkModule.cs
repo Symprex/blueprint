@@ -47,9 +47,9 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     private const int MaxRefusedSaveRetries = 5;
 
     /// <summary>
-    /// The one policy <c>[RetryOn]</c> accepts today: <c>Blueprint.Persistence.RetryOnAttribute.SaveRefused</c>.
+    /// The one policy <c>[RetryOn]</c> accepts today: <c>Blueprint.Persistence.RetryOnAttribute.DbConcurrencyConflict</c>.
     /// </summary>
-    private const string SaveRefusedPolicy = "save-refused";
+    private const string DbConcurrencyConflictPolicy = "db-concurrency-conflict";
 
     /// <inheritdoc />
     public string ModuleId => nameof(UnitOfWorkModule);
@@ -106,9 +106,9 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     }
 
     /// <summary>
-    /// How many times the operation's <c>[RetryOn("save-refused")]</c> asks for its pipeline to be rerun after a refused
+    /// How many times the operation's <c>[RetryOn("db-concurrency-conflict")]</c> asks for its pipeline to be rerun after a refused
     /// save; zero when it has none, or when it cannot be honoured, which this module reports: BPP008 for a policy other than
-    /// <c>save-refused</c>, BPP003 under <c>[DoNotSaveChanges]</c>, BPP004 under <c>[NoRebusTransaction]</c>, BPP005 for
+    /// <c>db-concurrency-conflict</c>, BPP003 under <c>[DoNotSaveChanges]</c>, BPP004 under <c>[NoRebusTransaction]</c>, BPP005 for
     /// <c>Times</c> outside 1 to 5, BPP006 with a <c>Stream</c> property, BPP007 on a background task (ADR 0001).
     /// </summary>
     private static int ResolveRefusedSaveRetries(PipelineContributorContext context, INamedTypeSymbol operationType)
@@ -129,7 +129,7 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
         // A registry of named policies may add more names later; until then only one is known.
         var policy = attribute.ConstructorArguments is [{ Value: string name }] ? name : null;
 
-        if (policy != SaveRefusedPolicy)
+        if (policy != DbConcurrencyConflictPolicy)
         {
             context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnUnknownPolicy, location, [policy ?? "null", operationType.Name]));
             return 0;

@@ -18,7 +18,7 @@ using Rebus.Transport;
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 
 /// <summary>
-/// Issue #200: an operation with <c>[RetryOn("save-refused")]</c> whose unit of work save is refused is rerun in a fresh scope.
+/// Issue #200: an operation with <c>[RetryOn("db-concurrency-conflict")]</c> whose unit of work save is refused is rerun in a fresh scope.
 /// What the refused attempt buffered in its scope — its Rebus transaction, its <see cref="IMessageOutbox"/>, its
 /// background tasks — is never committed, nothing is audited for it, and after the last rerun the answer is the
 /// operation's 409 (ADR 0001).
@@ -347,6 +347,29 @@ public class RetryOnIntegrationTests
             "handler resolved the attempt's own probe from the request services in scope 2");
     }
 
+    [Fact]
+    public async Task Over_http_a_nested_executions_upstream_response_is_disposed_before_the_rerun()
+    {
+        // A nested operation's forward is registered for disposal with the request's response too, on its own context, so
+        // the root's retry must find it as well as its own.
+        await using var provider = BuildProvider(refusals: 1);
+        using var hostScope = provider.CreateScope();
+        var context = CreateContext<RetryingNestedProxyCommand>(hostScope.ServiceProvider);
+        context.HttpContext = new DefaultHttpContext();
+        var log = provider.GetRequiredService<RetryLog>();
+
+        var result = await ExecuteAsync<RetryingNestedProxyCommand>(provider, context);
+
+        result.WasSuccessful.Should().BeTrue();
+
+        // The nested query's own audit and task flush, which happen before the root's save, are #204's.
+        log.Entries.Where(static e => e != "audit" && !e.StartsWith("task flush", StringComparison.Ordinal)).Take(4).Should().Equal(
+            "root handler in scope 1",
+            "save refused in scope 1",
+            "nested upstream disposed in scope 1",
+            "root handler in scope 2");
+    }
+
     private static System.Security.Claims.ClaimsPrincipal AuthenticatedUser()
     {
         return new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("sub", "u-1")], "test"));
@@ -599,7 +622,7 @@ public sealed class RetryProbe(RetryLog log) : IDisposable
 }
 
 /// <summary>A find-or-create that is rerun twice after a refused save.</summary>
-[RetryOn("save-refused", Times = 2)]
+[RetryOn("db-concurrency-conflict", Times = 2)]
 [ConcurrencyConflictError(nameof(Claimed))]
 public partial class RetryingEnsureCommand : ICommand
 {
@@ -617,7 +640,7 @@ public partial class RetryingEnsureCommand : ICommand
     }
 }
 
-/// <summary>The same find-or-create without <c>[RetryOn("save-refused")]</c>.</summary>
+/// <summary>The same find-or-create without <c>[RetryOn("db-concurrency-conflict")]</c>.</summary>
 public partial class NotRetryingEnsureCommand : ICommand
 {
     /// <summary>Handles the command.</summary>
@@ -632,7 +655,7 @@ public partial class NotRetryingEnsureCommand : ICommand
 }
 
 /// <summary>A command that is rerun after a refused save and executes <see cref="NotRetryingEnsureCommand"/> nested, returning its result.</summary>
-[RetryOn("save-refused", Times = 2)]
+[RetryOn("db-concurrency-conflict", Times = 2)]
 public partial class RetryingDispatchCommand : ICommand
 {
     /// <summary>Handles the command.</summary>
@@ -654,7 +677,7 @@ public partial class RetryingDispatchCommand : ICommand
 [Blueprint.Model.Attributes.HttpPost]
 [Blueprint.Model.Attributes.AllowAnonymous]
 [DoNotAudit]
-[RetryOn("save-refused")]
+[RetryOn("db-concurrency-conflict")]
 public partial class RetryingHttpEnsureCommand : ICommand
 {
     /// <summary>Gets or sets the reference to find or create.</summary>
@@ -672,7 +695,7 @@ public partial class RetryingHttpEnsureCommand : ICommand
 }
 
 /// <summary>A command rerun once after a refused save, which reads and writes its context's data.</summary>
-[RetryOn("save-refused")]
+[RetryOn("db-concurrency-conflict")]
 public partial class RetryingDataCommand : ICommand
 {
     /// <summary>Handles the command.</summary>
@@ -691,7 +714,7 @@ public partial class RetryingDataCommand : ICommand
 }
 
 /// <summary>A command rerun once after a refused save, which hands on an upstream response.</summary>
-[RetryOn("save-refused")]
+[RetryOn("db-concurrency-conflict")]
 public partial class RetryingProxyCommand : ICommand<Blueprint.Http.ProxyResult>
 {
     /// <summary>Handles the command.</summary>
@@ -730,7 +753,7 @@ public partial class RetryingProxyCommand : ICommand<Blueprint.Http.ProxyResult>
 [Blueprint.Model.Attributes.HttpPost]
 [Blueprint.Model.Attributes.AllowAnonymous]
 [DoNotAudit]
-[RetryOn("save-refused")]
+[RetryOn("db-concurrency-conflict")]
 public partial class RetryingRequestServicesCommand : ICommand
 {
     /// <summary>Handles the command.</summary>
@@ -745,5 +768,54 @@ public partial class RetryingRequestServicesCommand : ICommand
             ? "handler resolved the attempt's own probe from the request services"
             : $"handler resolved scope {fromRequest.Scope}'s probe from the request services");
         return Task.CompletedTask;
+    }
+}
+
+/// <summary>A command rerun once after a refused save, which executes <see cref="NestedProxyQuery"/> nested and ignores its result.</summary>
+[RetryOn("db-concurrency-conflict")]
+public partial class RetryingNestedProxyCommand : ICommand
+{
+    /// <summary>Handles the command.</summary>
+    /// <param name="operation">The command instance.</param>
+    /// <param name="context">The command's context.</param>
+    /// <param name="probe">The scope's probe.</param>
+    /// <returns>A task that completes when the nested query has.</returns>
+    public static async Task HandleAsync(RetryingNestedProxyCommand operation, ApiOperationContext context, RetryProbe probe)
+    {
+        probe.Add("root handler");
+        var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
+        await executor.ExecuteAsync(context.CreateNested(new NestedProxyQuery(), skipAuthorisation: true));
+    }
+}
+
+/// <summary>A query that hands on an upstream response whose disposal is recorded.</summary>
+public partial class NestedProxyQuery : IQuery<Blueprint.Http.ProxyResult>
+{
+    /// <summary>Handles the query.</summary>
+    /// <param name="operation">The query instance.</param>
+    /// <param name="probe">The scope's probe.</param>
+    /// <returns>The upstream response.</returns>
+    public static Blueprint.Http.ProxyResult Handle(NestedProxyQuery operation, RetryProbe probe)
+    {
+        return new Blueprint.Http.ProxyResult(new System.Net.Http.HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new DisposalRecordingContent(() => probe.Add("nested upstream disposed")),
+        });
+    }
+
+    private sealed class DisposalRecordingContent(Action disposed) : System.Net.Http.ByteArrayContent([])
+    {
+        private bool _disposed;
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !this._disposed)
+            {
+                this._disposed = true;
+                disposed();
+            }
+
+            base.Dispose(disposing);
+        }
     }
 }

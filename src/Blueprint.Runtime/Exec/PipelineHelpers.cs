@@ -51,7 +51,14 @@ public static class PipelineHelpers
         if (context.HttpContext is { } httpContext)
         {
             httpContext.Response.RegisterForDispose(proxy.DownstreamResponse);
-            context.RequestOwnedProxyResult = proxy;
+            var root = context;
+
+            while (root.Parent is { } parent)
+            {
+                root = parent;
+            }
+
+            (root.RequestOwnedProxyResults ??= []).Add(proxy);
         }
         else
         {
@@ -1047,7 +1054,7 @@ public static class PipelineHelpers
             "The save of {OperationType} was refused because another request wrote first; rerunning it in a fresh scope ({Rerun} of {Retries})");
 
     /// <summary>
-    /// Runs an operation marked <c>[RetryOn("save-refused")]</c>, and when its unit of work save is refused because another request
+    /// Runs an operation marked <c>[RetryOn("db-concurrency-conflict")]</c>, and when its unit of work save is refused because another request
     /// wrote first, reruns it up to <paramref name="retries"/> times. Every attempt runs in a DI scope of its own. After the
     /// last rerun is refused too, the refusal (the operation's <c>[ConcurrencyConflictError]</c> 409) goes through.
     /// </summary>
@@ -1161,12 +1168,17 @@ public static class PipelineHelpers
                     abandoned.DownstreamResponse.Dispose();
                 }
 
-                // Nor, during a request, the one registered for disposal with the request's response, which would
-                // otherwise hold its upstream connection through every rerun. Disposing it twice is harmless.
-                if (context.RequestOwnedProxyResult is { } discarded)
+                // Nor, during a request, those registered for disposal with the request's response, its own or a nested
+                // execution's, which would otherwise hold their upstream connections through every rerun. Disposing one
+                // twice is harmless.
+                if (context.RequestOwnedProxyResults is { } discarded)
                 {
-                    context.RequestOwnedProxyResult = null;
-                    discarded.DownstreamResponse.Dispose();
+                    context.RequestOwnedProxyResults = null;
+
+                    foreach (var proxy in discarded)
+                    {
+                        proxy.DownstreamResponse.Dispose();
+                    }
                 }
 
                 // Before the rerun begins: disposing the scope rolls back the refused attempt's transaction.
