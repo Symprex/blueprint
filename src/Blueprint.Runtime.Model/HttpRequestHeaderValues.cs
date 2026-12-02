@@ -27,7 +27,8 @@ public static class HttpRequestHeaderValues
     /// <remarks>
     /// The host reads only a header's first value, so a second would be ignored; the one already there is kept instead. The
     /// value is sent as it is, not encoded, so one with a carriage return, a line feed or a NUL, which could end the header
-    /// and start another, is refused.
+    /// and start another, is refused. A content header, such as <c>Content-Language</c>, is added to the request's content,
+    /// so on a request without a body, such as a GET, it is dropped.
     /// </remarks>
     /// <exception cref="ArgumentException">The value contains a carriage return, a line feed or a NUL.</exception>
     /// <typeparam name="T">The property's type.</typeparam>
@@ -57,6 +58,7 @@ public static class HttpRequestHeaderValues
         }
 
         // A content header (Content-Language, say) cannot be a request header; it goes on the content, where there is one.
+        // A request without a body (a GET, say) has none, so it is dropped, and the host leaves the property as it was.
         if (!request.Headers.TryAddWithoutValidation(name, text))
         {
             request.Content?.Headers.TryAddWithoutValidation(name, text);

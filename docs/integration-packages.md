@@ -567,6 +567,12 @@ cookie, under the bound name verbatim (Symprex/blueprint#120). The generator imp
   host's local time. A cookie's value is escaped as a URI component, which the host unescapes.
 - **Null or empty is not sent**, so the host leaves the property as it was. A collection property is not sent: the host
   binds one header or cookie value.
+- **A value with a line break or a NUL is refused** with an `ArgumentException` naming the header, rather than sent, as
+  it could end the header and start another. A cookie's value is escaped, so it cannot.
+- **A content header has nowhere to go on a request without a body.** A property bound from a header .NET keeps on the
+  content, such as `Content-Language`, is added to the body's headers. A GET, or another request with no body, has none,
+  so the value is dropped and the host leaves the property as it was. Bind such a value from a request header, such as
+  an `X-` one, if a bodyless operation must receive it.
 - **All cookies go in one `Cookie` header**, after any cookies the request already carries.
 - **The caller's own value wins.** The properties are added after `CallOptions.ModifyRequest`, an `OnConfigure` hook's
   options and every `WithRequestModifier` modifier have run, and a header, or a cookie of the same name, that one of them
