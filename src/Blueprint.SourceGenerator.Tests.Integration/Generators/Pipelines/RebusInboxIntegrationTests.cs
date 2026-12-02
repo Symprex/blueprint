@@ -1,0 +1,421 @@
+using System.Collections.Concurrent;
+using Blueprint.Model;
+using Blueprint.Persistence;
+using Blueprint.Rebus;
+using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
+using Blueprint.Testing;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Rebus.Bus;
+using Rebus.Messages;
+using Rebus.Retry.Simple;
+using Rebus.Timeouts;
+using Rebus.Transport.InMem;
+
+namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
+
+/// <summary>
+/// Issue #206: an operation delivered as a Rebus message is in the inbox of an app that registers an
+/// <see cref="IIdempotencyStore"/>. Its message id is recorded in the store with the pipeline's own save, and a redelivery
+/// of the same id to the same queue is acknowledged and dropped without running the handler (ADR 0004).
+/// </summary>
+/// <remarks>
+/// Each test runs a real bus on the in-memory transport, through <c>AddBlueprintRebus</c>, the real
+/// <see cref="BlueprintApiActivator"/> and the generated pipelines of <see cref="IntegrationTestBlueprintApp"/>, with the
+/// in-memory store. A redelivery is the same message sent again with the same <c>rbs2-msg-id</c>, as an outbox that sends
+/// a message twice, or a transport that delivers it twice, gives it.
+/// <c>RebusInboxPostgresIntegrationTests</c> proves the same against the Marten store.
+/// </remarks>
+public sealed class RebusInboxIntegrationTests : IDisposable
+{
+    private const string InputQueue = "rebus-inbox-tests";
+    private const string ErrorQueue = "error";
+
+    private static readonly DateTimeOffset _start = new(2030, 6, 1, 9, 30, 0, TimeSpan.Zero);
+    private static readonly TimeSpan _waitLimit = TimeSpan.FromSeconds(30);
+
+    private readonly InMemNetwork _network = new();
+    private readonly RebusInboxProbe _probe = new();
+    private readonly AdjustableTimeProvider _time = new(_start);
+    private readonly RecordingTimeoutManager _timeoutManager = new();
+
+    private ServiceProvider? _services;
+
+    private IBus Bus => this._services!.GetRequiredService<IBus>();
+
+    private InMemoryIdempotencyRecords Records => this._services!.GetRequiredService<InMemoryIdempotencyRecords>();
+
+    public void Dispose()
+    {
+        this._services?.Dispose();
+    }
+
+    [Fact]
+    public async Task A_redelivered_message_is_acknowledged_and_dropped_without_running_its_handler()
+    {
+        this.StartBus();
+        var messageId = Guid.NewGuid().ToString();
+
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
+        await this.WaitForAsync(() => this._probe.Committed >= 1);
+
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
+        await this.SendMarkerAndWaitAsync();
+
+        this._probe.Handled.Should().Be(1, "the redelivery is dropped before its handler");
+        this._network.GetCount(ErrorQueue).Should().Be(0, "a dropped redelivery is acknowledged, not failed");
+    }
+
+    [Fact]
+    public async Task The_message_id_is_recorded_with_the_handlers_save_and_kept_for_seven_days_by_default()
+    {
+        this.StartBus();
+        var messageId = Guid.NewGuid().ToString();
+
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
+        await this.WaitForAsync(() => this._probe.Committed >= 1);
+
+        var record = this.Records.Committed.Should().ContainSingle().Subject;
+        record.Id.Should().Be(IdempotencyRecord.CreateId("rebus-inbox", InputQueue, messageId));
+        record.Content.Should().BeNull("an inbox record says only that the message was handled");
+        record.CreatedAt.Should().Be(_start);
+        record.ExpiresAt.Should().Be(_start.AddDays(7));
+    }
+
+    [Fact]
+    public async Task A_message_with_another_id_is_handled()
+    {
+        this.StartBus();
+
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(Guid.NewGuid().ToString()));
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(Guid.NewGuid().ToString()));
+        await this.WaitForAsync(() => this._probe.Handled >= 2);
+
+        this._probe.Handled.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task An_operation_marked_NoRebusInbox_is_handled_again_when_redelivered()
+    {
+        this.StartBus();
+        var messageId = Guid.NewGuid().ToString();
+
+        await this.Bus.SendLocal(new NoInboxRebusCommand(), WithMessageId(messageId));
+        await this.Bus.SendLocal(new NoInboxRebusCommand(), WithMessageId(messageId));
+        await this.WaitForAsync(() => this._probe.Handled >= 2);
+
+        this._probe.Handled.Should().Be(2, "the opt-out runs the handler again");
+        this.Records.Committed.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_redelivery_after_the_configured_retention_is_handled_again()
+    {
+        this.StartBus(static services => services.Configure<RebusInboxOptions>(static o => o.Retention = TimeSpan.FromHours(1)));
+        var messageId = Guid.NewGuid().ToString();
+
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
+        await this.WaitForAsync(() => this._probe.Committed >= 1);
+
+        this.Records.Committed.Should().ContainSingle().Which.ExpiresAt.Should().Be(_start.AddHours(1));
+
+        this._time.Advance(TimeSpan.FromMinutes(59));
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
+        await this.SendMarkerAndWaitAsync();
+
+        this._probe.Handled.Should().Be(1, "within the retention the redelivery is dropped");
+
+        this._time.Advance(TimeSpan.FromMinutes(1));
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
+        await this.WaitForAsync(() => this._probe.Committed >= 2);
+
+        this._probe.Handled.Should().Be(2, "once the id has expired the message is handled again");
+        this.Records.Committed.Should().ContainSingle().Which.ExpiresAt.Should().Be(_start.AddHours(2), "the expired record is replaced");
+    }
+
+    [Fact]
+    public async Task A_delivery_whose_handler_fails_records_nothing_so_the_retry_runs_it()
+    {
+        this.StartBus(maxDeliveryAttempts: 2);
+        var messageId = Guid.NewGuid().ToString();
+        this._probe.FailNext = 1;
+
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
+        await this.WaitForAsync(() => this._probe.Committed >= 1);
+
+        this._probe.Handled.Should().Be(2, "Rebus's own retry runs the failed delivery again");
+        this._network.GetCount(ErrorQueue).Should().Be(0);
+        this.Records.Committed.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_deferred_message_is_handled_when_it_comes_back_although_it_keeps_its_id()
+    {
+        this.StartBus();
+        var messageId = Guid.NewGuid().ToString();
+
+        await this.Bus.SendLocal(new DeferringInboxRebusCommand(), WithMessageId(messageId));
+        await this.WaitForAsync(() => this._probe.Handled >= 2);
+
+        this._probe.Handled.Should().Be(2, "a deferral is the handler asking to be run again, not a redelivery");
+        this._timeoutManager.Deferrals.Should().ContainSingle().Which[Headers.MessageId].Should().Be(messageId);
+    }
+
+    [Fact]
+    public async Task An_app_without_an_idempotency_store_has_no_inbox()
+    {
+        this.StartBus(registerStore: false);
+        var messageId = Guid.NewGuid().ToString();
+
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
+        await this.WaitForAsync(() => this._probe.Handled >= 2);
+
+        (this._network.GetNextOrNull(ErrorQueue)?.Headers.GetValueOrDefault(Headers.ErrorDetails)).Should().BeNull();
+        this._probe.Handled.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_retention_that_is_not_positive_fails_the_delivery()
+    {
+        this.StartBus(static services => services.Configure<RebusInboxOptions>(static o => o.Retention = TimeSpan.Zero));
+
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(Guid.NewGuid().ToString()));
+        await this.WaitForAsync(() => this._network.GetCount(ErrorQueue) > 0);
+
+        this._network.GetCount(ErrorQueue).Should().Be(1);
+        this._probe.Handled.Should().Be(0);
+    }
+
+    private static Dictionary<string, string> WithMessageId(string messageId)
+    {
+        return new Dictionary<string, string> { [Headers.MessageId] = messageId };
+    }
+
+    /// <summary>
+    /// Sends a marker after the message under test and waits for it: one worker handles one message at a time, so once the
+    /// marker is handled the message before it has been, or dropped.
+    /// </summary>
+    private async Task SendMarkerAndWaitAsync()
+    {
+        var markers = this._probe.Markers;
+
+        await this.Bus.SendLocal(new InboxMarkerRebusCommand());
+        await this.WaitForAsync(() => this._probe.Markers > markers);
+
+        this._probe.Markers.Should().Be(markers + 1, "the marker must have been handled for this to prove anything");
+    }
+
+    private void StartBus(Action<IServiceCollection>? configure = null, bool registerStore = true, int maxDeliveryAttempts = 1)
+    {
+        var services = new ServiceCollection().AddLogging();
+
+        services.AddSingleton(this._probe);
+        services.AddSingleton<TimeProvider>(this._time);
+        services.AddScoped<IUnitOfWork, ProbeUnitOfWork>();
+
+        if (registerStore)
+        {
+            services.AddInMemoryIdempotencyStore();
+        }
+
+        configure?.Invoke(services);
+
+        services.AddBlueprintRebusConsumer(static _ => { });
+        services.AddBlueprintRebus((_, configurer) => configurer
+            .Transport(t => t.UseInMemoryTransport(this._network, InputQueue))
+            .Timeouts(t => t.Register(_ => this._timeoutManager))
+            .Options(o =>
+            {
+                o.RetryStrategy(maxDeliveryAttempts: maxDeliveryAttempts);
+                o.SetNumberOfWorkers(1);
+                o.SetMaxParallelism(1);
+            }));
+        services.AddIntegrationTestBlueprintApi();
+
+        if (!registerStore)
+        {
+            // The integration host registers a placeholder store so that it starts; this app has none at all.
+            services.RemoveAll<IIdempotencyStore>();
+        }
+
+        this._services = services.BuildServiceProvider();
+
+        this._services.GetRequiredService<IntegrationTestBlueprintAppExecutor>();
+        this._services.StartRebus();
+    }
+
+    private async Task WaitForAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow + _waitLimit;
+
+        while (!condition() && this._network.GetCount(ErrorQueue) == 0 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20);
+        }
+    }
+
+    /// <summary>A unit of work that counts its saves as the commits of the handlers that ran in its scope.</summary>
+    private sealed class ProbeUnitOfWork(RebusInboxProbe probe) : IUnitOfWork
+    {
+        private bool _handled;
+
+        public Task SaveChangesAsync(CancellationToken cancellationToken)
+        {
+            if (probe.TakeHandledInScope())
+            {
+                this._handled = true;
+            }
+
+            if (this._handled)
+            {
+                probe.RecordCommit();
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class AdjustableTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        private DateTimeOffset _now = now;
+
+        public void Advance(TimeSpan by)
+        {
+            this._now += by;
+        }
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            return this._now;
+        }
+    }
+
+    /// <summary>A timeout manager that records each deferral and hands it back as due at its next poll.</summary>
+    private sealed class RecordingTimeoutManager : ITimeoutManager
+    {
+        private readonly ConcurrentQueue<DueMessage> _pending = new();
+
+        public ConcurrentQueue<Dictionary<string, string>> Deferrals { get; } = new();
+
+        public Task Defer(DateTimeOffset approximateDueTime, Dictionary<string, string> headers, byte[] body)
+        {
+            this.Deferrals.Enqueue(new Dictionary<string, string>(headers));
+            this._pending.Enqueue(new DueMessage(headers, body, static () => Task.CompletedTask));
+
+            return Task.CompletedTask;
+        }
+
+        public Task<DueMessagesResult> GetDueMessages()
+        {
+            var due = new List<DueMessage>();
+
+            while (this._pending.TryDequeue(out var message))
+            {
+                due.Add(message);
+            }
+
+            return Task.FromResult(new DueMessagesResult(due, static () => Task.CompletedTask));
+        }
+    }
+}
+
+/// <summary>Records what the handlers of the inbox tests' messages did.</summary>
+public sealed class RebusInboxProbe
+{
+    private int _handled;
+    private int _committed;
+    private int _markers;
+    private int _failNext;
+    private int _handledInScope;
+
+    /// <summary>Gets how many times a handler ran.</summary>
+    public int Handled => Volatile.Read(ref this._handled);
+
+    /// <summary>Gets how many saves followed a handler that ran.</summary>
+    public int Committed => Volatile.Read(ref this._committed);
+
+    /// <summary>Gets how many markers were handled.</summary>
+    public int Markers => Volatile.Read(ref this._markers);
+
+    /// <summary>Sets how many of the next handler runs throw.</summary>
+    public int FailNext
+    {
+        set => Volatile.Write(ref this._failNext, value);
+    }
+
+    /// <summary>Records a handler run, throwing when it is one of those set to fail.</summary>
+    public void RecordHandled()
+    {
+        Interlocked.Increment(ref this._handled);
+
+        if (Interlocked.Decrement(ref this._failNext) >= 0)
+        {
+            throw new InvalidOperationException("The handler failed, as the test asked.");
+        }
+
+        Interlocked.Exchange(ref this._handledInScope, 1);
+    }
+
+    /// <summary>Records a marker.</summary>
+    public void RecordMarker()
+    {
+        Interlocked.Increment(ref this._markers);
+    }
+
+    /// <summary>Records a save that followed a handler run.</summary>
+    public void RecordCommit()
+    {
+        Interlocked.Increment(ref this._committed);
+    }
+
+    /// <summary>Takes whether a handler ran since the last save, as one worker runs one message at a time.</summary>
+    /// <returns>Whether one did.</returns>
+    public bool TakeHandledInScope()
+    {
+        return Interlocked.Exchange(ref this._handledInScope, 0) == 1;
+    }
+}
+
+/// <summary>A message in the inbox.</summary>
+public partial class InboxRebusCommand : ICommand
+{
+    public static void Handle(InboxRebusCommand operation, RebusInboxProbe probe)
+    {
+        probe.RecordHandled();
+    }
+}
+
+/// <summary>A message taken out of the inbox.</summary>
+[NoRebusInbox]
+public partial class NoInboxRebusCommand : ICommand
+{
+    public static void Handle(NoInboxRebusCommand operation, RebusInboxProbe probe)
+    {
+        probe.RecordHandled();
+    }
+}
+
+/// <summary>A message in the inbox whose handler defers it on its first delivery.</summary>
+public partial class DeferringInboxRebusCommand : ICommand
+{
+    public static Task HandleAsync(DeferringInboxRebusCommand operation, IBus bus, RebusInboxProbe probe)
+    {
+        probe.RecordHandled();
+
+        return probe.Handled == 1
+            ? bus.Advanced.TransportMessage.Defer(TimeSpan.FromMinutes(5))
+            : Task.CompletedTask;
+    }
+}
+
+/// <summary>A message sent after another, to know that the other has been handled or dropped.</summary>
+[NoRebusInbox]
+public partial class InboxMarkerRebusCommand : ICommand
+{
+    public static void Handle(InboxMarkerRebusCommand operation, RebusInboxProbe probe)
+    {
+        probe.RecordMarker();
+    }
+}

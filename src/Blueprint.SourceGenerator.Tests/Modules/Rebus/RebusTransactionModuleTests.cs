@@ -215,9 +215,11 @@ public class RebusTransactionModuleTests
         result.Diagnostics.Should().BeEmpty();
         result.Value.Should().NotBeNull();
 
-        result.Value!.Contributions.Should().NotContain(
-            static c => c.ContributorId == nameof(RebusTransactionModule),
-            "NoRebusTransaction should exclude the module");
+        // The scope is excluded, so nothing completes it; the one step left is the inbox's, as the record still commits with
+        // the save (ADR 0004).
+        result.Value!.Contributions.Where(static c => c.ContributorId == nameof(RebusTransactionModule)).Should().Equal(
+            [new PipelineContribution(PipelineStage.Validation, nameof(RebusTransactionModule))],
+            "NoRebusTransaction should exclude the scope");
     }
 
     [Fact]
@@ -295,8 +297,9 @@ public class RebusTransactionModuleTests
         result.Diagnostics.Should().BeEmpty();
         result.Value.Should().NotBeNull();
 
-        result.Value!.Contributions.Should().NotContain(
-            static c => c.ContributorId == nameof(RebusTransactionModule),
+        // As for a command, only the inbox's step is left (ADR 0004).
+        result.Value!.Contributions.Where(static c => c.ContributorId == nameof(RebusTransactionModule)).Should().Equal(
+            [new PipelineContribution(PipelineStage.Validation, nameof(RebusTransactionModule))],
             "NoRebusTransaction should exclude a background task from the scope exactly as it does a command");
     }
 
@@ -578,6 +581,104 @@ public class RebusTransactionModuleTests
 
         lines.Should().Contain(static l => l.Contains("using var rebusTransactionScope", StringComparison.Ordinal));
         lines.Should().NotContain(static l => l.Contains("RebusTransactionEnlistment", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void When_command_saves_a_unit_of_work_then_the_inbox_follows_the_enlistment_and_drops_a_redelivery_before_the_handler()
+    {
+        // #206: the record must be added to the attempt's own unit of work, after the tenant is resolved, and a redelivery
+        // returned before the handler runs (ADR 0004).
+        var lines = GeneratePipelineLines(
+            """
+            public partial class PlaceOrderCommand : ICommand<string>
+            {
+                public static Task<string> HandleAsync(PlaceOrderCommand operation) => Task.FromResult("ordered");
+            }
+            """,
+            includeBlueprintRebus: true);
+
+        var enlistLine = lines.FindIndex(static l => l.Contains("RebusTransactionEnlistment.EnlistAsync", StringComparison.Ordinal));
+        var handlerLine = lines.FindIndex(static l => l.Contains("PlaceOrderCommand.HandleAsync(operation)", StringComparison.Ordinal));
+
+        enlistLine.Should().BeGreaterThan(0);
+        lines.Skip(enlistLine + 1).Take(5).Should().Equal(
+            "}",
+            "if (this._hasRebus && !context.IsNested && this.HasUnitOfWork && await global::Blueprint.Rebus.RebusInbox.IsHandledAsync(context).ConfigureAwait(false))",
+            "{",
+            "return global::Blueprint.Rebus.RebusInbox.Dropped;",
+            "}");
+        (enlistLine + 5).Should().BeLessThan(handlerLine);
+    }
+
+    [Fact]
+    public void When_command_has_NoRebusInbox_then_it_is_not_in_the_inbox()
+    {
+        var lines = GeneratePipelineLines(
+            """
+            [Blueprint.Rebus.NoRebusInbox]
+            public partial class RecomputeCommand : ICommand<string>
+            {
+                public static Task<string> HandleAsync(RecomputeCommand operation) => Task.FromResult("recomputed");
+            }
+            """,
+            includeBlueprintRebus: true);
+
+        lines.Should().Contain(static l => l.Contains("RebusTransactionEnlistment.EnlistAsync", StringComparison.Ordinal));
+        lines.Should().NotContain(static l => l.Contains("RebusInbox", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void When_command_has_NoRebusTransaction_then_it_opens_no_scope_but_is_still_in_the_inbox()
+    {
+        // Its sends go out at once, but its record still commits with its save, so a redelivery after the save is dropped.
+        var lines = GeneratePipelineLines(
+            """
+            [Blueprint.Rebus.NoRebusTransaction]
+            public partial class FireAndForgetCommand : ICommand<string>
+            {
+                public static Task<string> HandleAsync(FireAndForgetCommand operation) => Task.FromResult("sent");
+            }
+            """,
+            includeBlueprintRebus: true);
+
+        var inboxLine = lines.FindIndex(static l => l.Contains("RebusInbox.IsHandledAsync(context)", StringComparison.Ordinal));
+        var handlerLine = lines.FindIndex(static l => l.Contains("FireAndForgetCommand.HandleAsync(operation)", StringComparison.Ordinal));
+
+        lines.Should().NotContain(static l => l.Contains("rebusTransactionScope", StringComparison.Ordinal));
+        inboxLine.Should().BeGreaterThan(0);
+        inboxLine.Should().BeLessThan(handlerLine);
+    }
+
+    [Fact]
+    public void When_command_does_not_save_a_unit_of_work_then_it_is_not_in_the_inbox()
+    {
+        // No save would write its record, so every redelivery would run anyway.
+        var lines = GeneratePipelineLines(
+            """
+            [Blueprint.Persistence.DoNotSaveChanges]
+            public partial class FireAndForgetCommand : ICommand<string>
+            {
+                public static Task<string> HandleAsync(FireAndForgetCommand operation) => Task.FromResult("sent");
+            }
+            """,
+            includeBlueprintRebus: true);
+
+        lines.Should().NotContain(static l => l.Contains("RebusInbox", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void When_Rebus_is_referenced_without_Blueprint_Rebus_then_there_is_no_inbox()
+    {
+        var lines = GeneratePipelineLines(
+            """
+            public partial class PlaceOrderCommand : ICommand<string>
+            {
+                public static Task<string> HandleAsync(PlaceOrderCommand operation) => Task.FromResult("ordered");
+            }
+            """,
+            includeBlueprintRebus: false);
+
+        lines.Should().NotContain(static l => l.Contains("RebusInbox", StringComparison.Ordinal));
     }
 
     [Fact]

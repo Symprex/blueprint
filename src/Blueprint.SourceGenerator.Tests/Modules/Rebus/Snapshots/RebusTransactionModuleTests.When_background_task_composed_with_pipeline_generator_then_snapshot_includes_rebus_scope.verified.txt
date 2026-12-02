@@ -95,6 +95,10 @@ namespace Blueprint.Generated
             {
                 await global::Blueprint.Rebus.RebusTransactionEnlistment.EnlistAsync(rebusTransactionScope.TransactionContext, context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
             }
+            if (this._hasRebus && !context.IsNested && this.HasUnitOfWork && await global::Blueprint.Rebus.RebusInbox.IsHandledAsync(context).ConfigureAwait(false))
+            {
+                return global::Blueprint.Rebus.RebusInbox.Dropped;
+            }
             await global::TestNamespace.SendReminderTask.HandleAsync(operation).ConfigureAwait(false);
             var handlerResult = (Blueprint.OperationResult)Blueprint.Runtime.Exec.NoResultOperationResult.Instance;
 

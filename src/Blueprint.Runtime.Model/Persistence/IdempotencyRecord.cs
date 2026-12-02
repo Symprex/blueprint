@@ -12,8 +12,8 @@ namespace Blueprint.Persistence;
 /// so a key is scoped to the operation, the caller and the tenant.
 /// </para>
 /// <para>
-/// Shaped for an inbox too: a message handler's record is scoped by the handler's name, keyed by the message id, and has
-/// no <see cref="Content"/>, which says only that the message was processed.
+/// The Rebus inbox keeps one too (ADR 0004): scoped <c>rebus-inbox</c>, its caller the receiving queue, keyed by the
+/// message id, with no <see cref="Content"/>, which says only that the message was processed.
 /// </para>
 /// </remarks>
 [PublicAPI]
@@ -68,7 +68,7 @@ public sealed class IdempotencyRecord
     /// slash (Marten's <c>users/1</c>), so joined as they are the key <c>1/k</c> of caller <c>users</c> would be the key
     /// <c>k</c> of caller <c>users/1</c>, and one caller would be answered with the other's result.
     /// </remarks>
-    /// <param name="scope">The operation's name (a message handler's, for an inbox).</param>
+    /// <param name="scope">The operation's name, or <c>rebus-inbox</c> for the Rebus inbox (ADR 0004).</param>
     /// <param name="caller">The caller's id.</param>
     /// <param name="key">The key the caller sent.</param>
     /// <returns>The id.</returns>

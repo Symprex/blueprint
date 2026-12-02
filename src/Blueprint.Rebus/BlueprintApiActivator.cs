@@ -45,6 +45,8 @@ namespace Blueprint.Rebus;
 /// </remarks>
 public sealed class BlueprintApiActivator : IContainerAdapter
 {
+    private const string InboxCheckedKey = "blueprint-rebus-inbox-checked";
+
     private readonly ConcurrentDictionary<Type, object> _typesToHandler = new();
     private readonly IServiceProvider _serviceProvider;
     private readonly BlueprintApp _app;
@@ -60,6 +62,16 @@ public sealed class BlueprintApiActivator : IContainerAdapter
         this._serviceProvider = serviceProvider;
         this._app = serviceProvider.GetRequiredService<BlueprintApp>();
     }
+
+    /// <summary>
+    /// Gets or sets the address of the queue this activator's bus receives from, which the Rebus inbox keys a handled
+    /// message's record by, so one id delivered to several queues is handled once by each (<see cref="RebusInbox"/>).
+    /// </summary>
+    /// <remarks>
+    /// <c>AddBlueprintRebus</c> sets it from the bus's transport as the bus is made. A consumer that configures Rebus with
+    /// this activator itself sets it, or every queue's records share one caller, <c>unknown</c>.
+    /// </remarks>
+    public string? InputQueueAddress { get; set; }
 
     /// <inheritdoc/>
     public Task<IEnumerable<IHandleMessages<TMessage>>> GetHandlers<TMessage>(
@@ -82,11 +94,12 @@ public sealed class BlueprintApiActivator : IContainerAdapter
                     var singleHandler = (IHandleMessages<TMessage>)Activator
                         .CreateInstance(
                             typeof(BlueprintHandler<>).MakeGenericType(key),
-                            state.sp)!;
+                            state.sp,
+                            state.activator)!;
 
                     return Task.FromResult<IEnumerable<IHandleMessages<TMessage>>>([singleHandler]);
                 },
-                (sp: this._serviceProvider, desc));
+                (sp: this._serviceProvider, desc, activator: this));
         }
 
         return this.GetPlainHandlersAsync<TMessage>(transactionContext);
@@ -140,7 +153,31 @@ public sealed class BlueprintApiActivator : IContainerAdapter
             IncomingMessageCopyTransaction.Attach(transactionContext);
         }
 
-        return scope.ServiceProvider.GetServices<IHandleMessages<TMessage>>().ToList();
+        var handlers = scope.ServiceProvider.GetServices<IHandleMessages<TMessage>>().ToList();
+
+        // After the enlistments, before any handler runs. Once per transaction: a second-level retry dispatches the failed
+        // message again in the same transaction, whose record is already added.
+        if (handlers.Count > 0
+            && MessageContext.Current is { } messageContext
+            && transactionContext.Items.TryAdd(InboxCheckedKey, true)
+            && !IsOutOfInbox(typeof(TMessage), handlers)
+            && await RebusInbox.IsHandledAsync(scope.ServiceProvider, messageContext.Headers, this.InputQueueAddress, cancellationToken).ConfigureAwait(false))
+        {
+            // Rebus fails a delivery that no handler is found for, so the dropped one is answered by a handler that does nothing.
+            return [DroppedMessageHandler<TMessage>.Instance];
+        }
+
+        return handlers;
+    }
+
+    /// <summary>
+    /// Whether a delivery is out of the inbox: its message type, or one of the plain handlers resolved for it, is marked
+    /// <see cref="NoRebusInboxAttribute"/>. The handlers share one transaction, so one record answers for all of them.
+    /// </summary>
+    private static bool IsOutOfInbox<TMessage>(Type messageType, List<IHandleMessages<TMessage>> handlers)
+    {
+        return messageType.IsDefined(typeof(NoRebusInboxAttribute), inherit: false)
+               || handlers.Exists(static handler => handler.GetType().IsDefined(typeof(NoRebusInboxAttribute), inherit: false));
     }
 
     private static bool IsUnitOfWorkRegistered(IServiceProvider services)
@@ -245,15 +282,30 @@ public sealed class BlueprintApiActivator : IContainerAdapter
             : Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Answers a delivery the inbox dropped, doing nothing, so that Rebus acknowledges it.
+    /// </summary>
+    private sealed class DroppedMessageHandler<T> : IHandleMessages<T>
+    {
+        public static readonly DroppedMessageHandler<T> Instance = new();
+
+        public Task Handle(T message)
+        {
+            return Task.CompletedTask;
+        }
+    }
+
 #pragma warning disable CA1812 // Instantiated via Activator.CreateInstance
     private sealed class BlueprintHandler<T> : IHandleMessages<T>
 #pragma warning restore CA1812
     {
         private readonly IServiceProvider _serviceProvider;
+        private readonly BlueprintApiActivator _activator;
 
-        public BlueprintHandler(IServiceProvider serviceProvider)
+        public BlueprintHandler(IServiceProvider serviceProvider, BlueprintApiActivator activator)
         {
             this._serviceProvider = serviceProvider;
+            this._activator = activator;
         }
 
         /// <summary>
@@ -271,7 +323,7 @@ public sealed class BlueprintApiActivator : IContainerAdapter
             // The scope opened below, and the one the generated pipeline opens, hide this message from Rebus, so it is kept for
             // as long as it is being handled, for what acts on it, such as deferring it (IncomingMessageAwareBus). In this async
             // method, so it never reaches the Rebus step that called it
-            using var incomingMessage = IncomingMessageContext.Begin(messageContext);
+            using var incomingMessage = IncomingMessageContext.Begin(messageContext, this._activator.InputQueueAddress);
 
             using var serviceScope = this._serviceProvider.CreateScope();
             var services = serviceScope.ServiceProvider;

@@ -32,6 +32,12 @@ internal static class IncomingMessageContext
     public static IMessageContext? Current => _current.Value?.Context;
 
     /// <summary>
+    /// Gets the address of the queue the message being handled was received from, which the Rebus inbox keys its record by,
+    /// or <c>null</c> when not handling a message through a pipeline or when the address is not known.
+    /// </summary>
+    public static string? CurrentInputQueueAddress => _current.Value is { Context: not null } holder ? holder.InputQueueAddress : null;
+
+    /// <summary>
     /// Makes <paramref name="context"/> the context of the message being handled until the returned scope is disposed.
     /// </summary>
     /// <remarks>
@@ -48,23 +54,26 @@ internal static class IncomingMessageContext
     /// </para>
     /// </remarks>
     /// <param name="context">The context of the message being handled.</param>
+    /// <param name="inputQueueAddress">The address of the queue it was received from, when known.</param>
     /// <returns>A scope that, once disposed, ends the context being current.</returns>
-    public static IDisposable Begin(IMessageContext context)
+    public static IDisposable Begin(IMessageContext context, string? inputQueueAddress = null)
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var holder = new Holder(context);
+        var holder = new Holder(context, inputQueueAddress);
 
         _current.Value = holder;
 
         return holder;
     }
 
-    private sealed class Holder(IMessageContext context) : IDisposable
+    private sealed class Holder(IMessageContext context, string? inputQueueAddress) : IDisposable
     {
         private volatile IMessageContext? _context = context;
 
         public IMessageContext? Context => this._context;
+
+        public string? InputQueueAddress { get; } = inputQueueAddress;
 
         public void Dispose()
         {

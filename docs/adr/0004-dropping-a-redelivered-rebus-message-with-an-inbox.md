@@ -1,0 +1,134 @@
+# ADR 0004: Dropping a redelivered Rebus message with an inbox
+
+- **Status:** Accepted (2026-12-02)
+- **Date:** 2026-12-02
+- **Issues:** Symprex/blueprint#206, part of #199. Builds on #203 / #216 (ADR 0003), #202 / #215 (`[RetryOn]`, ADR 0001)
+  and #211 (ADR 0002).
+
+## Context
+
+Rebus delivers at least once. A message is redelivered when its handler or save fails (Signature365 makes 3 attempts,
+then sends it to the error queue), when a worker dies before it acknowledges, when a transport's lease runs out, when an
+outbox sends a message twice after a crash, and when someone replays the error queue. Nothing de-duplicated a received
+message, so each redelivery ran its handler again.
+
+Under "Our State First" (agreed 2026-12-01) an API handler records intent as our own documents and makes no third-party
+writes; those happen in Rebus message handlers, sent through the outbox in the same commit. So the handlers that call
+Chargebee, Microsoft Graph and the like are exactly the ones that run again on a redelivery.
+
+ADR 0003 added an optional `IIdempotencyStore` whose record commits atomically with the operation's unit of work save,
+and shaped its record for an inbox: no content, keyed by message id.
+
+## Decision
+
+### Same store, keyed by message id and queue
+
+The inbox uses the app's `IIdempotencyStore` (`AddMartenIdempotencyStore()`), and nothing else. A handled message is one
+`IdempotencyRecord`:
+
+| Part | Value | Why |
+| --- | --- | --- |
+| scope | `rebus-inbox` (`RebusInbox.Scope`) | Not a valid C# type name, so never an operation's name: a message id cannot clash with an idempotency key. |
+| caller | the receiving queue's address | One id delivered to several queues, as a published event is to each subscriber, is handled once by **each** (Wolverine's `MessageIdentity.IdAndDestination`). `AddBlueprintRebus` reads it from the transport. |
+| key | the `rbs2-msg-id` header, plus `#defer-{n}` when `rbs2-defer-count` is set | Rebus keeps the id when it redelivers, defers or forwards a message, and an outbox keeps it when it sends. A deferral is the handler asking to be run again, so a deferred copy is a new key. |
+| content | none, status 0 | It says only that the message was handled. |
+| tenant | the session's, as for any record | An operation message's tenant is resolved before the lookup; a plain handler's session is untenanted, as it always was. |
+
+ADR 0003 sketched the scope as the handler's name. Keying by queue instead means adding or renaming a handler does not
+reset the inbox, and the handlers of one delivery, which share one transaction, share one record.
+
+### Eager lookup, then an insert that clashes
+
+Before the handler runs, the id is looked up; a live record means the delivery is **acknowledged and dropped** with no
+handler work. Otherwise a record is **inserted** into the handler's own unit of work and commits with its change, or not
+at all. So a delivery whose handler or save fails records nothing, and its retry runs.
+
+Eager, as Wolverine's `IdempotencyStyle.Eager`, because the duplicate must never reach the handler: under "Our State
+First" the handler is where the outside call is. Insert-clash alone would run the handler and only then refuse the save,
+which repeats the outside call and fails the delivery rather than acknowledging it. The insert stays as the guard for the
+race the lookup cannot see: two deliveries of one message at once both find nothing and both run, and the second's save
+clashes with the first's record, a `ConcurrencyConflictException`. `[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]`
+reruns it in a fresh scope, or without it Rebus retries the delivery, and either way the rerun finds the record and is
+dropped. Both handlers ran in that race, so their outside calls still need keys (below).
+
+### Where it runs
+
+- **An operation delivered as a message:** the generated pipeline, in the Validation step that opens the Rebus
+  transaction scope and enlists the outbox, straight after the enlistment and before the handler: after the tenant is
+  resolved and the operation authorised and validated, after the unit of work began, and in each `[RetryOn]` attempt's
+  own scope. A dropped delivery returns `RebusInbox.Dropped` (no result) before the handler, so nothing is saved, sent,
+  audited or flushed, and `BlueprintApiActivator` returns normally, so Rebus acknowledges it. It applies only to the
+  operation that **is** the message being handled: not a nested execution (whose root owns the save), and not another
+  operation a handler executes.
+- **Plain `IHandleMessages<T>`:** `BlueprintApiActivator`, once per transaction, after the enlistments and before any
+  handler runs. The record joins the scope's unit of work, which the activator saves from the transaction's first commit
+  callback. A dropped delivery gets one handler that does nothing, as Rebus fails a delivery that has no handler.
+
+### On by default, with an opt-out
+
+The inbox is on for every message of an app that registers an `IIdempotencyStore` and an `IUnitOfWork`. An app with no
+store has no inbox and behaves as before. `[NoRebusInbox]`, named after `[NoRebusTransaction]`, takes out:
+
+- an operation, at compile time;
+- a plain handler, or a message type: a delivery is out when its message type or **any** of the handlers resolved for it
+  carries it, since they share one transaction and one record.
+
+Use it only for a handler that is safe, and meant, to run again for the same message.
+
+An operation with `[DoNotSaveChanges]` has no inbox: no save would write its record.
+
+### Retention
+
+`RebusInboxOptions.Retention`, **7 days** by default and configurable, so an id outlasts Rebus's own retries and a replay
+from the error queue. Non-positive fails the delivery. The store's existing hosted clean-up
+(`ExpiredIdempotencyRecordCleanupService`) deletes expired ids with the request records; an expired id is treated as
+absent, and the store replaces it.
+
+### Interplay
+
+- **`[RetryOn]` (ADR 0001, #215):** each attempt looks up and records in its own scope. A refused save from the inbox
+  race is rerun and dropped, as above. A `[RetryOn("transient-db")]` rerun after a commit that landed finds the record
+  and is dropped too.
+- **Rebus's own retries:** a failed delivery committed nothing, so its retry runs. Second-level retries dispatch in the
+  same transaction, where the record is already added, so the activator adds it once.
+- **#211 (ADR 0002):** a nested execution's commits are deferred to its root, and the root's save writes the root's
+  record with them, so a nested operation needs and gets no record of its own.
+- **`[NoRebusTransaction]`:** its sends go out at once, before the save, which is why BPRT002 refuses `[RetryOn]` there.
+  It **is** in the inbox: its record commits with its save, so a redelivery after that save is dropped. A crash between
+  its sends and its save is redelivered and sends again, as before.
+- **#33 (Blueprint deferral, not built):** Rebus's own `Defer`, through `IncomingMessageAwareBus`, is covered by the
+  defer-count in the key. When #33 adds a deferral of its own, the copy it schedules must carry a key the first delivery
+  did not record, as Rebus's defer count does, or the inbox drops it.
+
+### The limit: an outside call made before a crash
+
+The inbox records a delivery only when it commits. An outside call made before a crash, or before a save that failed,
+was made, but nothing records it, so the retry makes it again. So does the losing handler in the race above. Outside steps
+therefore still send a key derived from the message id, the same on every attempt (Signature365's
+`ChargebeeIdempotencyKeys.ForMessage`), and look up before they create where the API has no keys.
+
+## Consequences
+
+- A redelivered message no longer runs its handler again, once its first delivery committed.
+- Every delivery of an app with a store costs one indexed read and one insert, in the transaction it already has.
+- Inbox records share the request records' table and clean-up, apart by scope.
+- An app that configures Rebus with `BlueprintApiActivator` itself, rather than `AddBlueprintRebus`, sets
+  `BlueprintApiActivator.InputQueueAddress`, or all its queues key their records under `unknown`.
+- A replay of the error queue for a message that **did** commit is now dropped, as intended; replaying one on purpose
+  means sending it with a new id, or `[NoRebusInbox]`.
+
+## Alternatives considered
+
+- **Insert-clash only** (no lookup). Rejected: the handler, and its outside call, runs before the clash, and the clash
+  fails the delivery into the error queue rather than acknowledging it.
+- **Scope by handler name** (ADR 0003's sketch). Rejected: a renamed or added handler resets the inbox, and a delivery's
+  several handlers share one transaction anyway.
+- **Key by message id alone.** Rejected: an event published to several subscribers sharing one database would be handled
+  by the first only.
+- **A separate inbox table and store.** Rejected: it would duplicate the store's transaction, tenancy, expiry and clean-up
+  for one more document shape.
+- **Rebus's idempotent sagas** (`EnableIdempotentSagas`). Only for sagas, and they keep outgoing messages in saga data.
+- **Opt in per handler.** Rejected: every handler in "Our State First" needs it, so forgetting one is the likely mistake;
+  the opt-out is the deliberate statement.
+- **Leave `[NoRebusTransaction]` out of the inbox.** Rejected: its save still commits, so the inbox still drops what that
+  save covers, and leaving it out gains nothing.

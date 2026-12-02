@@ -1,0 +1,391 @@
+using Blueprint.Marten;
+using Blueprint.Marten.Idempotency;
+using Blueprint.Marten.Tests.Postgres;
+using Blueprint.Model;
+using Blueprint.Persistence;
+using Blueprint.Rebus;
+using Blueprint.Retry;
+using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
+using Blueprint.Tenancy;
+using FluentAssertions;
+using Marten;
+using Marten.Services;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Npgsql;
+using Rebus.Bus;
+using Rebus.Messages;
+using Rebus.Retry.Simple;
+using Rebus.Transport.InMem;
+using Weasel.Core;
+
+namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
+
+/// <summary>
+/// Issue #206, against a real PostgreSQL through the generated pipeline, the Marten idempotency store and a real bus on
+/// the in-memory transport, registered as an app registers them (<c>AddMarten()</c>, <c>AddBlueprintMartenWithTenancy()</c>,
+/// <c>AddMartenIdempotencyStore()</c>, <c>AddBlueprintRebus()</c>): the message id is inserted into the handler's own session
+/// and committed with its change, a redelivery is dropped, two deliveries at once commit one change, and the store's
+/// clean-up deletes an expired id (ADR 0004).
+/// </summary>
+/// <remarks>
+/// These need a database, so they are <see cref="PostgresFactAttribute"/>s. <see cref="RebusInboxIntegrationTests"/> proves
+/// the pipeline's side with no database.
+/// </remarks>
+public class RebusInboxPostgresIntegrationTests
+{
+    private const string InputQueue = "rebus-inbox-postgres-tests";
+
+    [PostgresFact]
+    public async Task A_redelivered_message_is_dropped_and_its_change_committed_once_with_its_id()
+    {
+        await using var database = await InboxDatabase.CreateAsync();
+        var messageId = Guid.NewGuid().ToString();
+
+        await database.SendAsync(new PostgresInboxRebusCommand { Name = "first" }, messageId);
+        await database.WaitForAsync(() => database.Probe.Committed >= 1);
+        await database.SendAsync(new PostgresInboxRebusCommand { Name = "second" }, messageId);
+        await database.SendMarkerAndWaitAsync();
+
+        database.ErrorDetails().Should().BeNull();
+        database.Probe.Handled.Should().Be(1);
+        (await database.WidgetNamesAsync()).Should().Equal("first");
+
+        var record = (await database.RecordsAsync()).Should().ContainSingle().Subject;
+        record.Id.Should().Be(IdempotencyRecord.CreateId(RebusInbox.Scope, InputQueue, messageId));
+        record.ExpiresAt.Should().Be(InboxDatabase.Start.AddDays(7));
+    }
+
+    [PostgresFact]
+    public async Task Two_deliveries_at_once_commit_one_change_and_the_loser_is_rerun_by_RetryOn_and_dropped()
+    {
+        await using var database = await InboxDatabase.CreateAsync(workers: 2);
+        database.HoldTheNextTwoHandlersUntilBothHaveStarted();
+        var messageId = Guid.NewGuid().ToString();
+
+        await database.SendAsync(new RetryingPostgresInboxRebusCommand { Name = "a" }, messageId);
+        await database.SendAsync(new RetryingPostgresInboxRebusCommand { Name = "b" }, messageId);
+        await database.WaitForAsync(() => database.Probe.Committed >= 1 && database.Probe.Handled >= 2);
+        await database.SendMarkerAndWaitAsync();
+
+        database.ErrorDetails().Should().BeNull("the loser's refused save is rerun, finds the winner's id and is dropped");
+        database.Probe.Handled.Should().Be(2, "both ran their handler before either saved");
+        (await database.WidgetNamesAsync()).Should().ContainSingle();
+        (await database.RecordsAsync()).Should().ContainSingle();
+    }
+
+    [PostgresFact]
+    public async Task Two_deliveries_at_once_without_RetryOn_commit_one_change_and_Rebus_retries_the_loser_which_is_dropped()
+    {
+        await using var database = await InboxDatabase.CreateAsync(workers: 2, maxDeliveryAttempts: 2);
+        database.HoldTheNextTwoHandlersUntilBothHaveStarted();
+        var messageId = Guid.NewGuid().ToString();
+
+        await database.SendAsync(new PostgresInboxRebusCommand { Name = "a" }, messageId);
+        await database.SendAsync(new PostgresInboxRebusCommand { Name = "b" }, messageId);
+        await database.WaitForAsync(() => database.Probe.Committed >= 1 && database.Probe.Handled >= 2);
+        await database.SendMarkerAndWaitAsync();
+        await database.SendMarkerAndWaitAsync();
+
+        database.ErrorDetails().Should().BeNull("Rebus's retry of the loser finds the winner's id and is dropped");
+        database.Probe.Handled.Should().Be(2);
+        (await database.WidgetNamesAsync()).Should().ContainSingle();
+    }
+
+    [PostgresFact]
+    public async Task The_stores_clean_up_deletes_an_expired_id_and_a_redelivery_after_it_is_handled_again()
+    {
+        await using var database = await InboxDatabase.CreateAsync(retention: TimeSpan.FromHours(1));
+        var messageId = Guid.NewGuid().ToString();
+
+        await database.SendAsync(new PostgresInboxRebusCommand { Name = "first" }, messageId);
+        await database.WaitForAsync(() => database.Probe.Committed >= 1);
+
+        database.Time.Advance(TimeSpan.FromHours(1));
+        (await database.CleanUpAsync()).Should().Be(1);
+        (await database.RecordsAsync()).Should().BeEmpty();
+
+        await database.SendAsync(new PostgresInboxRebusCommand { Name = "again" }, messageId);
+        await database.WaitForAsync(() => database.Probe.Handled >= 2);
+        await database.SendMarkerAndWaitAsync();
+
+        database.ErrorDetails().Should().BeNull();
+        (await database.WidgetNamesAsync()).Should().BeEquivalentTo("first", "again");
+        (await database.RecordsAsync()).Should().ContainSingle().Which.ExpiresAt.Should().Be(InboxDatabase.Start.AddHours(2));
+    }
+
+    private sealed class InboxDatabase : IAsyncDisposable
+    {
+        /// <summary>When the tests' clock starts: later than the database's, so expiry judged by any other clock is caught.</summary>
+        public static readonly DateTimeOffset Start = new(2030, 6, 1, 9, 30, 0, TimeSpan.Zero);
+
+        private static readonly TimeSpan _waitLimit = TimeSpan.FromSeconds(30);
+
+        private readonly string _connectionString;
+        private readonly string _schema;
+        private readonly ServiceProvider _provider;
+        private readonly InMemNetwork _network;
+        private Barrier? _barrier;
+
+        private InboxDatabase(string connectionString, string schema, ServiceProvider provider, InMemNetwork network)
+        {
+            this._connectionString = connectionString;
+            this._schema = schema;
+            this._provider = provider;
+            this._network = network;
+        }
+
+        public RebusInboxPostgresProbe Probe => this._provider.GetRequiredService<RebusInboxPostgresProbe>();
+
+        public AdjustableTimeProvider Time => (AdjustableTimeProvider)this._provider.GetRequiredService<TimeProvider>();
+
+        public static async Task<InboxDatabase> CreateAsync(int workers = 1, int maxDeliveryAttempts = 1, TimeSpan? retention = null)
+        {
+            var connectionString = PostgresFactAttribute.ConnectionString;
+
+            // Connect once up front, so a database that is not running fails here with the start command.
+            await (await PostgresFactAttribute.OpenConnectionAsync()).DisposeAsync();
+            var schema = "bp_test_" + Guid.NewGuid().ToString("N")[..12];
+            var network = new InMemNetwork();
+
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddSingleton<RebusInboxPostgresProbe>();
+            services.AddSingleton<TimeProvider>(new AdjustableTimeProvider(Start));
+            services.AddSingleton<ITenantAccessor, AsyncLocalTenantAccessor>();
+            services.AddMarten(options =>
+            {
+                options.Connection(connectionString);
+                options.DatabaseSchemaName = schema;
+                options.AutoCreateSchemaObjects = AutoCreate.All;
+                options.Schema.For<InboxWidgetDocument>();
+            });
+            services.AddBlueprintMartenWithTenancy();
+            services.AddMartenIdempotencyStore();
+
+            if (retention is { } configured)
+            {
+                services.Configure<RebusInboxOptions>(o => o.Retention = configured);
+            }
+
+            services.AddBlueprintRebusConsumer(static _ => { });
+            services.AddBlueprintRebus((_, configurer) => configurer
+                .Transport(t => t.UseInMemoryTransport(network, InputQueue))
+                .Options(o =>
+                {
+                    o.RetryStrategy(maxDeliveryAttempts: maxDeliveryAttempts);
+                    o.SetNumberOfWorkers(workers);
+                    o.SetMaxParallelism(workers);
+                }));
+            services.AddIntegrationTestBlueprintApi();
+
+            var provider = services.BuildServiceProvider();
+
+            // Created before any message, so concurrent deliveries do not race to create them.
+            await provider.GetRequiredService<IDocumentStore>().Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+
+            provider.GetRequiredService<IntegrationTestBlueprintAppExecutor>();
+            provider.StartRebus();
+
+            return new InboxDatabase(connectionString, schema, provider, network);
+        }
+
+        /// <summary>
+        /// Holds the next two handler runs until both have started, so both deliveries have looked their id up, and found no
+        /// record, before either saves.
+        /// </summary>
+        public void HoldTheNextTwoHandlersUntilBothHaveStarted()
+        {
+            var barrier = this._barrier = new Barrier(2);
+            var arrived = 0;
+
+            this.Probe.OnHandle = () =>
+            {
+                if (Interlocked.Increment(ref arrived) <= 2 && !barrier.SignalAndWait(TimeSpan.FromSeconds(30)))
+                {
+                    throw new TimeoutException("The other delivery never reached its handler.");
+                }
+            };
+        }
+
+        public Task SendAsync(object message, string messageId)
+        {
+            return this._provider.GetRequiredService<IBus>().SendLocal(message, new Dictionary<string, string> { [Headers.MessageId] = messageId });
+        }
+
+        /// <summary>Sends a marker and waits for it: once it is handled, what was queued before it has been.</summary>
+        public async Task SendMarkerAndWaitAsync()
+        {
+            var markers = this.Probe.Markers;
+
+            await this._provider.GetRequiredService<IBus>().SendLocal(new PostgresInboxMarkerRebusCommand());
+            await this.WaitForAsync(() => this.Probe.Markers > markers);
+        }
+
+        public async Task WaitForAsync(Func<bool> condition)
+        {
+            var deadline = DateTime.UtcNow + _waitLimit;
+
+            while (!condition() && this._network.GetCount("error") == 0 && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(20);
+            }
+        }
+
+        public string? ErrorDetails()
+        {
+            return this._network.GetNextOrNull("error")?.Headers.GetValueOrDefault(Headers.ErrorDetails);
+        }
+
+        public Task<int> CleanUpAsync()
+        {
+            return this._provider.GetServices<IHostedService>().OfType<ExpiredIdempotencyRecordCleanupService>().Single().CleanUpAsync();
+        }
+
+        public async Task<IReadOnlyList<string>> WidgetNamesAsync()
+        {
+            await using var session = this._provider.GetRequiredService<IDocumentStore>().QuerySession();
+
+            var widgets = await session.Query<InboxWidgetDocument>().ToListAsync();
+
+            return widgets.Select(static w => w.Name).ToList();
+        }
+
+        public async Task<IReadOnlyList<IdempotencyRecord>> RecordsAsync()
+        {
+            await using var session = this._provider.GetRequiredService<IDocumentStore>().QuerySession();
+
+            return await session.Query<IdempotencyRecord>().ToListAsync();
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            this._barrier?.Dispose();
+            await this._provider.DisposeAsync();
+
+            await using var connection = new NpgsqlConnection(this._connectionString);
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand($"drop schema if exists {this._schema} cascade", connection);
+            await command.ExecuteNonQueryAsync();
+        }
+    }
+
+    /// <summary>A clock the test moves on.</summary>
+    private sealed class AdjustableTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        private DateTimeOffset _now = now;
+
+        public void Advance(TimeSpan by)
+        {
+            this._now += by;
+        }
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            return this._now;
+        }
+    }
+}
+
+/// <summary>A widget the inbox tests' handlers store.</summary>
+public sealed class InboxWidgetDocument
+{
+    /// <summary>Gets or sets the widget's id.</summary>
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the widget's name.</summary>
+    public string Name { get; set; } = string.Empty;
+}
+
+/// <summary>Records what the Postgres inbox tests' handlers did.</summary>
+public sealed class RebusInboxPostgresProbe
+{
+    private int _handled;
+    private int _committed;
+    private int _markers;
+
+    /// <summary>Gets or sets what a handler runs first, to hold it.</summary>
+    public Action? OnHandle { get; set; }
+
+    /// <summary>Gets how many times a handler ran.</summary>
+    public int Handled => Volatile.Read(ref this._handled);
+
+    /// <summary>Gets how many handler runs were followed by a committed save.</summary>
+    public int Committed => Volatile.Read(ref this._committed);
+
+    /// <summary>Gets how many markers were handled.</summary>
+    public int Markers => Volatile.Read(ref this._markers);
+
+    /// <summary>Records a handler run.</summary>
+    public void RecordHandled()
+    {
+        Interlocked.Increment(ref this._handled);
+    }
+
+    /// <summary>Records a committed save.</summary>
+    public void RecordCommitted()
+    {
+        Interlocked.Increment(ref this._committed);
+    }
+
+    /// <summary>Records a marker.</summary>
+    public void RecordMarker()
+    {
+        Interlocked.Increment(ref this._markers);
+    }
+
+    /// <summary>Stores a widget named <paramref name="name"/> in <paramref name="session"/>, after <see cref="OnHandle"/>.</summary>
+    /// <param name="session">The handler's session.</param>
+    /// <param name="name">The widget's name.</param>
+    public void Handle(IDocumentSession session, string name)
+    {
+        this.OnHandle?.Invoke();
+        this.RecordHandled();
+
+        session.Store(new InboxWidgetDocument { Id = Guid.NewGuid().ToString(), Name = name });
+        session.Listeners.Add(new CommittedListener(this));
+    }
+
+    private sealed class CommittedListener(RebusInboxPostgresProbe probe) : DocumentSessionListenerBase
+    {
+        public override Task AfterCommitAsync(IDocumentSession session, IChangeSet commit, CancellationToken token)
+        {
+            probe.RecordCommitted();
+
+            return Task.CompletedTask;
+        }
+    }
+}
+
+/// <summary>A message in the inbox whose handler stores a widget.</summary>
+public partial class PostgresInboxRebusCommand : ICommand
+{
+    public string Name { get; set; } = string.Empty;
+
+    public static void Handle(PostgresInboxRebusCommand operation, IDocumentSession session, RebusInboxPostgresProbe probe)
+    {
+        probe.Handle(session, operation.Name);
+    }
+}
+
+/// <summary>A message in the inbox whose handler stores a widget, and whose refused save is rerun.</summary>
+[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
+public partial class RetryingPostgresInboxRebusCommand : ICommand
+{
+    public string Name { get; set; } = string.Empty;
+
+    public static void Handle(RetryingPostgresInboxRebusCommand operation, IDocumentSession session, RebusInboxPostgresProbe probe)
+    {
+        probe.Handle(session, operation.Name);
+    }
+}
+
+/// <summary>A message sent after others, to know that they have been handled or dropped.</summary>
+[NoRebusInbox]
+public partial class PostgresInboxMarkerRebusCommand : ICommand
+{
+    public static void Handle(PostgresInboxMarkerRebusCommand operation, RebusInboxPostgresProbe probe)
+    {
+        probe.RecordMarker();
+    }
+}
