@@ -2767,8 +2767,9 @@ public static class PipelineHelpers
     /// </para>
     /// <para>
     /// Resolution is best-effort: if the SelfQuery's operation is not registered, the nested
-    /// execution returns a non-success result, or an exception occurs, Data is left null and a
-    /// warning is logged. The outer pipeline still succeeds.
+    /// execution returns a non-success result, or the self query throws, Data is left null and a
+    /// warning is logged. The outer pipeline still succeeds. The unit of work save made before the self query is not best
+    /// effort: any failure of it fails the operation, as the pipeline's own save after the handler does.
     /// </para>
     /// <para>
     /// A recursion guard prevents runaway loops when a SelfQuery inadvertently triggers another
@@ -2811,8 +2812,8 @@ public static class PipelineHelpers
     /// </summary>
     /// <remarks>
     /// The self query is best effort: a failure of its own is logged and leaves the event without data. The save before it
-    /// is not. A conflict there is the operation's 409, as it would be at the save after the handler, which may otherwise go
-    /// through and let the operation succeed with a write that conflicted.
+    /// is not. It fails the operation as the save after the handler would: a conflict there is the operation's 409, which
+    /// <c>[RetryOn]</c> can rerun, and any other failure escapes unchanged, reaching <c>[RetryOn]</c> when a policy names it.
     /// </remarks>
     /// <param name="executor">The app executor for dispatching the nested query. May be null if DI did not register one.</param>
     /// <param name="context">The current pipeline execution context.</param>

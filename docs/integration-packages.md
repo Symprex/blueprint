@@ -169,6 +169,14 @@ exception. A generated pipeline answers it with a 409: the factory the operation
 `ConcurrencyConflictErrors.Default` (`concurrency-conflict`). Any other failure of the save escapes unchanged.
 `MartenUnitOfWorkConcurrencyConflictPostgresTests` pins which exceptions Marten raises.
 
+A command whose resource event has a self query (a legacy `ResourceEvent` with no data, or a
+`DeferredResourceEventResult<T>`) saves before the self query runs, so the query reads what the command wrote. That save
+is the operation's own and fails it as the save after the handler does: a concurrency conflict is the 409, a failure
+`[RetryOn]` names is rerun, and anything else fails the operation. Only the self query itself is best effort: when it
+is unregistered, fails or finds nothing, the failure is logged (`ResourceEventSelfQueryFailed`) and the event goes out
+without data. Before #231 that save sat inside the self query's best-effort catch, so any failure of it but a
+concurrency conflict was logged as the self query's and the operation carried on.
+
 `MartenUnitOfWork` makes its own scope `MartenScopeAccessor.Current` for the save, so the listeners also run for a
 plain handler's save, where no generated pipeline has set it.
 
@@ -212,7 +220,8 @@ A find-or-create loses its race after its handler has returned, so it cannot ans
 save is refused. Every attempt, the first included, runs in a DI scope of its own, disposed before the next begins, so a refused attempt's transaction is rolled back rather than left open and the rerun gets a fresh session whose lookup finds the winner. After the last rerun
 the answer is the concurrency-conflict 409 described earlier in this section. Only a root execution is rerun (a nested one lets the refusal through to its root, which
 also reruns when its handler returns a nested command's refused save as its result), and never a cancelled one. Each
-rerun loads the user's authorisation context again, unless the host supplied one. The decision and its reasoning are
+rerun loads the user's authorisation context again, unless the host supplied one. The save a resource event's self query
+makes first counts as the operation's: its refusal, or a transient failure `transient-db` matches, is rerun too (see above). The decision and its reasoning are
 [ADR 0001](adr/0001-rerunning-an-operation-after-a-refused-save.md).
 
 Only the races `MartenUnitOfWork` raises as a concurrency conflict are rerun: a document's or a stream's version, or an
