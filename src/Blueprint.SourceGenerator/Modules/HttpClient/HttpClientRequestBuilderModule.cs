@@ -342,7 +342,7 @@ public sealed class HttpClientRequestBuilderModule : IBlueprintSourceGeneratorMo
             if (helper is null
                 || entry.BindingName is not { Length: > 0 } bindingName
                 || !propertiesByName.TryGetValue(entry.PropertyName, out var property)
-                || property.GetMethod is null
+                || !CanReadFrom(property, operationSymbol)
                 || IsEnumerableType(property.Type, out _))
             {
                 continue;
@@ -352,6 +352,29 @@ public sealed class HttpClientRequestBuilderModule : IBlueprintSourceGeneratorMo
         }
 
         return lines;
+    }
+
+    /// <summary>
+    /// Whether the operation's generated partial can read the property as <c>this.Name</c>: it has a getter, and the getter is
+    /// not private to a base type, nor internal to another assembly. A property it cannot read is not sent; the host still
+    /// binds it through its setter.
+    /// </summary>
+    private static bool CanReadFrom(IPropertySymbol property, INamedTypeSymbol operationSymbol)
+    {
+        if (property.GetMethod is not { } getter)
+        {
+            return false;
+        }
+
+        var sameType = SymbolEqualityComparer.Default.Equals(getter.ContainingType, operationSymbol);
+        var sameAssembly = SymbolEqualityComparer.Default.Equals(getter.ContainingAssembly, operationSymbol.ContainingAssembly);
+
+        return getter.DeclaredAccessibility switch
+        {
+            Accessibility.Private => sameType,
+            Accessibility.Internal or Accessibility.ProtectedAndInternal => sameAssembly,
+            _ => true,
+        };
     }
 
     /// <summary>

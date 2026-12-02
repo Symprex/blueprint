@@ -1158,6 +1158,39 @@ public class HttpClientRequestBuilderModuleTests
     }
 
     [Fact]
+    public void When_an_inherited_header_property_has_a_getter_the_operation_cannot_read_then_it_is_not_sent_and_the_operation_compiles()
+    {
+        // The builder used to read this.Trace, which a private getter on a base class forbids (CS0271). The host can still
+        // bind it through the public setter; a client cannot send what it cannot read.
+        var result = CompileDescriptor(
+            """
+            public abstract class WidgetCommandBase
+            {
+                [FromHeader("X-Trace")]
+                public string Trace { private get; set; }
+
+                [FromHeader("X-Tenant")]
+                public string Tenant { get; set; }
+            }
+
+            [global::Blueprint.Model.Attributes.HttpPost]
+            [global::Blueprint.Model.Attributes.RootLink("/widgets")]
+            public partial class CreateWidgetCommand : WidgetCommandBase, ICommand<string>
+            {
+                public static Task<string> HandleAsync(CreateWidgetCommand operation)
+                {
+                    return Task.FromResult("ok");
+                }
+            }
+            """);
+
+        result.Diagnostics.Should().BeEmpty();
+
+        var source = string.Join("\n", result.Output.Select(static t => t.ToString()));
+        source.Should().Contain("AddHeader(request, \"X-Tenant\", this.Tenant);").And.NotContain("this.Trace");
+    }
+
+    [Fact]
     public void When_a_header_or_cookie_property_is_named_by_a_keyword_then_its_access_is_escaped()
     {
         // Roslyn gives the property's name without the @, so the builder used to read this.event, which does not compile.

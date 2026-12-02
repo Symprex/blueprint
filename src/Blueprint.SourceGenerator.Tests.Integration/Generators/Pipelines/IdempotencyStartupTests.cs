@@ -1,6 +1,8 @@
 using Blueprint.Authorization;
+using Blueprint.Model;
 using Blueprint.Persistence;
 using Blueprint.Runtime.Exec;
+using Blueprint.Runtime.Idempotency;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Testing;
 using FluentAssertions;
@@ -35,6 +37,21 @@ public class IdempotencyStartupTests
         failure.Message.Should().NotContain("ForwardedIdempotentWidget").And.NotContain("ExposedIdempotentTemplateExport");
         failure.Message.Should().Contain("AddMartenIdempotencyStore");
         failure.Message.Should().Contain("AddInMemoryIdempotencyStore");
+    }
+
+    [Fact]
+    public void A_host_with_an_opted_in_app_registered_before_another_app_still_fails_without_a_store()
+    {
+        // Each AddBlueprintApi registers a BlueprintApp. The check used to resolve only the last, so an opted-in app
+        // registered first was missed, and its first idempotent request failed instead of the host refusing to start.
+        var services = new ServiceCollection();
+        services.AddSingleton<BlueprintApp>(new IntegrationTestBlueprintApp());
+        services.AddSingleton<BlueprintApp>(new AppWithoutIdempotentOperations());
+        using var provider = services.BuildServiceProvider();
+
+        var verify = () => IdempotencyStoreStartupCheck.Verify(provider);
+
+        verify.Should().Throw<InvalidOperationException>().WithMessage("*CreateIdempotentWidget*");
     }
 
     [Fact]
@@ -141,4 +158,6 @@ public class IdempotencyStartupTests
 
         return builder.Build();
     }
+
+    private sealed class AppWithoutIdempotentOperations : BlueprintApp;
 }

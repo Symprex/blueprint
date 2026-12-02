@@ -47,16 +47,12 @@ public sealed class IdempotencyStoreStartupCheck(IServiceProvider services) : IH
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        var app = services.GetService<BlueprintApp>();
-
-        if (app is null)
-        {
-            return;
-        }
-
-        var operations = app.Operations
+        // Every app, one per AddBlueprintApi call: GetService would return only the last registered.
+        var operations = services.GetServices<BlueprintApp>()
+            .SelectMany(static app => app.Operations)
             .Where(static operation => operation.IdempotencyKeyRequired)
             .Select(static operation => operation.Name)
+            .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToList();
 

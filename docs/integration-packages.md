@@ -418,7 +418,7 @@ system is logged.
 A request through an `[Expose]` gateway to the operation that holds the store. The gateway stores nothing: it sends the
 `Idempotency-Key` header on, and passes the answer back. A replay and the 400 come back as they were. The 422 for a
 reused key reaches the gateway as a validation failure, so its own client gets a 422 without the
-`idempotency_key_reused` problem type. A client calling the operation directly skips the gateway's two steps.
+`idempotency_key_reused` problem type (#235). A client calling the operation directly skips the gateway's two steps.
 
 ```mermaid
 sequenceDiagram
@@ -660,7 +660,8 @@ cookie, under the bound name verbatim (Symprex/blueprint#120). The generator imp
   an enum as its name, a `DateTime` or `DateTimeOffset` in the round-trip (`O`) format, a number with `.` as its decimal
   separator. The host parses a `DateTime` with `DateTimeStyles.None`, so a UTC value arrives as the same instant in the
   host's local time. A cookie's value is escaped as a URI component, which the host unescapes.
-- **Null or empty is not sent**, so the host leaves the property as it was. A collection property is not sent: the host
+- **Null or empty is not sent**, so the host leaves the property as it was. Nor is a property whose getter the operation
+  cannot read, such as one private to a base class; the host still binds it. A collection property is not sent: the host
   binds one header or cookie value.
 - **A value with a line break or a NUL is refused** with an `ArgumentException` naming the header, rather than sent, as
   it could end the header and start another. A cookie's value is escaped, so it cannot.
