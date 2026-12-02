@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using Blueprint.Model;
+using Blueprint.Persistence;
 using Blueprint.Rebus;
+using Blueprint.Retry;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -134,6 +136,29 @@ public sealed class RebusIncomingMessageIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task When_an_attempt_that_deferred_the_message_is_refused_and_rerun_then_only_the_reruns_copy_is_sent()
+    {
+        // Arrange: the first save is refused, and anything deferred is held, so that each copy is recorded once. A copy
+        // goes out in the received message's transaction, which the rerun commits, so the refused attempt's copy used to
+        // go out with the rerun's.
+        this._probe.RefusalsLeft = 1;
+        this._timeoutManager.MaxHandBacks = 0;
+        this.StartBus(configureServices: static s => s.AddScoped<IUnitOfWork, RefusingOnceUnitOfWork>());
+
+        // Act
+        await this.Bus.SendLocal(new RetryingDeferringRebusCommand());
+
+        await this.WaitForAsync(() => this._probe.RetryingAttempts >= 2);
+        await this.WaitPastMarkerAsync();
+
+        // Assert
+        this._probe.Failures.Should().BeEmpty();
+        this._probe.RetryingAttempts.Should().Be(2, "the refused attempt is rerun once");
+        this._network.GetCount(ErrorQueue).Should().Be(0);
+        this._timeoutManager.Deferrals.Should().ContainSingle("only the attempt that was not refused sends its copy");
+    }
+
+    [Fact]
     public async Task When_a_handler_publishes_then_the_published_message_has_correlation_headers_of_its_own()
     {
         // Arrange: a bus with no workers subscribes the subscriber queue, so what is published there stays there to be read
@@ -227,13 +252,14 @@ public sealed class RebusIncomingMessageIntegrationTests : IDisposable
         return new Dictionary<string, string> { [Headers.MessageId] = messageId };
     }
 
-    private void StartBus(int maxParallelism = 1)
+    private void StartBus(int maxParallelism = 1, Action<IServiceCollection>? configureServices = null)
     {
         this._network.CreateQueue(ForwardDestination);
 
         var services = new ServiceCollection().AddLogging();
 
         services.AddSingleton(this._probe);
+        configureServices?.Invoke(services);
 
         // Resolves from the root provider, which, unlike the handler's own scope, is still there once the message has been
         // handled, and resolves when called rather than when the handler is
@@ -353,6 +379,7 @@ public sealed class RebusIncomingMessageProbe
 
     private int _deliveries;
     private int _arrived;
+    private int _retryingAttempts;
 
     /// <summary>Gets how many times a deferring handler has been given its message.</summary>
     public int Deliveries => Volatile.Read(ref this._deliveries);
@@ -377,6 +404,18 @@ public sealed class RebusIncomingMessageProbe
     /// been handled, it resolved the message context and deferred the message.
     /// </summary>
     public TaskCompletionSource<(Exception? Resolving, Exception? Deferring)> AfterHandling { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Gets or sets how many more saves <see cref="RefusingOnceUnitOfWork"/> refuses.</summary>
+    public int RefusalsLeft { get; set; }
+
+    /// <summary>Gets how many attempts the handler of <see cref="RetryingDeferringRebusCommand"/> has made.</summary>
+    public int RetryingAttempts => Volatile.Read(ref this._retryingAttempts);
+
+    /// <summary>Records an attempt of <see cref="RetryingDeferringRebusCommand"/>.</summary>
+    public void RecordRetryingAttempt()
+    {
+        Interlocked.Increment(ref this._retryingAttempts);
+    }
 
     /// <summary>Records a delivery and returns how many there have been.</summary>
     /// <returns>The number of this delivery, from 1.</returns>
@@ -451,6 +490,34 @@ public partial class ForwardingRebusCommand : ICommand
     public static Task HandleAsync(ForwardingRebusCommand operation, IBus bus, RebusIncomingMessageProbe probe)
     {
         return probe.RecordingFailureAsync(() => bus.Advanced.TransportMessage.Forward("rebus-incoming-message-tests-forwarded"));
+    }
+}
+
+/// <summary>A message whose handler defers it, and whose save a <c>[RetryOn]</c> reruns when it is refused.</summary>
+[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
+public partial class RetryingDeferringRebusCommand : ICommand
+{
+    public static Task HandleAsync(RetryingDeferringRebusCommand operation, IBus bus, RebusIncomingMessageProbe probe)
+    {
+        probe.RecordRetryingAttempt();
+
+        return probe.RecordingFailureAsync(() => bus.Advanced.TransportMessage.Defer(TimeSpan.FromMinutes(1)));
+    }
+}
+
+/// <summary>A unit of work that refuses as many saves as <see cref="RebusIncomingMessageProbe.RefusalsLeft"/> says.</summary>
+public sealed class RefusingOnceUnitOfWork(RebusIncomingMessageProbe probe) : IUnitOfWork
+{
+    public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        if (probe.RefusalsLeft > 0)
+        {
+            probe.RefusalsLeft--;
+
+            return Task.FromException(new ConcurrencyConflictException("refused", new InvalidOperationException("the store's own")));
+        }
+
+        return Task.CompletedTask;
     }
 }
 

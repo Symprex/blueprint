@@ -23,6 +23,8 @@ namespace Blueprint.Rebus;
 /// That also decides which transaction the copy is sent in: the incoming message's, not the pipeline's. So it is sent only once
 /// the message has been handled and its delivery succeeds, is discarded if the handler throws, and does not go through an
 /// outbox enlisted in the pipeline's scope, which needs the database that may well be why the message is being deferred.
+/// In an attempt of a <c>[RetryOn]</c> operation, which a rerun may throw away while that transaction goes on to commit, the
+/// copy is made only once the attempt's own transaction commits, so only the attempt that succeeds sends one.
 /// </para>
 /// <para>
 /// A plain <c>IHandleMessages&lt;T&gt;</c> runs in its message's own transaction, so Rebus finds the message, but
@@ -152,7 +154,25 @@ internal sealed class IncomingMessageAwareBus : IBus
             return InIncomingMessageTransactionAsync(() => transportMessage.Defer(delay, optionalAdditionalHeaders));
         }
 
-        private static async Task InIncomingMessageTransactionAsync(Func<Task> operation)
+        private static Task InIncomingMessageTransactionAsync(Func<Task> operation)
+        {
+            // In an attempt of a [RetryOn] operation the copy is the attempt's, but it goes out in the received message's
+            // transaction, which a rerun commits: held back until the attempt's own transaction commits, so a refused
+            // attempt's copy is thrown away with it rather than sent beside the rerun's.
+            if (Blueprint.Retry.RetryAttempt.IsRunning
+                && IncomingMessageContext.Current?.TransactionContext is { } received
+                && AmbientTransactionContext.Current is { } attempt
+                && !ReferenceEquals(attempt, received))
+            {
+                attempt.OnCommit(_ => SendInIncomingMessageTransactionAsync(operation));
+
+                return Task.CompletedTask;
+            }
+
+            return SendInIncomingMessageTransactionAsync(operation);
+        }
+
+        private static async Task SendInIncomingMessageTransactionAsync(Func<Task> operation)
         {
             // An operation delivered as a message, whose pipeline's scope hides it: its own transaction, which nothing enlists.
             // Otherwise a plain handler's message, whose own transaction has an outbox enlisted in it: one of the copy's own

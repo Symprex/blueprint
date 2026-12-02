@@ -229,6 +229,7 @@ A rerun is safe when what the refused attempt did is thrown away or repeatable:
 | --- | --- |
 | Store writes in the unit of work | Rolled back with the refused save |
 | Rebus sends and publishes in the pipeline's transaction | Dropped: the transaction is disposed uncompleted |
+| A deferred or forwarded copy of the message being handled | Dropped: held back until the attempt's own transaction commits |
 | Outbox rows a drain writes during the save | Rolled back with the refused save |
 | `IMessageOutbox` messages, background tasks | Never committed: left in the refused attempt's scope (both must be scoped) |
 | Audit | Not written: the audit sink runs only after a successful save |
