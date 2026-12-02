@@ -51,6 +51,7 @@ public class AppModelOpenApiSchemaProjectionContextTests
             "ExpandableOfLocation",
             "ExpandableOfOwner",
             "ExpandableTestEmployee",
+            "ExportJobApiResource",
             "ExtensionBucketJsonElement",
             "ExtensionBucketNonNullDictionary",
             "ExtensionBucketNonNullValues",

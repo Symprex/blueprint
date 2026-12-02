@@ -33,4 +33,13 @@ public sealed class IdempotencyKeyAttribute : Attribute
     /// store-wide retention; setting one that is not positive, or is more than 87600 (ten years), is refused at compile time (BPP011).
     /// </summary>
     public int RetainForHours { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the key is only forwarded: the operation sends it on, as a header, to a
+    /// downstream operation that stores it, and stores nothing itself. A forwarded key needs no <see cref="IIdempotencyStore"/>,
+    /// no <c>[RetryOn]</c> and none of the store's compile-time checks, and the pipeline neither looks it up nor records it.
+    /// The OpenAPI document still describes the <c>Idempotency-Key</c> header as required, and the 400 and 422 the downstream
+    /// operation answers with, which the forward passes back. An <c>[Expose]</c> gateway is documented so without it.
+    /// </summary>
+    public bool Forwarded { get; set; }
 }

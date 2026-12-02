@@ -24,6 +24,8 @@ namespace Blueprint.SourceGenerator.Modules;
 /// <para>
 /// The key is a property the operation, or a base of it, declares in source. A property an <c>[Expose&lt;TInner&gt;]</c>
 /// forwarder is given from its inner operation is not among them, so a forwarder carries the key on without being opted in.
+/// Nor is one marked <c>[IdempotencyKey(Forwarded = true)]</c>, which a hand-written forward binds to send on. Both are
+/// still described in OpenAPI as the key they forward (<see cref="HasDocumentedIdempotencyKey"/>).
 /// </para>
 /// </remarks>
 public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDescriptorContributor, IPipelineContributor
@@ -130,7 +132,7 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         var operationLocation = LocationInfo.CreateFrom(operationType.Locations.First());
         var valid = true;
 
-        if (!HasAttribute(operationType, "RetryOnAttribute", "Blueprint", "Persistence"))
+        if (!HasAttribute(operationType, "RetryOnAttribute", "Blueprint", "Retry"))
         {
             context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.IdempotencyKeyWithoutRetry, operationLocation, [operationType.Name]));
             valid = false;
@@ -326,9 +328,31 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         return null;
     }
 
+    /// <summary>
+    /// Whether the operation's OpenAPI description has an idempotency key: a key it stores, one it only forwards
+    /// (<c>[IdempotencyKey(Forwarded = true)]</c>), or one an <c>[Expose&lt;TInner&gt;]</c> gateway is given from its inner
+    /// operation. Each answers, or passes back, the 400 for a missing or invalid key and the 422 for a reused one.
+    /// </summary>
+    /// <param name="operationType">The operation type.</param>
+    /// <returns>Whether it has one.</returns>
+    internal static bool HasDocumentedIdempotencyKey(INamedTypeSymbol operationType)
+    {
+        return OperationPropertyModelBuilder.GetMembersWithContributed(operationType)
+            .Any(static member => member is IPropertySymbol { IsStatic: false } property && FindKeyAttribute(property) is not null);
+    }
+
+    /// <summary>
+    /// Whether the property is a key the operation stores: an <c>[IdempotencyKey]</c> that is not <c>Forwarded</c>.
+    /// </summary>
     private static bool IsIdempotencyKey(IPropertySymbol property)
     {
-        return property.GetAttributes().Any(static attribute =>
+        return FindKeyAttribute(property) is { } attribute
+            && !attribute.NamedArguments.Any(static argument => argument is { Key: "Forwarded", Value.Value: true });
+    }
+
+    private static AttributeData? FindKeyAttribute(IPropertySymbol property)
+    {
+        return property.GetAttributes().FirstOrDefault(static attribute =>
             attribute.AttributeClass is { Name: "IdempotencyKeyAttribute" } attributeClass
             && attributeClass.IsInNamespace("Blueprint", "Persistence"));
     }

@@ -355,7 +355,7 @@ public class ExposeGeneratorTests
                 [AllowAnonymous]
                 [RootLink("/gateway/widgets/{Id}/content")]
                 [HttpPost]
-                [Blueprint.Persistence.RetryOn("db-concurrency-conflict")]
+                [Blueprint.Retry.RetryOn("db-concurrency-conflict")]
                 public partial class UploadGatewayWidgetContentCommand : ICommand<Inner.UploadResult>;
             }
             """;
@@ -833,6 +833,26 @@ public class ExposeGeneratorTests
             .And.Contain("[global::Blueprint.Model.Attributes.FromHeaderAttribute(\"Idempotency-Key\")]");
         run.Source("Gateway.GetGatewayWidgetQuery_Descriptor.g.cs").Should().NotContain("IdempotencyKeyRequired");
         run.Source("Gateway.GetGatewayWidgetQueryExecutorPipeline.g.cs").Should().NotContain("idempotentRequest").And.NotContain("IdempotencyRecord");
+    }
+
+    [Fact]
+    public void An_exposed_idempotency_key_documents_the_inner_operations_400_and_422_on_the_forwarder()
+    {
+        // Signature365 #8054: the gateway is the front door, and it passes the inner operation's 400 for a missing key and
+        // 422 for a reused one back, so its own descriptor documents both, though it holds no store.
+        var inner = InnerSource.Replace(
+            "[FromHeader(\"X-Region\")]",
+            "[FromHeader(\"Idempotency-Key\")]\n        [Blueprint.Persistence.IdempotencyKey]",
+            StringComparison.Ordinal);
+        var contract = TestHelpers.CreateReferenceFromSource<OperationDescriptorSourceGenerator>(inner, "InnerContract");
+
+        var run = RunAllGenerators([ClientSource, GatewaySource, AppSource], contract);
+
+        run.GeneratorErrors.Should().BeEmpty();
+        run.EmitErrors.Should().BeEmpty();
+        run.Source("Gateway.GetGatewayWidgetQuery_Descriptor.g.cs")
+            .Should().Contain("PipelineHelpers.IdempotencyKeyInvalid.Title")
+            .And.Contain("PipelineHelpers.IdempotencyKeyReused.Title");
     }
 
     [Fact]

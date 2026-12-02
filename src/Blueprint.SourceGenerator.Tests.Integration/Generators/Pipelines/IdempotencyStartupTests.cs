@@ -30,6 +30,9 @@ public class IdempotencyStartupTests
         var failure = (await start.Should().ThrowAsync<InvalidOperationException>()).Which;
         failure.Message.Should().Contain("CreateIdempotentWidget");
         failure.Message.Should().Contain("CreateIdempotentCreatedWidget");
+
+        // Signature365 #8054: a forwarded key and an [Expose] gateway over an opted-in operation store nothing, so need no store.
+        failure.Message.Should().NotContain("ForwardedIdempotentWidget").And.NotContain("ExposedIdempotentTemplateExport");
         failure.Message.Should().Contain("AddMartenIdempotencyStore");
         failure.Message.Should().Contain("AddInMemoryIdempotencyStore");
     }

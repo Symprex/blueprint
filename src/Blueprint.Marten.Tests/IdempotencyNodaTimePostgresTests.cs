@@ -23,7 +23,8 @@ namespace Blueprint.Marten.Tests;
 /// other test in the process.
 /// </para>
 /// <para>
-/// <see cref="PostgresFactAttribute"/>s: skipped, with the reason, where <c>BLUEPRINT_TEST_POSTGRES</c> is not set.
+/// <see cref="PostgresFactAttribute"/>s, run against the dev database <c>dev/docker-compose.yml</c> starts or the one
+/// <c>BLUEPRINT_TEST_POSTGRES</c> names.
 /// </para>
 /// </remarks>
 public sealed class IdempotencyNodaTimePostgresTests

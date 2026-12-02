@@ -41,13 +41,13 @@ namespace Blueprint.SourceGenerator.Modules;
 public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelineContributor
 {
     /// <summary>
-    /// The most reruns <c>[RetryOn]</c> may ask for: <c>Blueprint.Persistence.RetryOnAttribute.MaxTimes</c>, which the
+    /// The most reruns <c>[RetryOn]</c> may ask for: <c>Blueprint.Retry.RetryOnAttribute.MaxTimes</c>, which the
     /// generator, a netstandard2.0 assembly that does not reference the runtime, cannot read.
     /// </summary>
-    private const int MaxRefusedSaveRetries = 5;
+    private const int MaxRetryTimes = 5;
 
     /// <summary>
-    /// The one policy <c>[RetryOn]</c> accepts today: <c>Blueprint.Persistence.RetryOnAttribute.DbConcurrencyConflict</c>.
+    /// The one policy <c>[RetryOn]</c> accepts today: <c>Blueprint.Retry.RetryOnAttribute.DbConcurrencyConflict</c>.
     /// </summary>
     private const string DbConcurrencyConflictPolicy = "db-concurrency-conflict";
 
@@ -77,7 +77,7 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
         // Checked whether or not this pipeline saves: a resource event's self query saves before it runs, even under
         // [DoNotSaveChanges], and answers a conflict with the same factory.
         var concurrencyConflictFactory = ResolveConcurrencyConflictFactory(context, operationType);
-        var retries = ResolveRefusedSaveRetries(context, operationType);
+        var retries = ResolveRetryTimes(context, operationType);
 
         if (!SavesUnitOfWork(operationType))
         {
@@ -86,7 +86,7 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
 
         if (retries > 0)
         {
-            context.RetryRefusedSave(retries);
+            context.RetryOn(retries);
         }
 
         context.RequireVariable(
@@ -111,11 +111,11 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     /// <c>db-concurrency-conflict</c>, BPP003 under <c>[DoNotSaveChanges]</c>, BPP004 under <c>[NoRebusTransaction]</c>, BPP005 for
     /// <c>Times</c> outside 1 to 5, BPP006 with a <c>Stream</c> property, BPP007 on a background task (ADR 0001).
     /// </summary>
-    private static int ResolveRefusedSaveRetries(PipelineContributorContext context, INamedTypeSymbol operationType)
+    private static int ResolveRetryTimes(PipelineContributorContext context, INamedTypeSymbol operationType)
     {
         var attribute = operationType.GetAttributes().FirstOrDefault(static attr =>
             attr.AttributeClass is { Name: "RetryOnAttribute" } attributeClass
-            && attributeClass.IsInNamespace("Blueprint", "Persistence"));
+            && attributeClass.IsInNamespace("Blueprint", "Retry"));
 
         if (attribute is null)
         {
@@ -135,7 +135,9 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
             return 0;
         }
 
-        if (!SavesUnitOfWork(operationType))
+        // A refused save is what this policy covers, so it needs the pipeline's save. A policy that covers another failure
+        // (#205's named policies) does not.
+        if (policy == DbConcurrencyConflictPolicy && !SavesUnitOfWork(operationType))
         {
             context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnWithoutSave, location, [operationType.Name]));
             return 0;
@@ -170,7 +172,7 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
             }
         }
 
-        if (retries is < 1 or > MaxRefusedSaveRetries)
+        if (retries is < 1 or > MaxRetryTimes)
         {
             context.AddDiagnostic(new DiagnosticInfo(
                 PersistenceDiagnosticDescriptors.RetryOnCountOutOfRange,
@@ -188,32 +190,10 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     /// </summary>
     private static IPropertySymbol? FindStreamProperty(INamedTypeSymbol operationType)
     {
-        foreach (var member in Planning.OperationPropertyModelBuilder.GetMembersWithContributed(operationType))
-        {
-            if (member is IPropertySymbol { IsStatic: false } property && IsStreamOrDerived(property.Type))
-            {
-                return property;
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// Whether <paramref name="type"/> is <c>System.IO.Stream</c> or derives from it: an in-process caller can hand over a
-    /// <c>MemoryStream</c> or a <c>FileStream</c>, read once just the same.
-    /// </summary>
-    private static bool IsStreamOrDerived(ITypeSymbol type)
-    {
-        for (var current = type; current is not null; current = current.BaseType)
-        {
-            if (PropertyOwnershipModule.IsStreamType(current))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        // A MemoryStream or a FileStream an in-process caller hands over is read once just the same.
+        return Planning.OperationPropertyModelBuilder.FindProperty(
+            operationType,
+            static type => Planning.OperationPropertyModelBuilder.IsOrDerivesFrom(type, PropertyOwnershipModule.IsStreamType));
     }
 
     /// <summary>

@@ -114,7 +114,7 @@ namespace Blueprint.Generated
 
         protected override System.Threading.Tasks.ValueTask<Blueprint.OperationResult> ExecuteCoreAsync(Blueprint.Runtime.Exec.ApiOperationContext context)
         {
-            return ExecuteRetryingRefusedSaveAsync(this, context, 2, static (pipeline, attemptContext) => pipeline.ExecuteAttemptAsync(attemptContext), this.Logger);
+            return ExecuteRetryingAsync(this, context, 2, static (pipeline, attemptContext) => pipeline.ExecuteAttemptAsync(attemptContext), this.Logger);
         }
 
         public static System.Collections.Generic.IReadOnlyList<string> GetAppliedModules()

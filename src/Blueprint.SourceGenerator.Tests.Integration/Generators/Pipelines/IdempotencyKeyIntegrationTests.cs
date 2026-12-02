@@ -5,6 +5,7 @@ using Blueprint.Authorization;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.Persistence;
+using Blueprint.Retry;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Tenancy;
@@ -369,6 +370,7 @@ public class IdempotencyKeyIntegrationTests
         status.Should().Be(422);
         using var problem = JsonDocument.Parse(body);
         problem.RootElement.GetProperty("status").GetInt32().Should().Be(422);
+        problem.RootElement.GetProperty("type").GetString().Should().Be("idempotency_key_reused", "problem types are snake_case codes");
         probe.Handled.Should().Be(1);
     }
 
@@ -384,6 +386,7 @@ public class IdempotencyKeyIntegrationTests
         status.Should().Be(400);
         using var problem = JsonDocument.Parse(body);
         problem.RootElement.GetProperty("status").GetInt32().Should().Be(400);
+        problem.RootElement.GetProperty("type").GetString().Should().Be("idempotency_key_invalid", "problem types are snake_case codes");
         probe.Attempts.Should().Be(0);
         host.ServerErrors.Should().BeEmpty();
     }

@@ -112,6 +112,28 @@ replays it. A **nested** execution ignores the key, as it ignores `[RetryOn]`: i
 
 ## Alternatives considered
 
+- **Keep the key on the document the operation creates, per operation**, as Signature365 already does by hand. Its
+  tenant signup stores the key as a reference on the new tenant and looks it up first. Its survey responses store it
+  in a column with a unique index, and treat a refused insert as a repeat of the response that won. That needs no
+  Blueprint change, and it would do for one create that makes one document and makes no outside calls, as Signature365
+  #8019's quote does once "Our State First" moves its Chargebee writes into outbox messages. Rejected as the general
+  answer:
+  - It only fits an operation that creates exactly one document, which can carry the key and be read back as the
+    answer. An update, a command that writes more than one document, or a result that is not the stored document has
+    nowhere to put the key.
+  - Each operation solves the hard parts again by hand, and Signature365's two copies differ:
+    - The tenant signup has no unique index, so two signups at once can both create a tenant.
+    - Neither tells a changed request from a repeat: the same key with a different body gets the first result
+      silently, not a 422.
+    - Neither scopes the key to the caller.
+    - The survey pattern saves outside the pipeline's unit of work, in a session and outbox of its own, so that a
+      refused insert publishes nothing.
+  - Nothing documents or checks it: no required header in OpenAPI, no compile-time refusal of an unsafe use, and no
+    startup check.
+
+  Signature365's survey pattern is what this store does, made specific to one document. The store does it once, in the
+  pipeline seams app code cannot reach: after authorisation and validation, before the unit of work begins, and in the
+  same save as the change.
 - **Derive ids and downstream keys from the request key**, so a handler's outside calls repeat safely (the first
   #203). Rejected by "Our State First": outside writes leave the API handler, so nothing in it needs a stable outside
   key.

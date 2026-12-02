@@ -229,6 +229,7 @@ A rerun is safe when what the refused attempt did is thrown away or repeatable:
 | --- | --- |
 | Store writes in the unit of work | Rolled back with the refused save |
 | Rebus sends and publishes in the pipeline's transaction | Dropped: the transaction is disposed uncompleted |
+| A deferred or forwarded copy of the message being handled | Dropped: held back until the attempt's own transaction commits |
 | Outbox rows a drain writes during the save | Rolled back with the refused save |
 | `IMessageOutbox` messages, background tasks | Never committed: left in the refused attempt's scope (both must be scoped) |
 | Audit | Not written: the audit sink runs only after a successful save |
@@ -295,7 +296,11 @@ The document is conjoined (one set of records per tenant) and its schema migrate
 
 The OpenAPI document says so:
 - the `Idempotency-Key` header is `required`, with `minLength: 1` and `maxLength: 255` (the lengths are not written under Legacy naming, which writes no parameter constraints);
-- the 400 and the 422 below are listed as problem responses, as the `PipelineHelpers.IdempotencyKeyInvalid` and `PipelineHelpers.IdempotencyKeyReused` factories, so under Legacy naming they carry those factories' examples as well.
+- the 400 and the 422 below are listed as problem responses, as the `PipelineHelpers.IdempotencyKeyInvalid` and `PipelineHelpers.IdempotencyKeyReused` factories, so under Legacy naming they carry those factories' examples as well. Their problem types are the codes
+  `idempotency_key_invalid` and `idempotency_key_reused`, so the Legacy examples are keyed `IdempotencyKeyInvalid` and
+  `IdempotencyKeyReused`. Where the operation already has a response at that status, its Legacy description is the
+  titles joined when the status has only problem factories, and otherwise the status's own (a 422's
+  "Validation failure"): a response's description is never null.
 
 #### What the pipeline does
 
@@ -367,7 +372,14 @@ as a singleton or as a scoped decorator over one (as Signature365 does), with sc
 #### Other things to know
 
 - **An `[Expose]` gateway** carries the key property and forwards the `Idempotency-Key` header, but is not itself opted in
-  and needs no store: the store belongs where the work commits.
+  and needs no store: the store belongs where the work commits. Its OpenAPI document still describes the header as
+  required and lists the 400 and 422, which the gateway passes back from the inner operation, so a client generated from
+  the gateway's document sends the key.
+- **A hand-written forward** that binds the key itself and sends it on marks it `[IdempotencyKey(Forwarded = true)]`
+  with `[FromHeader("Idempotency-Key")]`. The key is then only forwarded: no store, no `[RetryOn]`, none of BPP009 to
+  BPP012, no lookup or record, and the startup check does not ask for a store. The OpenAPI document describes it as an
+  `[Expose]` gateway's: the header required, and the 400 and 422 listed. The forward must send the header on, or the
+  downstream operation answers every request with the 400.
 - **A strict serializer policy or an AOT app** must register each opted-in operation in its serializer context
   (`[JsonSerializable(typeof(StartTemplateExportCommand))]`), because the request hash falls back to reflection for an
   operation the context does not know.
