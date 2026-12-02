@@ -35,7 +35,7 @@ namespace Blueprint.Marten.Rebus.Tests;
 /// plain-handler path, whose unit of work <see cref="BlueprintApiActivator"/> saves when the received transaction commits.
 /// </para>
 /// <para>
-/// They need a database, so they are <see cref="PostgresFactAttribute"/>s: skipped where none is configured, as in CI.
+/// They need a database, so they are <see cref="PostgresFactAttribute"/>s, run against the dev database or CI's.
 /// </para>
 /// </remarks>
 public class OutboxDrainPostgresTests

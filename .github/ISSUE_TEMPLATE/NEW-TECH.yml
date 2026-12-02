@@ -1,0 +1,27 @@
+name: Tech work
+description: Refactoring, tooling, CI, tests, dependencies or technical debt with no consumer-visible change
+type: Tech
+labels: ["maintenance"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What needs improving and why?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Acceptance Criteria
+      placeholder: |
+        - [ ] `dotnet build ./Blueprint.sln` passes
+        - [ ] Generated output unchanged, or snapshot diffs reviewed
+    validations:
+      required: true
+  - type: textarea
+    id: ai_guidance
+    attributes:
+      label: AI Guidance (optional)
+    validations:
+      required: false
