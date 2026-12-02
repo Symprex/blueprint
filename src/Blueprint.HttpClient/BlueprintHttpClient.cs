@@ -180,6 +180,7 @@ public class BlueprintHttpClient
     /// <exception cref="BlueprintApiException">The request could not be sent or timed out, or the response was not a success.</exception>
     /// <exception cref="ValidationException">The response was a 422 Unprocessable Entity.</exception>
     /// <exception cref="InvalidOperationException"><paramref name="url"/> is <see langword="null"/>, or the response could not be read as the declared result.</exception>
+    /// <exception cref="ArgumentException">A header property's value has a carriage return, a line feed or a NUL.</exception>
     public async Task<TResult> SendAsync<TOperation, TResult>(
         HttpMethod method,
         string? url,
@@ -304,11 +305,23 @@ public class BlueprintHttpClient
     /// </param>
     /// <returns>The request, which the caller owns.</returns>
     /// <exception cref="InvalidOperationException"><paramref name="url"/> is <see langword="null"/>: a route placeholder had no value.</exception>
+    /// <exception cref="ArgumentException">A header property's value has a carriage return, a line feed or a NUL; the request is disposed.</exception>
     public HttpRequestMessage CreateRequest<TOperation>(HttpMethod method, string? url, TOperation operation, JsonTypeInfo<TOperation>? operationTypeInfo = null)
         where TOperation : class, IOperation
     {
         var request = this.CreateRequestWithoutHeaders(method, url, operation, operationTypeInfo);
-        AddOperationHeaders(request, operation);
+
+        try
+        {
+            AddOperationHeaders(request, operation);
+        }
+        catch
+        {
+            // The caller never receives the request to dispose of, so its content (a stream or form the operation built)
+            // is disposed here.
+            request.Dispose();
+            throw;
+        }
 
         return request;
     }
