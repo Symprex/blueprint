@@ -312,6 +312,40 @@ public class RetryPolicyIntegrationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task A_failure_after_the_attempts_outbox_has_committed_is_not_rerun_though_nothing_was_saved(bool returned)
+    {
+        // An operation with [DoNotSaveChanges], or with no unit of work, still commits its outbox before it flushes its
+        // background tasks. A rerun after that commit would publish what it committed again.
+        await using var provider = BuildProvider(
+            static b => b.AddRetryPolicy(Flaky, static p => p.On<TimeoutException>().Times(2)),
+            static services =>
+            {
+                services.AddSingleton<CommitCount>();
+                services.AddScoped<Blueprint.Messaging.IMessageOutbox, CountingOutbox>();
+            });
+        var runs = 0;
+
+        var outcome = await RunAsync(
+            provider,
+            [new RetryPolicyUse(Flaky, 0)],
+            async context =>
+            {
+                runs++;
+                await PipelineHelpers.CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled);
+
+                var failure = new TimeoutException("the task flush's own");
+
+                return returned ? new UnhandledExceptionResult(failure) : throw failure;
+            });
+
+        runs.Should().Be(1);
+        provider.GetRequiredService<CommitCount>().Commits.Should().Be(1);
+        outcome.Failure.Should().BeOfType<TimeoutException>();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Each_of_several_policies_reruns_its_own_failure_and_counts_its_own_reruns(bool returned)
     {
         await using var provider = BuildProvider(static b =>
@@ -696,6 +730,22 @@ public class RetryPolicyIntegrationTests
     private sealed class SaveCount
     {
         public int Saves { get; set; }
+    }
+
+    private sealed class CommitCount
+    {
+        public int Commits { get; set; }
+    }
+
+    /// <summary>Commits, counting each commit.</summary>
+    private sealed class CountingOutbox(CommitCount count) : Blueprint.Messaging.IMessageOutbox
+    {
+        public Task CommitAsync(CancellationToken cancellationToken)
+        {
+            count.Commits++;
+
+            return Task.CompletedTask;
+        }
     }
 
     /// <summary>Saves, counting each save.</summary>

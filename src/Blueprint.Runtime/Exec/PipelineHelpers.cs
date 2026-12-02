@@ -1146,7 +1146,9 @@ public static class PipelineHelpers
     /// commits its outbox, audits and flushes its background tasks, so a failure of any of those goes through. A save's own
     /// failure, refused or transient, is still rerun, even after an earlier save succeeded, as a refused save always was:
     /// what was saved part-way is the rerun's to tolerate (ADR 0001). A handler's own save, through the unit of work or its
-    /// session, is not seen.
+    /// session, is not seen. Nor is an attempt rerun once <see cref="CommitMessageOutboxAsync"/> has committed its outbox,
+    /// though it saved nothing, as an operation with <c>[DoNotSaveChanges]</c> or no unit of work does: a rerun would
+    /// publish the committed messages again.
     /// </para>
     /// <para>
     /// A policy with cooldowns waits before each rerun (<see cref="Blueprint.Retry.RetryPolicyBuilder.RetryWithCooldown"/>):
@@ -1375,8 +1377,9 @@ public static class PipelineHelpers
         int FindRerunningPolicy(Exception exception)
         {
             // Past a save that succeeded, what it wrote is committed and a rerun would write it again; only a later save's own
-            // failure is rerun, as a refused save always has been.
-            if (context.OperationCancelled.IsCancellationRequested || current!.LastSaveSucceeded)
+            // failure is rerun, as a refused save always has been. Past an outbox commit, what it published would be
+            // published again, though the attempt saved nothing.
+            if (context.OperationCancelled.IsCancellationRequested || current!.LastSaveSucceeded || current.OutboxCommitted)
             {
                 return -1;
             }
@@ -1477,9 +1480,23 @@ public static class PipelineHelpers
     {
         var outbox = serviceProvider.GetService<Blueprint.Messaging.IMessageOutbox>();
 
-        return outbox != null
-            ? outbox.CommitAsync(cancellationToken)
-            : Task.CompletedTask;
+        if (outbox == null)
+        {
+            return Task.CompletedTask;
+        }
+
+        // An outbox committed in another scope is another unit of work's.
+        return _retryingAttempt.Value is { } running && ReferenceEquals(running.Services, serviceProvider)
+            ? CommitAsync(outbox, running, cancellationToken)
+            : outbox.CommitAsync(cancellationToken);
+
+        static async Task CommitAsync(Blueprint.Messaging.IMessageOutbox outbox, RetryingAttempt attempt, CancellationToken cancellationToken)
+        {
+            await outbox.CommitAsync(cancellationToken).ConfigureAwait(false);
+
+            // Published: a rerun would publish it again, whether or not the attempt saved anything.
+            attempt.OutboxCommitted = true;
+        }
     }
 
     /// <summary>
@@ -3280,6 +3297,12 @@ public static class PipelineHelpers
         /// not that save's own and comes after what it wrote was committed.
         /// </summary>
         public bool LastSaveSucceeded { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether <see cref="CommitMessageOutboxAsync"/> has committed the attempt's outbox,
+        /// after which a rerun would publish its messages again.
+        /// </summary>
+        public bool OutboxCommitted { get; set; }
     }
 }
 
