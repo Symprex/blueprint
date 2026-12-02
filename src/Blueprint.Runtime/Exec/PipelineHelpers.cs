@@ -39,9 +39,9 @@ public static partial class PipelineHelpers
     /// <see cref="OperationExecutorShell"/> disposes its response only if a later stage fails, so a caller handed the
     /// result still owns it.
     /// <para>
-    /// During a request to a <c>[RetryOn]</c> operation, the result is also added to the root context's list for the
-    /// attempt, so that the rerun wrapper can dispose a refused attempt's responses at once rather than at the request's
-    /// end. For any other operation there is no list, and nothing is added.
+    /// During a request to a <c>[RetryOn]</c> operation, the response is also registered with the current attempt
+    /// (<see cref="ApiOperationContext.RegisterForAttemptDispose"/>), so that the retry wrapper can dispose a failed
+    /// attempt's responses at once rather than at the request's end. Outside such an attempt that does nothing.
     /// </para>
     /// </remarks>
     /// <param name="context">The operation's context.</param>
@@ -56,16 +56,10 @@ public static partial class PipelineHelpers
         if (context.HttpContext is { } httpContext)
         {
             httpContext.Response.RegisterForDispose(proxy.DownstreamResponse);
-            var root = context;
 
-            while (root.Parent is { } parent)
-            {
-                root = parent;
-            }
-
-            // Only a [RetryOn] root, whose wrapper creates the list for each attempt, disposes a refused attempt's responses
-            // early; every other operation leaves them to the request.
-            root.RequestOwnedProxyResults?.Add(proxy);
+            // Only a [RetryOn] attempt disposes a failed attempt's responses early; every other operation leaves them to the
+            // request.
+            context.RegisterForAttemptDispose(proxy.DownstreamResponse);
         }
         else
         {
@@ -1054,20 +1048,20 @@ public static partial class PipelineHelpers
         }
     }
 
-    private static readonly Action<ILogger, string, int, int, Exception?> _logRefusedSaveRerun =
-        LoggerMessage.Define<string, int, int>(
+    private static readonly Action<ILogger, string, string, int, int, Exception?> _logOperationRetry =
+        LoggerMessage.Define<string, string, int, int>(
             LogLevel.Information,
-            new EventId(35, "RefusedSaveRerun"),
-            "The save of {OperationType} was refused because another request wrote first; rerunning it in a fresh scope ({Rerun} of {Retries})");
+            new EventId(35, "OperationRetry"),
+            "{OperationType} failed in a way its retry policy {RetryPolicy} reruns; rerunning it in a fresh scope ({Rerun} of {Times})");
 
     /// <summary>
-    /// Runs an operation marked <c>[RetryOn("db-concurrency-conflict")]</c>, and when its unit of work save is refused because another request
-    /// wrote first, reruns it up to <paramref name="retries"/> times. Every attempt runs in a DI scope of its own. After the
-    /// last rerun is refused too, the refusal (the operation's <c>[ConcurrencyConflictError]</c> 409) goes through.
+    /// Runs an operation marked <c>[RetryOn]</c>, and when an attempt fails in the way its retry policy covers, reruns it up
+    /// to <paramref name="retries"/> times. Every attempt runs in a DI scope of its own. After the last rerun fails too, its
+    /// failure goes through.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A scope of its own is what makes each attempt safe to throw away (ADR 0001). A refused attempt's scope is disposed
+    /// A scope of its own is what makes each attempt safe to throw away (ADR 0001). A failed attempt's scope is disposed
     /// before the rerun begins, so its unit of work's transaction is rolled back (a unit of work over a relational session
     /// opens one in <c>BeginAsync</c> and leaves the rollback to disposal) rather than held open, with its locks, while the
     /// rerun runs; and its <c>IMessageOutbox</c>, background task scheduler and anything else scoped are left behind
@@ -1077,7 +1071,7 @@ public static partial class PipelineHelpers
     /// host's provider put back.
     /// </para>
     /// <para>
-    /// Only a refused save is rerun: an <see cref="ApiException"/> whose inner exception is a
+    /// The one policy today is <c>db-concurrency-conflict</c>, which reruns only a refused save: an <see cref="ApiException"/> whose inner exception is a
     /// <see cref="Blueprint.Persistence.ConcurrencyConflictException"/>, as <see cref="SaveUnitOfWorkAsync(IServiceProvider, CancellationToken, ApiExceptionFactory)"/>
     /// and a resource event's self query throw it, or as the result the attempt returns when its handler hands on a nested
     /// command's refused save. A nested execution is never rerun: it shares its root's scope and unit of work, so the
@@ -1093,11 +1087,11 @@ public static partial class PipelineHelpers
     /// <typeparam name="TPipeline">The generated pipeline.</typeparam>
     /// <param name="pipeline">The generated pipeline, handed back to <paramref name="attempt"/>.</param>
     /// <param name="context">The operation's context, whose <see cref="ApiOperationContext.ServiceProvider"/> each attempt replaces.</param>
-    /// <param name="retries">How many times to rerun after a refused save.</param>
+    /// <param name="retries">How many times to rerun after a failure the policy covers.</param>
     /// <param name="attempt">Runs the pipeline body once.</param>
     /// <param name="logger">The pipeline's logger.</param>
-    /// <returns>The result of the attempt that was not refused, or of the last.</returns>
-    public static async ValueTask<OperationResult> ExecuteRetryingRefusedSaveAsync<TPipeline>(
+    /// <returns>The result of the attempt that did not fail that way, or of the last.</returns>
+    public static async ValueTask<OperationResult> ExecuteRetryingAsync<TPipeline>(
         TPipeline pipeline,
         ApiOperationContext context,
         int retries,
@@ -1135,10 +1129,10 @@ public static partial class PipelineHelpers
                 if (context.HttpContext is { } attemptHttpContext)
                 {
                     attemptHttpContext.RequestServices = attemptScope.Value.ServiceProvider;
-
-                    // Collects this attempt's upstream responses, which DisposeWithRequest records only while the list exists.
-                    context.RequestOwnedProxyResults = [];
                 }
+
+                // Collects what this attempt owns, which RegisterForAttemptDispose records only while the list exists.
+                context.AttemptDisposables = [];
 
                 if (rerun > 1 && context.HasData)
                 {
@@ -1150,8 +1144,8 @@ public static partial class PipelineHelpers
                     }
                 }
 
-                OperationResult? refusedResult = null;
-                System.Runtime.ExceptionServices.ExceptionDispatchInfo? refusal = null;
+                OperationResult? failedResult = null;
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
 
                 try
                 {
@@ -1159,59 +1153,67 @@ public static partial class PipelineHelpers
 
                     // A nested command's refused save comes back to its root as the nested shell's result, which the root's
                     // handler may return as its own.
-                    if (result is not UnhandledExceptionResult { Exception: var returned } || !IsRerunnableRefusal(returned, rerun))
+                    if (result is not UnhandledExceptionResult { Exception: var returned } || !IsRetryableFailure(returned, rerun))
                     {
                         return result;
                     }
 
-                    refusedResult = result;
+                    failedResult = result;
                 }
-                catch (ApiException e) when (IsRerunnableRefusal(e, rerun))
+                catch (ApiException e) when (IsRetryableFailure(e, rerun))
                 {
-                    refusal = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);
+                    failure = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);
                 }
 
-                // Nothing will ever see the refused attempt's upstream response, as when the shell handles a failure.
+                // Nothing will ever see the failed attempt's upstream response, as when the shell handles a failure.
                 if (context.UnownedProxyResult is { } abandoned)
                 {
                     context.UnownedProxyResult = null;
                     abandoned.DownstreamResponse.Dispose();
                 }
 
-                // Nor, during a request, those registered for disposal with the request's response, its own or a nested
-                // execution's, which would otherwise hold their upstream connections through every rerun. Disposing one
-                // twice is harmless.
-                if (context.RequestOwnedProxyResults is { } discarded)
+                // Nor what the attempt registered as its own, such as the upstream responses, its own or a nested
+                // execution's, registered for disposal with the request's response, which would otherwise stay open through
+                // every rerun. Disposing one twice is harmless.
+                if (context.AttemptDisposables is { } discarded)
                 {
-                    context.RequestOwnedProxyResults = null;
+                    context.AttemptDisposables = null;
 
-                    foreach (var proxy in discarded)
+                    foreach (var disposable in discarded)
                     {
-                        proxy.DownstreamResponse.Dispose();
+                        disposable.Dispose();
                     }
                 }
 
-                // Before the rerun begins: disposing the scope rolls back the refused attempt's transaction.
-                var refused = attemptScope.Value;
+                // Before the rerun begins: disposing the scope rolls back the failed attempt's transaction.
+                var failed = attemptScope.Value;
                 attemptScope = null;
-                await refused.DisposeAsync().ConfigureAwait(false);
+                await failed.DisposeAsync().ConfigureAwait(false);
 
-                // The operation may have been cancelled while that rollback ran: it is answered with its refusal, not rerun.
+                // The operation may have been cancelled while that rollback ran: it is answered with its failure, not rerun.
                 if (context.OperationCancelled.IsCancellationRequested)
                 {
-                    refusal?.Throw();
-                    return refusedResult!;
+                    failure?.Throw();
+                    return failedResult!;
                 }
 
-                _logRefusedSaveRerun(logger, context.Descriptor.Name, rerun, retries, null);
+                _logOperationRetry(logger, context.Descriptor.Name, Blueprint.Retry.RetryOnAttribute.DbConcurrencyConflict, rerun, retries, null);
                 context.Activity?.AddEvent(new ActivityEvent(
-                    "blueprint.operation.save_refused_retry",
+                    "blueprint.operation.retry",
                     default,
-                    new ActivityTagsCollection { { "blueprint.operation.rerun", rerun }, { "blueprint.operation.retries", retries } }));
+                    new ActivityTagsCollection
+                    {
+                        { "blueprint.retry.policy", Blueprint.Retry.RetryOnAttribute.DbConcurrencyConflict },
+                        { "blueprint.operation.rerun", rerun },
+                        { "blueprint.retry.times", retries },
+                    }));
             }
         }
         finally
         {
+            // Whoever owns the last attempt's disposables disposes them, as for any other operation.
+            context.AttemptDisposables = null;
+
             if (attemptScope is { } last)
             {
                 if (context.HttpContext is { } httpContext)
@@ -1227,7 +1229,7 @@ public static partial class PipelineHelpers
             }
             else
             {
-                // Stopped after a refused attempt's scope was disposed: nothing may resolve from it again.
+                // Stopped after a failed attempt's scope was disposed: nothing may resolve from it again.
                 context.ServiceProvider = hostServices;
 
                 if (context.HttpContext is { } httpContext && hostRequestServices is not null)
@@ -1237,7 +1239,8 @@ public static partial class PipelineHelpers
             }
         }
 
-        bool IsRerunnableRefusal(Exception exception, int rerun)
+        // What db-concurrency-conflict, the one policy today, covers: a refused save.
+        bool IsRetryableFailure(Exception exception, int rerun)
         {
             return exception is ApiException { InnerException: Blueprint.Persistence.ConcurrencyConflictException }
                    && rerun <= retries

@@ -111,6 +111,45 @@ internal static class OperationPropertyModelBuilder
     }
 
     /// <summary>
+    /// Gets the operation's first instance property, its own, inherited or contributed by <c>[Expose&lt;TInner&gt;]</c>, whose
+    /// type matches <paramref name="isType"/>: "does the contract have a property of this type".
+    /// </summary>
+    /// <param name="operationType">The operation.</param>
+    /// <param name="isType">Whether a property's type is the one sought; see <see cref="IsOrDerivesFrom"/>.</param>
+    /// <returns>The first matching property, or <see langword="null"/>.</returns>
+    public static IPropertySymbol? FindProperty(INamedTypeSymbol operationType, Func<ITypeSymbol, bool> isType)
+    {
+        foreach (var member in GetMembersWithContributed(operationType))
+        {
+            if (member is IPropertySymbol { IsStatic: false } property && isType(property.Type))
+            {
+                return property;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="type"/>, or a type it derives from, matches <paramref name="match"/>.
+    /// </summary>
+    /// <param name="type">The type to check.</param>
+    /// <param name="match">The test applied to the type and each of its base types.</param>
+    /// <returns><see langword="true"/> when the type or one of its base types matches.</returns>
+    public static bool IsOrDerivesFrom(ITypeSymbol type, Func<ITypeSymbol, bool> match)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (match(current))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Gets the members of an operation, as <c>GetAllMembers()</c> does, followed by the original members of the properties
     /// contributed to it, for a site that matches names against every member (route placeholders, link templates).
     /// </summary>
