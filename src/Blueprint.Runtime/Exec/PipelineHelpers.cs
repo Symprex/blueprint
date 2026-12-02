@@ -1187,6 +1187,9 @@ public static class PipelineHelpers
             return await attempt(pipeline, context).ConfigureAwait(false);
         }
 
+        // Flows into every attempt, and not back to the host, as this method is async.
+        Blueprint.Retry.RetryAttempt.IsRunning = true;
+
         // What the host gave the context before the first attempt. An attempt loads the user's context only when the
         // context has none, so one a failed attempt loaded would otherwise be kept, from that attempt's scope.
         var hostUserContext = context.UserAuthorisationContext;
