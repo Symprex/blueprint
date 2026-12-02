@@ -672,7 +672,7 @@ public sealed partial record OpenApiOperationRenderingContext(
                     break;
 
                 case PropertyBindingSource.Header:
-                    // ADR 0002: the pipeline answers a request without an idempotency key, or with an empty one or one over
+                    // ADR 0003: the pipeline answers a request without an idempotency key, or with an empty one or one over
                     // 255 characters, with a 400, so the key is described as the required, bounded string it is. A key the
                     // operation only forwards, and one an [Expose] gateway carries from its inner operation, is described
                     // the same: the downstream operation answers it, and the forward passes the 400 back.

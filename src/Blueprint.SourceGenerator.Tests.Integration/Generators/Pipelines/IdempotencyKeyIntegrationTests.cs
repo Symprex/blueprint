@@ -26,7 +26,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// Issue #203: an operation with an <c>[IdempotencyKey]</c> property answers a repeat of a request it has already answered
 /// with the first answer, from the record its first answer saved with its change, without running its handler again: its
 /// status, headers and content restored, its links made again for the request it answers, and
-/// <c>Idempotent-Replayed: true</c> added (ADR 0002).
+/// <c>Idempotent-Replayed: true</c> added (ADR 0003).
 /// </summary>
 public class IdempotencyKeyIntegrationTests
 {

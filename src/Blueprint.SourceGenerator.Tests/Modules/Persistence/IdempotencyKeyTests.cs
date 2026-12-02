@@ -7,7 +7,7 @@ namespace Blueprint.SourceGenerator.Tests.Modules.Persistence;
 
 /// <summary>
 /// Issue #203: an operation with an <c>[IdempotencyKey]</c> property looks the key up before its unit of work begins,
-/// replaying a stored result with its links made again, and records its successful result before the save (ADR 0002). An
+/// replaying a stored result with its links made again, and records its successful result before the save (ADR 0003). An
 /// operation without one generates exactly what it did before.
 /// </summary>
 public class IdempotencyKeyTests

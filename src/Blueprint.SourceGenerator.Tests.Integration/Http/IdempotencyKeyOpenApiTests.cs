@@ -14,7 +14,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 
 /// <summary>
 /// Proves that the OpenAPI document describes an operation with an <c>[IdempotencyKey]</c> property as the pipeline
-/// answers it (ADR 0002): the <c>Idempotency-Key</c> header is required and at most 255 characters, and the 400 the
+/// answers it (ADR 0003): the <c>Idempotency-Key</c> header is required and at most 255 characters, and the 400 the
 /// pipeline answers a missing or invalid key with and the 422 it answers a key reused for a different request with are
 /// both documented, under Legacy naming too, which leaves out the pipeline's other 400s.
 /// </summary>

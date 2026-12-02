@@ -11,7 +11,7 @@ namespace Blueprint.Marten.Idempotency;
 /// <summary>
 /// A hosted service that deletes the <see cref="IdempotencyRecord"/>s that have expired, in every tenant, once when the
 /// host starts and then every <see cref="ExpiredIdempotencyRecordCleanupOptions.Interval"/>. Registered by
-/// <see cref="MartenServiceCollectionExtensions.AddMartenIdempotencyStore"/> (ADR 0002).
+/// <see cref="MartenServiceCollectionExtensions.AddMartenIdempotencyStore"/> (ADR 0003).
 /// </summary>
 /// <remarks>
 /// <para>

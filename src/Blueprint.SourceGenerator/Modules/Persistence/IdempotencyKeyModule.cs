@@ -8,7 +8,7 @@ namespace Blueprint.SourceGenerator.Modules;
 /// For an operation with an <c>[IdempotencyKey]</c> property, contributes a Validation render step that answers a repeat
 /// of a request already answered from the <c>IIdempotencyStore</c>, and a PostExecution render step that records a
 /// successful result before the unit of work save; and sets <c>IdempotencyKeyRequired</c> on the operation's descriptor
-/// (ADR 0002). An operation without one is not touched.
+/// (ADR 0003). An operation without one is not touched.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -122,7 +122,7 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     }
 
     /// <summary>
-    /// Reports what an <c>[IdempotencyKey]</c> operation cannot honour, as compile errors (ADR 0002): BPP009 without
+    /// Reports what an <c>[IdempotencyKey]</c> operation cannot honour, as compile errors (ADR 0003): BPP009 without
     /// <c>[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]</c>, BPP010 under <c>[AllowAnonymous]</c>, BPP011 for a key
     /// property that is not one string, and BPP012 for a declared result a record cannot hold and a replay cannot rebuild.
     /// </summary>

@@ -235,7 +235,7 @@ A rerun is safe when what the refused attempt did is thrown away or repeatable:
 | Audit | Not written: the audit sink runs only after a successful save |
 | In-process domain event handlers | Ran during the refused save; their writes and sends are thrown away as above |
 | Writes saved part-way (the handler's own save, a nested command's) | **Kept**: the rerun must tolerate them |
-| What a nested operation commits when it returns: the shared `IMessageOutbox` and background tasks (the root's buffered so far included), its own audit record | **Committed** before the root's save, and again by the rerun |
+| What a nested operation buffers: `IMessageOutbox` messages, background tasks, Rebus sends, its audit record | Never committed: a nested execution leaves them to its root, which commits them once, after its own save ([ADR 0002](adr/0002-nested-executions-leave-their-commits-to-the-root.md)) |
 | Direct outside calls (HTTP, a payment provider, email) | **Repeated** |
 
 So the attribute is the author's statement that the handler can run again. A handler that calls outside directly is
@@ -244,9 +244,11 @@ such as a Rebus message id, and the call's purpose; never per attempt) and sends
 answers a repeated key with a changed body with a 422. Better, send the call as a message through the outbox to a
 handler of its own, where the refused attempt's message is thrown away with it.
 
-So a handler that executes a nested operation is safe to rerun only while nothing it or its nested operations buffer in
-the outbox or as background tasks would harm being sent twice. A nested operation's Rebus sends are not affected: they
-join the root's transaction and are dropped with it.
+A nested operation commits nothing it shares with its root: its `IMessageOutbox` messages, background tasks and Rebus
+sends go once, after the root's save, and its audit record is written after the root's. A root that fails drops them, even
+where the nested command's own part-way save stays. A query root commits the outbox only when a nested command left it
+messages. One case is left: an outbox drain (`AddBlueprintOutboxListener`) also runs on a nested command's part-way
+save, and writes the messages sent so far in the root's transaction into that save, which stays.
 
 The generator refuses it on an operation with `[DoNotSaveChanges]` (BPP003), with `[NoRebusTransaction]`, whose sends
 would survive the refusal (BPP004), with a count outside 1 to 5 (BPP005), and on an operation with a `Stream` property (or one of a derived type, such as a `MemoryStream`),
@@ -257,7 +259,7 @@ which the first attempt reads to its end (BPP006), and on a background task, who
 A client that sends a request twice (a double submit, or a retry after a network error or a 5xx) can have the second send
 answered with the first's result, its change committed once. An operation opts in; the store keeps one record per
 request, committed in the same unit of work save as the operation's change. The decision and its reasoning are
-[ADR 0002](adr/0002-replaying-a-repeated-request-from-an-idempotency-store.md).
+[ADR 0003](adr/0003-replaying-a-repeated-request-from-an-idempotency-store.md).
 
 #### Opting in
 

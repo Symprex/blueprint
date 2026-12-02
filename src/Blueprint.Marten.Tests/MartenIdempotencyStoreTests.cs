@@ -11,7 +11,7 @@ namespace Blueprint.Marten.Tests;
 /// <summary>
 /// Issue #203, with no database: the <see cref="IdempotencyRecord"/> document is conjoined, so each tenant's records are its
 /// own, and its <see cref="IdempotencyRecord.ExpiresAt"/> is indexed, however the consumer builds its store; and a store
-/// whose records would not be kept apart by tenant refuses to be used rather than mix them (ADR 0002).
+/// whose records would not be kept apart by tenant refuses to be used rather than mix them (ADR 0003).
 /// </summary>
 /// <remarks>
 /// <see cref="MartenIdempotencyStorePostgresTests"/> proves the store's contract against a real PostgreSQL, which CI does

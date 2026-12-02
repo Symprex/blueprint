@@ -12,7 +12,7 @@ namespace Blueprint.Marten.Tests;
 /// <summary>
 /// Issue #203, with no database: <see cref="ExpiredIdempotencyRecordCleanupService"/> is registered by
 /// <c>AddMartenIdempotencyStore()</c>, runs on its interval, survives a failed pass, can be turned off, and refuses to
-/// start on a store whose records are not kept apart by tenant (ADR 0002, D8). The pass that deletes is proved against
+/// start on a store whose records are not kept apart by tenant (ADR 0003, D8). The pass that deletes is proved against
 /// PostgreSQL by <see cref="IdempotencyCleanupPostgresTests"/>.
 /// </summary>
 public class IdempotencyCleanupTests

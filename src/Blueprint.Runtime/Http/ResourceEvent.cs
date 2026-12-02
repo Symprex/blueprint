@@ -246,6 +246,24 @@ public class ResourceEvent : OperationResult
         return this;
     }
 
+    /// <summary>
+    /// Copies this event as its stamp leaves it, for an audit record written later: its own <see cref="Metadata"/> and
+    /// <see cref="SecureData"/>, so that a later stamp of this event cannot change the copy's operation or metadata. Its
+    /// <see cref="Data"/> is shared.
+    /// </summary>
+    /// <remarks>
+    /// A nested execution's record is written once its root has saved (Symprex/blueprint#204, ADR 0002), and a command
+    /// that runs another nested and hands on its event as its own stamps that same event again first.
+    /// </remarks>
+    /// <returns>A copy of the same runtime type.</returns>
+    internal ResourceEvent CopyForDeferredAudit()
+    {
+        var copy = (ResourceEvent)this.MemberwiseClone();
+        copy.Metadata = new Dictionary<string, object>(this.Metadata);
+        copy.SecureData = new Dictionary<string, object>(this.SecureData);
+        return copy;
+    }
+
     /// <inheritdoc />
     public override Task ExecuteAsync(ApiOperationContext context)
     {

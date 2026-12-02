@@ -51,7 +51,7 @@ public class MessageOutboxModuleTests
     }
 
     [Fact]
-    public void When_query_operation_then_pipeline_has_no_message_outbox_contribution()
+    public void When_query_operation_then_pipeline_has_a_message_outbox_contribution_for_a_commit_left_it_by_a_nested_command()
     {
         var compilation = CreateCompilation(
             """
@@ -79,7 +79,9 @@ public class MessageOutboxModuleTests
 
         result.Diagnostics.Should().BeEmpty();
         result.Value.Should().NotBeNull();
-        result.Value!.Contributions.Should().NotContain(
+
+        // It commits no outbox of its own, only one a command it executed nested left it (#204).
+        result.Value!.Contributions.Should().Contain(
             static c => c.ContributorId == nameof(MessageOutboxModule));
     }
 

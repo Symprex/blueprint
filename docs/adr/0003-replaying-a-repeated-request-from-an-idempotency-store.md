@@ -1,4 +1,4 @@
-# ADR 0002: Replaying a repeated request from an idempotency store
+# ADR 0003: Replaying a repeated request from an idempotency store
 
 - **Status:** Accepted (2026-12-01)
 - **Date:** 2026-12-01
