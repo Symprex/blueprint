@@ -22,8 +22,9 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// whose lookup finds the winner, and answers with it.
 /// </summary>
 /// <remarks>
-/// <see cref="PostgresFactAttribute"/>s, run against the dev database <c>dev/docker-compose.yml</c> starts or the one
-/// <c>BLUEPRINT_TEST_POSTGRES</c> names. <see cref="RetryOnIntegrationTests"/> proves the rerun with no database.
+/// These need a database, so they are <see cref="PostgresFactAttribute"/>s, run against the dev database
+/// <c>dev/docker-compose.yml</c> starts or the one <c>BLUEPRINT_TEST_POSTGRES</c> names.
+/// <see cref="RetryOnIntegrationTests"/> proves the rerun with no database.
 /// </remarks>
 public class RetryOnPostgresIntegrationTests
 {
@@ -70,9 +71,13 @@ public class RetryOnPostgresIntegrationTests
 
         public ClaimRace Race => this._provider.GetRequiredService<ClaimRace>();
 
-        public static Task<RaceDatabase> CreateAsync()
+        public static async Task<RaceDatabase> CreateAsync()
         {
             var connectionString = PostgresFactAttribute.ConnectionString;
+
+            // Connect once up front, so a database that is not running fails here with the start command rather than
+            // with a socket error from deep inside Marten.
+            await (await PostgresFactAttribute.OpenConnectionAsync()).DisposeAsync();
             var schema = "bp_test_" + Guid.NewGuid().ToString("N")[..12];
 
             var options = new StoreOptions();
@@ -90,7 +95,7 @@ public class RetryOnPostgresIntegrationTests
             services.AddScoped<IDocumentSession>(_ => store.LightweightSession());
             services.AddScoped<IUnitOfWork>(static sp => new MartenUnitOfWork(sp.GetRequiredService<IDocumentSession>(), sp));
 
-            return Task.FromResult(new RaceDatabase(connectionString, schema, store, services.BuildServiceProvider()));
+            return new RaceDatabase(connectionString, schema, store, services.BuildServiceProvider());
         }
 
         /// <summary>
