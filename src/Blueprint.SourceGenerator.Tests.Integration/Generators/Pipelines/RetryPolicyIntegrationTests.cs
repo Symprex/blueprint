@@ -372,6 +372,31 @@ public class RetryPolicyIntegrationTests
     }
 
     [Fact]
+    public async Task A_policy_looks_at_an_exception_an_aggregate_shares_once()
+    {
+        // An aggregate may hold one exception twice. Twenty levels of one shared pair are 21 distinct exceptions, which a walk
+        // that did not remember what it had seen visited 2,097,151 times, running the policy's predicate on each.
+        var looks = 0;
+        await using var provider = BuildProvider(b => b.AddRetryPolicy(Flaky, p => p.On<Exception>(_ =>
+        {
+            looks++;
+            return false;
+        })));
+
+        Exception failure = new InvalidOperationException("the root cause");
+
+        for (var level = 0; level < 20; level++)
+        {
+            failure = new AggregateException(failure, failure);
+        }
+
+        var outcome = await RunAsync(provider, [new RetryPolicyUse(Flaky, 0)], context => throw failure);
+
+        looks.Should().Be(21);
+        outcome.Failure.Should().BeSameAs(failure);
+    }
+
+    [Fact]
     public async Task A_failure_after_the_attempt_has_written_its_audit_record_is_not_rerun()
     {
         // The audit sink swallows its own failure, but the record it wrote is out of the attempt's hands: a later failure,

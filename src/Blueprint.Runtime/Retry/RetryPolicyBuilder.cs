@@ -168,32 +168,45 @@ public sealed class RetryPolicyBuilder
     /// <remarks>
     /// An exception's inner exceptions are fixed when it is made, so the chain cannot lead back to an exception already
     /// seen, and the walk ends. An <see cref="AggregateException"/>'s <see cref="Exception.InnerException"/> is the first
-    /// of its <see cref="AggregateException.InnerExceptions"/>, so only those are walked.
+    /// of its <see cref="AggregateException.InnerExceptions"/>, so only those are walked. An aggregate may hold one exception
+    /// more than once, at any depth, so each is looked at once: walked blindly, a few shared levels multiply the work.
     /// </remarks>
     private static bool MatchesAnywhere(Func<Exception, bool>[] matchers, Exception exception)
     {
-        foreach (var matcher in matchers)
-        {
-            if (matcher(exception))
-            {
-                return true;
-            }
-        }
+        var seen = new HashSet<Exception>(ReferenceEqualityComparer.Instance);
+        var pending = new Stack<Exception>();
+        pending.Push(exception);
 
-        if (exception is AggregateException aggregate)
+        while (pending.TryPop(out var candidate))
         {
-            foreach (var inner in aggregate.InnerExceptions)
+            if (!seen.Add(candidate))
             {
-                if (MatchesAnywhere(matchers, inner))
+                continue;
+            }
+
+            foreach (var matcher in matchers)
+            {
+                if (matcher(candidate))
                 {
                     return true;
                 }
             }
 
-            return false;
+            if (candidate is AggregateException aggregate)
+            {
+                // Pushed last first, so the first inner exception is looked at first, as it was.
+                for (var i = aggregate.InnerExceptions.Count - 1; i >= 0; i--)
+                {
+                    pending.Push(aggregate.InnerExceptions[i]);
+                }
+            }
+            else if (candidate.InnerException is { } inner)
+            {
+                pending.Push(inner);
+            }
         }
 
-        return exception.InnerException is { } innerException && MatchesAnywhere(matchers, innerException);
+        return false;
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "An application's predicate may throw anything; whatever it throws, the failure is not rerun.")]

@@ -1433,11 +1433,18 @@ public static class PipelineHelpers
                 return false;
             }
 
+            // Each exception looked at once: an aggregate may hold one more than once, at any depth.
+            var seen = new HashSet<Exception>(ReferenceEqualityComparer.Instance);
             var pending = new Stack<Exception>();
             pending.Push(exception);
 
             while (pending.TryPop(out var candidate))
             {
+                if (!seen.Add(candidate))
+                {
+                    continue;
+                }
+
                 if (ReferenceEquals(candidate, failedSave))
                 {
                     return true;
