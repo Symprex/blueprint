@@ -200,6 +200,18 @@ Persistence IDs:
 - `BPP002` (error) reports a `[ConcurrencyConflictError]` whose name is not a static `ApiExceptionFactory` field or property of
   the operation class that the generated pipeline can read (not private, nor a private getter; public on an operation
   from a referenced assembly), so the pipeline would have no factory to answer a concurrency conflict with.
+- `BPP003` (error) reports `[RetryOn("db-concurrency-conflict")]` on an operation with `[DoNotSaveChanges]`, whose pipeline makes no save
+  of its own after the handler to be refused and rerun (a resource event's self query still saves, but its refusal is
+  not rerun).
+- `BPP004` (error) reports `[RetryOn("db-concurrency-conflict")]` on an operation with `[NoRebusTransaction]`: without the pipeline's own
+  Rebus transaction, a refused attempt's sends join the host's and are not discarded with it.
+- `BPP005` (error) reports `[RetryOn("db-concurrency-conflict")]` with `Times` outside 1 to 5.
+- `BPP006` (error) reports `[RetryOn("db-concurrency-conflict")]` on an operation with a `Stream` property, or one of a type derived from it: the first attempt reads it
+  to its end, so a rerun would see an empty body.
+- `BPP007` (error) reports `[RetryOn("db-concurrency-conflict")]` on a background task: the task executor restores its context into
+  the task's own scope, which an attempt's scope of its own would not have.
+- `BPP008` (error) reports `[RetryOn]` naming a policy other than `"db-concurrency-conflict"`, the only one yet; named policies
+  registered by the application are planned.
 - `BPP001` (retired in v1.0.3) warned that `[DoNotSaveChanges]` on a non-command operation had no effect. The
   `UnitOfWorkModule` now saves after any operation without `[DoNotSaveChanges]`, queries included, as legacy
   Blueprint's save middleware did, so the attribute has effect on every operation and nothing is reported.

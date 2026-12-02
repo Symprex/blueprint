@@ -40,6 +40,17 @@ namespace Blueprint.SourceGenerator.Modules;
 /// </remarks>
 public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelineContributor
 {
+    /// <summary>
+    /// The most reruns <c>[RetryOn]</c> may ask for: <c>Blueprint.Retry.RetryOnAttribute.MaxTimes</c>, which the
+    /// generator, a netstandard2.0 assembly that does not reference the runtime, cannot read.
+    /// </summary>
+    private const int MaxRetryTimes = 5;
+
+    /// <summary>
+    /// The one policy <c>[RetryOn]</c> accepts today: <c>Blueprint.Retry.RetryOnAttribute.DbConcurrencyConflict</c>.
+    /// </summary>
+    private const string DbConcurrencyConflictPolicy = "db-concurrency-conflict";
+
     /// <inheritdoc />
     public string ModuleId => nameof(UnitOfWorkModule);
 
@@ -66,10 +77,16 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
         // Checked whether or not this pipeline saves: a resource event's self query saves before it runs, even under
         // [DoNotSaveChanges], and answers a conflict with the same factory.
         var concurrencyConflictFactory = ResolveConcurrencyConflictFactory(context, operationType);
+        var retries = ResolveRetryTimes(context, operationType);
 
         if (!SavesUnitOfWork(operationType))
         {
             return;
+        }
+
+        if (retries > 0)
+        {
+            context.RetryOn(retries);
         }
 
         context.RequireVariable(
@@ -86,6 +103,97 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
         context.AddSuccessGuardedRenderStep(
             PipelineStage.PostExecution,
             ctx => RenderSaveChanges(ctx, isSkippedWhenNested ? "if (this.HasUnitOfWork && !context.IsNested)" : "if (this.HasUnitOfWork)", saveArguments));
+    }
+
+    /// <summary>
+    /// How many times the operation's <c>[RetryOn("db-concurrency-conflict")]</c> asks for its pipeline to be rerun after a refused
+    /// save; zero when it has none, or when it cannot be honoured, which this module reports: BPP008 for a policy other than
+    /// <c>db-concurrency-conflict</c>, BPP003 under <c>[DoNotSaveChanges]</c>, BPP004 under <c>[NoRebusTransaction]</c>, BPP005 for
+    /// <c>Times</c> outside 1 to 5, BPP006 with a <c>Stream</c> property, BPP007 on a background task (ADR 0001).
+    /// </summary>
+    private static int ResolveRetryTimes(PipelineContributorContext context, INamedTypeSymbol operationType)
+    {
+        var attribute = operationType.GetAttributes().FirstOrDefault(static attr =>
+            attr.AttributeClass is { Name: "RetryOnAttribute" } attributeClass
+            && attributeClass.IsInNamespace("Blueprint", "Retry"));
+
+        if (attribute is null)
+        {
+            return 0;
+        }
+
+        var location = attribute.ApplicationSyntaxReference is { } reference
+            ? LocationInfo.CreateFrom(reference.GetSyntax())
+            : LocationInfo.CreateFrom(operationType.Locations.First());
+
+        // A registry of named policies may add more names later; until then only one is known.
+        var policy = attribute.ConstructorArguments is [{ Value: string name }] ? name : null;
+
+        if (policy != DbConcurrencyConflictPolicy)
+        {
+            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnUnknownPolicy, location, [policy ?? "null", operationType.Name]));
+            return 0;
+        }
+
+        // A refused save is what this policy covers, so it needs the pipeline's save. A policy that covers another failure
+        // (#205's named policies) does not.
+        if (policy == DbConcurrencyConflictPolicy && !SavesUnitOfWork(operationType))
+        {
+            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnWithoutSave, location, [operationType.Name]));
+            return 0;
+        }
+
+        if (RebusTransactionModule.HasNoRebusTransactionAttribute(operationType))
+        {
+            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnWithoutRebusTransaction, location, [operationType.Name]));
+            return 0;
+        }
+
+        if (IsBackgroundTask(operationType))
+        {
+            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnOnBackgroundTask, location, [operationType.Name]));
+            return 0;
+        }
+
+        if (FindStreamProperty(operationType) is { } stream)
+        {
+            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnWithStream, location, [operationType.Name, stream.Name]));
+            return 0;
+        }
+
+        // Times defaults to 1 when it is not named.
+        var retries = 1;
+
+        foreach (var argument in attribute.NamedArguments)
+        {
+            if (argument is { Key: "Times", Value.Value: int times })
+            {
+                retries = times;
+            }
+        }
+
+        if (retries is < 1 or > MaxRetryTimes)
+        {
+            context.AddDiagnostic(new DiagnosticInfo(
+                PersistenceDiagnosticDescriptors.RetryOnCountOutOfRange,
+                location,
+                [retries.ToString(System.Globalization.CultureInfo.InvariantCulture), operationType.Name]));
+            return 0;
+        }
+
+        return retries;
+    }
+
+    /// <summary>
+    /// The operation's first <c>Stream</c> property, its own, inherited or contributed by <c>[Expose&lt;TInner&gt;]</c>, as
+    /// HTTP binding reads them, which an attempt reads once (BPP006).
+    /// </summary>
+    private static IPropertySymbol? FindStreamProperty(INamedTypeSymbol operationType)
+    {
+        // A MemoryStream or a FileStream an in-process caller hands over is read once just the same.
+        return Planning.OperationPropertyModelBuilder.FindProperty(
+            operationType,
+            static type => Planning.OperationPropertyModelBuilder.IsOrDerivesFrom(type, PropertyOwnershipModule.IsStreamType));
     }
 
     /// <summary>

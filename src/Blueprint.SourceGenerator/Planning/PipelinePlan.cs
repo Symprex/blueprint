@@ -59,6 +59,13 @@ public sealed record PipelinePlan(OperationModel Operation, VariableRegistry Var
     public bool SuppressActivity { get; set; }
 
     /// <summary>
+    /// Gets or sets how many times the generated pipeline reruns its body, in a fresh scope, when an attempt fails in the way
+    /// its <c>[RetryOn]</c> policy covers. When above zero the body is emitted as an attempt method that
+    /// <c>ExecuteCoreAsync</c> runs through <c>PipelineHelpers.ExecuteRetryingAsync</c>.
+    /// </summary>
+    public int RetryTimes { get; set; }
+
+    /// <summary>
     /// Gets the accumulated diagnostics.
     /// </summary>
     public IReadOnlyList<DiagnosticInfo> Diagnostics => this._diagnostics;
