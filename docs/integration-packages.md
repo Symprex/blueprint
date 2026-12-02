@@ -522,7 +522,7 @@ as a singleton or as a scoped decorator over one (as Signature365 does), with sc
 
 #### Other things to know
 
-- **An `[Expose]` gateway** carries the key property and forwards the `Idempotency-Key` header, but is not itself opted in
+- **An `[Expose]` gateway** carries the key property, copied as `[IdempotencyKey(Forwarded = true)]`, and forwards the `Idempotency-Key` header, but is not itself opted in
   and needs no store: the store belongs where the work commits. Its OpenAPI document still describes the header as
   required and lists the 400 and 422, which the gateway passes back from the inner operation, so a client generated from
   the gateway's document sends the key.

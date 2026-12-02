@@ -829,7 +829,10 @@ public class ExposeGeneratorTests
         run.GeneratorDiagnostics.Should().NotContain(static d => d.Id.StartsWith("BPP", StringComparison.Ordinal));
 
         var properties = run.Source("Gateway.GetGatewayWidgetQuery_ExposedProperties.g.cs");
-        properties.Should().Contain("[global::Blueprint.Persistence.IdempotencyKeyAttribute]")
+
+        // Copied as Forwarded: a gateway compiled into an assembly of its own is read back from metadata, where the copy is a
+        // declared member, so a plain [IdempotencyKey] there would opt the gateway in (BPP009) when a host builds over it.
+        properties.Should().Contain("[global::Blueprint.Persistence.IdempotencyKeyAttribute(Forwarded = true)]")
             .And.Contain("[global::Blueprint.Model.Attributes.FromHeaderAttribute(\"Idempotency-Key\")]");
         run.Source("Gateway.GetGatewayWidgetQuery_Descriptor.g.cs").Should().NotContain("IdempotencyKeyRequired");
         run.Source("Gateway.GetGatewayWidgetQueryExecutorPipeline.g.cs").Should().NotContain("idempotentRequest").And.NotContain("IdempotencyRecord");

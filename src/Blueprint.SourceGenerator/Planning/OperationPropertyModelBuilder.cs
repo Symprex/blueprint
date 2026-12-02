@@ -798,6 +798,13 @@ internal static class OperationPropertyModelBuilder
             return null;
         }
 
+        // A copied key is the inner operation's to store; the copy only forwards it. Marking it so keeps a gateway built into
+        // an assembly of its own, whose copy a host reads back as a declared member, from being opted in to the store.
+        if (attributeClass is { Name: "IdempotencyKeyAttribute" } && attributeClass.IsInNamespace("Blueprint", "Persistence"))
+        {
+            return attributeClass.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "(Forwarded = true)";
+        }
+
         var arguments = new List<string>();
         foreach (var argument in attribute.ConstructorArguments)
         {
