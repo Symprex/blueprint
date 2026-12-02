@@ -20,3 +20,4 @@ BenchmarkDotNet.Artifacts/
 
 # Symprex workflow session state
 .symprex/STATE.md
+.symprex/QA.md

@@ -34,6 +34,9 @@ public static class MartenServiceCollectionExtensions
     /// applies. A consumer that builds <see cref="StoreOptions"/> itself must call
     /// <see cref="AddBlueprintSessionListeners"/> on them as well.
     /// </para>
+    /// <para>
+    /// It also registers the <see cref="MartenRetryPolicies.TransientDb"/> retry policy, once however often it is called.
+    /// </para>
     /// </remarks>
     /// <param name="services">The service collection to configure.</param>
     /// <returns>The service collection for chaining.</returns>
@@ -42,6 +45,7 @@ public static class MartenServiceCollectionExtensions
         services.AddScoped<Persistence.IUnitOfWork, MartenUnitOfWork>();
 
         services.ConfigureMarten(static options => options.AddBlueprintSessionListeners());
+        MartenRetryPolicies.AddTransientDb(services);
 
         return services;
     }
@@ -175,6 +179,7 @@ public static class MartenServiceCollectionExtensions
         services.AddScoped<Persistence.IUnitOfWork, MartenUnitOfWork>();
 
         services.ConfigureMarten(static options => options.AddBlueprintSessionListeners());
+        MartenRetryPolicies.AddTransientDb(services);
 
         return services;
     }

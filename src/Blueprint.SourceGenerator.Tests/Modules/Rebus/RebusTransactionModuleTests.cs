@@ -126,6 +126,28 @@ public class RebusTransactionModuleTests
     }
 
     [Fact]
+    public void When_a_retrying_command_completes_its_rebus_transaction_then_it_marks_the_attempt_first()
+    {
+        // Completing the transaction sends what the attempt sent through IBus: a failure after it, a resource expansion's
+        // say, must not rerun the attempt and send it again, though the operation saved nothing.
+        var lines = GeneratePipelineLines(
+            """
+            [Blueprint.Retry.RetryOn("transient-db")]
+            [Blueprint.Persistence.DoNotSaveChanges]
+            public partial class PlaceOrderCommand : ICommand<string>
+            {
+                public static Task<string> HandleAsync(PlaceOrderCommand operation) => Task.FromResult("ordered");
+            }
+            """,
+            includeBlueprintRebus: true);
+
+        var complete = lines.FindIndex(static l => l.Contains("await rebusTransactionScope.CompleteAsync()", StringComparison.Ordinal));
+
+        complete.Should().BeGreaterThan(0);
+        lines.Take(complete).Last(static l => l.Length > 1).Should().Be("MarkRetryAttemptPublished(context.ServiceProvider);");
+    }
+
+    [Fact]
     public void When_query_does_not_save_a_unit_of_work_then_its_scope_still_opens_but_is_not_enlisted()
     {
         // Legacy opened the scope for a [DoNotSaveChanges] query as for any other (its StartRebusTransactionScopeMiddleware
