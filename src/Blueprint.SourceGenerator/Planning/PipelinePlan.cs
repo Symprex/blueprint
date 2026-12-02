@@ -19,6 +19,7 @@ public sealed record PipelinePlan(OperationModel Operation, VariableRegistry Var
     private readonly List<Action<ClassBuilder>> _deferredClassMembers = new(4);
     private readonly HashSet<string> _declaredSharedVariables = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CachedServiceRegistration> _cachedServices = new(8, StringComparer.Ordinal);
+    private readonly List<RetryPolicyUse> _retryPolicies = new(1);
     private Dictionary<PipelineContribution, List<PipelineRenderStep>>? _renderStepIndex;
 
     /// <summary>
@@ -59,11 +60,20 @@ public sealed record PipelinePlan(OperationModel Operation, VariableRegistry Var
     public bool SuppressActivity { get; set; }
 
     /// <summary>
-    /// Gets or sets how many times the generated pipeline reruns its body, in a fresh scope, when an attempt fails in the way
-    /// its <c>[RetryOn]</c> policy covers. When above zero the body is emitted as an attempt method that
-    /// <c>ExecuteCoreAsync</c> runs through <c>PipelineHelpers.ExecuteRetryingAsync</c>.
+    /// Gets the retry policies the operation's <c>[RetryOn]</c> names, in the order it names them, each with the reruns it
+    /// asks for. When there are any the body is emitted as an attempt method that <c>ExecuteCoreAsync</c> runs through
+    /// <c>PipelineHelpers.ExecuteRetryingAsync</c>, with the policies the pipeline's constructor resolves.
     /// </summary>
-    public int RetryTimes { get; set; }
+    public IReadOnlyList<RetryPolicyUse> RetryPolicies => this._retryPolicies;
+
+    /// <summary>
+    /// Adds a retry policy the operation's <c>[RetryOn]</c> names, after any already added.
+    /// </summary>
+    /// <param name="use">The policy's name and the reruns the operation asks for.</param>
+    public void AddRetryPolicy(RetryPolicyUse use)
+    {
+        this._retryPolicies.Add(use);
+    }
 
     /// <summary>
     /// Gets the accumulated diagnostics.
@@ -307,6 +317,16 @@ public readonly struct PipelineRenderContext
     public bool IsPipelineAsync()
     {
         return this._handler.IsHandlerAsync || this._plan.RequiresAsync;
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether the operation's <c>[RetryOn]</c> makes the pipeline's body an attempt the runtime may
+    /// rerun.
+    /// </summary>
+    /// <returns><c>true</c> when the operation names at least one retry policy; otherwise <c>false</c>.</returns>
+    public bool IsRetrying()
+    {
+        return this._plan.RetryPolicies.Count > 0;
     }
 
     /// <summary>
@@ -690,3 +710,14 @@ public sealed record CachedServiceRegistration(
     string ServiceTypeName,
     string ResolutionExpression,
     bool IsNullable);
+
+/// <summary>
+/// A retry policy an operation's <c>[RetryOn]</c> names, as the generated pipeline declares it: the runtime's
+/// <c>Blueprint.Retry.RetryPolicyUse</c>, which the generator, a netstandard2.0 assembly that does not reference the runtime,
+/// models here.
+/// </summary>
+/// <param name="Policy">The policy's name, as the attribute gives it.</param>
+/// <param name="Times">How many times the operation asks to be rerun under the policy; 0 for as many as the policy says.</param>
+public sealed record RetryPolicyUse(
+    string Policy,
+    int Times);

@@ -159,12 +159,25 @@ public sealed class RebusTransactionModule : IBlueprintSourceGeneratorModule, IP
     private static void RenderTransactionScopeComplete(PipelineRenderContext context)
     {
         context.WriteBlankLine();
-        context.WriteStatement("if (rebusTransactionScope != null) await rebusTransactionScope.CompleteAsync().ConfigureAwait(false);");
+
+        if (!context.IsRetrying())
+        {
+            context.WriteStatement("if (rebusTransactionScope != null) await rebusTransactionScope.CompleteAsync().ConfigureAwait(false);");
+            return;
+        }
+
+        // Completing sends what the attempt sent: a [RetryOn] attempt is marked first, so that no later failure reruns it and
+        // sends it again.
+        context.WriteStatement("if (rebusTransactionScope != null)");
+        context.WriteStatement("{");
+        context.WriteStatement("    MarkRetryAttemptPublished(context.ServiceProvider);");
+        context.WriteStatement("    await rebusTransactionScope.CompleteAsync().ConfigureAwait(false);");
+        context.WriteStatement("}");
     }
 
     /// <summary>
     /// Whether <paramref name="operationType"/> opts out of the pipeline's Rebus transaction with <c>[NoRebusTransaction]</c>.
-    /// Shared with <see cref="UnitOfWorkModule"/>, which refuses <c>[RetryOn("db-concurrency-conflict")]</c> there (BPP004).
+    /// Shared with <see cref="UnitOfWorkModule"/>, which refuses every <c>[RetryOn]</c> there, whatever its policy (BPRT002).
     /// </summary>
     /// <param name="operationType">The operation type.</param>
     /// <returns><see langword="true"/> when the operation has <c>[NoRebusTransaction]</c>.</returns>
