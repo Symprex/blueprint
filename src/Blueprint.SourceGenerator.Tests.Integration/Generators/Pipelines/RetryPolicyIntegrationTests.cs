@@ -343,6 +343,36 @@ public class RetryPolicyIntegrationTests
         outcome.Failure.Should().BeOfType<TimeoutException>();
     }
 
+    [Fact]
+    public async Task A_background_task_flush_that_fails_part_way_is_not_rerun_though_nothing_was_saved_or_committed()
+    {
+        // The flush dispatches its tasks one by one, so one that fails may follow one already queued. With no save and no
+        // outbox nothing else marks the attempt, and a rerun would queue that task again.
+        await using var provider = BuildProvider(
+            static b => b.AddRetryPolicy(Flaky, static p => p.On<TimeoutException>().Times(2)),
+            static services =>
+            {
+                services.AddSingleton<DispatchCount>();
+                services.AddScoped<Blueprint.Tasks.IBackgroundTaskScheduler, FailingAfterOneScheduler>();
+            });
+        var runs = 0;
+
+        var outcome = await RunAsync(
+            provider,
+            [new RetryPolicyUse(Flaky, 0)],
+            async context =>
+            {
+                runs++;
+                await PipelineHelpers.FlushBackgroundTasksAsync(context.ServiceProvider);
+
+                return NoResultOperationResult.Instance;
+            });
+
+        runs.Should().Be(1);
+        provider.GetRequiredService<DispatchCount>().Dispatched.Should().Be(1);
+        outcome.Failure.Should().BeOfType<TimeoutException>();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -735,6 +765,33 @@ public class RetryPolicyIntegrationTests
     private sealed class CommitCount
     {
         public int Commits { get; set; }
+    }
+
+    private sealed class DispatchCount
+    {
+        public int Dispatched { get; set; }
+    }
+
+    /// <summary>Flushes as a scheduler of two tasks whose first is queued and whose second times out.</summary>
+    private sealed class FailingAfterOneScheduler(DispatchCount count) : Blueprint.Tasks.IBackgroundTaskScheduler
+    {
+        public Blueprint.Tasks.IScheduledBackgroundTask Enqueue(Blueprint.Tasks.IBackgroundTask task)
+        {
+            throw new NotSupportedException();
+        }
+
+        public Blueprint.Tasks.IScheduledBackgroundTask Schedule(Blueprint.Tasks.IBackgroundTask task, TimeSpan delay)
+        {
+            throw new NotSupportedException();
+        }
+
+        public async ValueTask RunNowAsync()
+        {
+            await Task.Yield();
+            count.Dispatched++;
+
+            throw new TimeoutException("the second task's");
+        }
     }
 
     /// <summary>Commits, counting each commit.</summary>

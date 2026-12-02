@@ -296,8 +296,9 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(blueprint => blueprint
   a self query's or a nested command's on the shared session. A save's own failure is still rerun, even after an earlier
   save succeeded, so a refused save (`db-concurrency-conflict`) and a transient failure of the save (`transient-db`) rerun as
   before, and what was saved part-way stays the rerun's to tolerate (the table above). A handler's own `SaveChangesAsync`, and
-  a save in a scope of its own, are not counted. Nor is a failure after the attempt's `IMessageOutbox` has committed
-  rerun, though nothing was saved (`[DoNotSaveChanges]`, or no unit of work): its messages would be published again.
+  a save in a scope of its own, are not counted. Nor is a failure after the attempt's `IMessageOutbox` has committed,
+  or once its background-task flush has begun, rerun, though nothing was saved (`[DoNotSaveChanges]`, or no unit of work):
+  its messages would be published, or its tasks queued, again.
 - **An unknown name fails at startup.** Every operation's `[RetryOn]`, in every app registered (each `AddBlueprintApi` call
   registers one), is checked when the executor is made, before any of its pipelines, so `MapBlueprintApi` and a Rebus
   handler, which make it before the host's hosted services start, report every name; and by a hosted service as the host

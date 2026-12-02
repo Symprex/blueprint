@@ -1048,8 +1048,14 @@ public static class PipelineHelpers
             var attempt = _retryingAttempt.Value is { } running && ReferenceEquals(running.Services, serviceProvider) ? running : null;
 
             // Cleared first, so a save that fails, refused or transient, leaves its failure the save's own, which
-            // db-concurrency-conflict and transient-db rerun however many saves succeeded before it.
-            attempt?.LastSaveSucceeded = false;
+            // db-concurrency-conflict and transient-db rerun however many saves succeeded before it, or whatever a nested
+            // operation published before it (ADR 0001: a nested operation's outbox and task flush escape a refused root).
+            // Published again only after the save: the attempt commits its outbox and flushes its tasks once it has saved.
+            if (attempt is not null)
+            {
+                attempt.LastSaveSucceeded = false;
+                attempt.Published = false;
+            }
 
             try
             {
@@ -1147,8 +1153,10 @@ public static class PipelineHelpers
     /// failure, refused or transient, is still rerun, even after an earlier save succeeded, as a refused save always was:
     /// what was saved part-way is the rerun's to tolerate (ADR 0001). A handler's own save, through the unit of work or its
     /// session, is not seen. Nor is an attempt rerun once <see cref="CommitMessageOutboxAsync"/> has committed its outbox,
-    /// though it saved nothing, as an operation with <c>[DoNotSaveChanges]</c> or no unit of work does: a rerun would
-    /// publish the committed messages again.
+    /// or <see cref="FlushBackgroundTasksAsync"/> has begun to dispatch its background tasks, though it saved nothing, as an
+    /// operation with <c>[DoNotSaveChanges]</c> or no unit of work does: a rerun would publish the messages or queue the
+    /// tasks again. A flush's own failure is not rerun either, as it may follow a task already queued. A save's own failure
+    /// still is, whatever a nested operation published before it.
     /// </para>
     /// <para>
     /// A policy with cooldowns waits before each rerun (<see cref="Blueprint.Retry.RetryPolicyBuilder.RetryWithCooldown"/>):
@@ -1377,9 +1385,9 @@ public static class PipelineHelpers
         int FindRerunningPolicy(Exception exception)
         {
             // Past a save that succeeded, what it wrote is committed and a rerun would write it again; only a later save's own
-            // failure is rerun, as a refused save always has been. Past an outbox commit, what it published would be
-            // published again, though the attempt saved nothing.
-            if (context.OperationCancelled.IsCancellationRequested || current!.LastSaveSucceeded || current.OutboxCommitted)
+            // failure is rerun, as a refused save always has been. Past an outbox commit, or once the task flush has begun,
+            // what was published would be published again, though the attempt saved nothing.
+            if (context.OperationCancelled.IsCancellationRequested || current!.LastSaveSucceeded || current.Published)
             {
                 return -1;
             }
@@ -1495,7 +1503,7 @@ public static class PipelineHelpers
             await outbox.CommitAsync(cancellationToken).ConfigureAwait(false);
 
             // Published: a rerun would publish it again, whether or not the attempt saved anything.
-            attempt.OutboxCommitted = true;
+            attempt.Published = true;
         }
     }
 
@@ -1513,6 +1521,13 @@ public static class PipelineHelpers
         if (scheduler == null)
         {
             return Task.CompletedTask;
+        }
+
+        // Marked before the flush begins: it dispatches task by task, so one that fails may follow one already queued,
+        // which a rerun would queue again. Flushed in another scope, the tasks are another unit of work's.
+        if (_retryingAttempt.Value is { } running && ReferenceEquals(running.Services, serviceProvider))
+        {
+            running.Published = true;
         }
 
         var valueTask = scheduler.RunNowAsync();
@@ -3299,10 +3314,11 @@ public static class PipelineHelpers
         public bool LastSaveSucceeded { get; set; }
 
         /// <summary>
-        /// Gets or sets a value indicating whether <see cref="CommitMessageOutboxAsync"/> has committed the attempt's outbox,
-        /// after which a rerun would publish its messages again.
+        /// Gets or sets a value indicating whether the attempt has sent something a rerun would send again:
+        /// <see cref="CommitMessageOutboxAsync"/> has committed its outbox, or <see cref="FlushBackgroundTasksAsync"/> has
+        /// begun to dispatch its background tasks, one by one.
         /// </summary>
-        public bool OutboxCommitted { get; set; }
+        public bool Published { get; set; }
     }
 }
 

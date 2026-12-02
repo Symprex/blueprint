@@ -253,8 +253,10 @@ that the failure that reruns an operation is no longer fixed. Each decision belo
   succeeded before it: `db-concurrency-conflict`, whose refusal is the save's own failure, and a `transient-db` failure of the
   save are unaffected, and what was saved part-way stays the rerun's to tolerate, as the table above says. A save made in a
   scope of its own (an in-process task, another root operation) saves another unit of work and does not count. A handler's
-  own `SaveChangesAsync` is not seen. Nor is a failure after `PipelineHelpers.CommitMessageOutboxAsync` has committed the attempt's outbox rerun, though
-  nothing was saved, as with `[DoNotSaveChanges]` or no unit of work: a rerun would publish its messages again.
+  own `SaveChangesAsync` is not seen. Nor is a failure after `PipelineHelpers.CommitMessageOutboxAsync` has committed the attempt's outbox, or once
+  `FlushBackgroundTasksAsync` has begun to dispatch its tasks (one by one, so a failure may follow a task already queued),
+  rerun, though nothing was saved, as with `[DoNotSaveChanges]` or no unit of work: a rerun would publish its messages or
+  queue its tasks again. A save's own failure still is, whatever a nested operation published before it, as the table says.
 - **Telemetry.** Each rerun is logged (`OperationRetry`, event 35) and recorded on the activity as the
   `blueprint.operation.retry` event, before the wait begins, with the tags `blueprint.retry.policy`,
   `blueprint.operation.rerun`, `blueprint.retry.times` and `blueprint.retry.cooldown_ms`: #202's event and tags, with
