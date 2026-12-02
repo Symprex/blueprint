@@ -347,6 +347,7 @@ The flush-on-success semantic guarantees tasks are only dispatched when the comm
 Blueprint's `UnitOfWorkModule` generates a `SaveChangesAsync` call for every operation at Order=900 in PostExecution:
 
 - **Every operation:** Commands, queries and background tasks all save, as legacy's save middleware did (queries since v1.0.3; `BPP001` is retired). A query run nested (a resource event's self query) does not.
+- **Before a self query:** A command whose resource event has a self query saves first, so the query reads its writes. A failure of that save fails the operation exactly as the save after the handler does (409 for a conflict, rerun under `[RetryOn]`, otherwise the operation fails); only the self query's own failure is logged and leaves the event without data.
 - **Only on success:** Save only runs when `handlerResult.WasSuccessful` is true.
 - **Optional DI:** If no `IUnitOfWork` is registered, the step is skipped gracefully.
 - **DI scope owns disposal:** The unit-of-work instance is disposed by the DI container scope, not by Blueprint. Register as scoped.

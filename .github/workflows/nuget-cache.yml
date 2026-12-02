@@ -30,18 +30,14 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   # Must match ci.yml exactly. The cache's version is derived from its path, so a different path
   # here would save a cache ci.yml can never restore.
-  NUGET_PACKAGES: ${{ github.workspace }}\.nuget\packages
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
 
 jobs:
   warm:
     name: Warm NuGet cache
-    # Windows to match ci.yml: a cache saved on another OS is a different cache.
-    runs-on: windows-latest
+    # Linux to match ci.yml: a cache saved on another OS is a different cache.
+    runs-on: ubuntu-latest
     steps:
-      # Must precede checkout: the Verify baselines' long filenames exceed MAX_PATH otherwise.
-      - name: Enable git long paths
-        run: git config --system core.longpaths true
-
       - uses: actions/checkout@v4
 
       - uses: actions/setup-dotnet@v4

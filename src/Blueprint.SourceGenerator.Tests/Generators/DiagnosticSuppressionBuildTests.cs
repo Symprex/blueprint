@@ -149,6 +149,8 @@ public class DiagnosticSuppressionBuildTests
             process.StartInfo.ArgumentList.Add(argument);
         }
 
+        RealBuildCollection.DisableLongLivedBuildProcesses(process.StartInfo);
+
         var output = new StringBuilder();
 
         process.OutputDataReceived += (_, e) => AppendLine(output, e.Data);

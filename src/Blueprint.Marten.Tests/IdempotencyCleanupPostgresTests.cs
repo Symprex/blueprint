@@ -17,7 +17,7 @@ namespace Blueprint.Marten.Tests;
 /// records that have expired by the app's clock, in every tenant, and keeps the rest (ADR 0003, D8).
 /// </summary>
 /// <remarks>
-/// <see cref="PostgresFactAttribute"/>s, run against the dev database <c>dev/docker-compose.yml</c> starts or the one
+/// <see cref="PostgresFactAttribute"/>s, run against the container the test process starts or the database
 /// <c>BLUEPRINT_TEST_POSTGRES</c> names.
 /// </remarks>
 public class IdempotencyCleanupPostgresTests
@@ -154,7 +154,7 @@ public class IdempotencyCleanupPostgresTests
     /// <summary>The tenant and key of every record left, read with SQL so it spans all tenants.</summary>
     private static async Task<IReadOnlyList<string>> RemainingAsync(PostgresTestStore database)
     {
-        await using var connection = new NpgsqlConnection(PostgresFactAttribute.ConnectionString);
+        await using var connection = new NpgsqlConnection(await PostgresFactAttribute.GetConnectionStringAsync());
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand($"select tenant_id, id from {database.Schema}.mt_doc_idempotencyrecord order by tenant_id, id", connection);
         await using var reader = await command.ExecuteReaderAsync();

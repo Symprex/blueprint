@@ -33,7 +33,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// does not retry the command itself: the failing statement bumps a sequence, which a rollback does not undo, and the
 /// sequence is at 1 after the failure and 1 at the end, so the server ran the failing statement once.
 /// </para>
-/// <see cref="PostgresFactAttribute"/>s, run against the dev database <c>dev/docker-compose.yml</c> starts or the one <c>BLUEPRINT_TEST_POSTGRES</c> names.
+/// <see cref="PostgresFactAttribute"/>s, run against the PostgreSQL the test process starts in Docker, or the one <c>BLUEPRINT_TEST_POSTGRES</c> names.
 /// </remarks>
 public class TransientDbPostgresTests
 {
@@ -87,7 +87,7 @@ public class TransientDbPostgresTests
 
         public static async Task<TransientDatabase> CreateAsync(FakeTimeProvider clock)
         {
-            var connectionString = PostgresFactAttribute.ConnectionString;
+            var connectionString = await PostgresFactAttribute.GetConnectionStringAsync();
             var schema = "bp_test_" + Guid.NewGuid().ToString("N")[..12];
 
             var options = new StoreOptions();

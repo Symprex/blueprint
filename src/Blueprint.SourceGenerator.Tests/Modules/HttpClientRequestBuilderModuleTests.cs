@@ -1158,6 +1158,52 @@ public class HttpClientRequestBuilderModuleTests
     }
 
     [Fact]
+    public void When_a_header_or_cookie_property_is_obsolete_then_reading_it_raises_no_warning()
+    {
+        // The host still binds an obsolete property, so the client still sends it. Reading it used to raise CS0612 or CS0618
+        // in the generated builder, which fails a build that treats warnings as errors.
+        var result = CompileDescriptor(
+            """
+            [global::Blueprint.Model.Attributes.HttpPost]
+            [global::Blueprint.Model.Attributes.RootLink("/widgets")]
+            public partial class CreateWidgetCommand : ICommand<string>
+            {
+                [System.Obsolete("Use the body's trace")]
+                [FromHeader("X-Trace")]
+                public string Trace { get; set; }
+
+                [System.Obsolete]
+                [FromCookie("legacy")]
+                public string Legacy { get; set; }
+
+                public static Task<string> HandleAsync(CreateWidgetCommand operation)
+                {
+                    return Task.FromResult("ok");
+                }
+            }
+            """);
+
+        result.Diagnostics.Should().BeEmpty();
+
+        var source = string.Join("\n", result.Output.Select(static t => t.ToString()));
+        source.Should().Contain("AddHeader(request, \"X-Trace\", this.Trace);").And.Contain("AddCookie(request, \"legacy\", this.Legacy);");
+
+        // The harness reports the compiler's diagnostics only when emit fails, so the warnings are read off a compilation of
+        // the generated output itself.
+        var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
+            "ObsoleteHeaderProbe",
+            result.Inputs.Concat(result.Output),
+            TestHelpers.CreateMetadataReferences(),
+            new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+
+        compilation.GetDiagnostics().Should().NotContain(static d => d.Severity == DiagnosticSeverity.Error, "the probe must compile for its warnings to mean anything");
+
+        compilation.GetDiagnostics()
+            .Where(static d => d.Location.SourceTree?.ToString().Contains("IHttpRequestHeadersBuilder", StringComparison.Ordinal) == true)
+            .Should().NotContain(static d => d.Id == "CS0612" || d.Id == "CS0618");
+    }
+
+    [Fact]
     public void When_an_inherited_header_property_has_a_getter_the_operation_cannot_read_then_it_is_not_sent_and_the_operation_compiles()
     {
         // The builder used to read this.Trace, which a private getter on a base class forbids (CS0271). The host can still

@@ -8,7 +8,7 @@ namespace Blueprint.SourceGenerator.Tests.Modules;
 
 public class OperationDocumentationModuleTests
 {
-    private const string DescriptorSnapshotsFolder = "..\\Generators\\OperationDescriptor\\Snapshots\\";
+    private const string DescriptorSnapshotsFolder = "../Generators/OperationDescriptor/Snapshots/";
 
     [Fact]
     public void When_operation_has_xml_summary_then_descriptor_emits_documentation_feature_data()
