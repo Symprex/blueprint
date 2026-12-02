@@ -357,6 +357,61 @@ public class IdempotencyKeyTests
             .Which.GetMessage().Should().Contain("more than one content type");
     }
 
+    [Fact]
+    public void A_stored_keys_descriptor_documents_the_idempotency_400_and_422()
+    {
+        var result = Generate(Command(resultType: "WidgetApiResource", body: "Task.FromResult(new WidgetApiResource())"));
+
+        result.Diagnostics.Should().BeEmpty();
+        DescriptorSource(result).Should().Contain("PipelineHelpers.IdempotencyKeyInvalid.Title")
+            .And.Contain("PipelineHelpers.IdempotencyKeyReused.Title");
+    }
+
+    [Fact]
+    public void A_forwarded_key_is_neither_looked_up_nor_recorded_and_needs_no_store()
+    {
+        // A hand-written forward binds the key and sends it on to the operation that stores it (Signature365 #8054). With no
+        // [RetryOn], none of BPP009 to BPP012 fire, and no IdempotencyKeyRequired means the startup check asks for no store.
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "Task.FromResult(new WidgetApiResource())",
+            keyAttribute: "[IdempotencyKey(Forwarded = true)]",
+            retryAttribute: string.Empty));
+
+        result.Diagnostics.Should().BeEmpty();
+        PipelineSource(result).Should().NotContain("idempotentRequest").And.NotContain("IdempotencyRecord");
+        DescriptorSource(result).Should().NotContain("IdempotencyKeyRequired");
+    }
+
+    [Fact]
+    public void A_forwarded_keys_descriptor_documents_the_idempotency_400_and_422_it_passes_back()
+    {
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "Task.FromResult(new WidgetApiResource())",
+            keyAttribute: "[IdempotencyKey(Forwarded = true)]",
+            retryAttribute: string.Empty));
+
+        result.Diagnostics.Should().BeEmpty();
+        DescriptorSource(result).Should().Contain("PipelineHelpers.IdempotencyKeyInvalid.Title")
+            .And.Contain("PipelineHelpers.IdempotencyKeyReused.Title");
+    }
+
+    [Fact]
+    public async Task A_forwarded_keys_descriptor()
+    {
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "Task.FromResult(new WidgetApiResource())",
+            keyAttribute: "[IdempotencyKey(Forwarded = true)]",
+            retryAttribute: string.Empty));
+
+        result.Diagnostics.Should().BeEmpty();
+
+        await Verify(DescriptorSource(result))
+            .UseDirectory("Snapshots");
+    }
+
     private static string Command(
         string resultType,
         string body,

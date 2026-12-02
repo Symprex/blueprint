@@ -51,6 +51,7 @@ public class AppModelOpenApiSchemaComponentRenderingContextTests
             "ExpandableOfLocation",
             "ExpandableOfOwner",
             "ExpandableTestEmployee",
+            "ExportJobApiResource",
             "ExtensionBucketJsonElement",
             "ExtensionBucketNonNullDictionary",
             "ExtensionBucketNonNullValues",

@@ -367,7 +367,14 @@ as a singleton or as a scoped decorator over one (as Signature365 does), with sc
 #### Other things to know
 
 - **An `[Expose]` gateway** carries the key property and forwards the `Idempotency-Key` header, but is not itself opted in
-  and needs no store: the store belongs where the work commits.
+  and needs no store: the store belongs where the work commits. Its OpenAPI document still describes the header as
+  required and lists the 400 and 422, which the gateway passes back from the inner operation, so a client generated from
+  the gateway's document sends the key.
+- **A hand-written forward** that binds the key itself and sends it on marks it `[IdempotencyKey(Forwarded = true)]`
+  with `[FromHeader("Idempotency-Key")]`. The key is then only forwarded: no store, no `[RetryOn]`, none of BPP009 to
+  BPP012, no lookup or record, and the startup check does not ask for a store. The OpenAPI document describes it as an
+  `[Expose]` gateway's: the header required, and the 400 and 422 listed. The forward must send the header on, or the
+  downstream operation answers every request with the 400.
 - **A strict serializer policy or an AOT app** must register each opted-in operation in its serializer context
   (`[JsonSerializable(typeof(StartTemplateExportCommand))]`), because the request hash falls back to reflection for an
   operation the context does not know.

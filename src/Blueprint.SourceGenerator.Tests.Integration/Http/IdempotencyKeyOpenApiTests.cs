@@ -1,6 +1,13 @@
 using System.Text.Json;
+using Blueprint.HttpClient;
+using Blueprint.Model;
+using Blueprint.Model.Attributes;
+using Blueprint.Persistence;
+using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Http;
+using Blueprint.SourceGenerator.Sample.Contract.Api;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
+using Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Http;
@@ -12,32 +19,55 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// both documented, under Legacy naming too, which leaves out the pipeline's other 400s.
 /// </summary>
 /// <remarks>
-/// The fixture is <c>CreateIdempotentWidgetCommand</c> (<c>POST /idempotency/widgets</c>), which
-/// <c>IdempotencyKeyIntegrationTests</c> drives. An operation without the attribute is unchanged: its header parameters
-/// and responses are covered by the existing OpenAPI tests and the reference app's document snapshot.
+/// <para>
+/// Three operations are described so: <c>CreateIdempotentWidgetCommand</c> (<c>POST /idempotency/widgets</c>), which holds
+/// the store and which <c>IdempotencyKeyIntegrationTests</c> drives; an <c>[Expose]</c> gateway over an opted-in operation,
+/// which passes the inner 400 and 422 back; and a hand-written forward whose key is <c>Forwarded</c>. The last two are the
+/// front door a client is generated from (Signature365 #8054), and store nothing.
+/// </para>
+/// <para>
+/// An operation without the attribute is unchanged: its header parameters and responses are covered by the existing
+/// OpenAPI tests and the reference app's document snapshot.
+/// </para>
 /// </remarks>
 public sealed class IdempotencyKeyOpenApiTests
 {
+    private const string StoredPath = "/idempotency/widgets";
+    private const string GatewayPath = "/idempotency/gateway/template-export-jobs";
+    private const string ForwardedPath = "/idempotency/forwarded-widgets";
+
+    public static TheoryData<string, OpenApiSchemaNaming> PathsAndNamings => new()
+    {
+        { StoredPath, OpenApiSchemaNaming.Default },
+        { StoredPath, OpenApiSchemaNaming.Legacy },
+        { GatewayPath, OpenApiSchemaNaming.Default },
+        { GatewayPath, OpenApiSchemaNaming.Legacy },
+        { ForwardedPath, OpenApiSchemaNaming.Default },
+        { ForwardedPath, OpenApiSchemaNaming.Legacy },
+    };
+
+    public static TheoryData<string> Paths => new() { StoredPath, GatewayPath, ForwardedPath };
+
     [Theory]
-    [InlineData(OpenApiSchemaNaming.Default)]
-    [InlineData(OpenApiSchemaNaming.Legacy)]
-    public void When_an_operation_has_an_idempotency_key_then_its_header_is_required(OpenApiSchemaNaming naming)
+    [MemberData(nameof(PathsAndNamings))]
+    public void When_an_operation_has_an_idempotency_key_then_its_header_is_required(string path, OpenApiSchemaNaming naming)
     {
         using var document = Render(naming);
 
-        var header = Operation(document).GetProperty("parameters").EnumerateArray()
+        var header = Operation(document, path).GetProperty("parameters").EnumerateArray()
             .Single(static p => p.GetProperty("name").GetString() == "Idempotency-Key");
 
         header.GetProperty("in").GetString().Should().Be("header");
         header.GetProperty("required").GetBoolean().Should().BeTrue();
     }
 
-    [Fact]
-    public void When_an_operation_has_an_idempotency_key_then_its_header_is_a_non_empty_string_of_at_most_255_characters()
+    [Theory]
+    [MemberData(nameof(Paths))]
+    public void When_an_operation_has_an_idempotency_key_then_its_header_is_a_non_empty_string_of_at_most_255_characters(string path)
     {
         using var document = Render(OpenApiSchemaNaming.Default);
 
-        var header = Operation(document).GetProperty("parameters").EnumerateArray()
+        var header = Operation(document, path).GetProperty("parameters").EnumerateArray()
             .Single(static p => p.GetProperty("name").GetString() == "Idempotency-Key");
 
         var schema = header.GetProperty("schema");
@@ -46,23 +76,36 @@ public sealed class IdempotencyKeyOpenApiTests
         schema.TryGetProperty("nullable", out _).Should().BeFalse("a required key is never null");
     }
 
-    [Fact]
-    public void Under_legacy_naming_the_idempotency_400_and_422_are_documented_with_their_problems()
+    [Theory]
+    [MemberData(nameof(Paths))]
+    public void Under_legacy_naming_the_idempotency_400_and_422_are_documented_with_their_problems(string path)
     {
         using var document = Render(OpenApiSchemaNaming.Legacy);
 
-        var responses = Operation(document).GetProperty("responses");
+        var responses = Operation(document, path).GetProperty("responses");
+
+        ProblemTitles(responses.GetProperty("400")).Should().Contain("Invalid idempotency key");
+        ProblemTitles(responses.GetProperty("422")).Should().Contain("Idempotency key reused for a different request");
+    }
+
+    [Fact]
+    public void Under_legacy_naming_the_stored_keys_400_and_422_are_the_idempotency_problems_alone()
+    {
+        using var document = Render(OpenApiSchemaNaming.Legacy);
+
+        var responses = Operation(document, StoredPath).GetProperty("responses");
 
         ProblemTitles(responses.GetProperty("400")).Should().Equal("Invalid idempotency key");
         ProblemTitles(responses.GetProperty("422")).Should().Equal("Idempotency key reused for a different request");
     }
 
-    [Fact]
-    public void Under_default_naming_the_idempotency_400_and_422_are_problem_responses()
+    [Theory]
+    [MemberData(nameof(Paths))]
+    public void Under_default_naming_the_idempotency_400_and_422_are_problem_responses(string path)
     {
         using var document = Render(OpenApiSchemaNaming.Default);
 
-        var responses = Operation(document).GetProperty("responses");
+        var responses = Operation(document, path).GetProperty("responses");
 
         foreach (var status in new[] { "400", "422" })
         {
@@ -80,12 +123,12 @@ public sealed class IdempotencyKeyOpenApiTests
         return JsonDocument.Parse(rendered.Json);
     }
 
-    private static JsonElement Operation(JsonDocument document)
+    private static JsonElement Operation(JsonDocument document, string path)
     {
-        var path = document.RootElement.GetProperty("paths").EnumerateObject()
-            .Single(static p => p.Name.EndsWith("/idempotency/widgets", StringComparison.Ordinal));
+        var match = document.RootElement.GetProperty("paths").EnumerateObject()
+            .Single(p => p.Name.EndsWith(path, StringComparison.Ordinal));
 
-        return path.Value.GetProperty("post");
+        return match.Value.GetProperty("post");
     }
 
     private static IEnumerable<string?> ProblemTitles(JsonElement response)
@@ -95,5 +138,39 @@ public sealed class IdempotencyKeyOpenApiTests
                 ? example.EnumerateObject().Select(static e => e.Value.GetProperty("value").GetProperty("title").GetString())
                 : [])
             .Distinct();
+    }
+}
+
+/// <summary>The upstream template service, as the gateway below forwards to it.</summary>
+[BlueprintClient]
+[BlueprintClientInclude(typeof(StartTemplateExportCommand))]
+internal partial class IdempotencyGatewayTemplateApi;
+
+/// <summary>Starts a template export upstream, whose operation holds the idempotency store.</summary>
+[Expose<StartTemplateExportCommand>]
+[AllowAnonymous]
+[RootLink("/idempotency/gateway/template-export-jobs")]
+[HttpPost]
+public partial class ExposedIdempotentTemplateExportCommand : ICommand<ExportJobApiResource>;
+
+/// <summary>Makes a widget by sending the request on, with its idempotency key, to an operation that stores the key.</summary>
+[RootLink("/idempotency/forwarded-widgets")]
+[HttpPost]
+public partial class ForwardedIdempotentWidgetCommand : ICommand<OkResult<IdempotentWidgetApiResource>>
+{
+    /// <summary>Gets or sets the client's idempotency key, which the forward sends on.</summary>
+    [IdempotencyKey(Forwarded = true)]
+    [FromHeader("Idempotency-Key")]
+    public string? IdempotencyKey { get; set; }
+
+    /// <summary>Gets or sets the widget's name.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Handles the command.</summary>
+    /// <param name="command">The command.</param>
+    /// <returns>Never: the document is all this fixture is for.</returns>
+    public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(ForwardedIdempotentWidgetCommand command)
+    {
+        throw new NotSupportedException();
     }
 }
