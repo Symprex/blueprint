@@ -17,6 +17,14 @@ public sealed class HttpResponseMetadataModule : IBlueprintSourceGeneratorModule
 {
     private const string ValidationProblemDetailsTypeName = "Microsoft.AspNetCore.Mvc.ValidationProblemDetails";
     private const string ProblemDetailsTypeName = "Microsoft.AspNetCore.Mvc.ProblemDetails";
+
+    // The idempotency problems, as PipelineHelpers.IdempotencyKeyInvalid and IdempotencyKeyReused define them. Written as
+    // literals, as a descriptor may be generated into a contract assembly that references Blueprint.Runtime.Model alone;
+    // IdempotencyKeyOpenApiTests checks that they are still the factories' own.
+    private const string IdempotencyKeyInvalidTitle = "Invalid idempotency key";
+    private const string IdempotencyKeyInvalidType = "idempotency_key_invalid";
+    private const string IdempotencyKeyReusedTitle = "Idempotency key reused for a different request";
+    private const string IdempotencyKeyReusedType = "idempotency_key_reused";
     private const string ProducesContentTypeAttributeTypeName = "Blueprint.Model.Attributes.ProducesContentTypeAttribute";
     private const string FileStreamResultTypeName = "Blueprint.Runtime.Exec.FileStreamResult";
     private const string ProxyResultTypeName = "Blueprint.Http.ProxyResult";
@@ -373,21 +381,19 @@ public sealed class HttpResponseMetadataModule : IBlueprintSourceGeneratorModule
         {
             responses.Add(CreateResponse(400, true, "Blueprint.ApiException", problemDetailsBody) with
             {
-                ProblemExamples = ImmutableArray.Create(RenderPipelineProblemExample("IdempotencyKeyInvalid")),
+                ProblemExamples = ImmutableArray.Create(RenderProblemExample(IdempotencyKeyInvalidTitle, IdempotencyKeyInvalidType)),
             });
             responses.Add(CreateResponse(422, true, "Blueprint.ApiException", problemDetailsBody) with
             {
-                ProblemExamples = ImmutableArray.Create(RenderPipelineProblemExample("IdempotencyKeyReused")),
+                ProblemExamples = ImmutableArray.Create(RenderProblemExample(IdempotencyKeyReusedTitle, IdempotencyKeyReusedType)),
             });
         }
 
         return responses.ToImmutable();
 
-        static string RenderPipelineProblemExample(string factoryName)
+        static string RenderProblemExample(string title, string type)
         {
-            const string Factory = "global::Blueprint.Runtime.Exec.PipelineHelpers.";
-
-            return $"new global::Blueprint.Model.OperationProblemExample({Factory}{factoryName}.Title, {Factory}{factoryName}.Type)";
+            return $"new global::Blueprint.Model.OperationProblemExample({CSharpSymbolDisplay.FormatLiteral(title, quote: true)}, {CSharpSymbolDisplay.FormatLiteral(type, quote: true)})";
         }
     }
 

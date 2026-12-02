@@ -95,8 +95,8 @@ public sealed class IdempotencyKeyOpenApiTests
 
         var responses = Operation(document, StoredPath).GetProperty("responses");
 
-        ProblemTitles(responses.GetProperty("400")).Should().Equal("Invalid idempotency key");
-        ProblemTitles(responses.GetProperty("422")).Should().Equal("Idempotency key reused for a different request");
+        ProblemTitles(responses.GetProperty("400")).Should().Equal(PipelineHelpers.IdempotencyKeyInvalid.Title);
+        ProblemTitles(responses.GetProperty("422")).Should().Equal(PipelineHelpers.IdempotencyKeyReused.Title);
     }
 
     [Theory]
@@ -193,8 +193,8 @@ public sealed class IdempotencyKeyOpenApiTests
 
         var responses = Operation(document, path).GetProperty("responses");
 
-        ExampleType(responses.GetProperty("400"), "IdempotencyKeyInvalid").Should().Be("idempotency_key_invalid");
-        ExampleType(responses.GetProperty("422"), "IdempotencyKeyReused").Should().Be("idempotency_key_reused");
+        ExampleType(responses.GetProperty("400"), "IdempotencyKeyInvalid").Should().Be("idempotency_key_invalid").And.Be(PipelineHelpers.IdempotencyKeyInvalid.Type);
+        ExampleType(responses.GetProperty("422"), "IdempotencyKeyReused").Should().Be("idempotency_key_reused").And.Be(PipelineHelpers.IdempotencyKeyReused.Type);
     }
 
     [Theory]

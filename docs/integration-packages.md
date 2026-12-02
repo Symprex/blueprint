@@ -404,14 +404,21 @@ fresh scope, where the lookup finds the winner's record and replays it. That gua
 and PostgreSQL's default); under REPEATABLE READ or SERIALIZABLE the second writer is refused with SQLSTATE 40001
 instead. A nested execution ignores the key: its root owns the save.
 
+**Only the pipeline's save is held to the key.** The record commits with the save the pipeline makes after the handler.
+A save made before it, by a nested command or by the handler itself, has already committed by then. A duplicate that
+clashes on the record, or a root that then fails, leaves that earlier change in place, and a duplicate sent at the same
+time makes it twice. Give an opted-in operation one save, the pipeline's, and move outside writes into outbox messages
+("Our State First", ADR 0003).
+
 On a replay a Blueprint pipeline logs the key at Information level (`IdempotentReplay`), so a key that is sensitive in your
 system is logged.
 
 #### The flow end to end
 
 A request through an `[Expose]` gateway to the operation that holds the store. The gateway stores nothing: it sends the
-`Idempotency-Key` header on, and passes the answer back as it is. A client calling the operation directly skips the
-gateway's two steps.
+`Idempotency-Key` header on, and passes the answer back. A replay and the 400 come back as they were. The 422 for a
+reused key reaches the gateway as a validation failure, so its own client gets a 422 without the
+`idempotency_key_reused` problem type. A client calling the operation directly skips the gateway's two steps.
 
 ```mermaid
 sequenceDiagram
@@ -456,7 +463,7 @@ sequenceDiagram
             end
         end
     end
-    G-->>C: Answer passed back unchanged
+    G-->>C: Answer passed back (a reused key's 422 loses its problem type)
 ```
 
 #### Scope
@@ -519,6 +526,13 @@ as a singleton or as a scoped decorator over one (as Signature365 does), with sc
   (`[JsonSerializable(typeof(StartTemplateExportCommand))]`), because the request hash falls back to reflection for an
   operation the context does not know.
 - A replay is not byte-identical to the first answer: links are made again for the current request.
+- **What runs after the save is not redone.** The record commits with the change. If something after the save fails, a
+  repeat of the key is answered from the record and does not run it again: an `IMessageOutbox` that commits outside the
+  database transaction, or the background task flush. Keep such work in the database transaction.
+- **The store must write to the session the unit of work saves.** `AddMartenIdempotencyStore()` adds the record to the
+  scope's `IDocumentSession`. An app whose `IUnitOfWork` saves a different session saves no record, and every repeat
+  runs again. `AddInMemoryIdempotencyStore()` refuses a record when the scope's `IUnitOfWork` is not the one it wraps; the
+  Marten store cannot tell.
 
 ### Multi-Tenancy Gap
 

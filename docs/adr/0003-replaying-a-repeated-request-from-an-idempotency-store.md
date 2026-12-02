@@ -107,6 +107,9 @@ replays it. A **nested** execution ignores the key, as it ignores `[RetryOn]`: i
 - A request that succeeded but whose response was lost is replayed for 24 hours; after that the key is free and a
   retry does the work again.
 - A replay is not byte-identical: links are regenerated against the current request's base URI.
+- Only the pipeline's own save is held to the key. A save the handler or a nested command makes before it commits on
+  its own, so two requests at once with one key both make it, and a root that then fails leaves it. An opted-in
+  operation is written with one save, the pipeline's, as "Our State First" already asks.
 - The store is shaped for a Rebus inbox (a later piece under #199): a record with no content, scoped by handler, keyed
   by message id.
 

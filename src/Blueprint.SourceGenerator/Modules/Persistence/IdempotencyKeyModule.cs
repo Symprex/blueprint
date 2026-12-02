@@ -157,6 +157,28 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             valid = false;
         }
 
+        foreach (var property in keyProperties)
+        {
+            // The pipeline reads the key as operation.<Name>, which must be this property: not one a derived type declares
+            // over it, and not an explicit interface implementation, which has no name to read it by.
+            if (property.ExplicitInterfaceImplementations.Length > 0)
+            {
+                context.AddDiagnostic(new DiagnosticInfo(
+                    PersistenceDiagnosticDescriptors.IdempotencyKeyPropertyInvalid,
+                    operationLocation,
+                    [operationType.Name, $"'{property.Name}' is an explicit interface implementation, which the pipeline cannot read; declare the key as a public property"]));
+                valid = false;
+            }
+            else if (FindNearestMember(operationType, property.Name) is { } nearest && !SymbolEqualityComparer.Default.Equals(nearest, property))
+            {
+                context.AddDiagnostic(new DiagnosticInfo(
+                    PersistenceDiagnosticDescriptors.IdempotencyKeyPropertyInvalid,
+                    operationLocation,
+                    [operationType.Name, $"'{nearest.ContainingType.Name}.{nearest.Name}' hides the [IdempotencyKey] property '{property.ContainingType.Name}.{property.Name}', so the pipeline would read the wrong member; move [IdempotencyKey] to the member that hides it, or remove it"]));
+                valid = false;
+            }
+        }
+
         foreach (var property in keyProperties.Where(static p => p.Type.SpecialType != SpecialType.System_String))
         {
             context.AddDiagnostic(new DiagnosticInfo(
@@ -221,6 +243,15 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
 
             var name = content.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
+            // A record holds the content as its run-time type wrote it and a replay reads it back as the declared one, which
+            // cannot be made from an abstract class or an interface. A collection interface is read back as a list.
+            if (content.IsAbstract
+                && content.TypeKind is TypeKind.Class or TypeKind.Interface
+                && !IsCollection(content))
+            {
+                return $"has content, '{content.Name}', that is an abstract class or an interface, which a replay cannot read back. Remove [IdempotencyKey], or declare the concrete content type";
+            }
+
             if (contentTypeName is not null && contentTypeName != name)
             {
                 return "is a Results<> union of more than one content type, which a replay cannot read back as one. Remove [IdempotencyKey], or give the union members one content type";
@@ -268,6 +299,33 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
                     case "ResourceEvent":
                         return "a resource event, which a replay cannot rebuild yet";
                 }
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsCollection(ITypeSymbol type)
+    {
+        static bool IsEnumerable(ITypeSymbol t)
+        {
+            return t is { Name: "IEnumerable" } && t.IsInNamespace("System", "Collections");
+        }
+
+        return (type.TypeKind == TypeKind.Interface && type.AllInterfaces.Any(static i => IsEnumerable(i)))
+            || type.SpecialType == SpecialType.System_Collections_IEnumerable;
+    }
+
+    /// <summary>
+    /// The member of the name that <c>operation.Name</c> reaches: the one the most derived type declares, or <see langword="null"/>.
+    /// </summary>
+    private static ISymbol? FindNearestMember(INamedTypeSymbol operationType, string name)
+    {
+        for (var current = operationType; current is not null; current = current.BaseType)
+        {
+            if (current.GetMembers(name).FirstOrDefault(static m => !m.IsStatic) is { } member)
+            {
+                return member;
             }
         }
 
@@ -437,7 +495,7 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     {
         context.WriteBlankLine();
         context.WriteStatement("// [IdempotencyKey]: a repeat of a request already answered is answered again, without running its handler");
-        context.WriteStatement($"var idempotentRequest = context.IsNested ? null : CreateIdempotentRequest(context, operation.{keyPropertyName}, \"{keyPropertyName}\"{(retainForHours is { } hours ? $", {hours}" : string.Empty)});");
+        context.WriteStatement($"var idempotentRequest = context.IsNested ? null : CreateIdempotentRequest(context, operation.{Generators.Clients.OperationClientShape.EscapeIdentifier(keyPropertyName)}, \"{keyPropertyName}\"{(retainForHours is { } hours ? $", {hours}" : string.Empty)});");
         context.WriteStatement($"if (idempotentRequest != null && await FindIdempotentReplayAsync<{contentTypeName}>(context, idempotentRequest, this.Logger).ConfigureAwait(false) is {{ }} idempotentReplay)");
         context.WriteStatement("{");
 

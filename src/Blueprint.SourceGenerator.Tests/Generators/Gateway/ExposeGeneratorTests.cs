@@ -851,8 +851,9 @@ public class ExposeGeneratorTests
         run.GeneratorErrors.Should().BeEmpty();
         run.EmitErrors.Should().BeEmpty();
         run.Source("Gateway.GetGatewayWidgetQuery_Descriptor.g.cs")
-            .Should().Contain("PipelineHelpers.IdempotencyKeyInvalid.Title")
-            .And.Contain("PipelineHelpers.IdempotencyKeyReused.Title");
+            .Should().Contain("new global::Blueprint.Model.OperationProblemExample(\"Invalid idempotency key\", \"idempotency_key_invalid\")")
+            .And.Contain("new global::Blueprint.Model.OperationProblemExample(\"Idempotency key reused for a different request\", \"idempotency_key_reused\")")
+            .And.NotContain("global::Blueprint.Runtime.", "a contract assembly may reference Blueprint.Runtime.Model alone");
     }
 
     [Fact]

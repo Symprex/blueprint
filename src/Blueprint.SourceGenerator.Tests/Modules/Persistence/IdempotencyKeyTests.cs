@@ -223,6 +223,38 @@ public class IdempotencyKeyTests
     }
 
     [Fact]
+    public void When_the_key_property_is_named_by_a_keyword_then_the_pipeline_reads_it_escaped()
+    {
+        // Roslyn gives the name without the @, so the pipeline used to read operation.event, which does not compile. The
+        // operation is not exposed over HTTP, as the host's header binding has the same gap (Symprex/blueprint#229).
+        var result = Generate(Command(
+                resultType: "WidgetApiResource",
+                body: "Task.FromResult(new WidgetApiResource())",
+                keyProperty: "public string @event { get; set; } = \"\";")
+            .Replace("[RootLink(\"/widgets\")]", string.Empty, StringComparison.Ordinal)
+            .Replace("[HttpPost]", string.Empty, StringComparison.Ordinal));
+
+        result.Diagnostics.Should().BeEmpty();
+        PipelineSource(result).Should().Contain("operation.@event");
+    }
+
+    [Theory]
+    [InlineData("public new int IdempotencyKey { get; set; }")]
+    [InlineData("public new string IdempotencyKey { get; set; } = \"\";")]
+    public void When_the_operation_hides_a_base_classs_key_property_then_BPP011(string hidingMember)
+    {
+        // The pipeline reads operation.IdempotencyKey, which is the hiding member: an int used to fail to compile there, and a
+        // string was a different property from the one [IdempotencyKey] marks.
+        var result = Generate(DerivedCommand(
+            baseAttributes: string.Empty,
+            operationAttributes: "[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]",
+            members: hidingMember));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP011")
+            .Which.GetMessage().Should().Contain("IdempotencyKey").And.Contain("hides");
+    }
+
+    [Fact]
     public void When_only_a_base_class_declares_retry_on_then_BPP009_says_it_must_be_on_the_operation_itself()
     {
         // Signature365's commands derive from base types. [RetryOn] is not inherited (Inherited = false), and the rerun is
@@ -362,6 +394,34 @@ public class IdempotencyKeyTests
             .Which.GetMessage().Should().Contain("Expandable").And.Contain("WidgetApiResource");
     }
 
+    [Theory]
+    [InlineData("PaymentApiResource")]
+    [InlineData("Blueprint.Runtime.Exec.OkResult<PaymentApiResource>")]
+    [InlineData("IPayment")]
+    public void When_the_declared_results_content_is_abstract_or_an_interface_then_BPP012(string resultType)
+    {
+        // The record is written as the content's run-time type and read back as the declared one, which cannot be made from
+        // an abstract class or an interface: every repeat used to answer a 500 for the whole retention.
+        var result = Generate(Command(
+            resultType: resultType,
+            body: "throw new System.NotImplementedException()",
+            declarations: "public abstract partial class PaymentApiResource : ApiResource { } public interface IPayment { }"));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP012")
+            .Which.GetMessage().Should().Contain("abstract class or an interface");
+    }
+
+    [Theory]
+    [InlineData("System.Collections.Generic.IEnumerable<WidgetApiResource>")]
+    [InlineData("System.Collections.Generic.IReadOnlyList<WidgetApiResource>")]
+    public void When_the_declared_results_content_is_a_collection_interface_then_it_can_be_replayed(string resultType)
+    {
+        // JSON reads a collection interface back as a list, so it is not refused with the other interfaces.
+        var result = Generate(Command(resultType: resultType, body: "throw new System.NotImplementedException()"));
+
+        result.Diagnostics.Should().NotContain(static d => d.Id == "BPP012");
+    }
+
     [Fact]
     public void When_the_declared_union_has_more_than_one_content_type_then_BPP012()
     {
@@ -380,8 +440,9 @@ public class IdempotencyKeyTests
         var result = Generate(Command(resultType: "WidgetApiResource", body: "Task.FromResult(new WidgetApiResource())"));
 
         result.Diagnostics.Should().BeEmpty();
-        DescriptorSource(result).Should().Contain("PipelineHelpers.IdempotencyKeyInvalid.Title")
-            .And.Contain("PipelineHelpers.IdempotencyKeyReused.Title");
+        DescriptorSource(result).Should().Contain("new global::Blueprint.Model.OperationProblemExample(\"Invalid idempotency key\", \"idempotency_key_invalid\")")
+            .And.Contain("new global::Blueprint.Model.OperationProblemExample(\"Idempotency key reused for a different request\", \"idempotency_key_reused\")")
+            .And.NotContain("global::Blueprint.Runtime.", "a contract assembly may reference Blueprint.Runtime.Model alone");
     }
 
     [Fact]
@@ -410,8 +471,9 @@ public class IdempotencyKeyTests
             retryAttribute: string.Empty));
 
         result.Diagnostics.Should().BeEmpty();
-        DescriptorSource(result).Should().Contain("PipelineHelpers.IdempotencyKeyInvalid.Title")
-            .And.Contain("PipelineHelpers.IdempotencyKeyReused.Title");
+        DescriptorSource(result).Should().Contain("new global::Blueprint.Model.OperationProblemExample(\"Invalid idempotency key\", \"idempotency_key_invalid\")")
+            .And.Contain("new global::Blueprint.Model.OperationProblemExample(\"Idempotency key reused for a different request\", \"idempotency_key_reused\")")
+            .And.NotContain("global::Blueprint.Runtime.", "a contract assembly may reference Blueprint.Runtime.Model alone");
     }
 
     [Fact]
@@ -482,7 +544,7 @@ public class IdempotencyKeyTests
             """;
     }
 
-    private static string DerivedCommand(string baseAttributes, string operationAttributes)
+    private static string DerivedCommand(string baseAttributes, string operationAttributes, string members = "")
     {
         return $$"""
             using Blueprint;
@@ -516,6 +578,8 @@ public class IdempotencyKeyTests
                 public partial class CreateWidgetCommand : WidgetCommandBase, ICommand<WidgetApiResource>
                 {
                     public string Name { get; set; } = "";
+
+                    {{members}}
 
                     public static Task<WidgetApiResource> HandleAsync(CreateWidgetCommand operation) => Task.FromResult(new WidgetApiResource());
                 }

@@ -120,8 +120,9 @@ public sealed partial class ExpiredIdempotencyRecordCleanupService : BackgroundS
 
         do
         {
+            // By the conjoined key, which is unique across the whole table; a ctid is unique only within one partition.
             await using var command = new NpgsqlCommand(
-                $"delete from {table} where ctid in (select ctid from {table} where expires_at <= @now limit @batch)",
+                $"delete from {table} where (tenant_id, id) in (select tenant_id, id from {table} where expires_at <= @now limit @batch)",
                 connection);
             command.Parameters.AddWithValue("now", now);
             command.Parameters.AddWithValue("batch", batchSize);
