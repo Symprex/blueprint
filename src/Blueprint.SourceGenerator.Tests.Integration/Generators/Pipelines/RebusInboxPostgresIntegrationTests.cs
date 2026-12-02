@@ -141,7 +141,7 @@ public class RebusInboxPostgresIntegrationTests
 
         public static async Task<InboxDatabase> CreateAsync(int workers = 1, int maxDeliveryAttempts = 1, TimeSpan? retention = null)
         {
-            var connectionString = PostgresFactAttribute.ConnectionString;
+            var connectionString = await PostgresFactAttribute.GetConnectionStringAsync();
 
             // Connect once up front, so a database that is not running fails here with the start command.
             await (await PostgresFactAttribute.OpenConnectionAsync()).DisposeAsync();
