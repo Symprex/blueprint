@@ -50,12 +50,15 @@ public class MessageOutboxModuleTests
         // Each module contributes its own individual post-success call
         pipelineSource.Should().Contain("CommitMessageOutboxAsync(");
 
+        // A nested execution leaves the commit to its root (#204), which the helper given the context decides.
+        pipelineSource.Should().Contain("await CommitMessageOutboxAsync(context).ConfigureAwait(false);");
+
         // NoResult handler: guard is elided because the result is always successful
         pipelineSource.Should().NotContain("handlerResult.WasSuccessful");
     }
 
     [Fact]
-    public void When_query_then_pipeline_does_not_contain_outbox_commit()
+    public void When_query_then_pipeline_commits_only_an_outbox_a_nested_command_left_it()
     {
         const string source = """
             using Blueprint;
@@ -90,9 +93,10 @@ public class MessageOutboxModuleTests
         var pipelineSources = result.GetGeneratedSources(nameof(OperationExecutorPipelineSourceGenerator));
         var pipelineSource = string.Join("\n", pipelineSources.Select(static s => s.SourceText));
 
-        // Queries should NOT have outbox commit — messaging is command-only
+        // A query commits no outbox of its own, only one a command it ran nested left it (#204).
         pipelineSource.Should().NotContain("IMessageOutbox");
-        pipelineSource.Should().NotContain("CommitAsync");
+        pipelineSource.Should().NotContain("await CommitMessageOutboxAsync(");
+        pipelineSource.Should().Contain("await CommitDeferredMessageOutboxAsync(context).ConfigureAwait(false);");
     }
 
     [Fact]

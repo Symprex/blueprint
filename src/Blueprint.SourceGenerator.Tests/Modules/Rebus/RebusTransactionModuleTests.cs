@@ -490,7 +490,7 @@ public class RebusTransactionModuleTests
         scopeLine.Should().BeGreaterThan(lastValidationLine, "legacy validated before it opened the scope");
 
         lines.Skip(scopeLine).Take(4).Should().Equal(
-            "using var rebusTransactionScope = this._hasRebus ? new global::Rebus.Transport.RebusTransactionScope() : null;",
+            "using var rebusTransactionScope = this._hasRebus && !context.IsNested ? new global::Rebus.Transport.RebusTransactionScope() : null;",
             "if (rebusTransactionScope != null && this.HasUnitOfWork)",
             "{",
             "await global::Blueprint.Rebus.RebusTransactionEnlistment.EnlistAsync(rebusTransactionScope.TransactionContext, context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);");

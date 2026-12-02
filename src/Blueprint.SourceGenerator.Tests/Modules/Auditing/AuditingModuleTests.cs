@@ -51,7 +51,7 @@ public class AuditingModuleTests
     }
 
     [Fact]
-    public void When_operation_has_DoNotAudit_then_pipeline_has_no_audit_contribution()
+    public void When_operation_has_DoNotAudit_then_pipeline_still_contributes_the_write_of_nested_audits()
     {
         var compilation = CreateCompilation(
             """
@@ -81,7 +81,9 @@ public class AuditingModuleTests
 
         result.Diagnostics.Should().BeEmpty();
         result.Value.Should().NotBeNull();
-        result.Value!.Contributions.Should().NotContain(
+
+        // Its own record is not written, but those of operations it ran nested are, once it succeeds (#204).
+        result.Value!.Contributions.Should().Contain(
             static c => c.ContributorId == nameof(AuditingModule));
     }
 
@@ -228,6 +230,7 @@ public class AuditingModuleTests
         var fullOutput = outputText.ToString();
         fullOutput.Should().NotContain("auditSink", "DoNotAudit should exclude audit code from the pipeline");
         fullOutput.Should().NotContain("IAuditSink");
+        fullOutput.Should().Contain("await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);", "the records of operations it ran nested are written once it succeeds (#204)");
     }
 
     // ── Helpers ───────────────────────────────────────────────────────
