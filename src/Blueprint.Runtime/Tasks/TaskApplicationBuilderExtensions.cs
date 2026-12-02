@@ -43,7 +43,7 @@ public static class TaskApplicationBuilderExtensions
     /// </para>
     /// <para>
     /// The scheduler is resolved from <see cref="HttpContext.RequestServices"/>, and nothing is released when none is
-    /// registered (<see cref="PipelineHelpers.FlushBackgroundTasksAsync"/>), where legacy's middleware, whose
+    /// registered (<see cref="PipelineHelpers.FlushBackgroundTasksAsync(IServiceProvider)"/>), where legacy's middleware, whose
     /// <c>Invoke</c> took the scheduler as a parameter, failed every request. A release that throws surfaces as the request's
     /// exception, after the response may already have been sent.
     /// </para>

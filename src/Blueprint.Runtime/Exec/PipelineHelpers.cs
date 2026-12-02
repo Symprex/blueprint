@@ -315,9 +315,19 @@ public static class PipelineHelpers
         OperationResult handlerResult,
         string operationTypeName)
     {
-        return auditSink != null
-            ? ExecuteAuditSinkCoreAsync(auditSink, context, handlerResult, operationTypeName)
-            : Task.CompletedTask;
+        if (auditSink == null)
+        {
+            return Task.CompletedTask;
+        }
+
+        // A nested execution's record is its root's to write, once the root has saved (#204, ADR 0002).
+        if (context.IsNested)
+        {
+            DeferNestedAudit(context, () => ExecuteAuditSinkCoreAsync(auditSink, context, handlerResult, operationTypeName));
+            return Task.CompletedTask;
+        }
+
+        return ExecuteAuditSinkCoreAsync(auditSink, context, handlerResult, operationTypeName);
     }
 
     /// <summary>
@@ -1047,15 +1057,7 @@ public static class PipelineHelpers
             // A save made in another scope saved another unit of work.
             var attempt = _retryingAttempt.Value is { } running && ReferenceEquals(running.Services, serviceProvider) ? running : null;
 
-            // Cleared first, so a save that fails, refused or transient, leaves its failure the save's own, which
-            // db-concurrency-conflict and transient-db rerun however many saves succeeded before it, or whatever a nested
-            // operation published before it (ADR 0001: a nested operation's outbox and task flush escape a refused root).
-            // Published again only after the save: the attempt commits its outbox and flushes its tasks once it has saved.
-            if (attempt is not null)
-            {
-                attempt.LastSaveSucceeded = false;
-                attempt.Published = false;
-            }
+            attempt?.FailedSave = null;
 
             try
             {
@@ -1063,10 +1065,19 @@ public static class PipelineHelpers
             }
             catch (Blueprint.Persistence.ConcurrencyConflictException e)
             {
-                throw concurrencyConflict.Create(e, e.Message);
+                var refusal = concurrencyConflict.Create(e, e.Message);
+                attempt?.FailedSave = refusal;
+                throw refusal;
+            }
+            catch (Exception e) when (attempt is not null)
+            {
+                // The save's own failure, which db-concurrency-conflict and transient-db rerun however many saves committed
+                // before it. Only this exception reopens the rerun: one the handler catches leaves nothing else free to.
+                attempt.FailedSave = e;
+                throw;
             }
 
-            attempt?.LastSaveSucceeded = true;
+            attempt?.Committed = true;
         }
     }
 
@@ -1151,12 +1162,13 @@ public static class PipelineHelpers
     /// write it again, and send again what the attempt then commits to its outbox. A generated attempt saves before it
     /// commits its outbox, audits and flushes its background tasks, so a failure of any of those goes through. A save's own
     /// failure, refused or transient, is still rerun, even after an earlier save succeeded, as a refused save always was:
-    /// what was saved part-way is the rerun's to tolerate (ADR 0001). A handler's own save, through the unit of work or its
-    /// session, is not seen. Nor is an attempt rerun once <see cref="CommitMessageOutboxAsync"/> has committed its outbox,
-    /// or <see cref="FlushBackgroundTasksAsync"/> has begun to dispatch its background tasks, though it saved nothing, as an
+    /// what was saved part-way is the rerun's to tolerate (ADR 0001). Only that exception is, thrown or handed on: a refusal
+    /// the handler catches frees no later failure to rerun what was committed. A handler's own save, through the unit of work or its
+    /// session, is not seen. Nor is an attempt rerun once <see cref="CommitMessageOutboxAsync(IServiceProvider, CancellationToken)"/> has committed its outbox,
+    /// or <see cref="FlushBackgroundTasksAsync(IServiceProvider)"/> has begun to dispatch its background tasks, though it saved nothing, as an
     /// operation with <c>[DoNotSaveChanges]</c> or no unit of work does: a rerun would publish the messages or queue the
-    /// tasks again. A flush's own failure is not rerun either, as it may follow a task already queued. A save's own failure
-    /// still is, whatever a nested operation published before it.
+    /// tasks again. A flush's own failure is not rerun either, as it may follow a task already queued. A nested operation
+    /// publishes nothing before its root's save (ADR 0002), so a save's own failure, which comes first, is still rerun.
     /// </para>
     /// <para>
     /// A policy with cooldowns waits before each rerun (<see cref="Blueprint.Retry.RetryPolicyBuilder.RetryWithCooldown"/>):
@@ -1240,6 +1252,9 @@ public static class PipelineHelpers
                 {
                     attemptHttpContext.RequestServices = attemptScope.Value.ServiceProvider;
                 }
+
+                // What the refused attempt's nested executions left the root to commit or write went with its refusal.
+                context.ResetDeferredNestedEffects();
 
                 // Collects what this attempt owns, which RegisterForAttemptDispose records only while the list exists.
                 context.AttemptDisposables = [];
@@ -1384,10 +1399,10 @@ public static class PipelineHelpers
         // that matches decides: once its reruns are spent the failure goes through, rather than to a later policy.
         int FindRerunningPolicy(Exception exception)
         {
-            // Past a save that succeeded, what it wrote is committed and a rerun would write it again; only a later save's own
-            // failure is rerun, as a refused save always has been. Past an outbox commit, or once the task flush has begun,
-            // what was published would be published again, though the attempt saved nothing.
-            if (context.OperationCancelled.IsCancellationRequested || current!.LastSaveSucceeded || current.Published)
+            // Past a save that succeeded, an outbox commit or the start of the task flush, a rerun would write, publish or
+            // queue again what the attempt committed. Only a later save's own failure is still rerun, as a refused save always
+            // has been: that exception, not another failure that follows it.
+            if (context.OperationCancelled.IsCancellationRequested || (current!.Committed && !IsFailedSave(exception, current.FailedSave)))
             {
                 return -1;
             }
@@ -1401,6 +1416,40 @@ public static class PipelineHelpers
             }
 
             return -1;
+        }
+
+        // Whether the failure is the attempt's failed save, thrown as it was or wrapped, as a handler may hand it on.
+        static bool IsFailedSave(Exception exception, Exception? failedSave)
+        {
+            if (failedSave is null)
+            {
+                return false;
+            }
+
+            var pending = new Stack<Exception>();
+            pending.Push(exception);
+
+            while (pending.TryPop(out var candidate))
+            {
+                if (ReferenceEquals(candidate, failedSave))
+                {
+                    return true;
+                }
+
+                if (candidate is AggregateException aggregate)
+                {
+                    foreach (var inner in aggregate.InnerExceptions)
+                    {
+                        pending.Push(inner);
+                    }
+                }
+                else if (candidate.InnerException is { } inner)
+                {
+                    pending.Push(inner);
+                }
+            }
+
+            return false;
         }
     }
 
@@ -1503,8 +1552,148 @@ public static class PipelineHelpers
             await outbox.CommitAsync(cancellationToken).ConfigureAwait(false);
 
             // Published: a rerun would publish it again, whether or not the attempt saved anything.
-            attempt.Published = true;
+            attempt.Committed = true;
         }
+    }
+
+    /// <summary>
+    /// Commits queued outbox messages, as <see cref="CommitMessageOutboxAsync(IServiceProvider, CancellationToken)"/> does,
+    /// unless <paramref name="context"/> is nested: then it leaves the commit to the context's root, whose own commit (or
+    /// <see cref="CommitDeferredMessageOutboxAsync"/>, for a root that commits none of its own) makes it once the root's
+    /// save has succeeded, and never when the root fails.
+    /// </summary>
+    /// <remarks>
+    /// A nested execution shares its root's scope, so the <see cref="Blueprint.Messaging.IMessageOutbox"/> it would commit is
+    /// its root's, holding whatever the root had buffered too. Committed here, before the root saved, the messages would go
+    /// out for changes a refused root save then rolled back, and a rerun of the root would send them again (#204,
+    /// ADR 0002). They follow the root's outcome even where the nested command's own part-way save stays, as its Rebus sends
+    /// do.
+    /// </remarks>
+    /// <param name="context">The operation's context.</param>
+    /// <returns>A task that completes when messages are committed, or immediately when they are left to the root.</returns>
+    public static Task CommitMessageOutboxAsync(ApiOperationContext context)
+    {
+        if (context.IsNested)
+        {
+            context.Root.IsMessageOutboxCommitDeferred = true;
+            return Task.CompletedTask;
+        }
+
+        context.IsMessageOutboxCommitDeferred = false;
+        return CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled);
+    }
+
+    /// <summary>
+    /// Commits queued outbox messages for a root that commits no outbox of its own — a query — only when an operation it
+    /// executed nested left it the commit (<see cref="CommitMessageOutboxAsync(ApiOperationContext)"/>).
+    /// </summary>
+    /// <param name="context">The operation's context.</param>
+    /// <returns>A task that completes when messages are committed, or immediately when there is nothing to commit.</returns>
+    public static Task CommitDeferredMessageOutboxAsync(ApiOperationContext context)
+    {
+        if (context.IsNested || !context.IsMessageOutboxCommitDeferred)
+        {
+            return Task.CompletedTask;
+        }
+
+        context.IsMessageOutboxCommitDeferred = false;
+        return CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled);
+    }
+
+    /// <summary>
+    /// Writes the audit records operations executed nested under <paramref name="context"/> left it
+    /// (<see cref="ExecuteAuditSinkAsync"/>, <see cref="ExecuteResourceEventAuditSinkAsync(IResourceEventAuditSink?, ApiOperationContext, OperationResult, ILogger?, string)"/>),
+    /// in the order they ran, once and only from a root that has succeeded. A nested context writes nothing: its records
+    /// are its root's to write.
+    /// </summary>
+    /// <param name="context">The operation's context.</param>
+    /// <returns>A task that completes when the records are written, or immediately when there are none.</returns>
+    public static Task WriteDeferredNestedAuditsAsync(ApiOperationContext context)
+    {
+        if (context.IsNested || context.DeferredNestedAudits is not { } audits)
+        {
+            return Task.CompletedTask;
+        }
+
+        context.DeferredNestedAudits = null;
+        return WriteDeferredNestedAuditsCoreAsync(audits);
+
+        static async Task WriteDeferredNestedAuditsCoreAsync(List<Func<Task>> audits)
+        {
+            foreach (var audit in audits)
+            {
+                await audit().ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Flushes background tasks, as <see cref="FlushBackgroundTasksAsync(IServiceProvider)"/> does, unless
+    /// <paramref name="context"/> is nested: then it leaves the flush of the scheduler it shares to its root (#204, ADR 0002).
+    /// </summary>
+    /// <param name="context">The operation's context.</param>
+    /// <returns>A task that completes when the tasks are flushed, or immediately when the flush is left to the root.</returns>
+    public static Task FlushBackgroundTasksAsync(ApiOperationContext context)
+    {
+        if (context.IsNested)
+        {
+            context.Root.IsBackgroundTaskFlushDeferred = true;
+            return Task.CompletedTask;
+        }
+
+        context.IsBackgroundTaskFlushDeferred = false;
+        return FlushBackgroundTasksAsync(context.ServiceProvider);
+    }
+
+    /// <summary>
+    /// Commits, writes and flushes what operations executed nested under a root that has succeeded left it after its own
+    /// outbox commit, audit and task flush had run: those an <c>IResourceExpander</c> or a later step executes. The last
+    /// PostExecution step of every generated pipeline; it does nothing for a nested context, a root that failed, or a root
+    /// that has nothing left.
+    /// </summary>
+    /// <remarks>
+    /// The root's own steps are success-guarded and rendered together, before resource expansion, so a nested execution an
+    /// expander makes comes after them. Before #204 such an execution committed, audited and flushed for itself at that
+    /// point; this makes those effects at the same point, once, and only for a root that succeeded.
+    /// </remarks>
+    /// <param name="context">The operation's context.</param>
+    /// <param name="handlerResult">The root's result: nothing is done unless it is successful.</param>
+    /// <param name="commitMessageOutbox">
+    /// <see langword="false"/> for a root whose handler commits its outbox itself (<c>[DoNotPublishMessages]</c>).
+    /// </param>
+    /// <returns>A task that completes when what was left has been committed, written and flushed.</returns>
+    public static Task CompleteDeferredNestedEffectsAsync(ApiOperationContext context, OperationResult handlerResult, bool commitMessageOutbox = true)
+    {
+        if (!commitMessageOutbox)
+        {
+            context.IsMessageOutboxCommitDeferred = false;
+        }
+
+        if (context.IsNested
+            || !(context.IsMessageOutboxCommitDeferred || context.DeferredNestedAudits is not null || context.IsBackgroundTaskFlushDeferred)
+            || !handlerResult.WasSuccessful)
+        {
+            return Task.CompletedTask;
+        }
+
+        return CompleteDeferredNestedEffectsCoreAsync(context);
+
+        static async Task CompleteDeferredNestedEffectsCoreAsync(ApiOperationContext context)
+        {
+            await CommitDeferredMessageOutboxAsync(context).ConfigureAwait(false);
+            await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+
+            if (context.IsBackgroundTaskFlushDeferred)
+            {
+                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>Leaves <paramref name="audit"/> to <paramref name="context"/>'s root to write once it succeeds.</summary>
+    private static void DeferNestedAudit(ApiOperationContext context, Func<Task> audit)
+    {
+        (context.Root.DeferredNestedAudits ??= []).Add(audit);
     }
 
     /// <summary>
@@ -1527,7 +1716,7 @@ public static class PipelineHelpers
         // which a rerun would queue again. Flushed in another scope, the tasks are another unit of work's.
         if (_retryingAttempt.Value is { } running && ReferenceEquals(running.Services, serviceProvider))
         {
-            running.Published = true;
+            running.Committed = true;
         }
 
         var valueTask = scheduler.RunNowAsync();
@@ -2126,6 +2315,29 @@ public static class PipelineHelpers
         StampResourceEvent(context, handlerResult);
         PopulateResourceEventHref(context, handlerResult);
 
+        // The event is stamped and given its href at once, for the nested execution's caller, but audited only once its
+        // root has saved (#204, ADR 0002).
+        if (context.IsNested)
+        {
+            // A copy as this execution's stamp leaves it: a nested command that hands this event on as its own stamps it again.
+            var audited = handlerResult is ResourceEvent resourceEvent ? resourceEvent.CopyForDeferredAudit() : handlerResult;
+            DeferNestedAudit(context, () => AuditResourceEventAsync(auditSink, context, audited, logger, operationTypeName));
+            return Task.CompletedTask;
+        }
+
+        return AuditResourceEventAsync(auditSink, context, handlerResult, logger, operationTypeName);
+    }
+
+    /// <summary>
+    /// Hands a stamped resource event to the repository, when it is to be audited there, and to the sink.
+    /// </summary>
+    private static Task AuditResourceEventAsync(
+        IResourceEventAuditSink? auditSink,
+        ApiOperationContext context,
+        OperationResult handlerResult,
+        ILogger? logger,
+        string operationTypeName)
+    {
         if (TryGetResourceEventAuditRepository(context, handlerResult, logger, operationTypeName, out var repository, out var resourceEvent))
         {
             return ExecuteResourceEventAuditRepositoryCoreAsync(auditSink, repository, resourceEvent, context, logger, operationTypeName);
@@ -3297,9 +3509,8 @@ public static class PipelineHelpers
     }
 
     /// <summary>
-    /// One attempt of a <c>[RetryOn]</c> operation, which <see cref="SaveUnitOfWorkAsync(IServiceProvider, CancellationToken, ApiExceptionFactory)"/>
-    /// marks as each save of the attempt's unit of work begins and succeeds, so <see cref="ExecuteRetryingAsync{TPipeline}"/>
-    /// does not rerun it after a save that committed.
+    /// One attempt of a <c>[RetryOn]</c> operation, which the attempt's saves, outbox commit and task flush mark, so
+    /// <see cref="ExecuteRetryingAsync{TPipeline}"/> does not rerun it once it has committed anything.
     /// </summary>
     /// <param name="services">The attempt's scope, which every save of its unit of work is made with.</param>
     private sealed class RetryingAttempt(IServiceProvider services)
@@ -3308,17 +3519,19 @@ public static class PipelineHelpers
         public IServiceProvider Services { get; } = services;
 
         /// <summary>
-        /// Gets or sets a value indicating whether the latest save of the attempt's unit of work succeeded, so a failure now is
-        /// not that save's own and comes after what it wrote was committed.
+        /// Gets or sets a value indicating whether the attempt has committed something a rerun would repeat: a save of its unit
+        /// of work (<see cref="SaveUnitOfWorkAsync(IServiceProvider, CancellationToken, ApiExceptionFactory)"/>) succeeded,
+        /// <see cref="CommitMessageOutboxAsync(IServiceProvider, CancellationToken)"/> committed its outbox, or
+        /// <see cref="FlushBackgroundTasksAsync(IServiceProvider)"/> began to dispatch its background tasks, one by one. Never
+        /// cleared.
         /// </summary>
-        public bool LastSaveSucceeded { get; set; }
+        public bool Committed { get; set; }
 
         /// <summary>
-        /// Gets or sets a value indicating whether the attempt has sent something a rerun would send again:
-        /// <see cref="CommitMessageOutboxAsync"/> has committed its outbox, or <see cref="FlushBackgroundTasksAsync"/> has
-        /// begun to dispatch its background tasks, one by one.
+        /// Gets or sets the failure of the attempt's latest save, if it failed: the one failure still rerun once the attempt has
+        /// committed, as the save's own. Cleared as each save begins.
         /// </summary>
-        public bool Published { get; set; }
+        public Exception? FailedSave { get; set; }
     }
 }
 

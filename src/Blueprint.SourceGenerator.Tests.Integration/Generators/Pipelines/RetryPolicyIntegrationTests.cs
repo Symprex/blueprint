@@ -309,6 +309,41 @@ public class RetryPolicyIntegrationTests
         outcome.Failure.Should().BeOfType<ApiException>();
     }
 
+    [Fact]
+    public async Task An_unrelated_failure_after_a_handled_save_refusal_is_not_rerun_when_an_earlier_save_committed()
+    {
+        // The second save's refusal reopens the rerun only for that refusal. Caught by the handler, it must not leave a later
+        // failure, which another policy matches, free to rerun and write the first save's changes again.
+        var saves = new Queue<bool>([true, false, true, true]);
+        await using var provider = BuildProvider(
+            static b => b.AddRetryPolicy(Flaky, static p => p.On<TimeoutException>().Times(2)),
+            services => services.AddScoped<IUnitOfWork>(_ => new ScriptedUnitOfWork(saves)));
+        var runs = 0;
+
+        var outcome = await RunAsync(
+            provider,
+            [new RetryPolicyUse(RetryOnAttribute.DbConcurrencyConflict, 0), new RetryPolicyUse(Flaky, 0)],
+            async context =>
+            {
+                runs++;
+                await PipelineHelpers.SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled);
+
+                try
+                {
+                    await PipelineHelpers.SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled);
+                }
+                catch (ApiException)
+                {
+                    // Handled: the operation carries on without the second save.
+                }
+
+                throw new TimeoutException("the handler's own, after both saves");
+            });
+
+        runs.Should().Be(1);
+        outcome.Failure.Should().BeOfType<TimeoutException>();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

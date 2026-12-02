@@ -235,7 +235,7 @@ A rerun is safe when what the refused attempt did is thrown away or repeatable:
 | Audit | Not written: the audit sink runs only after a successful save |
 | In-process domain event handlers | Ran during the refused save; their writes and sends are thrown away as above |
 | Writes saved part-way (the handler's own save, a nested command's) | **Kept**: the rerun must tolerate them |
-| What a nested operation commits when it returns: the shared `IMessageOutbox` and background tasks (the root's buffered so far included), its own audit record | **Committed** before the root's save, and again by the rerun |
+| What a nested operation buffers: `IMessageOutbox` messages, background tasks, Rebus sends, its audit record | Never committed: a nested execution leaves them to its root, which commits them once, after its own save ([ADR 0002](adr/0002-nested-executions-leave-their-commits-to-the-root.md)) |
 | Direct outside calls (HTTP, a payment provider, email) | **Repeated** |
 
 So the attribute is the author's statement that the handler can run again. A handler that calls outside directly is
@@ -244,9 +244,11 @@ such as a Rebus message id, and the call's purpose; never per attempt) and sends
 answers a repeated key with a changed body with a 422. Better, send the call as a message through the outbox to a
 handler of its own, where the refused attempt's message is thrown away with it.
 
-So a handler that executes a nested operation is safe to rerun only while nothing it or its nested operations buffer in
-the outbox or as background tasks would harm being sent twice. A nested operation's Rebus sends are not affected: they
-join the root's transaction and are dropped with it.
+A nested operation commits nothing it shares with its root: its `IMessageOutbox` messages, background tasks and Rebus
+sends go once, after the root's save, and its audit record is written after the root's. A root that fails drops them, even
+where the nested command's own part-way save stays. A query root commits the outbox only when a nested command left it
+messages. One case is left: an outbox drain (`AddBlueprintOutboxListener`) also runs on a nested command's part-way
+save, and writes the messages sent so far in the root's transaction into that save, which stays.
 
 The generator refuses `[RetryOn("db-concurrency-conflict")]` on an operation with `[DoNotSaveChanges]` (BPRT001), whose pipeline makes
 no save of its own after the handler to refuse. It refuses any `[RetryOn]`, whatever its policy, with `[NoRebusTransaction]`, whose sends would survive
@@ -293,8 +295,8 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(blueprint => blueprint
   through, whatever the policies match: the save has committed, and a rerun would write the attempt's documents and send its
   messages again. The pipeline saves before it commits its `IMessageOutbox`, audits and flushes its background tasks, so a
   `TimeoutException` from the outbox commit is not rerun by an `On<TimeoutException>()` policy. The save may be the root's,
-  a self query's or a nested command's on the shared session. A save's own failure is still rerun, even after an earlier
-  save succeeded, so a refused save (`db-concurrency-conflict`) and a transient failure of the save (`transient-db`) rerun as
+  a self query's or a nested command's on the shared session. A save's own failure, and only that exception, is still
+  rerun after an earlier save succeeded (a refusal the handler catches frees no later failure to rerun), so a refused save (`db-concurrency-conflict`) and a transient failure of the save (`transient-db`) rerun as
   before, and what was saved part-way stays the rerun's to tolerate (the table above). A handler's own `SaveChangesAsync`, and
   a save in a scope of its own, are not counted. Nor is a failure after the attempt's `IMessageOutbox` has committed,
   or once its background-task flush has begun, rerun, though nothing was saved (`[DoNotSaveChanges]`, or no unit of work):
