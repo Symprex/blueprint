@@ -25,7 +25,8 @@ public static partial class ModuleInitializer
         }
     }
 
-    // The header line alone: a path with no spaces, at least one separator, ending ".cs:".
-    [GeneratedRegex(@"^[^\s/\\]+(/[^\s/\\]+)+\.cs:$")]
+    // A generated file's path on a line of its own: no spaces, at least one separator, ending ".cs". It heads a file as
+    // "<path>:", and a diagnostic's location gives it as "File: <path>".
+    [GeneratedRegex(@"^(File: )?[^\s/\\]+(/[^\s/\\]+)+\.cs:?$")]
     private static partial Regex GeneratedFileHeader();
 }
