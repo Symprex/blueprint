@@ -226,6 +226,13 @@ public sealed class HttpClientRequestBuilderModule : IBlueprintSourceGeneratorMo
         {
             context.AddOperationMemberStep(operationClass => AddRequestHeadersBuilderInterface(operationClass, requestHeaderLines));
         }
+        else if (InheritsRequestHeadersBuilder(operationSymbol))
+        {
+            // An operation with no header or cookie of its own, derived from one that has, as when it hides the base's last one
+            // with a body or query property, inherits the base's builder; implementing it again to add none sends no header
+            // or cookie the host would not bind from this operation.
+            context.AddOperationMemberStep(static operationClass => AddRequestHeadersBuilderInterface(operationClass, []));
+        }
 
         context.AddRenderStep(codeWriter =>
         {
@@ -372,6 +379,35 @@ public sealed class HttpClientRequestBuilderModule : IBlueprintSourceGeneratorMo
     /// <c>IHttpRequestBodyBuilder</c> for a body this operation, whose own body is JSON, does not have. The base's generated
     /// implementation cannot be seen from its own compilation, so the property is what is looked for.
     /// </summary>
+    /// <summary>
+    /// Whether a base type of the operation may implement <c>IHttpRequestHeadersBuilder</c>: one compiled into another assembly
+    /// that does, or one that declares a <c>[FromHeader]</c> or <c>[FromCookie]</c> property, whose generated builder this
+    /// generator cannot see when the base is in the same compilation.
+    /// </summary>
+    private static bool InheritsRequestHeadersBuilder(INamedTypeSymbol operationSymbol)
+    {
+        for (var baseType = operationSymbol.BaseType; baseType is not null; baseType = baseType.BaseType)
+        {
+            if (baseType.Interfaces.Any(static i => i.Name == "IHttpRequestHeadersBuilder" && i.IsInNamespace("Blueprint", "Model")))
+            {
+                return true;
+            }
+
+            foreach (var member in baseType.GetMembers())
+            {
+                if (member is IPropertySymbol { IsStatic: false } property
+                    && property.GetAttributes().Any(static attribute =>
+                        attribute.AttributeClass is { Name: "FromHeaderAttribute" or "FromCookieAttribute" } attributeClass
+                        && attributeClass.IsInNamespace("Blueprint", "Model", "Attributes")))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private static bool InheritsStreamingBodyProperty(INamedTypeSymbol operationSymbol)
     {
         for (var baseType = operationSymbol.BaseType; baseType is not null; baseType = baseType.BaseType)

@@ -180,6 +180,27 @@ public sealed class IdempotencyKeyOpenApiTests
         ExampleType(responses.GetProperty("422"), "IdempotencyKeyReused").Should().Be("idempotency_key_reused");
     }
 
+    [Theory]
+    [InlineData(OpenApiSchemaNaming.Default)]
+    [InlineData(OpenApiSchemaNaming.Legacy)]
+    public void A_422_that_is_a_validation_or_a_reused_key_problem_is_described_by_one_schema_both_bodies_match(OpenApiSchemaNaming naming)
+    {
+        // It used to be oneOf ValidationProblemDetails and ProblemDetails. Every problem body matches both, since errors is
+        // optional, so no body matched exactly one branch. ValidationProblemDetails alone describes both bodies.
+        using var document = Render(naming);
+
+        var content = Operation(document, StoredPath).GetProperty("responses").GetProperty("422").GetProperty("content").EnumerateObject().Single();
+        var schema = content.Value.GetProperty("schema");
+
+        schema.TryGetProperty("oneOf", out _).Should().BeFalse();
+        var reference = schema.GetProperty("$ref").GetString()!;
+        reference.Should().EndWith("ValidationProblemDetails");
+
+        var component = document.RootElement.GetProperty("components").GetProperty("schemas").GetProperty(reference.Split('/')[^1]);
+        var required = component.TryGetProperty("required", out var names) ? names.EnumerateArray().Select(static n => n.GetString()) : [];
+        required.Should().NotContain("errors", "a reused-key problem has no errors, and must match the schema too");
+    }
+
     private static string? ExampleType(JsonElement response, string key)
     {
         return response.GetProperty("content").EnumerateObject()

@@ -37,9 +37,11 @@ public static class HttpRequestHeaderValues
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(name);
 
+        // NonValidated: Contains on the validated collection throws for a name that belongs to the other one, a content header
+        // such as Content-Language among the request headers or a request header such as Accept among the content's.
         if (HttpRequestBodies.FormatField(value) is not { Length: > 0 } text
-            || request.Headers.Contains(name)
-            || request.Content?.Headers.Contains(name) == true)
+            || request.Headers.NonValidated.Contains(name)
+            || request.Content?.Headers.NonValidated.Contains(name) == true)
         {
             return;
         }
@@ -104,6 +106,7 @@ public static class HttpRequestHeaderValues
         var equals = pair.IndexOf('=', StringComparison.Ordinal);
         var pairName = equals < 0 ? pair : pair[..equals];
 
-        return pairName.Trim().Equals(name, StringComparison.Ordinal);
+        // The host's cookie collection compares names without case, so PREF-LOCALE and pref-locale are one cookie there.
+        return pairName.Trim().Equals(name, StringComparison.OrdinalIgnoreCase);
     }
 }

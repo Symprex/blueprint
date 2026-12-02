@@ -1157,6 +1157,94 @@ public class HttpClientRequestBuilderModuleTests
         string.Join("\n", result.Output.Select(static t => t.ToString())).Should().NotContain("IHttpRequestHeadersBuilder");
     }
 
+    [Fact]
+    public void When_a_derived_operation_hides_a_referenced_base_operations_header_property_then_it_adds_nothing_in_its_place()
+    {
+        // The base, compiled into another assembly, implements IHttpRequestHeadersBuilder for its header property. The derived
+        // operation hides that property with a body-owned one, so it has no header to send, and used to emit no builder of
+        // its own: the base's was inherited, and sent the hidden property's header.
+        var contract = TestHelpers.CreateReferenceFromSource<OperationDescriptorSourceGenerator>(
+            """
+            using Blueprint.Model;
+            using Blueprint.Model.Attributes;
+
+            namespace Contract;
+
+            [HttpPost]
+            [RootLink("/base-widgets")]
+            public partial class CreateBaseWidgetCommand : ICommand<string>
+            {
+                [FromHeader("X-Trace")]
+                public string Trace { get; set; }
+            }
+            """,
+            "HeaderBuilderContract");
+
+        var run = TestHelpers.CompileWithTrackedGenerators(
+            [TestHelpers.CreateTrackedGenerator<OperationDescriptorSourceGenerator>()],
+            [
+                Preamble + """
+                [global::Blueprint.Model.Attributes.HttpPost]
+                [global::Blueprint.Model.Attributes.RootLink("/widgets")]
+                public partial class CreateDerivedWidgetCommand : global::Contract.CreateBaseWidgetCommand
+                {
+                    public new string Trace { get; set; }
+
+                    public static Task<string> HandleAsync(CreateDerivedWidgetCommand operation)
+                    {
+                        return Task.FromResult("ok");
+                    }
+                }
+                """,
+            ],
+            ["CreateDerivedWidgetCommand.cs"],
+            [contract]);
+
+        run.Diagnostics.Should().BeEmpty();
+
+        var derived = string.Join("\n", run.GetGeneratedSources(nameof(OperationDescriptorSourceGenerator)).Select(static s => s.SourceText));
+        derived.Should().Contain("global::Blueprint.Model.IHttpRequestHeadersBuilder.AddRequestHeaders(global::System.Net.Http.HttpRequestMessage request)")
+            .And.NotContain("\"X-Trace\"");
+    }
+
+    [Fact]
+    public void When_a_derived_operation_hides_a_base_operations_header_property_in_the_same_compilation_then_it_adds_nothing_in_its_place()
+    {
+        var result = CompileDescriptor(
+            """
+            [global::Blueprint.Model.Attributes.HttpPost]
+            [global::Blueprint.Model.Attributes.RootLink("/base-widgets")]
+            public partial class CreateBaseWidgetCommand : ICommand<string>
+            {
+                [FromCookie("trace")]
+                public string Trace { get; set; }
+
+                public static Task<string> HandleAsync(CreateBaseWidgetCommand operation)
+                {
+                    return Task.FromResult("ok");
+                }
+            }
+
+            [global::Blueprint.Model.Attributes.HttpPost]
+            [global::Blueprint.Model.Attributes.RootLink("/widgets")]
+            public partial class CreateDerivedWidgetCommand : CreateBaseWidgetCommand
+            {
+                public new string Trace { get; set; }
+
+                public static Task<string> HandleAsync(CreateDerivedWidgetCommand operation)
+                {
+                    return Task.FromResult("ok");
+                }
+            }
+            """);
+
+        result.Diagnostics.Should().BeEmpty();
+
+        var derived = string.Join("\n", result.Output.Select(static t => t.ToString()).Where(static s => s.Contains("partial class CreateDerivedWidgetCommand", StringComparison.Ordinal)));
+        derived.Should().Contain("global::Blueprint.Model.IHttpRequestHeadersBuilder.AddRequestHeaders(global::System.Net.Http.HttpRequestMessage request)")
+            .And.NotContain("AddCookie");
+    }
+
     private static GenerationResult CompileDescriptor(string source)
     {
         return TestHelpers.Compile<OperationDescriptorSourceGenerator>(Preamble + source);

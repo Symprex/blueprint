@@ -735,14 +735,7 @@
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ValidationProblemDetails"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ProblemDetails"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
                 }
               }
             }
