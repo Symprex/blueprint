@@ -85,7 +85,8 @@ jobs:
   pack:
     name: Pack
     needs: verify
-    # windows-latest for the same reason as ci.yml: the build is Windows-native.
+    # windows-latest: CI moved to Linux (#230), but the release build stays where it has always
+    # packed until moving it is a change of its own.
     runs-on: windows-latest
     permissions:
       contents: read

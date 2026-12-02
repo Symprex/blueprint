@@ -28,6 +28,3 @@
 .github/instructions/test-driven-development.instructions.md linguist-generated=true
 .github/instructions/writing-for-agents.instructions.md linguist-generated=true
 # END vendored Symprex skills
-
-# The dev container runs these with bash, which fails on a CRLF line ending, whatever core.autocrlf is set to.
-dev/*.sh text eol=lf

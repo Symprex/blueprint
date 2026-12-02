@@ -610,21 +610,21 @@ result assertions such as `ShouldBeOk<T>()` and `ShouldBeValidationFailed()`.
 
 ## Building from source
 
-You need the .NET SDK pinned in `global.json`, and Docker for the tests that need PostgreSQL. Then, from a fresh clone:
+You need the .NET SDK pinned in `global.json`, PowerShell 7 (`pwsh`) for the tests that start a PowerShell process, and Docker for the tests that need PostgreSQL. Then, from a fresh clone:
 
 ```powershell
 dotnet tool restore
 dotnet husky install          # pre-commit hook: dotnet format on staged .cs files
-docker compose -f dev/docker-compose.yml up -d --wait
 dotnet build .\Blueprint.sln
 dotnet test .\Blueprint.sln
 ```
 
-- The compose file runs the PostgreSQL the `[PostgresFact]` tests use, as container `blueprint-postgres` on host port
-  5433, beside Signature365's `postgres` on 5432. Its credentials (`blueprint` / `blueprint_password`) are checked-in
-  dev values, not secrets. Without it those tests fail, with the command above in the message.
-- `BLUEPRINT_PG_HOST_PORT` moves the port and `BLUEPRINT_CONTAINER_PREFIX` prefixes the container name.
-  `BLUEPRINT_TEST_POSTGRES` points the tests at another database, by connection string.
+- The `[PostgresFact]` tests start their own PostgreSQL: the first one in each test project's run starts a throwaway
+  `postgres:17` container with [Testcontainers](https://dotnet.testcontainers.org/), which the rest of that run shares
+  and which is removed when the run ends. That costs a few seconds per test project, more on the first run while the
+  image downloads. When Docker is not running those tests fail, saying so, rather than skip.
+- `BLUEPRINT_TEST_POSTGRES` points the tests at an existing database instead, by connection string, and then no
+  container starts. Use it for a database to inspect after a failed test; CI does not need it.
 
 - Generator snapshot baselines live under `src\Blueprint.SourceGenerator.Tests\Generators\*\Snapshots\`.
 - `TestHelpers.Compile<T>()` checks that the generator's output is incrementally cacheable, as well as checking the
