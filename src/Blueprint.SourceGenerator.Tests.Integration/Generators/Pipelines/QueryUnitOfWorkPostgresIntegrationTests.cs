@@ -21,8 +21,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// <c>Microsoft365AddOnConnectQuery.cs:64</c> stores one) — and that one the query marked with it stores is not.
 /// </summary>
 /// <remarks>
-/// These need a database, so they are <see cref="PostgresFactAttribute"/>s, run against the dev database
-/// <c>dev/docker-compose.yml</c> starts or the one <c>BLUEPRINT_TEST_POSTGRES</c> names.
+/// These need a database, so they are <see cref="PostgresFactAttribute"/>s, run against the container the test process
+/// starts or the database <c>BLUEPRINT_TEST_POSTGRES</c> names.
 /// <see cref="QueryUnitOfWorkIntegrationTests"/> proves the same decision with no database.
 /// </remarks>
 public class QueryUnitOfWorkPostgresIntegrationTests
@@ -65,9 +65,9 @@ public class QueryUnitOfWorkPostgresIntegrationTests
 
         public static async Task<QueryDocumentDatabase> CreateAsync()
         {
-            var connectionString = PostgresFactAttribute.ConnectionString;
+            var connectionString = await PostgresFactAttribute.GetConnectionStringAsync();
 
-            // Connect once up front, so a database that is not running fails here with the start command rather than
+            // Connect once up front, so a database that is not running fails here with what to do about it rather than
             // with a socket error from deep inside Marten.
             await (await PostgresFactAttribute.OpenConnectionAsync()).DisposeAsync();
             var schema = "bp_test_" + Guid.NewGuid().ToString("N")[..12];

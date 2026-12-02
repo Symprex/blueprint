@@ -22,8 +22,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// whose lookup finds the winner, and answers with it.
 /// </summary>
 /// <remarks>
-/// These need a database, so they are <see cref="PostgresFactAttribute"/>s, run against the dev database
-/// <c>dev/docker-compose.yml</c> starts or the one <c>BLUEPRINT_TEST_POSTGRES</c> names.
+/// These need a database, so they are <see cref="PostgresFactAttribute"/>s, run against the container the test process
+/// starts or the database <c>BLUEPRINT_TEST_POSTGRES</c> names.
 /// <see cref="RetryOnIntegrationTests"/> proves the rerun with no database.
 /// </remarks>
 public class RetryOnPostgresIntegrationTests
@@ -73,9 +73,9 @@ public class RetryOnPostgresIntegrationTests
 
         public static async Task<RaceDatabase> CreateAsync()
         {
-            var connectionString = PostgresFactAttribute.ConnectionString;
+            var connectionString = await PostgresFactAttribute.GetConnectionStringAsync();
 
-            // Connect once up front, so a database that is not running fails here with the start command rather than
+            // Connect once up front, so a database that is not running fails here with what to do about it rather than
             // with a socket error from deep inside Marten.
             await (await PostgresFactAttribute.OpenConnectionAsync()).DisposeAsync();
             var schema = "bp_test_" + Guid.NewGuid().ToString("N")[..12];

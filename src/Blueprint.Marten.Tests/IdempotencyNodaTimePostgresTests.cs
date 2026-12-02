@@ -23,7 +23,7 @@ namespace Blueprint.Marten.Tests;
 /// other test in the process.
 /// </para>
 /// <para>
-/// <see cref="PostgresFactAttribute"/>s, run against the dev database <c>dev/docker-compose.yml</c> starts or the one
+/// <see cref="PostgresFactAttribute"/>s, run against the container the test process starts or the database
 /// <c>BLUEPRINT_TEST_POSTGRES</c> names.
 /// </para>
 /// </remarks>
@@ -35,7 +35,7 @@ public sealed class IdempotencyNodaTimePostgresTests
     public async Task The_store_connections_map_dates_with_NodaTime()
     {
         // The premise of the tests below: Marten's own connections read a timestamptz as a NodaTime Instant.
-        await using var dataSource = NodaTimeDataSource();
+        await using var dataSource = await NodaTimeDataSourceAsync();
         await using var database = await CreateAsync(dataSource);
 
         await using var connection = database.Store.Storage.Database.CreateConnection();
@@ -48,7 +48,7 @@ public sealed class IdempotencyNodaTimePostgresTests
     [PostgresFact]
     public async Task A_record_is_written_and_found_on_NodaTime_connections()
     {
-        await using var dataSource = NodaTimeDataSource();
+        await using var dataSource = await NodaTimeDataSourceAsync();
         await using var database = await CreateAsync(dataSource);
 
         await SaveAsync(database, Record("key-1"));
@@ -62,7 +62,7 @@ public sealed class IdempotencyNodaTimePostgresTests
     [PostgresFact]
     public async Task An_expired_record_is_replaced_on_NodaTime_connections()
     {
-        await using var dataSource = NodaTimeDataSource();
+        await using var dataSource = await NodaTimeDataSourceAsync();
         await using var database = await CreateAsync(dataSource);
         await SaveAsync(database, Record("key-1", expiresAt: _now));
 
@@ -81,7 +81,7 @@ public sealed class IdempotencyNodaTimePostgresTests
     [PostgresFact]
     public async Task The_cleanup_deletes_expired_records_on_NodaTime_connections()
     {
-        await using var dataSource = NodaTimeDataSource();
+        await using var dataSource = await NodaTimeDataSourceAsync();
         await using var database = await CreateAsync(dataSource);
         await SaveAsync(database, Record("expired", expiresAt: _now.AddHours(-1)), "tenant-a");
         await SaveAsync(database, Record("live", expiresAt: _now.AddHours(1)), "tenant-a");
@@ -99,9 +99,9 @@ public sealed class IdempotencyNodaTimePostgresTests
         (await FindAsync(database, "expired", "tenant-a")).Should().BeNull();
     }
 
-    private static NpgsqlDataSource NodaTimeDataSource()
+    private static async Task<NpgsqlDataSource> NodaTimeDataSourceAsync()
     {
-        var builder = new NpgsqlDataSourceBuilder(PostgresFactAttribute.ConnectionString);
+        var builder = new NpgsqlDataSourceBuilder(await PostgresFactAttribute.GetConnectionStringAsync());
         builder.UseNodaTime();
 
         return builder.Build();

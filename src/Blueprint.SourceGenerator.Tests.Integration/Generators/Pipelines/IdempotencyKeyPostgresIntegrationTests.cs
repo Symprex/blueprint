@@ -28,8 +28,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// and an expired record is replaced by the request that runs again (ADR 0003).
 /// </summary>
 /// <remarks>
-/// These need a database, so they are <see cref="PostgresFactAttribute"/>s, run against the dev database
-/// <c>dev/docker-compose.yml</c> starts or the one <c>BLUEPRINT_TEST_POSTGRES</c> names.
+/// These need a database, so they are <see cref="PostgresFactAttribute"/>s, run against the container the test process
+/// starts or the database <c>BLUEPRINT_TEST_POSTGRES</c> names.
 /// <see cref="IdempotencyKeyIntegrationTests"/> proves the pipeline's side with no database.
 /// </remarks>
 public class IdempotencyKeyPostgresIntegrationTests
@@ -191,7 +191,7 @@ public class IdempotencyKeyPostgresIntegrationTests
 
         public static async Task<IdempotencyDatabase> CreateAsync()
         {
-            var connectionString = PostgresFactAttribute.ConnectionString;
+            var connectionString = await PostgresFactAttribute.GetConnectionStringAsync();
 
             // Connect once up front, so a database that is not running fails here with the start command rather than
             // with a socket error from deep inside Marten.

@@ -17,7 +17,7 @@ namespace Blueprint.Marten.Tests;
 /// its own (ADR 0003).
 /// </summary>
 /// <remarks>
-/// <see cref="PostgresFactAttribute"/>s, run against the dev database <c>dev/docker-compose.yml</c> starts or the one
+/// <see cref="PostgresFactAttribute"/>s, run against the container the test process starts or the database
 /// <c>BLUEPRINT_TEST_POSTGRES</c> names.
 /// </remarks>
 public class MartenIdempotencyStorePostgresTests
@@ -132,7 +132,7 @@ public class MartenIdempotencyStorePostgresTests
 
         // The first request's replacement is made and held uncommitted in a transaction of the test's own, so the second
         // request's save meets it in flight.
-        await using var connection = new NpgsqlConnection(PostgresFactAttribute.ConnectionString);
+        await using var connection = new NpgsqlConnection(await PostgresFactAttribute.GetConnectionStringAsync());
         await connection.OpenAsync();
         await using var transaction = await connection.BeginTransactionAsync();
         await using var first = database.Store.IdentitySession(SessionOptions.ForTransaction(transaction, shouldAutoCommit: false));
@@ -227,7 +227,7 @@ public class MartenIdempotencyStorePostgresTests
     /// <summary>Waits until a statement on this test's schema is waiting for a lock another transaction holds.</summary>
     private static async Task WaitUntilWaitingOnALockAsync(PostgresTestStore database)
     {
-        await using var connection = new NpgsqlConnection(PostgresFactAttribute.ConnectionString);
+        await using var connection = new NpgsqlConnection(await PostgresFactAttribute.GetConnectionStringAsync());
         await connection.OpenAsync();
 
         var deadline = DateTime.UtcNow.AddSeconds(30);
