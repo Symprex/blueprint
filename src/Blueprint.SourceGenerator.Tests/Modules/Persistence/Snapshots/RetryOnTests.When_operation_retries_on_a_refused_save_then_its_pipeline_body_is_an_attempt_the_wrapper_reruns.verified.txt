@@ -46,11 +46,16 @@ namespace Blueprint.Generated
     internal sealed partial class EnsureReferenceCommandExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "PipelineReturnModule"];
+            ["TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
+        readonly Blueprint.Retry.RetryPolicy[] _retryPolicies;
+        static readonly Blueprint.Retry.RetryPolicyUse[] _retryPolicyUses =
+            [new("db-concurrency-conflict", 2)];
 
         internal EnsureReferenceCommandExecutorPipeline(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Blueprint.Runtime.Exec.PipelineServices pipelineServices)
             : base(loggerFactory, "EnsureReferenceCommand", pipelineServices)
         {
+            var serviceProvider = pipelineServices.ServiceProvider;
+            this._retryPolicies = ResolveRetryPolicies(serviceProvider, "EnsureReferenceCommand", _retryPolicyUses);
         }
 
         private async System.Threading.Tasks.ValueTask<Blueprint.OperationResult> ExecuteAttemptAsync(Blueprint.Runtime.Exec.ApiOperationContext context)
@@ -96,7 +101,7 @@ namespace Blueprint.Generated
 
             if (this.HasMessageOutbox)
             {
-                await CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
+                await CommitMessageOutboxAsync(context).ConfigureAwait(false);
             }
 
             if (this.AuditSink != null)
@@ -104,17 +109,21 @@ namespace Blueprint.Generated
                 await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, "EnsureReferenceCommand").ConfigureAwait(false);
             }
 
+            await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+
             if (this.HasBackgroundTaskScheduler)
             {
-                await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
+                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
             }
+
+            await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 
             return handlerResult;
         }
 
         protected override System.Threading.Tasks.ValueTask<Blueprint.OperationResult> ExecuteCoreAsync(Blueprint.Runtime.Exec.ApiOperationContext context)
         {
-            return ExecuteRetryingAsync(this, context, 2, static (pipeline, attemptContext) => pipeline.ExecuteAttemptAsync(attemptContext), this.Logger);
+            return ExecuteRetryingAsync(this, context, this._retryPolicies, static (pipeline, attemptContext) => pipeline.ExecuteAttemptAsync(attemptContext), this.Logger);
         }
 
         public static System.Collections.Generic.IReadOnlyList<string> GetAppliedModules()

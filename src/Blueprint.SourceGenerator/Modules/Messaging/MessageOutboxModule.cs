@@ -7,8 +7,9 @@ namespace Blueprint.SourceGenerator.Modules;
 /// <summary>
 /// Contributes a PostExecution render step that calls <c>IMessageOutbox.CommitAsync</c> after
 /// successful handler execution. Participates for operations implementing <c>ICommand</c> or
-/// <c>Blueprint.Tasks.IBackgroundTask</c> (not queries), and skips gracefully at runtime if no
-/// <c>IMessageOutbox</c> is registered in DI.
+/// <c>Blueprint.Tasks.IBackgroundTask</c>, and skips gracefully at runtime if no <c>IMessageOutbox</c> is registered in DI.
+/// A nested execution leaves the commit to its root, and any other operation (a query) commits only what a nested
+/// execution left it (#204, ADR 0002).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -70,12 +71,7 @@ public sealed class MessageOutboxModule : IBlueprintSourceGeneratorModule, IPipe
             return;
         }
 
-        if (!participates)
-        {
-            return;
-        }
-
-        if (HasDoNotPublishMessagesAttribute(operationType))
+        if (participates && HasDoNotPublishMessagesAttribute(operationType))
         {
             return;
         }
@@ -85,7 +81,10 @@ public sealed class MessageOutboxModule : IBlueprintSourceGeneratorModule, IPipe
             requiredBy: PipelineStage.PostExecution);
 
         context.RequireAsync();
-        context.AddSuccessGuardedRenderStep(PipelineStage.PostExecution, RenderCommitOutbox);
+
+        // An operation that commits no outbox of its own still commits one an operation it executed nested left it, as that
+        // one leaves its commit to its root (#204, ADR 0002).
+        context.AddSuccessGuardedRenderStep(PipelineStage.PostExecution, participates ? RenderCommitOutbox : RenderCommitDeferredOutbox);
     }
 
     private static void RenderCommitOutbox(PipelineRenderContext context)
@@ -93,7 +92,16 @@ public sealed class MessageOutboxModule : IBlueprintSourceGeneratorModule, IPipe
         context.WriteBlankLine();
         context.WriteStatement("if (this.HasMessageOutbox)");
         context.WriteStatement("{");
-        context.WriteStatement("    await CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);");
+        context.WriteStatement("    await CommitMessageOutboxAsync(context).ConfigureAwait(false);");
+        context.WriteStatement("}");
+    }
+
+    private static void RenderCommitDeferredOutbox(PipelineRenderContext context)
+    {
+        context.WriteBlankLine();
+        context.WriteStatement("if (this.HasMessageOutbox)");
+        context.WriteStatement("{");
+        context.WriteStatement("    await CommitDeferredMessageOutboxAsync(context).ConfigureAwait(false);");
         context.WriteStatement("}");
     }
 

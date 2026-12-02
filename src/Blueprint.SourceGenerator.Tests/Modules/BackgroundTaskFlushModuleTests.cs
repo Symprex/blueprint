@@ -50,6 +50,9 @@ public class BackgroundTaskFlushModuleTests
         // Each module contributes its own individual post-success call
         pipelineSource.Should().Contain("FlushBackgroundTasksAsync(");
 
+        // A nested execution leaves the flush of the scheduler it shares to its root (#204), which the helper given the context decides.
+        pipelineSource.Should().Contain("await FlushBackgroundTasksAsync(context).ConfigureAwait(false);");
+
         // NoResult handler: guard is elided because the result is always successful
         pipelineSource.Should().NotContain("handlerResult.WasSuccessful");
     }

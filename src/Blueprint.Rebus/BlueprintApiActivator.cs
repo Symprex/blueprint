@@ -199,7 +199,7 @@ public sealed class BlueprintApiActivator : IContainerAdapter
     /// </para>
     /// <para>
     /// The scheduler is the one resolved from the handlers' own scope, so it holds what they enqueued; none is resolved
-    /// when none is registered (<see cref="PipelineHelpers.FlushBackgroundTasksAsync"/>). A release that throws fails the
+    /// when none is registered (<see cref="PipelineHelpers.FlushBackgroundTasksAsync(IServiceProvider)"/>). A release that throws fails the
     /// transaction's completion, as a save that throws does, after the save has committed.
     /// </para>
     /// </remarks>

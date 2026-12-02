@@ -16,7 +16,7 @@ namespace Blueprint.Generated
     internal sealed partial class CreateImportRunCommandExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "AuthenticationModule", "ApiAuthoriserModule", "ValidationModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "LinkGenerationModule", "PipelineReturnModule"];
+            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "AuthenticationModule", "ApiAuthoriserModule", "ValidationModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "LinkGenerationModule", "PipelineReturnModule"];
         private static readonly System.ComponentModel.DataAnnotations.MaxLengthAttribute _va_ExternalId =
             new global::System.ComponentModel.DataAnnotations.MaxLengthAttribute(40);
         private static readonly System.ComponentModel.DataAnnotations.RequiredAttribute _va_SourceName =
@@ -122,7 +122,7 @@ namespace Blueprint.Generated
 
             if (this.HasMessageOutbox)
             {
-                await CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
+                await CommitMessageOutboxAsync(context).ConfigureAwait(false);
             }
 
             if (this.AuditSink != null)
@@ -130,10 +130,14 @@ namespace Blueprint.Generated
                 await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, "CreateImportRunCommand").ConfigureAwait(false);
             }
 
+            await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+
             if (this.HasBackgroundTaskScheduler)
             {
-                await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
+                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
             }
+
+            await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 
             // Populate full HATEOAS links (skip 304 Not Modified)
             await PopulateHateoasLinksAsync(context.ServiceProvider, context, handlerResult).ConfigureAwait(false);

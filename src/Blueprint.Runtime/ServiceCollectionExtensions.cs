@@ -46,7 +46,16 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IPostConfigureOptions<BlueprintJsonOptions>>(static sp => sp.GetRequiredService<BlueprintAppSerializerContextInstaller<TApp>>());
         services.AddSingleton<TApp>(static sp => sp.GetRequiredService<BlueprintAppSerializerContextInstaller<TApp>>().ResolveApp());
         services.AddSingleton<BlueprintApp>(static sp => sp.GetRequiredService<TApp>());
-        services.AddSingleton<TExec>();
+
+        // Every [RetryOn] of every app is checked before the first pipeline is made, which would fail for its own names
+        // alone. MapBlueprintApi and a Rebus handler make the executor before the host's hosted services start, so the
+        // hosted check below would never be reached with the rest.
+        services.AddSingleton<TExec>(static sp =>
+        {
+            Blueprint.Retry.RetryPolicyValidator.ThrowIfAnyUnregistered(sp);
+
+            return ActivatorUtilities.CreateInstance<TExec>(sp);
+        });
 
         // Register the base executor type so handlers and infrastructure can inject
         // BlueprintAppExecutor for nested operation execution without knowing the concrete type.
@@ -96,6 +105,15 @@ public static class ServiceCollectionExtensions
 
         // Per-operation input schemas (MCP tools, Code Mode) — given the app's operations at endpoint mapping time
         services.TryAddSingleton<IOperationInputSchemaProvider, OperationInputSchemaProvider>();
+
+        // The retry policies a [RetryOn] names, which each generated pipeline resolves once, as it is made. The registry
+        // holds the built-in ones itself, so registering it twice, or never, still leaves them known.
+        services.TryAddSingleton<Blueprint.Retry.IRetryPolicyRegistry, Blueprint.Retry.RetryPolicyRegistry>();
+
+        // Fails the host's start for a [RetryOn] naming a policy no one registered, and, by resolving the registry, for a
+        // registry that cannot be built, in a host that never makes the executor. Once however many apps register, as it
+        // checks every BlueprintApp the provider has.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Microsoft.Extensions.Hosting.IHostedService, Blueprint.Retry.RetryPolicyValidator>());
 
         // What configure declares about where the API is mapped and how it is described, for MapBlueprintApi and for the
         // BlueprintEmitOpenApi build target, which runs the app only until its host is built, to write that document.
@@ -678,6 +696,73 @@ public sealed class BlueprintServiceBuilder
         this.Services.AddSingleton<Blueprint.Tasks.IRecurringTaskProvider, T>();
         this.Services.TryAddScoped<Blueprint.Runtime.Tasks.RecurringTaskManager>();
         this.Services.AddHostedService<Blueprint.Runtime.Tasks.RecurringTaskRegistrationService>();
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a named retry policy, which reruns an operation marked <c>[RetryOn("<paramref name="name"/>")]</c> when an
+    /// attempt fails in a way the policy matches: <c>AddRetryPolicy("flaky-upstream", p =&gt; p.On&lt;HttpRequestException&gt;().Times(2))</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The policy matches the exception an attempt fails with, thrown or returned, or any exception inside it: its inner
+    /// exceptions, and each of an <see cref="AggregateException"/>'s. A cancelled operation is never rerun, whatever its
+    /// policy matches. An operation's own <c>Times</c> wins over the policy's.
+    /// </para>
+    /// <para>
+    /// Each name may be registered once, and never as one of Blueprint's built-in policies'
+    /// (<see cref="Blueprint.Retry.RetryOnAttribute.DbConcurrencyConflict"/>); that is refused when the policies are
+    /// first resolved. To change how many times a registered policy reruns, or its cooldowns, use
+    /// <see cref="ConfigureRetryPolicy"/>. A package without this builder registers a
+    /// <see cref="Blueprint.Retry.RetryPolicyRegistration"/> itself.
+    /// </para>
+    /// <para>
+    /// The policy may also wait before each rerun (<see cref="Blueprint.Retry.RetryPolicyBuilder.RetryWithCooldown"/>), a
+    /// random part of each wait with <see cref="Blueprint.Retry.RetryPolicyBuilder.WithJitter"/>. Cooldowns are checked
+    /// here, when the policy is registered, not when an operation first fails.
+    /// </para>
+    /// </remarks>
+    /// <param name="name">The name an operation's <c>[RetryOn]</c> names the policy by, compared ordinally.</param>
+    /// <param name="configure">Describes the policy: what it reruns on, how many times, and how long it waits before each rerun.</param>
+    /// <returns>This builder for chaining.</returns>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is null, empty or whitespace.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The policy's Times is outside 1 to 5.</exception>
+    /// <exception cref="InvalidOperationException">The policy reruns on nothing.</exception>
+    public BlueprintServiceBuilder AddRetryPolicy(string name, Action<Blueprint.Retry.RetryPolicyBuilder> configure)
+    {
+        this.Services.AddSingleton(new Blueprint.Retry.RetryPolicyRegistration(name, configure));
+
+        return this;
+    }
+
+    /// <summary>
+    /// Changes how many times a registered retry policy reruns an operation that does not ask for its own number, and how
+    /// long it waits before each rerun, of a built-in policy or one registered by the app or a package:
+    /// <c>ConfigureRetryPolicy("db-concurrency-conflict", p =&gt; p.Times(2).RetryWithCooldown(TimeSpan.FromMilliseconds(200)))</c>.
+    /// What the policy reruns on cannot be changed.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// It may be called before or after the policy is registered. A policy that is not registered at all is refused when
+    /// the policies are first resolved. Called more than once for one policy, the calls apply in order, so for each setting
+    /// the last call that sets it wins.
+    /// </para>
+    /// <para>
+    /// <c>RetryWithCooldown</c> replaces the policy's cooldowns, and with none removes the wait. <c>WithJitter</c> can only
+    /// turn jitter on: a policy that jitters its cooldowns keeps doing so, whatever cooldowns replace its own. Cooldowns are
+    /// checked here, when the change is registered.
+    /// </para>
+    /// </remarks>
+    /// <param name="name">The registered policy's name.</param>
+    /// <param name="configure">Sets what to change.</param>
+    /// <returns>This builder for chaining.</returns>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is null, empty or whitespace.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The Times set is outside 1 to 5, or a cooldown is negative or longer than a timer waits.</exception>
+    /// <exception cref="ArgumentNullException">The cooldowns set are <see langword="null"/>.</exception>
+    public BlueprintServiceBuilder ConfigureRetryPolicy(string name, Action<Blueprint.Retry.RetryPolicyOverrides> configure)
+    {
+        this.Services.AddSingleton(new Blueprint.Retry.RetryPolicyChange(name, configure));
+
         return this;
     }
 

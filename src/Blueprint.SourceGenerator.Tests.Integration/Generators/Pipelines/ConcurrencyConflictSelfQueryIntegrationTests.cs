@@ -39,26 +39,47 @@ public class ConcurrencyConflictSelfQueryIntegrationTests
         problem.InnerException.Should().BeOfType<ConcurrencyConflictException>();
     }
 
-    private static ServiceProvider BuildProvider()
+    [Theory]
+    [InlineData(typeof(LegacySelfQueryConcurrencyConflictCommand))]
+    [InlineData(typeof(DeferredSelfQueryConcurrencyConflictCommand))]
+    public async Task Any_other_failure_of_the_save_before_the_self_query_fails_the_operation(Type operationType)
+    {
+        // A transient failure of that save, a dropped connection, used to be swallowed with the self query's own failures,
+        // so the command carried on and its success hung on its later save, and [RetryOn("transient-db")] never saw it.
+        await using var provider = BuildProvider(new TimeoutException("the connection's"));
+        using var scope = provider.CreateScope();
+        var app = provider.GetRequiredService<IntegrationTestBlueprintApp>();
+        var context = new ApiOperationContext(scope.ServiceProvider, app, app.FindOperation(operationType), CancellationToken.None)
+        {
+            SkipAuthorisation = true,
+        };
+
+        var result = await provider.GetRequiredService<BlueprintAppExecutor>().GetPipeline(operationType).ExecuteAsync(context);
+
+        result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<TimeoutException>();
+    }
+
+    private static ServiceProvider BuildProvider(Exception? firstSaveFailure = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<IntegrationTestBlueprintApp>();
         services.AddSingleton<BlueprintAppExecutor>(static sp =>
             new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, sp.GetRequiredService<IntegrationTestBlueprintApp>(), sp));
-        services.AddScoped<IUnitOfWork, FirstSaveConflictsUnitOfWork>();
+        services.AddScoped<IUnitOfWork>(_ => new FirstSaveFailsUnitOfWork(
+            firstSaveFailure ?? new ConcurrencyConflictException("conflict", new InvalidOperationException("the store's own"))));
 
         return services.BuildServiceProvider();
     }
 
-    /// <summary>Fails the first save with a concurrency conflict, as another request writing first would, and lets any later one through.</summary>
-    private sealed class FirstSaveConflictsUnitOfWork : IUnitOfWork
+    /// <summary>Fails the first save as it is told, a concurrency conflict as another request writing first would, and lets any later one through.</summary>
+    private sealed class FirstSaveFailsUnitOfWork(Exception failure) : IUnitOfWork
     {
         private int _saves;
 
         public Task SaveChangesAsync(CancellationToken cancellationToken = default)
         {
             return ++this._saves == 1
-                ? Task.FromException(new ConcurrencyConflictException("conflict", new InvalidOperationException("the store's own")))
+                ? Task.FromException(failure)
                 : Task.CompletedTask;
         }
     }
