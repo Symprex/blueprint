@@ -355,7 +355,7 @@ public class ExposeGeneratorTests
                 [AllowAnonymous]
                 [RootLink("/gateway/widgets/{Id}/content")]
                 [HttpPost]
-                [Blueprint.Persistence.RetryOn("db-concurrency-conflict")]
+                [Blueprint.Retry.RetryOn("db-concurrency-conflict")]
                 public partial class UploadGatewayWidgetContentCommand : ICommand<Inner.UploadResult>;
             }
             """;

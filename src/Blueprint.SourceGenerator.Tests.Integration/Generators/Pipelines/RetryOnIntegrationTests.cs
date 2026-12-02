@@ -4,6 +4,7 @@ using Blueprint.Messaging;
 using Blueprint.Model;
 using Blueprint.Persistence;
 using Blueprint.Rebus;
+using Blueprint.Retry;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Tasks;
