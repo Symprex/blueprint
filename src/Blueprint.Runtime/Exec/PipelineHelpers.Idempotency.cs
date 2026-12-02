@@ -209,7 +209,7 @@ public static partial class PipelineHelpers
     {
         int statusCode;
         object? content = null;
-        Dictionary<string, string>? headers = null;
+        Dictionary<string, string[]>? headers = null;
 
         switch (result)
         {
@@ -223,11 +223,11 @@ public static partial class PipelineHelpers
 
                 if (ok.HasHeaders)
                 {
-                    headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    headers = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
 
                     foreach (var (name, values) in ok.Headers)
                     {
-                        headers[name] = values.ToString();
+                        headers[name] = values.ToArray()!;
                     }
                 }
 
@@ -274,7 +274,7 @@ public static partial class PipelineHelpers
             Id = IdempotencyRecord.CreateId(request.Scope, request.Caller, request.Key),
             RequestHash = request.RequestHash,
             StatusCode = statusCode,
-            Headers = headers ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+            Headers = headers ?? new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase),
             Content = content is null ? null : JsonSerializer.Serialize(content, GetIdempotencyTypeInfo(context, content.GetType())),
             CreatedAt = now,
             ExpiresAt = now + request.Retention,
@@ -320,9 +320,9 @@ public static partial class PipelineHelpers
             case 200:
                 var ok = new OkResult<TContent>(content);
 
-                foreach (var (name, value) in record.Headers)
+                foreach (var (name, values) in record.Headers)
                 {
-                    ok.Headers[name] = value;
+                    ok.Headers[name] = new Microsoft.Extensions.Primitives.StringValues(values);
                 }
 
                 return ok;

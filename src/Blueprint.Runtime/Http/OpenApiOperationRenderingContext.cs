@@ -675,7 +675,8 @@ public sealed partial record OpenApiOperationRenderingContext(
                     // ADR 0003: the pipeline answers a request without an idempotency key, or with an empty one or one over
                     // 255 characters, with a 400, so the key is described as the required, bounded string it is. A key the
                     // operation only forwards, and one an [Expose] gateway carries from its inner operation, is described
-                    // the same: the downstream operation answers it, and the forward passes the 400 back.
+                    // the same: the downstream operation answers it, and the forward passes the 400 back. Its lengths lie within
+                    // both the key's own declared ones, which validation enforces too, and the store's.
                     var isIdempotencyKey = clrProperty?.GetCustomAttribute<Blueprint.Persistence.IdempotencyKeyAttribute>() is not null;
                     var boundsIdempotencyKey = isIdempotencyKey && naming != OpenApiSchemaNaming.Legacy;
 
@@ -688,8 +689,10 @@ public sealed partial record OpenApiOperationRenderingContext(
                     {
                         Description = description,
                         ClrPropertyName = entry.PropertyName,
-                        MinLength = boundsIdempotencyKey ? 1 : parameterConstraints.MinLength,
-                        MaxLength = boundsIdempotencyKey ? Blueprint.Runtime.Exec.PipelineHelpers.MaxIdempotencyKeyLength : parameterConstraints.MaxLength,
+                        MinLength = boundsIdempotencyKey ? Math.Max(1, parameterConstraints.MinLength ?? 1) : parameterConstraints.MinLength,
+                        MaxLength = boundsIdempotencyKey
+                            ? Math.Min(Blueprint.Runtime.Exec.PipelineHelpers.MaxIdempotencyKeyLength, parameterConstraints.MaxLength ?? int.MaxValue)
+                            : parameterConstraints.MaxLength,
                         Pattern = parameterConstraints.Pattern,
                         Minimum = parameterConstraints.Minimum,
                         Maximum = parameterConstraints.Maximum,

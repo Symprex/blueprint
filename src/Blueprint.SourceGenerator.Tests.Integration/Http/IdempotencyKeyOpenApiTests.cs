@@ -115,6 +115,23 @@ public sealed class IdempotencyKeyOpenApiTests
     }
 
     [Theory]
+    [InlineData("/idempotency/bounded-widgets", 16, 64)]
+    [InlineData("/idempotency/loose-widgets", 1, 255)]
+    public void A_key_with_lengths_of_its_own_is_documented_within_both_its_own_and_the_stores(string path, int minLength, int maxLength)
+    {
+        // The pipeline enforces both a key's own [StringLength] and the store's 1 to 255. The store's bounds used to replace
+        // the key's own, so a client generated from the document sent keys the server refused.
+        using var document = Render(OpenApiSchemaNaming.Default);
+
+        var schema = Operation(document, path).GetProperty("parameters").EnumerateArray()
+            .Single(static p => p.GetProperty("name").GetString() == "Idempotency-Key")
+            .GetProperty("schema");
+
+        schema.GetProperty("minLength").GetInt32().Should().Be(minLength);
+        schema.GetProperty("maxLength").GetInt32().Should().Be(maxLength);
+    }
+
+    [Theory]
     [InlineData(OpenApiSchemaNaming.Default)]
     [InlineData(OpenApiSchemaNaming.Legacy)]
     public void No_response_in_the_document_has_a_null_description(OpenApiSchemaNaming naming)
@@ -278,6 +295,46 @@ public partial class ForwardedIdempotentWidgetCommand : ICommand<OkResult<Idempo
     /// <param name="command">The command.</param>
     /// <returns>Never: the document is all this fixture is for.</returns>
     public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(ForwardedIdempotentWidgetCommand command)
+    {
+        throw new NotSupportedException();
+    }
+}
+
+/// <summary>Makes a widget, forwarding a key whose own declared lengths are tighter than the store's 1 to 255.</summary>
+[RootLink("/idempotency/bounded-widgets")]
+[HttpPost]
+public partial class BoundedKeyIdempotentWidgetCommand : ICommand<OkResult<IdempotentWidgetApiResource>>
+{
+    /// <summary>Gets or sets the client's idempotency key, between 16 and 64 characters.</summary>
+    [IdempotencyKey(Forwarded = true)]
+    [FromHeader("Idempotency-Key")]
+    [System.ComponentModel.DataAnnotations.StringLength(64, MinimumLength = 16)]
+    public string? IdempotencyKey { get; set; }
+
+    /// <summary>Handles the command.</summary>
+    /// <param name="command">The command.</param>
+    /// <returns>Never: the document is all this fixture is for.</returns>
+    public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(BoundedKeyIdempotentWidgetCommand command)
+    {
+        throw new NotSupportedException();
+    }
+}
+
+/// <summary>Makes a widget, forwarding a key whose own declared maximum is looser than the store's 255.</summary>
+[RootLink("/idempotency/loose-widgets")]
+[HttpPost]
+public partial class LooseKeyIdempotentWidgetCommand : ICommand<OkResult<IdempotentWidgetApiResource>>
+{
+    /// <summary>Gets or sets the client's idempotency key.</summary>
+    [IdempotencyKey(Forwarded = true)]
+    [FromHeader("Idempotency-Key")]
+    [System.ComponentModel.DataAnnotations.MaxLength(1000)]
+    public string? IdempotencyKey { get; set; }
+
+    /// <summary>Handles the command.</summary>
+    /// <param name="command">The command.</param>
+    /// <returns>Never: the document is all this fixture is for.</returns>
+    public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(LooseKeyIdempotentWidgetCommand command)
     {
         throw new NotSupportedException();
     }

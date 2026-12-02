@@ -348,7 +348,7 @@ public sealed class HttpClientRequestBuilderModule : IBlueprintSourceGeneratorMo
                 continue;
             }
 
-            lines.Add($"{Helpers}.{helper}(request, {SymbolDisplay.FormatLiteral(bindingName, quote: true)}, this.{entry.PropertyName});");
+            lines.Add($"{Helpers}.{helper}(request, {SymbolDisplay.FormatLiteral(bindingName, quote: true)}, this.{Generators.Clients.OperationClientShape.EscapeIdentifier(entry.PropertyName)});");
         }
 
         return lines;

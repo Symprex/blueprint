@@ -78,10 +78,7 @@ public sealed partial class ExpiredIdempotencyRecordCleanupService : BackgroundS
             throw new InvalidOperationException($"ExpiredIdempotencyRecordCleanupOptions.Interval is {this._options.Interval}, and must be positive.");
         }
 
-        if (this._options.BatchSize <= 0)
-        {
-            throw new InvalidOperationException($"ExpiredIdempotencyRecordCleanupOptions.BatchSize is {this._options.BatchSize}, and must be positive.");
-        }
+        this.ThrowIfBatchSizeNotPositive();
 
         await base.StartAsync(cancellationToken);
     }
@@ -96,8 +93,15 @@ public sealed partial class ExpiredIdempotencyRecordCleanupService : BackgroundS
     /// </remarks>
     /// <param name="cancellationToken">Cancellation token for the pass.</param>
     /// <returns>The number of records deleted.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The options' <see cref="ExpiredIdempotencyRecordCleanupOptions.BatchSize"/> is not positive: a batch of none would
+    /// delete nothing, and the pass would ask again forever.
+    /// </exception>
     public async Task<int> CleanUpAsync(CancellationToken cancellationToken = default)
     {
+        // Checked here as well as at start, as a pass can be called without starting the service.
+        this.ThrowIfBatchSizeNotPositive();
+
         await using var scope = this._scopeFactory.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<IDocumentStore>();
         var database = store.Storage.Database;
@@ -165,4 +169,12 @@ public sealed partial class ExpiredIdempotencyRecordCleanupService : BackgroundS
 
     [LoggerMessage(EventId = 38, Level = LogLevel.Error, Message = "Deleting expired idempotency records failed; it is tried again at the next interval")]
     private static partial void LogCleanUpFailed(ILogger logger, Exception exception);
+
+    private void ThrowIfBatchSizeNotPositive()
+    {
+        if (this._options.BatchSize <= 0)
+        {
+            throw new InvalidOperationException($"ExpiredIdempotencyRecordCleanupOptions.BatchSize is {this._options.BatchSize}, and must be positive.");
+        }
+    }
 }

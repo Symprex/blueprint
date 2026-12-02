@@ -96,6 +96,23 @@ public class IdempotencyKeyIntegrationTests
     }
 
     [Fact]
+    public async Task A_replay_restores_each_value_of_a_header_the_result_set_more_than_once()
+    {
+        // A record used to join a header's values into one, so two Set-Cookie values came back as one cookie, the second
+        // read as the first's attributes.
+        await using var provider = BuildProvider();
+        var app = new IntegrationTestBlueprintApp();
+
+        await SendAsync(provider, app, Widget("key-1"));
+        var replay = await SendAsync(provider, app, Widget("key-1"));
+
+        var ok = replay.Result.Should().BeOfType<OkResult<IdempotentWidgetApiResource>>().Subject;
+        ok.Headers["Set-Cookie"].ToArray().Should().Equal("theme=dark; Path=/", "region=eu; Path=/");
+        ok.Headers["X-Widget-Version"].ToArray().Should().Equal("3");
+        replay.Context.HttpContext!.Response.Headers["Idempotent-Replayed"].ToString().Should().Be("true");
+    }
+
+    [Fact]
     public async Task The_record_holds_the_status_headers_content_before_its_links_the_request_hash_and_a_days_expiry()
     {
         var now = new DateTimeOffset(2026, 12, 1, 9, 30, 0, TimeSpan.Zero);
@@ -108,7 +125,9 @@ public class IdempotencyKeyIntegrationTests
         var record = provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().ContainSingle().Subject;
         record.Id.Should().Be("CreateIdempotentWidget/user-1/key-1");
         record.StatusCode.Should().Be(200);
-        record.Headers.Should().Equal(new Dictionary<string, string> { ["X-Widget-Version"] = "3" });
+        record.Headers.Should().BeEquivalentTo(
+            new Dictionary<string, string[]> { ["X-Widget-Version"] = ["3"], ["Set-Cookie"] = ["theme=dark; Path=/", "region=eu; Path=/"] },
+            static options => options.WithStrictOrdering());
         record.CreatedAt.Should().Be(now);
         record.ExpiresAt.Should().Be(now.AddHours(24));
 
@@ -892,7 +911,7 @@ public partial class CreateIdempotentWidgetCommand : ICommand<OkResult<Idempoten
     {
         var widget = new IdempotentWidgetApiResource { Id = "widget-" + probe.Handle(), Name = command.Name };
 
-        return Task.FromResult(OkResult.For(widget, new Dictionary<string, StringValues> { ["X-Widget-Version"] = "3" }));
+        return Task.FromResult(OkResult.For(widget, new Dictionary<string, StringValues> { ["X-Widget-Version"] = "3", ["Set-Cookie"] = new StringValues(["theme=dark; Path=/", "region=eu; Path=/"]) }));
     }
 }
 

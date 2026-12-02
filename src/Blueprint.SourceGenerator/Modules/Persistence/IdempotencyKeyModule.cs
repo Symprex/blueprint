@@ -132,7 +132,9 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         var operationLocation = LocationInfo.CreateFrom(operationType.Locations.First());
         var valid = true;
 
-        if (!HasAttribute(operationType, "RetryOnAttribute", "Blueprint", "Retry"))
+        // Only a rerun on a concurrency conflict replays the winner of two requests sent with one key; another policy's
+        // [RetryOn] does not, so it does not count.
+        if (!RetriesOnConcurrencyConflict(operationType))
         {
             context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.IdempotencyKeyWithoutRetry, operationLocation, [operationType.Name]));
             valid = false;
@@ -270,6 +272,17 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Whether the operation itself declares <c>[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]</c>.
+    /// </summary>
+    private static bool RetriesOnConcurrencyConflict(INamedTypeSymbol operationType)
+    {
+        return operationType.GetAttributes().Any(static attribute =>
+            attribute.AttributeClass is { Name: "RetryOnAttribute" } attributeClass
+            && attributeClass.IsInNamespace("Blueprint", "Retry")
+            && attribute.ConstructorArguments is [{ Value: "db-concurrency-conflict" }]);
     }
 
     private static bool HasAttribute(INamedTypeSymbol operationType, string name, params string[] namespaceParts)

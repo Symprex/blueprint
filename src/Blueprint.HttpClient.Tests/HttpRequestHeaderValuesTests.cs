@@ -44,6 +44,23 @@ public sealed class HttpRequestHeaderValuesTests
         request.Content.Headers.ContentLanguage.Should().Equal("en-GB");
     }
 
+    [Theory]
+    [InlineData("corr\r\nX-Injected: 1")]
+    [InlineData("corr\nX-Injected: 1")]
+    [InlineData("corr\rX")]
+    [InlineData("corr\0")]
+    public void A_header_value_with_a_line_break_or_NUL_is_refused_and_not_added(string value)
+    {
+        // TryAddWithoutValidation does not check a value, so one with a line break could have added a header of its own.
+        using var request = new HttpRequestMessage(HttpMethod.Post, "https://localhost/") { Content = new StringContent("{}") };
+
+        var add = () => HttpRequestHeaderValues.AddHeader(request, "X-Correlation-Id", value);
+
+        add.Should().Throw<ArgumentException>().WithMessage("*X-Correlation-Id*");
+        request.Headers.NonValidated.Contains("X-Correlation-Id").Should().BeFalse();
+        request.Headers.NonValidated.Contains("X-Injected").Should().BeFalse();
+    }
+
     [Fact]
     public void A_cookie_the_request_has_under_a_differently_cased_name_is_kept_and_not_sent_twice()
     {

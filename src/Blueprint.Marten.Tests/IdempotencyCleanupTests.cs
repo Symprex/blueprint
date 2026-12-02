@@ -138,6 +138,19 @@ public class IdempotencyCleanupTests
         (await start.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("BatchSize");
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task A_pass_called_directly_with_a_batch_size_that_is_not_positive_fails_naming_the_option_before_touching_the_database(int batchSize)
+    {
+        // A direct call skips StartAsync's check. With a batch of 0 every delete removed none, and the loop asked again forever.
+        using var service = Service(StoreWithUnreachableDatabase(), new RecordingLogger(), new ExpiredIdempotencyRecordCleanupOptions { BatchSize = batchSize });
+
+        var pass = () => service.CleanUpAsync();
+
+        (await pass.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("BatchSize");
+    }
+
     [Fact]
     public void The_batch_size_is_ten_thousand_by_default()
     {

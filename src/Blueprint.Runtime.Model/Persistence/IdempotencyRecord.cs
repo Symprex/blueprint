@@ -36,9 +36,10 @@ public sealed class IdempotencyRecord
     public int StatusCode { get; set; }
 
     /// <summary>
-    /// Gets or sets the headers the result set, each with its values joined as one.
+    /// Gets or sets the headers the result set, each with its values kept apart, so a header set more than once, such as
+    /// <c>Set-Cookie</c>, is answered again as it was.
     /// </summary>
-    public Dictionary<string, string> Headers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string[]> Headers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Gets or sets the result's content as JSON, written with the app's serializer and read back as the operation's

@@ -326,6 +326,58 @@ instead. A nested execution ignores the key: its root owns the save.
 On a replay a Blueprint pipeline logs the key at Information level (`IdempotentReplay`), so a key that is sensitive in your
 system is logged.
 
+#### The flow end to end
+
+A request through an `[Expose]` gateway to the operation that holds the store. The gateway stores nothing: it sends the
+`Idempotency-Key` header on, and passes the answer back as it is. A client calling the operation directly skips the
+gateway's two steps.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Client
+    participant G as Gateway ([Expose])
+    participant P as Operation pipeline
+    participant S as Idempotency store
+    participant H as Handler
+    participant DB as Database (one unit of work)
+
+    C->>G: POST with Idempotency-Key header
+    G->>P: Forward, Idempotency-Key header sent on
+    P->>P: Authorise and validate
+    alt Key missing, empty or over 255 characters
+        P-->>G: 400 idempotency_key_invalid
+    else Key present
+        P->>S: Find a record for operation, caller and key (tenant-scoped)
+        alt Record found with the same request hash
+            S-->>P: Stored status, headers and content
+            P->>P: Rebuild the result and regenerate its links
+            P-->>G: First answer, Idempotent-Replayed true
+        else Record found for a different request
+            P-->>G: 422 idempotency_key_reused
+        else No record, or only an expired one
+            P->>DB: Begin the unit of work
+            P->>H: Run the handler
+            H-->>P: Result
+            opt Status below 400
+                P->>S: Add the record (Insert into the same session)
+            end
+            P->>DB: Save the change and the record together
+            alt Save commits
+                DB-->>P: Committed
+                P-->>G: Answer
+            else Insert refused (a concurrent request with the key won)
+                DB-->>P: Concurrency conflict, rolled back
+                Note over P: RetryOn(DbConcurrencyConflict) reruns in a fresh scope
+                P->>S: Find the winner's record
+                S-->>P: Winner's record
+                P-->>G: Winner's answer, Idempotent-Replayed true
+            end
+        end
+    end
+    G-->>C: Answer passed back unchanged
+```
+
 #### Scope
 
 A key is scoped to the **operation, the caller (`IUserAuthorisationContext.Id`) and the tenant**, so one caller never

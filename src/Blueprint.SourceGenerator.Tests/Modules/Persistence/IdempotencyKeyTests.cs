@@ -209,6 +209,20 @@ public class IdempotencyKeyTests
     }
 
     [Fact]
+    public void When_an_operation_with_an_idempotency_key_retries_only_on_another_policy_then_BPP009()
+    {
+        // Named retry policies (#215) let an operation declare [RetryOn] for something else. Any [RetryOn] used to satisfy
+        // BPP009, though only a rerun on a concurrency conflict replays the winner of two requests sent with one key.
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "throw new System.NotImplementedException()",
+            retryAttribute: "[RetryOn(\"transient-db\")]"));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP009")
+            .Which.GetMessage().Should().Contain("[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]");
+    }
+
+    [Fact]
     public void When_only_a_base_class_declares_retry_on_then_BPP009_says_it_must_be_on_the_operation_itself()
     {
         // Signature365's commands derive from base types. [RetryOn] is not inherited (Inherited = false), and the rerun is

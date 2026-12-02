@@ -1158,6 +1158,36 @@ public class HttpClientRequestBuilderModuleTests
     }
 
     [Fact]
+    public void When_a_header_or_cookie_property_is_named_by_a_keyword_then_its_access_is_escaped()
+    {
+        // Roslyn gives the property's name without the @, so the builder used to read this.event, which does not compile.
+        var result = CompileDescriptor(
+            """
+            [global::Blueprint.Model.Attributes.HttpPost]
+            [global::Blueprint.Model.Attributes.RootLink("/widgets")]
+            public partial class CreateWidgetCommand : ICommand<string>
+            {
+                [FromHeader("X-Event")]
+                public string @event { get; set; }
+
+                [FromCookie("class")]
+                public string @class { get; set; }
+
+                public static Task<string> HandleAsync(CreateWidgetCommand operation)
+                {
+                    return Task.FromResult("ok");
+                }
+            }
+            """);
+
+        result.Diagnostics.Should().BeEmpty();
+
+        var source = string.Join("\n", result.Output.Select(static t => t.ToString()));
+        source.Should().Contain("AddHeader(request, \"X-Event\", this.@event);")
+            .And.Contain("AddCookie(request, \"class\", this.@class);");
+    }
+
+    [Fact]
     public void When_a_derived_operation_hides_a_referenced_base_operations_header_property_then_it_adds_nothing_in_its_place()
     {
         // The base, compiled into another assembly, implements IHttpRequestHeadersBuilder for its header property. The derived

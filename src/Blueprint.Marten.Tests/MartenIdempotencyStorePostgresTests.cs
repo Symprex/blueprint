@@ -29,7 +29,7 @@ public class MartenIdempotencyStorePostgresTests
     {
         await using var database = await CreateAsync();
 
-        await SaveAsync(database, Record("key-1", content: """{"Id":"widget-1"}""", headers: new() { ["X-Widget-Version"] = "3" }));
+        await SaveAsync(database, Record("key-1", content: """{"Id":"widget-1"}""", headers: new() { ["X-Widget-Version"] = ["3"], ["Set-Cookie"] = ["theme=dark", "region=eu"] }));
 
         await using var session = database.Store.IdentitySession();
         var found = await Store(session).FindAsync("CreateWidget", "user-1", "key-1");
@@ -39,7 +39,9 @@ public class MartenIdempotencyStorePostgresTests
         found.RequestHash.Should().Be("hash-1");
         found.StatusCode.Should().Be(201);
         found.Content.Should().Be("""{"Id":"widget-1"}""");
-        found.Headers.Should().Equal(new Dictionary<string, string> { ["X-Widget-Version"] = "3" });
+        found.Headers.Should().BeEquivalentTo(
+            new Dictionary<string, string[]> { ["X-Widget-Version"] = ["3"], ["Set-Cookie"] = ["theme=dark", "region=eu"] },
+            static options => options.WithStrictOrdering());
         found.CreatedAt.Should().Be(_now);
         found.ExpiresAt.Should().Be(_now.AddHours(24));
     }
@@ -185,7 +187,7 @@ public class MartenIdempotencyStorePostgresTests
         string hash = "hash-1",
         DateTimeOffset? expiresAt = null,
         string? content = null,
-        Dictionary<string, string>? headers = null)
+        Dictionary<string, string[]>? headers = null)
     {
         return new IdempotencyRecord
         {

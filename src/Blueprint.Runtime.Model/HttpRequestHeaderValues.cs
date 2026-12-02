@@ -26,8 +26,10 @@ public static class HttpRequestHeaderValues
     /// </summary>
     /// <remarks>
     /// The host reads only a header's first value, so a second would be ignored; the one already there is kept instead. The
-    /// value is sent as it is, not encoded: a value a header cannot carry, such as one with a line break, fails the send.
+    /// value is sent as it is, not encoded, so one with a carriage return, a line feed or a NUL, which could end the header
+    /// and start another, is refused.
     /// </remarks>
+    /// <exception cref="ArgumentException">The value contains a carriage return, a line feed or a NUL.</exception>
     /// <typeparam name="T">The property's type.</typeparam>
     /// <param name="request">The request.</param>
     /// <param name="name">The header's name, the property's binding name.</param>
@@ -44,6 +46,14 @@ public static class HttpRequestHeaderValues
             || request.Content?.Headers.NonValidated.Contains(name) == true)
         {
             return;
+        }
+
+        // TryAddWithoutValidation does not check the value, so a line break would reach the wire as the end of the header.
+        if (text.AsSpan().IndexOfAny('\r', '\n', '\0') >= 0)
+        {
+            throw new ArgumentException(
+                $"The value for the '{name}' header contains a carriage return, a line feed or a NUL, which a header cannot carry.",
+                nameof(value));
         }
 
         // A content header (Content-Language, say) cannot be a request header; it goes on the content, where there is one.
