@@ -29,10 +29,12 @@ namespace TestNamespace
             return global::System.Net.Http.HttpMethod.Post;
         }
 
+#pragma warning disable CS0612, CS0618
         void global::Blueprint.Model.IHttpRequestHeadersBuilder.AddRequestHeaders(global::System.Net.Http.HttpRequestMessage request)
         {
             global::Blueprint.Model.HttpRequestHeaderValues.AddHeader(request, "Idempotency-Key", this.IdempotencyKey);
         }
+#pragma warning restore CS0612, CS0618
 
 #pragma warning disable CS0108
         [global::System.CodeDom.Compiler.GeneratedCode("Blueprint.SourceGenerator", null)]

@@ -386,7 +386,11 @@ public sealed class HttpClientRequestBuilderModule : IBlueprintSourceGeneratorMo
         const string BuilderInterface = "global::Blueprint.Model.IHttpRequestHeadersBuilder";
 
         operationClass.AddInterface(BuilderInterface);
+
+        // The host still binds an obsolete header or cookie property, so it is still sent, without the warning reading it raises.
         operationClass.AddMethod(BuilderInterface + ".AddRequestHeaders")
+            .DisableWarning("CS0612")
+            .DisableWarning("CS0618")
             .AddParameter("global::System.Net.Http.HttpRequestMessage", "request")
             .WithBody(codeWriter =>
             {
