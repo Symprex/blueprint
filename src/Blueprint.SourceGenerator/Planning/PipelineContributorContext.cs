@@ -124,6 +124,18 @@ public readonly struct PipelineContributorContext
     }
 
     /// <summary>
+    /// Makes the generated pipeline rerun its body, in a fresh scope, up to <paramref name="times"/> times when an attempt
+    /// fails in a way the retry policy named <paramref name="policy"/> covers (<c>[RetryOn]</c>). Each call adds a policy
+    /// after those already added.
+    /// </summary>
+    /// <param name="policy">The policy's name, as the attribute gives it.</param>
+    /// <param name="times">How many reruns, 1 to 5; or 0, for as many as the registered policy says.</param>
+    public void RetryOn(string policy, int times)
+    {
+        this._plan.AddRetryPolicy(new RetryPolicyUse(policy, times));
+    }
+
+    /// <summary>
     /// Declares that the handler result variable is guaranteed to be a successful
     /// <c>OperationResult</c> at compile time (e.g. <c>OkResult&lt;T&gt;</c>
     /// or <c>NoResultOperationResult</c>). When set, the code generator omits the

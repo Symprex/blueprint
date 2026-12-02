@@ -310,6 +310,64 @@ public class ExposeGeneratorTests
     }
 
     [Fact]
+    public void When_an_exposed_operation_with_a_stream_retries_on_conflict_then_BPRT004()
+    {
+        // The stream is contributed by the inner operation, not declared on the exposing one. HTTP binding hands it the
+        // request body, which a rerun would read at its end.
+        const string innerSource = """
+            namespace Inner
+            {
+                using Blueprint.Model;
+                using Blueprint.Model.Attributes;
+
+                [RootLink("/widgets/{Id}/content")]
+                [HttpPost]
+                public class UploadResult : ApiResource
+                {
+                    public string Id { get; set; } = "";
+                }
+
+                public partial class UploadWidgetContentCommand : ICommand<UploadResult>
+                {
+                    public string Id { get; set; } = "";
+
+                    public System.IO.Stream Content { get; set; } = System.IO.Stream.Null;
+                }
+            }
+            """;
+        const string clientSource = """
+            namespace Gateway
+            {
+                using Blueprint.HttpClient;
+
+                [BlueprintClient]
+                [BlueprintClientInclude(typeof(Inner.UploadWidgetContentCommand))]
+                public partial class WidgetContentApi;
+            }
+            """;
+        const string gatewaySource = """
+            namespace Gateway
+            {
+                using Blueprint.Model;
+                using Blueprint.Model.Attributes;
+
+                [Expose<Inner.UploadWidgetContentCommand>]
+                [AllowAnonymous]
+                [RootLink("/gateway/widgets/{Id}/content")]
+                [HttpPost]
+                [Blueprint.Retry.RetryOn("db-concurrency-conflict")]
+                public partial class UploadGatewayWidgetContentCommand : ICommand<Inner.UploadResult>;
+            }
+            """;
+        var contract = TestHelpers.CreateReferenceFromSource<OperationDescriptorSourceGenerator>(innerSource, "UploadContract");
+
+        var run = RunAllGenerators([clientSource, gatewaySource, AppSource], contract);
+
+        run.GeneratorDiagnostics.Should().ContainSingle(static d => d.Id == "BPRT004", "the generators reported {0}", string.Join(" | ", run.GeneratorDiagnostics.Select(static d => d.Id + ": " + d.GetMessage())))
+            .Which.GetMessage().Should().Contain("UploadGatewayWidgetContentCommand").And.Contain("Content");
+    }
+
+    [Fact]
     public async Task The_generated_forward_and_emitted_properties_match_the_snapshot()
     {
         var run = RunAllGenerators([ClientSource, GatewaySource, AppSource]);

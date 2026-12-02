@@ -89,6 +89,56 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// </summary>
     public bool IsNested => this.Parent != null;
 
+    /// <summary>
+    /// Gets the root of this context's chain of parents: this context when it is not nested.
+    /// </summary>
+    /// <remarks>
+    /// What a nested execution leaves to its root's success (Symprex/blueprint#204, ADR 0002) is kept on the root, which
+    /// the root's generated pipeline commits or writes once its own save has succeeded, and drops with it otherwise.
+    /// </remarks>
+    internal ApiOperationContext Root
+    {
+        get
+        {
+            var root = this;
+
+            while (root.Parent is { } parent)
+            {
+                root = parent;
+            }
+
+            return root;
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether a nested execution left this root an <c>IMessageOutbox</c> commit, which a
+    /// root that commits no outbox of its own — a query — makes only then.
+    /// </summary>
+    internal bool IsMessageOutboxCommitDeferred { get; set; }
+
+    /// <summary>
+    /// Gets or sets the audit records nested executions left this root to write once it succeeds, in the order they ran.
+    /// </summary>
+    internal List<Func<Task>>? DeferredNestedAudits { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether a nested execution left this root a background task flush it has not made
+    /// yet.
+    /// </summary>
+    internal bool IsBackgroundTaskFlushDeferred { get; set; }
+
+    /// <summary>
+    /// Forgets what nested executions left this root, so that an attempt that reruns it starts with nothing a refused
+    /// attempt's nested executions left.
+    /// </summary>
+    internal void ResetDeferredNestedEffects()
+    {
+        this.IsMessageOutboxCommitDeferred = false;
+        this.DeferredNestedAudits = null;
+        this.IsBackgroundTaskFlushDeferred = false;
+    }
+
     private Dictionary<string, object>? _data;
 
     /// <summary>
@@ -131,6 +181,31 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// without one.
     /// </summary>
     internal Blueprint.Http.ProxyResult? UnownedProxyResult { get; set; }
+
+    /// <summary>
+    /// Gets or sets what the current attempt of a <c>[RetryOn]</c> root execution owns, its own and its nested executions',
+    /// which the retry wrapper disposes as soon as the attempt fails in a way it reruns, rather than leave it open until the
+    /// request ends. Kept on the root context, and set only while such an attempt runs; see
+    /// <see cref="RegisterForAttemptDispose"/>.
+    /// </summary>
+    internal List<IDisposable>? AttemptDisposables { get; set; }
+
+    /// <summary>
+    /// Registers <paramref name="disposable"/> to be disposed if the current attempt of a <c>[RetryOn]</c> root execution
+    /// fails and is rerun. Does nothing outside such an attempt, where whoever owns it disposes it as before.
+    /// </summary>
+    /// <param name="disposable">What the attempt owns.</param>
+    internal void RegisterForAttemptDispose(IDisposable disposable)
+    {
+        var root = this;
+
+        while (root.Parent is { } parent)
+        {
+            root = parent;
+        }
+
+        root.AttemptDisposables?.Add(disposable);
+    }
 
     /// <summary>
     /// Gets or sets the <see cref="ClaimsPrincipal"/> representing the authenticated user for this operation.

@@ -113,7 +113,6 @@ public class PipelineManifestTests
     {
         const string source = """
                              using Blueprint;
-                             using Blueprint.Auditing;
                              using Blueprint.Model;
                              using System.Threading.Tasks;
 
@@ -124,7 +123,7 @@ public class PipelineManifestTests
                              {
                              }
 
-                             [DoNotAudit]
+                             [Blueprint.Persistence.DoNotSaveChanges]
                              public partial class GetOrderQuery : IQuery<string>
                              {
                                  public static ApiOperationDescriptor Configure()
@@ -147,9 +146,9 @@ public class PipelineManifestTests
             .Single(static tree => tree.FilePath.EndsWith("GetOrderQueryExecutorPipeline.g.cs", System.StringComparison.Ordinal))
             .ToString();
 
-        // AuditingModule should NOT appear because [DoNotAudit] excludes it
+        // UnitOfWorkModule should NOT appear because [DoNotSaveChanges] excludes it
         pipelineSource.Should().Contain("public static System.Collections.Generic.IReadOnlyList<string> GetAppliedModules()");
-        pipelineSource.Should().NotContain("\"AuditingModule\"");
+        pipelineSource.Should().NotContain("\"UnitOfWorkModule\"");
 
         // But handler execution and background task flush should still be present
         pipelineSource.Should().Contain("\"HandlerExecutionModule\"");

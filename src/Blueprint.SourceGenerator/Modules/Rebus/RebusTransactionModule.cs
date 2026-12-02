@@ -39,10 +39,10 @@ namespace Blueprint.SourceGenerator.Modules;
 /// <c>8b40ecc961</c>, <c>BlueprintRebus/StartRebusTransactionScopeMiddleware.cs:25-30</c>; Portal
 /// <c>Microsoft365AddOnConnectQueryExecutorPipeline.cs:114-131</c> opens, enlists and completes a query's scope).
 /// Operations decorated with <c>[NoRebusTransaction]</c> (or the full name
-/// <c>Blueprint.Rebus.NoRebusTransactionAttribute</c>) are excluded from transaction wrapping. For an operation that is
-/// neither a command nor a background task (<see cref="UnitOfWorkModule.IsSkippedWhenNested"/>), no scope is opened, so
-/// nothing is enlisted or completed, when the context is nested — a resource event's self query, which runs inside its
-/// command's scope, as legacy ran it through a pipeline without these middlewares (<c>SupportsNestedExecution =&gt; false</c>).
+/// <c>Blueprint.Rebus.NoRebusTransactionAttribute</c>) are excluded from transaction wrapping. No scope is opened, so nothing
+/// is enlisted or completed, when the context is nested: the operation runs inside its root's scope, as legacy ran every
+/// nested pipeline without these middlewares (<c>SupportsNestedExecution =&gt; false</c>), and its sends go out with the
+/// root's. A nested command used to open one of its own, so its sends escaped a root that then failed (#204, ADR 0002).
 /// </para>
 /// <para>
 /// A pipeline that runs while another Rebus transaction is ambient — a background task executed from inside a message
@@ -121,36 +121,22 @@ public sealed class RebusTransactionModule : IBlueprintSourceGeneratorModule, IP
         // gets an untenanted one, which the handler then shares, and a message sent from those steps went out at once. The
         // last Validation step is the same point here, as this module's own Execution step would render after the handler
         // it depends on. One step for both, because two steps in one stage have no guaranteed order.
-        Action<PipelineRenderContext> renderStart = UnitOfWorkModule.IsSkippedWhenNested(context.Operation.TypeSymbol)
-            ? (enlist ? RenderTransactionScopeStartUnlessNestedAndEnlistment : RenderTransactionScopeStartUnlessNested)
-            : (enlist ? RenderTransactionScopeStartAndEnlistment : RenderTransactionScopeStart);
-        context.AddRenderStep(PipelineStage.Validation, renderStart);
+        context.AddRenderStep(PipelineStage.Validation, enlist ? RenderTransactionScopeStartUnlessNestedAndEnlistment : RenderTransactionScopeStartUnlessNested);
 
         // PostExecution: complete the transaction on success
         context.AddSuccessGuardedRenderStep(PipelineStage.PostExecution, RenderTransactionScopeComplete);
     }
 
-    private static void RenderTransactionScopeStart(PipelineRenderContext context)
-    {
-        context.WriteBlankLine();
-        context.WriteStatement($"using var rebusTransactionScope = this._hasRebus ? new global::{RebusTransactionScopeType}() : null;");
-    }
-
     /// <summary>
-    /// Opens the scope unless the context is nested, where the operation runs inside its parent's scope, as legacy's
-    /// nested pipelines did (see <see cref="UnitOfWorkModule.IsSkippedWhenNested"/>); the enlistment and completion that
-    /// follow check the scope, so they are skipped with it.
+    /// Opens the scope unless the context is nested, where the operation runs inside its root's scope, as legacy's nested
+    /// pipelines did; the enlistment and completion that follow check the scope, so they are skipped with it. A nested
+    /// command used to open a scope of its own and complete it as it returned, so its sends went out before its root
+    /// saved, and stayed sent when that save was refused (#204, ADR 0002).
     /// </summary>
     private static void RenderTransactionScopeStartUnlessNested(PipelineRenderContext context)
     {
         context.WriteBlankLine();
         context.WriteStatement($"using var rebusTransactionScope = this._hasRebus && !context.IsNested ? new global::{RebusTransactionScopeType}() : null;");
-    }
-
-    private static void RenderTransactionScopeStartAndEnlistment(PipelineRenderContext context)
-    {
-        RenderTransactionScopeStart(context);
-        RenderEnlistment(context);
     }
 
     private static void RenderTransactionScopeStartUnlessNestedAndEnlistment(PipelineRenderContext context)
@@ -173,10 +159,29 @@ public sealed class RebusTransactionModule : IBlueprintSourceGeneratorModule, IP
     private static void RenderTransactionScopeComplete(PipelineRenderContext context)
     {
         context.WriteBlankLine();
-        context.WriteStatement("if (rebusTransactionScope != null) await rebusTransactionScope.CompleteAsync().ConfigureAwait(false);");
+
+        if (!context.IsRetrying())
+        {
+            context.WriteStatement("if (rebusTransactionScope != null) await rebusTransactionScope.CompleteAsync().ConfigureAwait(false);");
+            return;
+        }
+
+        // Completing sends what the attempt sent: a [RetryOn] attempt is marked first, so that no later failure reruns it and
+        // sends it again.
+        context.WriteStatement("if (rebusTransactionScope != null)");
+        context.WriteStatement("{");
+        context.WriteStatement("    MarkRetryAttemptPublished(context.ServiceProvider);");
+        context.WriteStatement("    await rebusTransactionScope.CompleteAsync().ConfigureAwait(false);");
+        context.WriteStatement("}");
     }
 
-    private static bool HasNoRebusTransactionAttribute(INamedTypeSymbol operationType)
+    /// <summary>
+    /// Whether <paramref name="operationType"/> opts out of the pipeline's Rebus transaction with <c>[NoRebusTransaction]</c>.
+    /// Shared with <see cref="UnitOfWorkModule"/>, which refuses every <c>[RetryOn]</c> there, whatever its policy (BPRT002).
+    /// </summary>
+    /// <param name="operationType">The operation type.</param>
+    /// <returns><see langword="true"/> when the operation has <c>[NoRebusTransaction]</c>.</returns>
+    internal static bool HasNoRebusTransactionAttribute(INamedTypeSymbol operationType)
     {
         return operationType.GetAttributes().Any(static attr =>
             attr.AttributeClass?.Name is NoRebusTransactionAttributeName

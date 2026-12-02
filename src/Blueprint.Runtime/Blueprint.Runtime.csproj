@@ -13,7 +13,11 @@
   <ItemGroup>
     <!-- The client reads a resource event as legacy did, setting the properties the host alone sets otherwise. -->
     <InternalsVisibleTo Include="Blueprint.HttpClient" />
+    <InternalsVisibleTo Include="Blueprint.Marten" />
     <InternalsVisibleTo Include="Blueprint.Mcp" />
+
+    <!-- The bus holds back a [RetryOn] attempt's deferred or forwarded copy until the attempt commits (RetryAttempt). -->
+    <InternalsVisibleTo Include="Blueprint.Rebus" />
     <InternalsVisibleTo Include="Blueprint.SourceGenerator.Benchmarks" />
     <InternalsVisibleTo Include="Blueprint.SourceGenerator.Tests.Integration" />
 

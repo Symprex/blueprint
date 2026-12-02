@@ -40,6 +40,25 @@ namespace Blueprint.SourceGenerator.Modules;
 /// </remarks>
 public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelineContributor
 {
+    /// <summary>
+    /// The most reruns <c>[RetryOn]</c> may ask for: <c>Blueprint.Retry.RetryOnAttribute.MaxTimes</c>, which the
+    /// generator, a netstandard2.0 assembly that does not reference the runtime, cannot read.
+    /// </summary>
+    private const int MaxRetryTimes = 5;
+
+    /// <summary>
+    /// The reruns a <c>[RetryOn]</c> without <c>Times</c> is generated with, which the runtime reads as "as many as the
+    /// policy says" (<c>Blueprint.Retry.RetryPolicy.WithTimes</c>), so an application's configuration of the policy
+    /// applies.
+    /// </summary>
+    private const int PolicyTimes = 0;
+
+    /// <summary>
+    /// Blueprint's built-in policy for a refused save, <c>Blueprint.Retry.RetryOnAttribute.DbConcurrencyConflict</c>:
+    /// the one policy that needs the pipeline's save (BPRT001).
+    /// </summary>
+    private const string DbConcurrencyConflictPolicy = "db-concurrency-conflict";
+
     /// <inheritdoc />
     public string ModuleId => nameof(UnitOfWorkModule);
 
@@ -67,6 +86,12 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
         // [DoNotSaveChanges], and answers a conflict with the same factory.
         var concurrencyConflictFactory = ResolveConcurrencyConflictFactory(context, operationType);
 
+        // Before the save is looked for: a policy other than db-concurrency-conflict reruns an operation that does not save.
+        foreach (var retryPolicy in ResolveRetryPolicyUses(context, operationType))
+        {
+            context.RetryOn(retryPolicy.Policy, retryPolicy.Times);
+        }
+
         if (!SavesUnitOfWork(operationType))
         {
             return;
@@ -86,6 +111,128 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
         context.AddSuccessGuardedRenderStep(
             PipelineStage.PostExecution,
             ctx => RenderSaveChanges(ctx, isSkippedWhenNested ? "if (this.HasUnitOfWork && !context.IsNested)" : "if (this.HasUnitOfWork)", saveArguments));
+    }
+
+    /// <summary>
+    /// The retry policies the operation's <c>[RetryOn]</c> attributes name, in source order, each with the reruns it asks
+    /// for, <see cref="PolicyTimes"/> when it leaves <c>Times</c> out. An attribute that cannot be honoured is left out,
+    /// and this module reports it: BPRT006 for a null, empty or whitespace name, or a name an earlier attribute already
+    /// has, BPRT001 for <c>db-concurrency-conflict</c> under <c>[DoNotSaveChanges]</c>, BPRT002 under
+    /// <c>[NoRebusTransaction]</c>, BPRT003 for a <c>Times</c> given outside 1 to 5, BPRT004 with a <c>Stream</c> property,
+    /// BPRT005 on a background task (ADR 0001).
+    /// </summary>
+    /// <remarks>
+    /// Any other name is accepted: the policies are registered by the application, which the generator cannot see, and
+    /// the generated pipeline fails as it is made when its policy is not registered. Each attribute is checked and
+    /// reported on its own, so two wrong ones are two diagnostics at their own locations.
+    /// </remarks>
+    private static List<RetryPolicyUse> ResolveRetryPolicyUses(PipelineContributorContext context, INamedTypeSymbol operationType)
+    {
+        var uses = new List<RetryPolicyUse>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var attribute in operationType.GetAttributes())
+        {
+            if (attribute.AttributeClass is { Name: "RetryOnAttribute" } attributeClass
+                && attributeClass.IsInNamespace("Blueprint", "Retry")
+                && ResolveRetryPolicyUse(context, operationType, attribute, seen) is { } use)
+            {
+                uses.Add(use);
+            }
+        }
+
+        return uses;
+    }
+
+    private static RetryPolicyUse? ResolveRetryPolicyUse(PipelineContributorContext context, INamedTypeSymbol operationType, AttributeData attribute, HashSet<string> seen)
+    {
+        var location = attribute.ApplicationSyntaxReference is { } reference
+            ? LocationInfo.CreateFrom(reference.GetSyntax())
+            : LocationInfo.CreateFrom(operationType.Locations.First());
+
+        var policy = attribute.ConstructorArguments is [{ Value: string name }] ? name : null;
+
+        // The name as the attribute is written, for the diagnostics to quote.
+        var written = policy is null ? "null" : Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(policy, quote: true);
+
+        if (string.IsNullOrWhiteSpace(policy))
+        {
+            context.AddDiagnostic(new DiagnosticInfo(
+                RetryDiagnosticDescriptors.RetryOnWithoutPolicyName,
+                location,
+                [written, operationType.Name, "names no retry policy: give the name of one Blueprint has built in, such as \"db-concurrency-conflict\", or one the application registers with AddRetryPolicy"]));
+            return null;
+        }
+
+        // The first attribute for a name owns every failure its policy matches, so a second could never be reached.
+        if (!seen.Add(policy!))
+        {
+            context.AddDiagnostic(new DiagnosticInfo(
+                RetryDiagnosticDescriptors.RetryOnWithoutPolicyName,
+                location,
+                [written, operationType.Name, "names a retry policy the operation already names: an operation names each policy once, with the Times it asks for"]));
+            return null;
+        }
+
+        if (policy == DbConcurrencyConflictPolicy && !SavesUnitOfWork(operationType))
+        {
+            context.AddDiagnostic(new DiagnosticInfo(RetryDiagnosticDescriptors.RetryOnWithoutSave, location, [operationType.Name]));
+            return null;
+        }
+
+        if (RebusTransactionModule.HasNoRebusTransactionAttribute(operationType))
+        {
+            context.AddDiagnostic(new DiagnosticInfo(RetryDiagnosticDescriptors.RetryOnWithoutRebusTransaction, location, [operationType.Name, written]));
+            return null;
+        }
+
+        if (IsBackgroundTask(operationType))
+        {
+            context.AddDiagnostic(new DiagnosticInfo(RetryDiagnosticDescriptors.RetryOnOnBackgroundTask, location, [operationType.Name, written]));
+            return null;
+        }
+
+        if (FindStreamProperty(operationType) is { } stream)
+        {
+            context.AddDiagnostic(new DiagnosticInfo(RetryDiagnosticDescriptors.RetryOnWithStream, location, [operationType.Name, stream.Name, written]));
+            return null;
+        }
+
+        // Only a Times the attribute names is checked and passed on: left out, the policy's own applies.
+        var times = PolicyTimes;
+
+        foreach (var argument in attribute.NamedArguments)
+        {
+            if (argument is not { Key: "Times", Value.Value: int named })
+            {
+                continue;
+            }
+
+            if (named is < 1 or > MaxRetryTimes)
+            {
+                context.AddDiagnostic(new DiagnosticInfo(
+                    RetryDiagnosticDescriptors.RetryOnCountOutOfRange,
+                    location,
+                    [named.ToString(System.Globalization.CultureInfo.InvariantCulture), operationType.Name, written]));
+                return null;
+            }
+
+            times = named;
+        }
+
+        return new RetryPolicyUse(policy!, times);
+    }
+
+    /// <summary>
+    /// The operation's first <c>Stream</c> property, its own, inherited or contributed by <c>[Expose&lt;TInner&gt;]</c>, as
+    /// HTTP binding reads them, which an attempt reads once (BPRT004).
+    /// </summary>
+    private static IPropertySymbol? FindStreamProperty(INamedTypeSymbol operationType)
+    {
+        // A MemoryStream or a FileStream an in-process caller hands over is read once just the same.
+        return Planning.OperationPropertyModelBuilder.FindProperty(
+            operationType,
+            static type => Planning.OperationPropertyModelBuilder.IsOrDerivesFrom(type, PropertyOwnershipModule.IsStreamType));
     }
 
     /// <summary>
@@ -204,7 +351,7 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     }
 
     /// <summary>
-    /// Whether the unit of work save, and the Rebus transaction scope and enlistment, are left out of a nested execution of
+    /// Whether the unit of work begin and save are left out of a nested execution of
     /// the pipeline generated for <paramref name="operationType"/>: any operation that is neither a command nor a
     /// background task.
     /// </summary>
@@ -212,9 +359,9 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     /// Legacy left all of them out of every nested execution (<c>SupportsNestedExecution =&gt; false</c> on
     /// <c>SaveMartenChangesMiddleware</c>, <c>UseMartenAsOutboxMiddleware</c> and the Rebus scope middlewares;
     /// <c>Blueprint/CodeGennedExecutor.cs:99-100</c>). The one nested execution this framework makes is a resource event's
-    /// self query, which shares its command's scope and session, so a query must not open a scope of its own, enlist the
-    /// session again or save it there. Commands and background tasks took part before queries did, nested or not, and
-    /// still do: their nested behaviour is not changed.
+    /// self query, which shares its command's scope and session, so a query must not save it there. Commands and background
+    /// tasks took part before queries did, nested or not, and still save part-way when nested (ADR 0001, ADR 0002). The Rebus
+    /// transaction scope is left out of every nested execution (#204).
     /// </remarks>
     /// <param name="operationType">The operation type.</param>
     /// <returns><see langword="true"/> when the generated code checks <c>context.IsNested</c> first.</returns>

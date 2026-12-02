@@ -38,6 +38,11 @@ public static class PipelineHelpers
     /// Outside an HTTP request there is no request to dispose it with. The result is kept on the context instead, and
     /// <see cref="OperationExecutorShell"/> disposes its response only if a later stage fails, so a caller handed the
     /// result still owns it.
+    /// <para>
+    /// During a request to a <c>[RetryOn]</c> operation, the response is also registered with the current attempt
+    /// (<see cref="ApiOperationContext.RegisterForAttemptDispose"/>), so that the retry wrapper can dispose a failed
+    /// attempt's responses at once rather than at the request's end. Outside such an attempt that does nothing.
+    /// </para>
     /// </remarks>
     /// <param name="context">The operation's context.</param>
     /// <param name="result">The handler's result.</param>
@@ -51,6 +56,10 @@ public static class PipelineHelpers
         if (context.HttpContext is { } httpContext)
         {
             httpContext.Response.RegisterForDispose(proxy.DownstreamResponse);
+
+            // Only a [RetryOn] attempt disposes a failed attempt's responses early; every other operation leaves them to the
+            // request.
+            context.RegisterForAttemptDispose(proxy.DownstreamResponse);
         }
         else
         {
@@ -306,9 +315,19 @@ public static class PipelineHelpers
         OperationResult handlerResult,
         string operationTypeName)
     {
-        return auditSink != null
-            ? ExecuteAuditSinkCoreAsync(auditSink, context, handlerResult, operationTypeName)
-            : Task.CompletedTask;
+        if (auditSink == null)
+        {
+            return Task.CompletedTask;
+        }
+
+        // A nested execution's record is its root's to write, once the root has saved (#204, ADR 0002).
+        if (context.IsNested)
+        {
+            DeferNestedAudit(context, () => ExecuteAuditSinkCoreAsync(auditSink, context, handlerResult, operationTypeName));
+            return Task.CompletedTask;
+        }
+
+        return ExecuteAuditSinkCoreAsync(auditSink, context, handlerResult, operationTypeName);
     }
 
     /// <summary>
@@ -324,6 +343,9 @@ public static class PipelineHelpers
         var operationTags = GetOrCreateAuditTags(operationTypeName);
 
         context.Activity?.AddEvent(new ActivityEvent("blueprint.audit.started", default, operationTags));
+
+        // The record leaves the attempt's hands as it is written, whatever the sink then does: a rerun would write it again.
+        MarkRetryAttemptPublished(context.ServiceProvider);
 
         try
         {
@@ -1006,12 +1028,19 @@ public static class PipelineHelpers
     /// <paramref name="concurrencyConflict"/>'s problem, so the caller gets the operation's 409 rather than a 500.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The generated pipeline passes the factory an operation names with
     /// <see cref="Blueprint.Persistence.ConcurrencyConflictErrorAttribute"/>. Only the pipeline's own saves are answered so. A
     /// handler that saves for itself gets no 409: through <c>IDocumentSession.SaveChangesAsync</c> it sees the store's
     /// exception, as before, and through <c>IUnitOfWork.SaveChangesAsync</c> a
     /// <see cref="Blueprint.Persistence.ConcurrencyConflictException"/>. The problem's detail is the conflict's message, not the
     /// store's, which can name tables and keys.
+    /// </para>
+    /// <para>
+    /// In an attempt of a <c>[RetryOn]</c> operation (<see cref="ExecuteRetryingAsync{TPipeline}"/>), a save made with the
+    /// attempt's own scope, as the root's, a self query's and a nested operation's are, records whether it succeeded: what a
+    /// save that succeeded wrote is committed, so a failure after it is not rerun, while the save's own failure still is.
+    /// </para>
     /// </remarks>
     /// <param name="serviceProvider">The scoped service provider for the current operation.</param>
     /// <param name="cancellationToken">Cancellation token to observe during the save.</param>
@@ -1023,19 +1052,418 @@ public static class PipelineHelpers
         var unitOfWork = serviceProvider.GetService<Blueprint.Persistence.IUnitOfWork>();
 
         return unitOfWork != null
-            ? SaveAsync(unitOfWork, concurrencyConflict, cancellationToken)
+            ? SaveAsync(unitOfWork, serviceProvider, concurrencyConflict, cancellationToken)
             : Task.CompletedTask;
 
-        static async Task SaveAsync(Blueprint.Persistence.IUnitOfWork unitOfWork, ApiExceptionFactory concurrencyConflict, CancellationToken cancellationToken)
+        static async Task SaveAsync(Blueprint.Persistence.IUnitOfWork unitOfWork, IServiceProvider serviceProvider, ApiExceptionFactory concurrencyConflict, CancellationToken cancellationToken)
         {
+            // A save made in another scope saved another unit of work.
+            var attempt = _retryingAttempt.Value is { } running && ReferenceEquals(running.Services, serviceProvider) ? running : null;
+
+            attempt?.FailedSave = null;
+
             try
             {
                 await unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             }
             catch (Blueprint.Persistence.ConcurrencyConflictException e)
             {
-                throw concurrencyConflict.Create(e, e.Message);
+                var refusal = concurrencyConflict.Create(e, e.Message);
+                attempt?.FailedSave = refusal;
+                throw refusal;
             }
+            catch (Exception e) when (attempt is not null)
+            {
+                // The save's own failure, which db-concurrency-conflict and transient-db rerun however many saves committed
+                // before it. Only this exception reopens the rerun: one the handler catches leaves nothing else free to.
+                attempt.FailedSave = e;
+                throw;
+            }
+
+            attempt?.SaveCommitted = true;
+        }
+    }
+
+    /// <summary>
+    /// Resolves the retry policies an operation's <c>[RetryOn]</c> names, for its generated pipeline to keep. Called once,
+    /// from the pipeline's constructor, so that a policy no one registered fails the pipeline as it is made rather than
+    /// leave the operation to run without its reruns.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The policies come from the <see cref="Blueprint.Retry.IRetryPolicyRegistry"/> in <paramref name="serviceProvider"/>,
+    /// or, where none is registered (a host that did not call <c>AddBlueprintApi</c>), from Blueprint's built-in policies,
+    /// which are always known.
+    /// </para>
+    /// <para>
+    /// The executor <c>AddBlueprintApi</c> registers checks every app's operations before it makes a pipeline, and reports
+    /// every unregistered name together; this check is what an executor made any other way relies on.
+    /// </para>
+    /// </remarks>
+    /// <param name="serviceProvider">The root service provider the pipeline is made from.</param>
+    /// <param name="operationTypeName">The operation's type name, which the error for a missing policy names.</param>
+    /// <param name="uses">The policies the operation names, in the order it names them, with the reruns it asks for.</param>
+    /// <returns>Each policy as the operation uses it, in the same order.</returns>
+    /// <exception cref="InvalidOperationException">A policy <paramref name="uses"/> names is not registered.</exception>
+    public static Blueprint.Retry.RetryPolicy[] ResolveRetryPolicies(IServiceProvider serviceProvider, string operationTypeName, Blueprint.Retry.RetryPolicyUse[] uses)
+    {
+        var registry = serviceProvider.GetService<Blueprint.Retry.IRetryPolicyRegistry>() ?? Blueprint.Retry.RetryPolicyRegistry.BuiltIn;
+        var policies = new Blueprint.Retry.RetryPolicy[uses.Length];
+
+        for (var i = 0; i < uses.Length; i++)
+        {
+            // A null name is no policy's: the registry is keyed by name and would throw on it.
+            if (uses[i].Policy is not { } name || !registry.TryGet(name, out var policy))
+            {
+                throw new InvalidOperationException(Blueprint.Retry.RetryPolicyErrors.NotRegistered([(uses[i].Policy, operationTypeName)]));
+            }
+
+            policies[i] = policy.WithTimes(uses[i].Times);
+        }
+
+        return policies;
+    }
+
+    private static readonly Action<ILogger, string, string, double, int, int, Exception?> _logOperationRetry =
+        LoggerMessage.Define<string, string, double, int, int>(
+            LogLevel.Information,
+            new EventId(35, "OperationRetry"),
+            "{OperationType} failed in a way its retry policy {RetryPolicy} reruns; rerunning it in a fresh scope after a {CooldownMs} ms cooldown ({Rerun} of {Times})");
+
+    // The attempt ExecuteRetryingAsync is running, which SaveUnitOfWorkAsync marks once it has saved that attempt's unit of
+    // work. Set inside the async wrapper, so it flows into the attempt and nested executions and never back to the host.
+    private static readonly AsyncLocal<RetryingAttempt?> _retryingAttempt = new();
+
+    /// <summary>
+    /// Runs an operation marked <c>[RetryOn]</c>, and when an attempt fails in a way one of its retry policies covers,
+    /// reruns it, as many times as that policy allows. Every attempt runs in a DI scope of its own. After the last rerun a
+    /// policy allows fails too, the failure goes through.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A scope of its own is what makes each attempt safe to throw away (ADR 0001). A failed attempt's scope is disposed
+    /// before the rerun begins, so its unit of work's transaction is rolled back (a unit of work over a relational session
+    /// opens one in <c>BeginAsync</c> and leaves the rollback to disposal) rather than held open, with its locks, while the
+    /// rerun runs; and its <c>IMessageOutbox</c>, background task scheduler and anything else scoped are left behind
+    /// uncommitted, so the rerun gets empty ones. The attempt's Rebus transaction scope is its own, disposed uncompleted by
+    /// the failure. The host's scope is never used for an attempt. The last attempt's scope stays the context's for as long
+    /// as the host uses the result: disposed with the HTTP response when there is one; otherwise disposed here, with the
+    /// host's provider put back.
+    /// </para>
+    /// <para>
+    /// Only a failure one of <paramref name="policies"/> matches is rerun, whether the attempt throws it or returns it as an
+    /// <see cref="UnhandledExceptionResult"/>, as an attempt does when its handler hands on a nested command's failure. The
+    /// first policy, in the order the operation names them, that matches the failure decides, and counts its reruns apart
+    /// from any other's; once its reruns are spent the failure goes through. A nested execution is never rerun: it shares
+    /// its root's scope and unit of work, so the failure goes through to the root. Nor is a cancelled operation. One whose
+    /// provider has no <see cref="IServiceScopeFactory"/> runs once, in the host's scope.
+    /// </para>
+    /// <para>
+    /// Nor is an attempt that fails after a save of its unit of work through
+    /// <see cref="SaveUnitOfWorkAsync(IServiceProvider, CancellationToken, ApiExceptionFactory)"/> succeeded, by the root, a
+    /// self query or a nested operation, whatever its policies match: what the save wrote is committed, so a rerun would
+    /// write it again, and send again what the attempt then commits to its outbox. A generated attempt saves before it
+    /// commits its outbox, audits and flushes its background tasks, so a failure of any of those goes through. A save's own
+    /// failure, refused or transient, is still rerun, even after an earlier save succeeded, as a refused save always was:
+    /// what was saved part-way is the rerun's to tolerate (ADR 0001). Only that exception is, thrown or handed on: a refusal
+    /// the handler catches frees no later failure to rerun what was committed. A handler's own save, through the unit of work or its
+    /// session, is not seen. Nor is anything rerun once the attempt has begun to publish, whatever it saved and whatever
+    /// fails, a save's own failure included: as <see cref="CommitMessageOutboxAsync(IServiceProvider, CancellationToken)"/>
+    /// begins its outbox commit, as the generated pipeline completes its Rebus transaction
+    /// (<see cref="MarkRetryAttemptPublished"/>), as it writes an audit record, or as
+    /// <see cref="FlushBackgroundTasksAsync(IServiceProvider)"/> begins to dispatch its background tasks. A rerun would publish the messages or queue the tasks again, and a commit or flush
+    /// that fails may have sent some first. A nested operation publishes nothing before its root's save (ADR 0002), so the
+    /// root's own save comes before any of it.
+    /// </para>
+    /// <para>
+    /// A policy with cooldowns waits before each rerun (<see cref="Blueprint.Retry.RetryPolicyBuilder.RetryWithCooldown"/>):
+    /// once the failed attempt's scope is disposed, so its transaction is not held open through the wait, and on the host's
+    /// <see cref="TimeProvider"/>, or the system clock when the host's services have none. An operation cancelled while it
+    /// waits, or once the wait is over but before the rerun begins, is not rerun: it is answered with the failure it waited
+    /// after, thrown or returned as the attempt did. Each rerun is logged (event 35) and recorded on the operation's activity
+    /// as <c>blueprint.operation.retry</c>, with the policy, the rerun, the policy's reruns and the wait in milliseconds,
+    /// jittered or not, before the wait begins.
+    /// </para>
+    /// <para>
+    /// Each attempt starts from the user's authorisation context and the data the host gave the context, so a rerun loads
+    /// the user's own again rather than keep the one the failed attempt loaded, and sees nothing the failed attempt, or a
+    /// nested execution it ran, wrote to the shared data.
+    /// </para>
+    /// </remarks>
+    /// <typeparam name="TPipeline">The generated pipeline.</typeparam>
+    /// <param name="pipeline">The generated pipeline, handed back to <paramref name="attempt"/>.</param>
+    /// <param name="context">The operation's context, whose <see cref="ApiOperationContext.ServiceProvider"/> each attempt replaces.</param>
+    /// <param name="policies">
+    /// The operation's retry policies, in the order it names them, each allowing the reruns the operation asks for
+    /// (<see cref="ResolveRetryPolicies"/>).
+    /// </param>
+    /// <param name="attempt">Runs the pipeline body once.</param>
+    /// <param name="logger">The pipeline's logger.</param>
+    /// <returns>The result of the attempt that did not fail in a way a policy reruns, or of the last.</returns>
+    public static async ValueTask<OperationResult> ExecuteRetryingAsync<TPipeline>(
+        TPipeline pipeline,
+        ApiOperationContext context,
+        Blueprint.Retry.RetryPolicy[] policies,
+        Func<TPipeline, ApiOperationContext, ValueTask<OperationResult>> attempt,
+        ILogger logger)
+    {
+        var hostServices = context.ServiceProvider;
+
+        if (context.IsNested || hostServices.GetService<IServiceScopeFactory>() is not { } scopeFactory)
+        {
+            return await attempt(pipeline, context).ConfigureAwait(false);
+        }
+
+        // Flows into every attempt, and not back to the host, as this method is async.
+        Blueprint.Retry.RetryAttempt.IsRunning = true;
+
+        // What the host gave the context before the first attempt. An attempt loads the user's context only when the
+        // context has none, so one a failed attempt loaded would otherwise be kept, from that attempt's scope.
+        var hostUserContext = context.UserAuthorisationContext;
+
+        // The same for the data, which nested executions share and keep state in (a self query's depth): what a failed
+        // attempt wrote there would otherwise carry into the rerun.
+        var hostData = context.HasData ? new Dictionary<string, object>(context.Data) : null;
+
+        // During a request, what resolves from the request's services (a handler, or a service through
+        // IHttpContextAccessor) must get the attempt's instances, which the pipeline commits, not the request scope's.
+        var hostRequestServices = context.HttpContext?.RequestServices;
+        AsyncServiceScope? attemptScope = null;
+
+        // The reruns each policy has made, at the same index as the policy.
+        var reruns = new int[policies.Length];
+
+        // What a cooldown waits on, found when the first one is waited, so an operation that is never cooled down never
+        // looks for it.
+        TimeProvider? clock = null;
+
+        // The attempt running, which knows whether its unit of work has been saved.
+        RetryingAttempt? current = null;
+
+        try
+        {
+            for (var attemptNumber = 1; ; attemptNumber++)
+            {
+                attemptScope = scopeFactory.CreateAsyncScope();
+                context.ServiceProvider = attemptScope.Value.ServiceProvider;
+                context.UserAuthorisationContext = hostUserContext;
+
+                // A fresh mark for every attempt, keyed to its own scope: only a save of this attempt's unit of work stops it
+                // being rerun.
+                current = new RetryingAttempt(attemptScope.Value.ServiceProvider);
+                _retryingAttempt.Value = current;
+
+                if (context.HttpContext is { } attemptHttpContext)
+                {
+                    attemptHttpContext.RequestServices = attemptScope.Value.ServiceProvider;
+                }
+
+                // What the refused attempt's nested executions left the root to commit or write went with its refusal.
+                context.ResetDeferredNestedEffects();
+
+                // Collects what this attempt owns, which RegisterForAttemptDispose records only while the list exists.
+                context.AttemptDisposables = [];
+
+                if (attemptNumber > 1 && context.HasData)
+                {
+                    context.Data.Clear();
+
+                    foreach (var (key, value) in hostData ?? [])
+                    {
+                        context.Data[key] = value;
+                    }
+                }
+
+                OperationResult? failedResult = null;
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
+                var rerunBy = -1;
+
+                try
+                {
+                    var result = await attempt(pipeline, context).ConfigureAwait(false);
+
+                    // A nested command's failure comes back to its root as the nested shell's result, which the root's
+                    // handler may return as its own.
+                    if (result is not UnhandledExceptionResult { Exception: var returned } || (rerunBy = FindRerunningPolicy(returned)) < 0)
+                    {
+                        return result;
+                    }
+
+                    failedResult = result;
+                }
+                catch (Exception e) when ((rerunBy = FindRerunningPolicy(e)) >= 0)
+                {
+                    failure = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);
+                }
+
+                // Nothing will ever see the failed attempt's upstream response, as when the shell handles a failure.
+                if (context.UnownedProxyResult is { } abandoned)
+                {
+                    context.UnownedProxyResult = null;
+                    abandoned.DownstreamResponse.Dispose();
+                }
+
+                // Nor what the attempt registered as its own, such as the upstream responses, its own or a nested
+                // execution's, registered for disposal with the request's response, which would otherwise stay open through
+                // every rerun. Disposing one twice is harmless.
+                if (context.AttemptDisposables is { } discarded)
+                {
+                    context.AttemptDisposables = null;
+
+                    foreach (var disposable in discarded)
+                    {
+                        disposable.Dispose();
+                    }
+                }
+
+                // Before the rerun begins: disposing the scope rolls back the failed attempt's transaction.
+                var failed = attemptScope.Value;
+                attemptScope = null;
+                await failed.DisposeAsync().ConfigureAwait(false);
+
+                // The operation may have been cancelled while that rollback ran: it is answered with its failure, not rerun.
+                if (context.OperationCancelled.IsCancellationRequested)
+                {
+                    failure?.Throw();
+                    return failedResult!;
+                }
+
+                var policy = policies[rerunBy];
+                var rerun = ++reruns[rerunBy];
+                var cooldown = policy.CooldownBefore(rerun, Random.Shared);
+
+                _logOperationRetry(logger, context.Descriptor.Name, policy.Name, cooldown.TotalMilliseconds, rerun, policy.Times, null);
+                context.Activity?.AddEvent(new ActivityEvent(
+                    "blueprint.operation.retry",
+                    default,
+                    new ActivityTagsCollection
+                    {
+                        { "blueprint.retry.policy", policy.Name },
+                        { "blueprint.operation.rerun", rerun },
+                        { "blueprint.retry.times", policy.Times },
+                        { "blueprint.retry.cooldown_ms", cooldown.TotalMilliseconds },
+                    }));
+
+                if (cooldown > TimeSpan.Zero)
+                {
+                    // The clock is the host's, not the failed attempt's: that scope is disposed, and nothing may resolve
+                    // from it again.
+                    clock ??= hostServices.GetService<TimeProvider>() ?? TimeProvider.System;
+
+                    try
+                    {
+                        await Task.Delay(cooldown, clock, context.OperationCancelled).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (context.OperationCancelled.IsCancellationRequested)
+                    {
+                        // Answered below.
+                    }
+
+                    // Cancelled while it waited, or once the wait was over but before the rerun began, which leaves the wait
+                    // completed: answered with the failure it waited after, as when cancelled during the rollback, rather
+                    // than rerun with a cancelled token.
+                    if (context.OperationCancelled.IsCancellationRequested)
+                    {
+                        failure?.Throw();
+                        return failedResult!;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            // Whoever owns the last attempt's disposables disposes them, as for any other operation.
+            context.AttemptDisposables = null;
+
+            if (attemptScope is { } last)
+            {
+                if (context.HttpContext is { } httpContext)
+                {
+                    // The last attempt's scope stays the request's services too while its result is written.
+                    httpContext.Response.RegisterForDisposeAsync(last);
+                }
+                else
+                {
+                    context.ServiceProvider = hostServices;
+                    await last.DisposeAsync().ConfigureAwait(false);
+                }
+            }
+            else
+            {
+                // Stopped after a failed attempt's scope was disposed: nothing may resolve from it again.
+                context.ServiceProvider = hostServices;
+
+                if (context.HttpContext is { } httpContext && hostRequestServices is not null)
+                {
+                    httpContext.RequestServices = hostRequestServices;
+                }
+            }
+        }
+
+        // The index of the policy that reruns the operation after this failure, or -1 to let it through. The first policy
+        // that matches decides: once its reruns are spent the failure goes through, rather than to a later policy.
+        int FindRerunningPolicy(Exception exception)
+        {
+            // Once the attempt has published (its outbox commit, its Rebus transaction's completion or its task flush has
+            // begun), a rerun would publish it again, whatever fails. Past a save that succeeded, a rerun would write it again:
+            // only a later save's own failure is still rerun, as a refused save always has been, and that exception alone.
+            if (context.OperationCancelled.IsCancellationRequested
+                || current!.Published
+                || (current.SaveCommitted && !IsFailedSave(exception, current.FailedSave)))
+            {
+                return -1;
+            }
+
+            for (var i = 0; i < policies.Length; i++)
+            {
+                if (policies[i].Matches(exception))
+                {
+                    return reruns[i] < policies[i].Times ? i : -1;
+                }
+            }
+
+            return -1;
+        }
+
+        // Whether the failure is the attempt's failed save, thrown as it was or wrapped, as a handler may hand it on.
+        static bool IsFailedSave(Exception exception, Exception? failedSave)
+        {
+            if (failedSave is null)
+            {
+                return false;
+            }
+
+            // Each exception looked at once: an aggregate may hold one more than once, at any depth.
+            var seen = new HashSet<Exception>(ReferenceEqualityComparer.Instance);
+            var pending = new Stack<Exception>();
+            pending.Push(exception);
+
+            while (pending.TryPop(out var candidate))
+            {
+                if (!seen.Add(candidate))
+                {
+                    continue;
+                }
+
+                if (ReferenceEquals(candidate, failedSave))
+                {
+                    return true;
+                }
+
+                if (candidate is AggregateException aggregate)
+                {
+                    foreach (var inner in aggregate.InnerExceptions)
+                    {
+                        pending.Push(inner);
+                    }
+                }
+                else if (candidate.InnerException is { } inner)
+                {
+                    pending.Push(inner);
+                }
+            }
+
+            return false;
         }
     }
 
@@ -1123,9 +1551,169 @@ public static class PipelineHelpers
     {
         var outbox = serviceProvider.GetService<Blueprint.Messaging.IMessageOutbox>();
 
-        return outbox != null
-            ? outbox.CommitAsync(cancellationToken)
-            : Task.CompletedTask;
+        if (outbox == null)
+        {
+            return Task.CompletedTask;
+        }
+
+        // Marked before the commit begins: it may send messages before it fails, which a rerun would send again.
+        MarkRetryAttemptPublished(serviceProvider);
+
+        return outbox.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Commits queued outbox messages, as <see cref="CommitMessageOutboxAsync(IServiceProvider, CancellationToken)"/> does,
+    /// unless <paramref name="context"/> is nested: then it leaves the commit to the context's root, whose own commit (or
+    /// <see cref="CommitDeferredMessageOutboxAsync"/>, for a root that commits none of its own) makes it once the root's
+    /// save has succeeded, and never when the root fails.
+    /// </summary>
+    /// <remarks>
+    /// A nested execution shares its root's scope, so the <see cref="Blueprint.Messaging.IMessageOutbox"/> it would commit is
+    /// its root's, holding whatever the root had buffered too. Committed here, before the root saved, the messages would go
+    /// out for changes a refused root save then rolled back, and a rerun of the root would send them again (#204,
+    /// ADR 0002). They follow the root's outcome even where the nested command's own part-way save stays, as its Rebus sends
+    /// do.
+    /// </remarks>
+    /// <param name="context">The operation's context.</param>
+    /// <returns>A task that completes when messages are committed, or immediately when they are left to the root.</returns>
+    public static Task CommitMessageOutboxAsync(ApiOperationContext context)
+    {
+        if (context.IsNested)
+        {
+            context.Root.IsMessageOutboxCommitDeferred = true;
+            return Task.CompletedTask;
+        }
+
+        context.IsMessageOutboxCommitDeferred = false;
+        return CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled);
+    }
+
+    /// <summary>
+    /// Commits queued outbox messages for a root that commits no outbox of its own — a query — only when an operation it
+    /// executed nested left it the commit (<see cref="CommitMessageOutboxAsync(ApiOperationContext)"/>).
+    /// </summary>
+    /// <param name="context">The operation's context.</param>
+    /// <returns>A task that completes when messages are committed, or immediately when there is nothing to commit.</returns>
+    public static Task CommitDeferredMessageOutboxAsync(ApiOperationContext context)
+    {
+        if (context.IsNested || !context.IsMessageOutboxCommitDeferred)
+        {
+            return Task.CompletedTask;
+        }
+
+        context.IsMessageOutboxCommitDeferred = false;
+        return CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled);
+    }
+
+    /// <summary>
+    /// Writes the audit records operations executed nested under <paramref name="context"/> left it
+    /// (<see cref="ExecuteAuditSinkAsync"/>, <see cref="ExecuteResourceEventAuditSinkAsync(IResourceEventAuditSink?, ApiOperationContext, OperationResult, ILogger?, string)"/>),
+    /// in the order they ran, once and only from a root that has succeeded. A nested context writes nothing: its records
+    /// are its root's to write.
+    /// </summary>
+    /// <param name="context">The operation's context.</param>
+    /// <returns>A task that completes when the records are written, or immediately when there are none.</returns>
+    public static Task WriteDeferredNestedAuditsAsync(ApiOperationContext context)
+    {
+        if (context.IsNested || context.DeferredNestedAudits is not { } audits)
+        {
+            return Task.CompletedTask;
+        }
+
+        context.DeferredNestedAudits = null;
+        return WriteDeferredNestedAuditsCoreAsync(audits);
+
+        static async Task WriteDeferredNestedAuditsCoreAsync(List<Func<Task>> audits)
+        {
+            foreach (var audit in audits)
+            {
+                await audit().ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Flushes background tasks, as <see cref="FlushBackgroundTasksAsync(IServiceProvider)"/> does, unless
+    /// <paramref name="context"/> is nested: then it leaves the flush of the scheduler it shares to its root (#204, ADR 0002).
+    /// </summary>
+    /// <param name="context">The operation's context.</param>
+    /// <returns>A task that completes when the tasks are flushed, or immediately when the flush is left to the root.</returns>
+    public static Task FlushBackgroundTasksAsync(ApiOperationContext context)
+    {
+        if (context.IsNested)
+        {
+            context.Root.IsBackgroundTaskFlushDeferred = true;
+            return Task.CompletedTask;
+        }
+
+        context.IsBackgroundTaskFlushDeferred = false;
+        return FlushBackgroundTasksAsync(context.ServiceProvider);
+    }
+
+    /// <summary>
+    /// Commits, writes and flushes what operations executed nested under a root that has succeeded left it after its own
+    /// outbox commit, audit and task flush had run: those an <c>IResourceExpander</c> or a later step executes. The last
+    /// PostExecution step of every generated pipeline; it does nothing for a nested context, a root that failed, or a root
+    /// that has nothing left.
+    /// </summary>
+    /// <remarks>
+    /// The root's own steps are success-guarded and rendered together, before resource expansion, so a nested execution an
+    /// expander makes comes after them. Before #204 such an execution committed, audited and flushed for itself at that
+    /// point; this makes those effects at the same point, once, and only for a root that succeeded.
+    /// </remarks>
+    /// <param name="context">The operation's context.</param>
+    /// <param name="handlerResult">The root's result: nothing is done unless it is successful.</param>
+    /// <param name="commitMessageOutbox">
+    /// <see langword="false"/> for a root whose handler commits its outbox itself (<c>[DoNotPublishMessages]</c>).
+    /// </param>
+    /// <returns>A task that completes when what was left has been committed, written and flushed.</returns>
+    public static Task CompleteDeferredNestedEffectsAsync(ApiOperationContext context, OperationResult handlerResult, bool commitMessageOutbox = true)
+    {
+        if (!commitMessageOutbox)
+        {
+            context.IsMessageOutboxCommitDeferred = false;
+        }
+
+        if (context.IsNested
+            || !(context.IsMessageOutboxCommitDeferred || context.DeferredNestedAudits is not null || context.IsBackgroundTaskFlushDeferred)
+            || !handlerResult.WasSuccessful)
+        {
+            return Task.CompletedTask;
+        }
+
+        return CompleteDeferredNestedEffectsCoreAsync(context);
+
+        static async Task CompleteDeferredNestedEffectsCoreAsync(ApiOperationContext context)
+        {
+            await CommitDeferredMessageOutboxAsync(context).ConfigureAwait(false);
+            await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+
+            if (context.IsBackgroundTaskFlushDeferred)
+            {
+                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>Leaves <paramref name="audit"/> to <paramref name="context"/>'s root to write once it succeeds.</summary>
+    private static void DeferNestedAudit(ApiOperationContext context, Func<Task> audit)
+    {
+        (context.Root.DeferredNestedAudits ??= []).Add(audit);
+    }
+
+    /// <summary>
+    /// Marks the <c>[RetryOn]</c> attempt running in <paramref name="serviceProvider"/>'s scope as having published what a
+    /// rerun would publish again, so it is not rerun. Generated pipelines call it as they complete their Rebus transaction.
+    /// </summary>
+    /// <param name="serviceProvider">The scoped service provider for the current operation.</param>
+    public static void MarkRetryAttemptPublished(IServiceProvider serviceProvider)
+    {
+        // Published in another scope, it is another unit of work's.
+        if (_retryingAttempt.Value is { } running && ReferenceEquals(running.Services, serviceProvider))
+        {
+            running.Published = true;
+        }
     }
 
     /// <summary>
@@ -1143,6 +1731,10 @@ public static class PipelineHelpers
         {
             return Task.CompletedTask;
         }
+
+        // Marked before the flush begins: it dispatches task by task, so one that fails may follow one already queued,
+        // which a rerun would queue again.
+        MarkRetryAttemptPublished(serviceProvider);
 
         var valueTask = scheduler.RunNowAsync();
 
@@ -1740,14 +2332,43 @@ public static class PipelineHelpers
         StampResourceEvent(context, handlerResult);
         PopulateResourceEventHref(context, handlerResult);
 
+        // The event is stamped and given its href at once, for the nested execution's caller, but audited only once its
+        // root has saved (#204, ADR 0002).
+        if (context.IsNested)
+        {
+            // A copy as this execution's stamp leaves it: a nested command that hands this event on as its own stamps it again.
+            var audited = handlerResult is ResourceEvent resourceEvent ? resourceEvent.CopyForDeferredAudit() : handlerResult;
+            DeferNestedAudit(context, () => AuditResourceEventAsync(auditSink, context, audited, logger, operationTypeName));
+            return Task.CompletedTask;
+        }
+
+        return AuditResourceEventAsync(auditSink, context, handlerResult, logger, operationTypeName);
+    }
+
+    /// <summary>
+    /// Hands a stamped resource event to the repository, when it is to be audited there, and to the sink.
+    /// </summary>
+    private static Task AuditResourceEventAsync(
+        IResourceEventAuditSink? auditSink,
+        ApiOperationContext context,
+        OperationResult handlerResult,
+        ILogger? logger,
+        string operationTypeName)
+    {
+        // As for the general audit: what is written for the event leaves the attempt's hands, and a rerun would write it again.
         if (TryGetResourceEventAuditRepository(context, handlerResult, logger, operationTypeName, out var repository, out var resourceEvent))
         {
+            MarkRetryAttemptPublished(context.ServiceProvider);
             return ExecuteResourceEventAuditRepositoryCoreAsync(auditSink, repository, resourceEvent, context, logger, operationTypeName);
         }
 
-        return auditSink != null
-            ? ExecuteResourceEventAuditSinkCoreAsync(auditSink, context, handlerResult, operationTypeName)
-            : Task.CompletedTask;
+        if (auditSink == null)
+        {
+            return Task.CompletedTask;
+        }
+
+        MarkRetryAttemptPublished(context.ServiceProvider);
+        return ExecuteResourceEventAuditSinkCoreAsync(auditSink, context, handlerResult, operationTypeName);
     }
 
     /// <summary>
@@ -2240,8 +2861,9 @@ public static class PipelineHelpers
     }
 
     /// <summary>
-    /// Whether <paramref name="exception"/> is the problem a concurrency conflict before a self query was answered with, which the
-    /// self query's best-effort catch must let through.
+    /// Whether <paramref name="exception"/> is the problem a concurrency conflict is answered with, which the self query's
+    /// best-effort catch must let through: the self query saves the shared unit of work too, and its refusal is the
+    /// operation's. The save before the self query is made outside the catch.
     /// </summary>
     private static bool IsConcurrencyConflict(Exception exception)
     {
@@ -2304,22 +2926,24 @@ public static class PipelineHelpers
         var selfQuery = resourceEvent.SelfQuery!;
         var selfQueryTypeName = selfQuery.GetType().Name;
 
+        // Preflight: verify the SelfQuery operation is registered before creating a nested context.
+        // Use TryFindOperation (not FindOperation) to avoid throwing on unregistered operations.
+        if (!executor.App.TryFindOperation(selfQuery.GetType(), out _))
+        {
+            _logSelfQueryFailed(logger, operationTypeName, selfQueryTypeName, null);
+            return;
+        }
+
+        // The SelfQuery executes the target query through the full pipeline. If the parent
+        // command wrote data via IUnitOfWork/IDocumentSession, that data may not yet be
+        // committed (SaveUnitOfWork runs later in the success-guarded PostExecution phase).
+        // Flush pending persistence so the nested query can read the just-written data. Outside the self query's
+        // best-effort catch: the save is the operation's own, and fails it however it fails, refused or transient, as the
+        // pipeline's own save would, rather than leave its success to a later save and its failure unseen by [RetryOn].
+        await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled, concurrencyConflict).ConfigureAwait(false);
+
         try
         {
-            // Preflight: verify the SelfQuery operation is registered before creating a nested context.
-            // Use TryFindOperation (not FindOperation) to avoid throwing on unregistered operations.
-            if (!executor.App.TryFindOperation(selfQuery.GetType(), out _))
-            {
-                _logSelfQueryFailed(logger, operationTypeName, selfQueryTypeName, null);
-                return;
-            }
-
-            // The SelfQuery executes the target query through the full pipeline. If the parent
-            // command wrote data via IUnitOfWork/IDocumentSession, that data may not yet be
-            // committed (SaveUnitOfWork runs later in the success-guarded PostExecution phase).
-            // Flush pending persistence so the nested query can read the just-written data.
-            await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled, concurrencyConflict).ConfigureAwait(false);
-
             // Create a nested context that inherits auth, tenant, and request state from the parent. Unlike a nested
             // operation a handler creates, it skips authorisation, as legacy's self query did: the operation has just
             // changed the resource (Signature365 8b40ecc961, Blueprint.Http/Middleware/ResourceEventHandler.cs:113-121).
@@ -2394,17 +3018,18 @@ public static class PipelineHelpers
         var selfQuery = deferred.SelfQuery;
         var selfQueryTypeName = selfQuery.GetType().Name;
 
+        if (!executor.App.TryFindOperation(selfQuery.GetType(), out _))
+        {
+            _logSelfQueryFailed(logger, operationTypeName, selfQueryTypeName, null);
+            return;
+        }
+
+        // Flush pending persistence so the nested query can read just-written data, outside the best-effort catch, as
+        // ResolveResourceEventSelfQueryCoreAsync does: the save is the operation's own, and its failure fails it.
+        await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled, concurrencyConflict).ConfigureAwait(false);
+
         try
         {
-            if (!executor.App.TryFindOperation(selfQuery.GetType(), out _))
-            {
-                _logSelfQueryFailed(logger, operationTypeName, selfQueryTypeName, null);
-                return;
-            }
-
-            // Flush pending persistence so the nested query can read just-written data
-            await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled, concurrencyConflict).ConfigureAwait(false);
-
             // Skips authorisation as a legacy resource event's self query does (ResolveResourceEventSelfQueryCoreAsync).
             var nestedContext = context.CreateNested((IOperation)selfQuery, skipAuthorisation: true);
             nestedContext.Data[SelfQueryDepthKey] = depth + 1;
@@ -2908,6 +3533,39 @@ public static class PipelineHelpers
             {
             }
         }
+    }
+
+    /// <summary>
+    /// One attempt of a <c>[RetryOn]</c> operation, which the attempt's saves, outbox commit and task flush mark, so
+    /// <see cref="ExecuteRetryingAsync{TPipeline}"/> does not rerun it once it has committed anything.
+    /// </summary>
+    /// <param name="services">The attempt's scope, which every save of its unit of work is made with.</param>
+    private sealed class RetryingAttempt(IServiceProvider services)
+    {
+        /// <summary>Gets the attempt's scope.</summary>
+        public IServiceProvider Services { get; } = services;
+
+        /// <summary>
+        /// Gets or sets a value indicating whether a save of the attempt's unit of work
+        /// (<see cref="SaveUnitOfWorkAsync(IServiceProvider, CancellationToken, ApiExceptionFactory)"/>) has succeeded, after
+        /// which only a later save's own failure is rerun. Never cleared.
+        /// </summary>
+        public bool SaveCommitted { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether the attempt has begun to publish what a rerun would publish again: its
+        /// outbox commit (<see cref="CommitMessageOutboxAsync(IServiceProvider, CancellationToken)"/>), its Rebus
+        /// transaction's completion, an audit record or its task flush (<see cref="FlushBackgroundTasksAsync(IServiceProvider)"/>), each marked
+        /// as it begins (<see cref="MarkRetryAttemptPublished"/>). After it nothing is rerun, a save's own failure included.
+        /// Never cleared.
+        /// </summary>
+        public bool Published { get; set; }
+
+        /// <summary>
+        /// Gets or sets the failure of the attempt's latest save, if it failed: the one failure still rerun once a save has
+        /// committed, as the save's own, unless the attempt has published. Cleared as each save begins.
+        /// </summary>
+        public Exception? FailedSave { get; set; }
     }
 }
 

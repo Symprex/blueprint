@@ -1,0 +1,60 @@
+name: NuGet cache
+
+# Keeps the NuGet package cache that ci.yml restores warm on main. A cache saved by a pull request
+# or merge-queue run is scoped to that run's ref, and only one saved on main can be read by every
+# pull request. ci.yml no longer runs on push to main (the merge queue has already tested that
+# commit), so this restore-only job is what saves main's cache now. It neither builds nor tests,
+# and its job name is not "Build and test", so it never satisfies the required check or Publish's
+# CI lookup.
+on:
+  push:
+    branches: [main]
+  # GitHub evicts a cache nobody has read for seven days. A quiet week would otherwise leave the
+  # first pull request after it to restore from scratch.
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+# Two merges in quick succession need only the newer save; a cache already saved under the same
+# key is not saved again anyway.
+concurrency:
+  group: nuget-cache
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  # Must match ci.yml exactly. The cache's version is derived from its path, so a different path
+  # here would save a cache ci.yml can never restore.
+  NUGET_PACKAGES: ${{ github.workspace }}\.nuget\packages
+
+jobs:
+  warm:
+    name: Warm NuGet cache
+    # Windows to match ci.yml: a cache saved on another OS is a different cache.
+    runs-on: windows-latest
+    steps:
+      # Must precede checkout: the Verify baselines' long filenames exceed MAX_PATH otherwise.
+      - name: Enable git long paths
+        run: git config --system core.longpaths true
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # The same step as ci.yml's, key and all, so the two share one cache.
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/Directory.Build.props', '**/Directory.Build.targets', '**/Directory.Packages.props', 'NuGet.config', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Restore
+        run: dotnet restore Blueprint.sln
