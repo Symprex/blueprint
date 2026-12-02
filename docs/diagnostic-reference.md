@@ -207,16 +207,21 @@ These attributes inspect an item count, so they only make sense on a collection 
 |----|----------|-------|
 | BPP001 | — | Retired in v1.0.3: `[DoNotSaveChanges]` on a query now has effect, as the unit of work is saved after any operation without it |
 | BPP002 | Error | `[ConcurrencyConflictError]` must name a static `ApiExceptionFactory` field or property of the operation class that the generated pipeline can read |
-| BPP003 | Error | `[RetryOn("db-concurrency-conflict")]` needs a unit of work save: not with `[DoNotSaveChanges]` |
-| BPP004 | Error | `[RetryOn("db-concurrency-conflict")]` needs the pipeline's Rebus transaction: not with `[NoRebusTransaction]` |
-| BPP005 | Error | `[RetryOn("db-concurrency-conflict")]` must rerun 1 to 5 times |
-| BPP006 | Error | `[RetryOn("db-concurrency-conflict")]` cannot rerun an operation that reads a stream |
-| BPP007 | Error | `[RetryOn("db-concurrency-conflict")]` cannot rerun a background task |
-| BPP008 | Error | `[RetryOn]` must name a known retry policy: only `"db-concurrency-conflict"` yet |
 | BPP009 | Error | `[IdempotencyKey]` needs `[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]` |
 | BPP010 | Error | `[IdempotencyKey]` cannot be used on an `[AllowAnonymous]` operation |
 | BPP011 | Error | `[IdempotencyKey]` must be on one `string` property, with a `RetainForHours` of 1 to 87600 if set |
 | BPP012 | Error | `[IdempotencyKey]` needs a result that can be stored and replayed: not a file, stream, proxied, plain text or resource event result, nor content with `Expandable<T>` properties, nor a `Results<>` union of more than one content type |
+
+## Retry (BPRT)
+
+| ID | Severity | Title |
+|----|----------|-------|
+| BPRT001 | Error | `[RetryOn("db-concurrency-conflict")]` needs a unit of work save: not with `[DoNotSaveChanges]` (other policies are allowed there) |
+| BPRT002 | Error | `[RetryOn]` needs the pipeline's Rebus transaction: not with `[NoRebusTransaction]`, whatever the policy |
+| BPRT003 | Error | `[RetryOn]` must rerun 1 to 5 times |
+| BPRT004 | Error | `[RetryOn]` cannot rerun an operation that reads a stream |
+| BPRT005 | Error | `[RetryOn]` cannot rerun a background task |
+| BPRT006 | Error | `[RetryOn]` must name a retry policy, once: the name is not null, empty or whitespace, and no policy is named twice on an operation |
 
 ## Messaging (BPM)
 

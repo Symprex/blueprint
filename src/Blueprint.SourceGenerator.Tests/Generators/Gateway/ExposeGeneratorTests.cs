@@ -310,7 +310,7 @@ public class ExposeGeneratorTests
     }
 
     [Fact]
-    public void When_an_exposed_operation_with_a_stream_retries_on_conflict_then_BPP006()
+    public void When_an_exposed_operation_with_a_stream_retries_on_conflict_then_BPRT004()
     {
         // The stream is contributed by the inner operation, not declared on the exposing one. HTTP binding hands it the
         // request body, which a rerun would read at its end.
@@ -363,7 +363,7 @@ public class ExposeGeneratorTests
 
         var run = RunAllGenerators([clientSource, gatewaySource, AppSource], contract);
 
-        run.GeneratorDiagnostics.Should().ContainSingle(static d => d.Id == "BPP006", "the generators reported {0}", string.Join(" | ", run.GeneratorDiagnostics.Select(static d => d.Id + ": " + d.GetMessage())))
+        run.GeneratorDiagnostics.Should().ContainSingle(static d => d.Id == "BPRT004", "the generators reported {0}", string.Join(" | ", run.GeneratorDiagnostics.Select(static d => d.Id + ": " + d.GetMessage())))
             .Which.GetMessage().Should().Contain("UploadGatewayWidgetContentCommand").And.Contain("Content");
     }
 
