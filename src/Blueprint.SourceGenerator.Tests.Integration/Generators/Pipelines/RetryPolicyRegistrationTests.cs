@@ -119,7 +119,7 @@ public class RetryPolicyRegistrationTests
     [InlineData("   ")]
     public void A_policy_without_a_name_is_refused(string name)
     {
-        // [RetryOn] cannot name it (BPP008).
+        // [RetryOn] cannot name it (BPRT006).
         var add = () => Builder().AddRetryPolicy(name, static p => p.On<IOException>());
         var configure = () => Builder().ConfigureRetryPolicy(name, static p => p.Times(2));
 

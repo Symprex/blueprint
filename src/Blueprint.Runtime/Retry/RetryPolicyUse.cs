@@ -6,7 +6,7 @@ namespace Blueprint.Retry;
 /// when it is made, through <see cref="Blueprint.Runtime.Exec.PipelineHelpers.ResolveRetryPolicies"/>.
 /// </summary>
 /// <remarks>
-/// Made by generated code from an attribute the generator has already checked (BPP005, BPP008), not by an application.
+/// Made by generated code from an attribute the generator has already checked (BPRT003, BPRT006), not by an application.
 /// </remarks>
 /// <param name="Policy">The policy's name, as <see cref="RetryPolicy.Name"/>.</param>
 /// <param name="Times">

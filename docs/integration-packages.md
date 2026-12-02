@@ -248,10 +248,10 @@ So a handler that executes a nested operation is safe to rerun only while nothin
 the outbox or as background tasks would harm being sent twice. A nested operation's Rebus sends are not affected: they
 join the root's transaction and are dropped with it.
 
-The generator refuses `[RetryOn("db-concurrency-conflict")]` on an operation with `[DoNotSaveChanges]` (BPP003), whose pipeline makes
+The generator refuses `[RetryOn("db-concurrency-conflict")]` on an operation with `[DoNotSaveChanges]` (BPRT001), whose pipeline makes
 no save of its own after the handler to refuse. It refuses any `[RetryOn]`, whatever its policy, with `[NoRebusTransaction]`, whose sends would survive
-a failed attempt (BPP004), with a count outside 1 to 5 (BPP005), on an operation with a `Stream` property (or one of a derived type, such as a `MemoryStream`),
-which the first attempt reads to its end (BPP006), and on a background task, whose context the task executor restores into the task's own scope; the task runner's retry covers it (BPP007). It also refuses a name that is null, empty or whitespace, and the same name twice on one operation (BPP008). A JSON or multipart body is safe to rerun.
+a failed attempt (BPRT002), with a count outside 1 to 5 (BPRT003), on an operation with a `Stream` property (or one of a derived type, such as a `MemoryStream`),
+which the first attempt reads to its end (BPRT004), and on a background task, whose context the task executor restores into the task's own scope; the task runner's retry covers it (BPRT005). It also refuses a name that is null, empty or whitespace, and the same name twice on one operation (BPRT006). A JSON or multipart body is safe to rerun.
 
 #### Named retry policies
 

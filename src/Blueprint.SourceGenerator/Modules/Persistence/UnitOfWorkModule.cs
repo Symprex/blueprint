@@ -55,7 +55,7 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
 
     /// <summary>
     /// Blueprint's built-in policy for a refused save, <c>Blueprint.Retry.RetryOnAttribute.DbConcurrencyConflict</c>:
-    /// the one policy that needs the pipeline's save (BPP003).
+    /// the one policy that needs the pipeline's save (BPRT001).
     /// </summary>
     private const string DbConcurrencyConflictPolicy = "db-concurrency-conflict";
 
@@ -116,10 +116,10 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     /// <summary>
     /// The retry policies the operation's <c>[RetryOn]</c> attributes name, in source order, each with the reruns it asks
     /// for, <see cref="PolicyTimes"/> when it leaves <c>Times</c> out. An attribute that cannot be honoured is left out,
-    /// and this module reports it: BPP008 for a null, empty or whitespace name, or a name an earlier attribute already
-    /// has, BPP003 for <c>db-concurrency-conflict</c> under <c>[DoNotSaveChanges]</c>, BPP004 under
-    /// <c>[NoRebusTransaction]</c>, BPP005 for a <c>Times</c> given outside 1 to 5, BPP006 with a <c>Stream</c> property,
-    /// BPP007 on a background task (ADR 0001).
+    /// and this module reports it: BPRT006 for a null, empty or whitespace name, or a name an earlier attribute already
+    /// has, BPRT001 for <c>db-concurrency-conflict</c> under <c>[DoNotSaveChanges]</c>, BPRT002 under
+    /// <c>[NoRebusTransaction]</c>, BPRT003 for a <c>Times</c> given outside 1 to 5, BPRT004 with a <c>Stream</c> property,
+    /// BPRT005 on a background task (ADR 0001).
     /// </summary>
     /// <remarks>
     /// Any other name is accepted: the policies are registered by the application, which the generator cannot see, and
@@ -158,7 +158,7 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
         if (string.IsNullOrWhiteSpace(policy))
         {
             context.AddDiagnostic(new DiagnosticInfo(
-                PersistenceDiagnosticDescriptors.RetryOnWithoutPolicyName,
+                RetryDiagnosticDescriptors.RetryOnWithoutPolicyName,
                 location,
                 [written, operationType.Name, "names no retry policy: give the name of one Blueprint has built in, such as \"db-concurrency-conflict\", or one the application registers with AddRetryPolicy"]));
             return null;
@@ -168,7 +168,7 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
         if (!seen.Add(policy!))
         {
             context.AddDiagnostic(new DiagnosticInfo(
-                PersistenceDiagnosticDescriptors.RetryOnWithoutPolicyName,
+                RetryDiagnosticDescriptors.RetryOnWithoutPolicyName,
                 location,
                 [written, operationType.Name, "names a retry policy the operation already names: an operation names each policy once, with the Times it asks for"]));
             return null;
@@ -176,25 +176,25 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
 
         if (policy == DbConcurrencyConflictPolicy && !SavesUnitOfWork(operationType))
         {
-            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnWithoutSave, location, [operationType.Name]));
+            context.AddDiagnostic(new DiagnosticInfo(RetryDiagnosticDescriptors.RetryOnWithoutSave, location, [operationType.Name]));
             return null;
         }
 
         if (RebusTransactionModule.HasNoRebusTransactionAttribute(operationType))
         {
-            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnWithoutRebusTransaction, location, [operationType.Name, written]));
+            context.AddDiagnostic(new DiagnosticInfo(RetryDiagnosticDescriptors.RetryOnWithoutRebusTransaction, location, [operationType.Name, written]));
             return null;
         }
 
         if (IsBackgroundTask(operationType))
         {
-            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnOnBackgroundTask, location, [operationType.Name, written]));
+            context.AddDiagnostic(new DiagnosticInfo(RetryDiagnosticDescriptors.RetryOnOnBackgroundTask, location, [operationType.Name, written]));
             return null;
         }
 
         if (FindStreamProperty(operationType) is { } stream)
         {
-            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.RetryOnWithStream, location, [operationType.Name, stream.Name, written]));
+            context.AddDiagnostic(new DiagnosticInfo(RetryDiagnosticDescriptors.RetryOnWithStream, location, [operationType.Name, stream.Name, written]));
             return null;
         }
 
@@ -211,7 +211,7 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
             if (named is < 1 or > MaxRetryTimes)
             {
                 context.AddDiagnostic(new DiagnosticInfo(
-                    PersistenceDiagnosticDescriptors.RetryOnCountOutOfRange,
+                    RetryDiagnosticDescriptors.RetryOnCountOutOfRange,
                     location,
                     [named.ToString(System.Globalization.CultureInfo.InvariantCulture), operationType.Name, written]));
                 return null;
@@ -225,7 +225,7 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
 
     /// <summary>
     /// The operation's first <c>Stream</c> property, its own, inherited or contributed by <c>[Expose&lt;TInner&gt;]</c>, as
-    /// HTTP binding reads them, which an attempt reads once (BPP006).
+    /// HTTP binding reads them, which an attempt reads once (BPRT004).
     /// </summary>
     private static IPropertySymbol? FindStreamProperty(INamedTypeSymbol operationType)
     {

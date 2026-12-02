@@ -7,7 +7,7 @@ namespace Blueprint.SourceGenerator.Tests.Modules.Persistence;
 
 /// <summary>
 /// Issue #200: <c>[RetryOn("db-concurrency-conflict")]</c> reruns an operation whose unit of work save is refused, in a fresh scope. The
-/// pipeline body becomes one attempt, run by a wrapper that reruns it; misuse is BPP003 to BPP008. Issue #205: the policy
+/// pipeline body becomes one attempt, run by a wrapper that reruns it; misuse is BPRT001 to BPRT006. Issue #205: the policy
 /// name is open, so any name but an empty one compiles, and only <c>db-concurrency-conflict</c> needs a save.
 /// </summary>
 public class RetryOnTests
@@ -101,7 +101,7 @@ public class RetryOnTests
     [Fact]
     public void When_operation_that_does_not_save_retries_on_another_policy_then_it_is_still_rerun()
     {
-        // Only db-concurrency-conflict needs the pipeline's save (BPP003). Another policy reruns on what the handler throws,
+        // Only db-concurrency-conflict needs the pipeline's save (BPRT001). Another policy reruns on what the handler throws,
         // so leaving out its wrapper here would compile to an operation that is never rerun.
         var result = Generate(Command(attributes: "[RetryOn(\"transient-db\")][DoNotSaveChanges]"));
 
@@ -112,16 +112,16 @@ public class RetryOnTests
     }
 
     [Fact]
-    public void When_operation_that_does_not_save_retries_on_a_refused_save_then_BPP003()
+    public void When_operation_that_does_not_save_retries_on_a_refused_save_then_BPRT001()
     {
         var result = Generate(Command(attributes: "[RetryOn(\"db-concurrency-conflict\")][DoNotSaveChanges]"));
 
-        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP003")
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPRT001")
             .Which.GetMessage().Should().Contain("EnsureReferenceCommand");
     }
 
     [Fact]
-    public void When_operation_with_no_rebus_transaction_retries_on_a_refused_save_then_BPP004()
+    public void When_operation_with_no_rebus_transaction_retries_on_a_refused_save_then_BPRT002()
     {
         // Without the pipeline's own Rebus transaction, a send joins the host's and survives the refused attempt (ADR 0001).
         var source = Command(attributes: "[RetryOn(\"db-concurrency-conflict\")][Blueprint.Rebus.NoRebusTransaction]") + """
@@ -135,7 +135,7 @@ public class RetryOnTests
 
         var result = Generate(source);
 
-        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP004")
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPRT002")
             .Which.GetMessage().Should().Contain("EnsureReferenceCommand");
     }
 
@@ -143,29 +143,29 @@ public class RetryOnTests
     [InlineData(0)]
     [InlineData(-1)]
     [InlineData(6)]
-    public void When_operation_retries_on_a_refused_save_times_outside_one_to_five_then_BPP005(int retries)
+    public void When_operation_retries_on_a_refused_save_times_outside_one_to_five_then_BPRT003(int retries)
     {
         var result = Generate(Command(attributes: $"[RetryOn(\"db-concurrency-conflict\", Times = {retries})]"));
 
-        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP005")
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPRT003")
             .Which.GetMessage().Should().Contain(retries.ToString(System.Globalization.CultureInfo.InvariantCulture)).And.Contain("EnsureReferenceCommand");
     }
 
     [Theory]
     [InlineData("System.IO.Stream")]
     [InlineData("System.IO.MemoryStream")]
-    public void When_operation_with_a_stream_retries_on_a_refused_save_then_BPP006(string streamType)
+    public void When_operation_with_a_stream_retries_on_a_refused_save_then_BPRT004(string streamType)
     {
         // The stream is read once, by the first attempt; a rerun would be handed it at its end and see an empty body. A
         // stream of a derived type, which an in-process caller can hand over, is read once just the same.
         var result = Generate(Command(attributes: "[RetryOn(\"db-concurrency-conflict\")]", members: $"public {streamType}? Content {{ get; set; }}"));
 
-        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP006")
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPRT004")
             .Which.GetMessage().Should().Contain("EnsureReferenceCommand").And.Contain("Content");
     }
 
     [Fact]
-    public void When_a_background_task_retries_on_a_refused_save_then_BPP007()
+    public void When_a_background_task_retries_on_a_refused_save_then_BPRT005()
     {
         // The task executor restores the captured tenant and user into the task's own scope, which an attempt's scope of
         // its own would not have; the task runner retries a failed task with its context restored instead.
@@ -192,7 +192,7 @@ public class RetryOnTests
 
         var result = Generate(source);
 
-        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP007")
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPRT005")
             .Which.GetMessage().Should().Contain("EnsureReferenceTask");
     }
 
@@ -200,17 +200,17 @@ public class RetryOnTests
     [InlineData("null", "null")]
     [InlineData("\"\"", "\"\"")]
     [InlineData("\"   \"", "\"   \"")]
-    public void When_operation_retries_on_no_policy_name_then_BPP008(string policyArgument, string reported)
+    public void When_operation_retries_on_no_policy_name_then_BPRT006(string policyArgument, string reported)
     {
         // No registry can hold a policy without a name, so this can never be rerun.
         var result = Generate(Command(attributes: $"[RetryOn({policyArgument})]"));
 
-        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP008")
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPRT006")
             .Which.GetMessage().Should().Contain($"[RetryOn({reported})]").And.Contain("EnsureReferenceCommand");
     }
 
     [Fact]
-    public void When_operation_with_no_rebus_transaction_retries_on_another_policy_then_BPP004_names_it()
+    public void When_operation_with_no_rebus_transaction_retries_on_another_policy_then_BPRT002_names_it()
     {
         // What makes a rerun safe is the same whichever policy reruns it.
         var source = Command(attributes: "[RetryOn(\"transient-db\")][Blueprint.Rebus.NoRebusTransaction]") + """
@@ -224,21 +224,21 @@ public class RetryOnTests
 
         var result = Generate(source);
 
-        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP004")
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPRT002")
             .Which.GetMessage().Should().Contain("[RetryOn(\"transient-db\")]").And.Contain("EnsureReferenceCommand");
     }
 
     [Fact]
-    public void When_operation_with_a_stream_retries_on_another_policy_then_BPP006_names_it()
+    public void When_operation_with_a_stream_retries_on_another_policy_then_BPRT004_names_it()
     {
         var result = Generate(Command(attributes: "[RetryOn(\"transient-db\")]", members: "public System.IO.Stream? Content { get; set; }"));
 
-        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP006")
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPRT004")
             .Which.GetMessage().Should().Contain("[RetryOn(\"transient-db\")]").And.Contain("EnsureReferenceCommand").And.Contain("Content");
     }
 
     [Fact]
-    public void When_a_background_task_retries_on_another_policy_then_BPP007_names_it()
+    public void When_a_background_task_retries_on_another_policy_then_BPRT005_names_it()
     {
         const string source = """
             using Blueprint;
@@ -263,19 +263,19 @@ public class RetryOnTests
 
         var result = Generate(source);
 
-        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP007")
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPRT005")
             .Which.GetMessage().Should().Contain("[RetryOn(\"transient-db\")]").And.Contain("EnsureReferenceTask");
     }
 
     [Theory]
     [InlineData(0)]
     [InlineData(6)]
-    public void When_operation_asks_another_policy_for_times_outside_one_to_five_then_BPP005_names_it(int times)
+    public void When_operation_asks_another_policy_for_times_outside_one_to_five_then_BPRT003_names_it(int times)
     {
         // Zero is what the attribute holds when Times is left out; written out, it asks for no reruns at all.
         var result = Generate(Command(attributes: $"[RetryOn(\"transient-db\", Times = {times})]"));
 
-        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP005")
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPRT003")
             .Which.GetMessage().Should().Contain($"[RetryOn(\"transient-db\", Times = {times})]").And.Contain("EnsureReferenceCommand");
     }
 
@@ -309,44 +309,44 @@ public class RetryOnTests
     }
 
     [Fact]
-    public void When_operation_retries_on_the_same_policy_twice_then_BPP008()
+    public void When_operation_retries_on_the_same_policy_twice_then_BPRT006()
     {
         var result = Generate(Command(attributes: "[RetryOn(\"transient-db\")][RetryOn(\"transient-db\", Times = 2)]"));
 
-        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP008")
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPRT006")
             .Which.GetMessage().Should().Contain("[RetryOn(\"transient-db\")]").And.Contain("already").And.Contain("EnsureReferenceCommand");
     }
 
     [Fact]
-    public void When_operation_that_does_not_save_retries_on_two_policies_then_only_a_refused_save_is_BPP003()
+    public void When_operation_that_does_not_save_retries_on_two_policies_then_only_a_refused_save_is_BPRT001()
     {
         var result = Generate(Command(attributes: "[RetryOn(\"transient-db\")][RetryOn(\"db-concurrency-conflict\")][DoNotSaveChanges]"));
 
         // transient-db alone needs no save, so the one refusal is for the policy that does.
-        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP003");
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPRT001");
     }
 
     [Fact]
-    public void When_one_of_two_policies_asks_for_times_outside_one_to_five_then_BPP005_names_only_it()
+    public void When_one_of_two_policies_asks_for_times_outside_one_to_five_then_BPRT003_names_only_it()
     {
         var result = Generate(Command(attributes: "[RetryOn(\"first\")][RetryOn(\"second\", Times = 9)]"));
 
-        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP005")
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPRT003")
             .Which.GetMessage().Should().Contain("[RetryOn(\"second\", Times = 9)]");
     }
 
     [Fact]
-    public void When_operation_with_a_stream_retries_on_two_policies_then_BPP006_is_reported_for_each()
+    public void When_operation_with_a_stream_retries_on_two_policies_then_BPRT004_is_reported_for_each()
     {
         var result = Generate(Command(attributes: "[RetryOn(\"first\")][RetryOn(\"second\")]", members: "public System.IO.Stream? Content { get; set; }"));
 
-        result.Diagnostics.Where(static d => d.Id == "BPP006").Select(static d => d.GetMessage()).Should().HaveCount(2)
+        result.Diagnostics.Where(static d => d.Id == "BPRT004").Select(static d => d.GetMessage()).Should().HaveCount(2)
             .And.Contain(static m => m.Contains("[RetryOn(\"first\")]"))
             .And.Contain(static m => m.Contains("[RetryOn(\"second\")]"));
     }
 
     [Fact]
-    public void When_operation_with_no_rebus_transaction_retries_on_two_policies_then_BPP004_is_reported_for_each()
+    public void When_operation_with_no_rebus_transaction_retries_on_two_policies_then_BPRT002_is_reported_for_each()
     {
         var source = Command(attributes: "[RetryOn(\"first\")][RetryOn(\"second\")][Blueprint.Rebus.NoRebusTransaction]") + """
 
@@ -359,11 +359,11 @@ public class RetryOnTests
 
         var result = Generate(source);
 
-        result.Diagnostics.Count(static d => d.Id == "BPP004").Should().Be(2);
+        result.Diagnostics.Count(static d => d.Id == "BPRT002").Should().Be(2);
     }
 
     [Fact]
-    public void When_a_background_task_retries_on_two_policies_then_BPP007_is_reported_for_each()
+    public void When_a_background_task_retries_on_two_policies_then_BPRT005_is_reported_for_each()
     {
         const string source = """
             using Blueprint;
@@ -389,7 +389,7 @@ public class RetryOnTests
 
         var result = Generate(source);
 
-        result.Diagnostics.Count(static d => d.Id == "BPP007").Should().Be(2);
+        result.Diagnostics.Count(static d => d.Id == "BPRT005").Should().Be(2);
     }
 
     private static string Command(string attributes, string members = "")

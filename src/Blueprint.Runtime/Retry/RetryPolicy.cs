@@ -134,7 +134,7 @@ public sealed class RetryPolicy
     }
 
     /// <summary>
-    /// Refuses a number of reruns outside 1 to <see cref="RetryOnAttribute.MaxTimes"/>, the range BPP005 holds an
+    /// Refuses a number of reruns outside 1 to <see cref="RetryOnAttribute.MaxTimes"/>, the range BPRT003 holds an
     /// operation's <c>Times</c> to, wherever an application sets one.
     /// </summary>
     /// <param name="times">The reruns asked for.</param>

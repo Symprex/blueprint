@@ -55,7 +55,7 @@ public class RetryPolicyStartupTests
     [Fact]
     public async Task A_null_policy_name_is_reported_rather_than_looked_up()
     {
-        // The generator refuses one (BPP008), but a type compiled elsewhere may carry it, and the registry's lookup throws
+        // The generator refuses one (BPRT006), but a type compiled elsewhere may carry it, and the registry's lookup throws
         // ArgumentNullException for it, which would hide the operation that names it.
         using var provider = Build(AppOf(typeof(NamesNullPolicy)));
 

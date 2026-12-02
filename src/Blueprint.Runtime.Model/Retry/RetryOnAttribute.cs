@@ -30,11 +30,11 @@ namespace Blueprint.Retry;
 /// <para>
 /// The policy is named by a string, so any name compiles: whether a policy has it is known only to the running
 /// application, whose generated pipeline fails as it is made when none does, rather than run the operation without its
-/// reruns. The generator refuses a null, empty or whitespace name, and the same name twice on one operation (BPP008); the attribute on an operation with
-/// <c>[NoRebusTransaction]</c>, whose sends would survive a failed attempt (BPP004); <see cref="Times"/> outside 1–5
-/// (BPP005); the attribute on an operation with a <c>Stream</c> property (BPP006) and on a background task (BPP007).
+/// reruns. The generator refuses a null, empty or whitespace name, and the same name twice on one operation (BPRT006); the attribute on an operation with
+/// <c>[NoRebusTransaction]</c>, whose sends would survive a failed attempt (BPRT002); <see cref="Times"/> outside 1–5
+/// (BPRT003); the attribute on an operation with a <c>Stream</c> property (BPRT004) and on a background task (BPRT005).
 /// <see cref="DbConcurrencyConflict"/> alone needs the pipeline's save, so it is refused on an operation that does not
-/// save (<c>[DoNotSaveChanges]</c>, BPP003).
+/// save (<c>[DoNotSaveChanges]</c>, BPRT001).
 /// </para>
 /// </remarks>
 [PublicAPI]

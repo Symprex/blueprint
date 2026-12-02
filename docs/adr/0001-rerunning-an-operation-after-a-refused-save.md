@@ -104,21 +104,21 @@ handler rerunnable without a rule to follow.
 
 Signature365 now makes that the rule: an API handler makes no third-party writes, and sends them through the outbox
 instead. Under that rule nothing an API handler does directly needs a key that survives a rerun, so its rerun is safe
-apart from what the generator refuses: BPP004 (no pipeline Rebus transaction, so sends escape), BPP006 (a stream the
-first attempt has read) and BPP007 (a background task, whose context is in a scope the attempt does not have).
+apart from what the generator refuses: BPRT002 (no pipeline Rebus transaction, so sends escape), BPRT004 (a stream the
+first attempt has read) and BPRT005 (a background task, whose context is in a scope the attempt does not have).
 Blueprint does not yet give an HTTP operation a key that stays the same across reruns and is not from the caller.
 That is a separate piece (see *Later*).
 
 ### What Blueprint enforces
 
-Compile time (`BPP` diagnostics in `PersistenceDiagnosticDescriptors`):
+Compile time (`BPRT` diagnostics in `RetryDiagnosticDescriptors`):
 
 - `[RetryOn("db-concurrency-conflict")]` on an operation that does not save (`[DoNotSaveChanges]`) — there is no save to refuse.
 - `[RetryOn]`, any policy, with `[NoRebusTransaction]` — sends would survive the refusal.
 - `Times` outside 1–5.
-- `[RetryOn]` naming no policy (null, empty or whitespace), or the same policy twice on one operation (BPP008). A name no
+- `[RetryOn]` naming no policy (null, empty or whitespace), or the same policy twice on one operation (BPRT006). A name no
   policy is registered under is not a compile-time matter: it fails at start-up (see *Named retry policies*).
-- `[RetryOn]`, any policy, on a background task (BPP007) — its context is restored into the task's own scope, which an
+- `[RetryOn]`, any policy, on a background task (BPRT005) — its context is restored into the task's own scope, which an
   attempt's scope would not have; the task runner retries it instead.
 - `[RetryOn]`, any policy, on an operation with a `Stream` property, or one of a type derived from it — the first attempt reads it to its end, so a rerun
   would see an empty body. A JSON body is safe: the rerun reads nothing more and keeps what the first attempt bound to
@@ -157,7 +157,7 @@ The proposal is on #200. Building it is a separate decision.
   uses the request scope as it is, and the Rebus host keeps message state on the context and in
   `IncomingMessageContext`, an async local. The background task executor does seed its scope: it calls
   `IBackgroundTaskContextProvider.RestoreContext` on it to restore the tenant and user captured at scheduling. So the
-  generator refuses `[RetryOn("db-concurrency-conflict")]` on a background task (BPP007), and the task runner's own retry, which restores
+  generator refuses `[RetryOn("db-concurrency-conflict")]` on a background task (BPRT005), and the task runner's own retry, which restores
   the context each time, covers it. A consumer host that seeds a scope must carry that state on the context instead.
 - In a Rebus handler, Rebus's own redelivery still follows if the last rerun is refused.
 - Only what the unit of work raises as a concurrency conflict is rerun. With Marten that is a version clash or a lost
@@ -202,10 +202,10 @@ that the failure that reruns an operation is no longer fixed. Each decision belo
   inside it: the `InnerException` chain and each of an `AggregateException`'s inner exceptions. A refused save reaches the
   pipeline as an `ApiException` around the store's exception, which has a driver's exception inside it. A predicate that
   throws is taken as not matching. A policy that matches nothing is refused at registration.
-- **D4 — Times.** 1 to 5 wherever it is set (`Times(n)`, `ConfigureRetryPolicy`, `[RetryOn(Times = n)]`, BPP005); once if
+- **D4 — Times.** 1 to 5 wherever it is set (`Times(n)`, `ConfigureRetryPolicy`, `[RetryOn(Times = n)]`, BPRT003); once if
   a policy never says. An operation's own `Times` wins over the policy's. `Times = 0`, the default, means the policy's.
 - **D5 — Several policies on one operation.** `[RetryOn]` allows multiple, each naming a different policy; the same name
-  twice is BPP008, since the second would never be reached. A failure goes to the first, in source order, whose policy
+  twice is BPRT006, since the second would never be reached. A failure goes to the first, in source order, whose policy
   matches it. Each policy counts its own reruns, and once they are spent the failure goes through rather than to a later
   policy.
 - **D6 — Cooldowns.** `RetryWithCooldown(a, b, ...)`: `a` before the first rerun, `b` before the second, the last before
@@ -235,11 +235,11 @@ that the failure that reruns an operation is no longer fixed. Each decision belo
   as `ConcurrentUpdateException` and `57P01` as `MartenCommandException`, each around the `PostgresException`, which D3's
   search finds. A failure that is itself an `OperationCanceledException` never matches, whatever it wraps. An app's own
   `transient-db` is refused by the registry in either registration order. Without Marten the name is unknown, and D9 applies.
-- **D13 — BPP003 narrows, BPP004 to BPP007 widen.** BPP003 refuses only `db-concurrency-conflict` with
+- **D13 — BPRT001 narrows, BPRT002 to BPRT005 widen.** BPRT001 refuses only `db-concurrency-conflict` with
   `[DoNotSaveChanges]`, as that policy matches the pipeline's own save, which that operation does not make; a policy that
-  reruns on what the handler throws needs no save. Every policy is refused with `[NoRebusTransaction]` (BPP004), a
-  `Stream` property (BPP006) and on a background task (BPP007), and `Times` outside 1 to 5 is BPP005, because each is
-  about what a rerun does, not why it happens. BPP008 now means a null, empty or whitespace name, or one named twice.
+  reruns on what the handler throws needs no save. Every policy is refused with `[NoRebusTransaction]` (BPRT002), a
+  `Stream` property (BPRT004) and on a background task (BPRT005), and `Times` outside 1 to 5 is BPRT003, because each is
+  about what a rerun does, not why it happens. BPRT006 now means a null, empty or whitespace name, or one named twice.
 - **D14 — An ambiguous commit.** Documented, not detected: a connection lost during `COMMIT` may have committed. The
   rerun then repeats a blind insert (a refused save) and a committed outbox row. `transient-db` suits operations that are
   safe to rerun after a commit that landed (a find-or-create); others need #203.
@@ -282,7 +282,7 @@ is what `DeferOnException` will be. A policy name means the same failures in bot
 ## Later
 
 - **Carry a background task's restored context on the operation context**, as the Rebus host carries a message's,
-  instead of writing it into scoped services. Then an attempt's scope needs nothing seeded, BPP007 can go, and a task
+  instead of writing it into scoped services. Then an attempt's scope needs nothing seeded, BPRT005 can go, and a task
   reads its context where a Wolverine-style handler reads its envelope's.
 - **Defer a nested execution's commits to its root** (#204). A nested operation would leave the shared outbox commit and
   background task flush, and its audit record, to its root's success, so a refused root save, rerun or not, takes
