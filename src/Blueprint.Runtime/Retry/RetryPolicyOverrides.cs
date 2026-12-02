@@ -36,7 +36,7 @@ public sealed class RetryPolicyOverrides
 
     /// <summary>
     /// Sets how many times the policy reruns an operation, after its first attempt, unless the operation's
-    /// <c>[RetryOn]</c> asks for its own number: 1 to <see cref="Blueprint.Persistence.RetryOnAttribute.MaxTimes"/>.
+    /// <c>[RetryOn]</c> asks for its own number: 1 to <see cref="Blueprint.Retry.RetryOnAttribute.MaxTimes"/>.
     /// </summary>
     /// <param name="times">How many reruns.</param>
     /// <returns>These overrides.</returns>

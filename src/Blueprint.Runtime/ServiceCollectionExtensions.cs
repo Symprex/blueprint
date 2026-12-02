@@ -711,7 +711,7 @@ public sealed class BlueprintServiceBuilder
     /// </para>
     /// <para>
     /// Each name may be registered once, and never as one of Blueprint's built-in policies'
-    /// (<see cref="Blueprint.Persistence.RetryOnAttribute.DbConcurrencyConflict"/>); that is refused when the policies are
+    /// (<see cref="Blueprint.Retry.RetryOnAttribute.DbConcurrencyConflict"/>); that is refused when the policies are
     /// first resolved. To change how many times a registered policy reruns, or its cooldowns, use
     /// <see cref="ConfigureRetryPolicy"/>. A package without this builder registers a
     /// <see cref="Blueprint.Retry.RetryPolicyRegistration"/> itself.

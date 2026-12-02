@@ -41,7 +41,7 @@ namespace Blueprint.SourceGenerator.Modules;
 public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelineContributor
 {
     /// <summary>
-    /// The most reruns <c>[RetryOn]</c> may ask for: <c>Blueprint.Persistence.RetryOnAttribute.MaxTimes</c>, which the
+    /// The most reruns <c>[RetryOn]</c> may ask for: <c>Blueprint.Retry.RetryOnAttribute.MaxTimes</c>, which the
     /// generator, a netstandard2.0 assembly that does not reference the runtime, cannot read.
     /// </summary>
     private const int MaxRetryTimes = 5;
@@ -54,7 +54,7 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     private const int PolicyTimes = 0;
 
     /// <summary>
-    /// Blueprint's built-in policy for a refused save, <c>Blueprint.Persistence.RetryOnAttribute.DbConcurrencyConflict</c>:
+    /// Blueprint's built-in policy for a refused save, <c>Blueprint.Retry.RetryOnAttribute.DbConcurrencyConflict</c>:
     /// the one policy that needs the pipeline's save (BPP003).
     /// </summary>
     private const string DbConcurrencyConflictPolicy = "db-concurrency-conflict";
@@ -134,7 +134,7 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
         foreach (var attribute in operationType.GetAttributes())
         {
             if (attribute.AttributeClass is { Name: "RetryOnAttribute" } attributeClass
-                && attributeClass.IsInNamespace("Blueprint", "Persistence")
+                && attributeClass.IsInNamespace("Blueprint", "Retry")
                 && ResolveRetryPolicyUse(context, operationType, attribute, seen) is { } use)
             {
                 uses.Add(use);
@@ -229,32 +229,10 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     /// </summary>
     private static IPropertySymbol? FindStreamProperty(INamedTypeSymbol operationType)
     {
-        foreach (var member in Planning.OperationPropertyModelBuilder.GetMembersWithContributed(operationType))
-        {
-            if (member is IPropertySymbol { IsStatic: false } property && IsStreamOrDerived(property.Type))
-            {
-                return property;
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// Whether <paramref name="type"/> is <c>System.IO.Stream</c> or derives from it: an in-process caller can hand over a
-    /// <c>MemoryStream</c> or a <c>FileStream</c>, read once just the same.
-    /// </summary>
-    private static bool IsStreamOrDerived(ITypeSymbol type)
-    {
-        for (var current = type; current is not null; current = current.BaseType)
-        {
-            if (PropertyOwnershipModule.IsStreamType(current))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        // A MemoryStream or a FileStream an in-process caller hands over is read once just the same.
+        return Planning.OperationPropertyModelBuilder.FindProperty(
+            operationType,
+            static type => Planning.OperationPropertyModelBuilder.IsOrDerivesFrom(type, PropertyOwnershipModule.IsStreamType));
     }
 
     /// <summary>

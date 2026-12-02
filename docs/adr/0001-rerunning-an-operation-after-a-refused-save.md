@@ -133,7 +133,7 @@ Run time:
 - during a request, `HttpContext.RequestServices` is the attempt's scope too, so what resolves from it (a handler, or a
   service through `IHttpContextAccessor`) gets the instances the pipeline commits;
 - each rerun starts from the host's user authorisation context and context data, not the refused attempt's (the data is shared with nested executions, which keep state in it, such as a self query's depth);
-- each rerun logged and recorded on the operation's activity (`blueprint.operation.retry`, with the policy's name; it was `blueprint.operation.save_refused_retry` while there was one policy).
+- each rerun logged and recorded on the operation's activity (`blueprint.operation.retry`, tagged with the policy).
 
 Everything else in the table is documented, in `docs/integration-packages.md` and the `using-blueprint` skill.
 
@@ -255,8 +255,8 @@ that the failure that reruns an operation is no longer fixed. Each decision belo
   own `SaveChangesAsync` is not seen.
 - **Telemetry.** Each rerun is logged (`OperationRetry`, event 35) and recorded on the activity as the
   `blueprint.operation.retry` event, before the wait begins, with the tags `blueprint.retry.policy`,
-  `blueprint.operation.rerun`, `blueprint.retry.times` and `blueprint.retry.cooldown_ms`. It replaces
-  `blueprint.operation.save_refused_retry`.
+  `blueprint.operation.rerun`, `blueprint.retry.times` and `blueprint.retry.cooldown_ms`: #202's event and tags, with
+  the cooldown added.
 
 ### D10a — Alignment with #33
 

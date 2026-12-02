@@ -1,6 +1,7 @@
+using Blueprint.Persistence;
 using JetBrains.Annotations;
 
-namespace Blueprint.Persistence;
+namespace Blueprint.Retry;
 
 /// <summary>
 /// Reruns the operation when an attempt fails in a way its named retry policy covers. Blueprint has

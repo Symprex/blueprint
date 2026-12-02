@@ -20,6 +20,7 @@ public class RetryOnTests
             using Blueprint;
             using Blueprint.Model;
             using Blueprint.Persistence;
+            using Blueprint.Retry;
             using System.Threading.Tasks;
 
             namespace TestNamespace
@@ -172,6 +173,7 @@ public class RetryOnTests
             using Blueprint;
             using Blueprint.Model;
             using Blueprint.Persistence;
+            using Blueprint.Retry;
             using Blueprint.Tasks;
             using System.Threading.Tasks;
 
@@ -394,6 +396,7 @@ public class RetryOnTests
             using Blueprint;
             using Blueprint.Model;
             using Blueprint.Persistence;
+            using Blueprint.Retry;
             using System.Threading.Tasks;
 
             namespace TestNamespace

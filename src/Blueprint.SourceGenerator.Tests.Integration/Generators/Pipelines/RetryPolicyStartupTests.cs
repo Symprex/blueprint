@@ -1,5 +1,4 @@
 using Blueprint.Model;
-using Blueprint.Persistence;
 using Blueprint.Retry;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using FluentAssertions;

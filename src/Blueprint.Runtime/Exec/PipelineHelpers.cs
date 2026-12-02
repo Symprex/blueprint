@@ -39,9 +39,9 @@ public static class PipelineHelpers
     /// <see cref="OperationExecutorShell"/> disposes its response only if a later stage fails, so a caller handed the
     /// result still owns it.
     /// <para>
-    /// During a request to a <c>[RetryOn]</c> operation, the result is also added to the root context's list for the
-    /// attempt, so that the rerun wrapper can dispose a refused attempt's responses at once rather than at the request's
-    /// end. For any other operation there is no list, and nothing is added.
+    /// During a request to a <c>[RetryOn]</c> operation, the response is also registered with the current attempt
+    /// (<see cref="ApiOperationContext.RegisterForAttemptDispose"/>), so that the retry wrapper can dispose a failed
+    /// attempt's responses at once rather than at the request's end. Outside such an attempt that does nothing.
     /// </para>
     /// </remarks>
     /// <param name="context">The operation's context.</param>
@@ -56,16 +56,10 @@ public static class PipelineHelpers
         if (context.HttpContext is { } httpContext)
         {
             httpContext.Response.RegisterForDispose(proxy.DownstreamResponse);
-            var root = context;
 
-            while (root.Parent is { } parent)
-            {
-                root = parent;
-            }
-
-            // Only a [RetryOn] root, whose wrapper creates the list for each attempt, disposes a refused attempt's responses
-            // early; every other operation leaves them to the request.
-            root.RequestOwnedProxyResults?.Add(proxy);
+            // Only a [RetryOn] attempt disposes a failed attempt's responses early; every other operation leaves them to the
+            // request.
+            context.RegisterForAttemptDispose(proxy.DownstreamResponse);
         }
         else
         {
@@ -1232,10 +1226,10 @@ public static class PipelineHelpers
                 if (context.HttpContext is { } attemptHttpContext)
                 {
                     attemptHttpContext.RequestServices = attemptScope.Value.ServiceProvider;
-
-                    // Collects this attempt's upstream responses, which DisposeWithRequest records only while the list exists.
-                    context.RequestOwnedProxyResults = [];
                 }
+
+                // Collects what this attempt owns, which RegisterForAttemptDispose records only while the list exists.
+                context.AttemptDisposables = [];
 
                 if (attemptNumber > 1 && context.HasData)
                 {
@@ -1276,16 +1270,16 @@ public static class PipelineHelpers
                     abandoned.DownstreamResponse.Dispose();
                 }
 
-                // Nor, during a request, those registered for disposal with the request's response, its own or a nested
-                // execution's, which would otherwise hold their upstream connections through every rerun. Disposing one
-                // twice is harmless.
-                if (context.RequestOwnedProxyResults is { } discarded)
+                // Nor what the attempt registered as its own, such as the upstream responses, its own or a nested
+                // execution's, registered for disposal with the request's response, which would otherwise stay open through
+                // every rerun. Disposing one twice is harmless.
+                if (context.AttemptDisposables is { } discarded)
                 {
-                    context.RequestOwnedProxyResults = null;
+                    context.AttemptDisposables = null;
 
-                    foreach (var proxy in discarded)
+                    foreach (var disposable in discarded)
                     {
-                        proxy.DownstreamResponse.Dispose();
+                        disposable.Dispose();
                     }
                 }
 
@@ -1345,6 +1339,9 @@ public static class PipelineHelpers
         }
         finally
         {
+            // Whoever owns the last attempt's disposables disposes them, as for any other operation.
+            context.AttemptDisposables = null;
+
             if (attemptScope is { } last)
             {
                 if (context.HttpContext is { } httpContext)

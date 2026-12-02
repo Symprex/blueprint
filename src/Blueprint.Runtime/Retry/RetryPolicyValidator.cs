@@ -1,5 +1,4 @@
 using Blueprint.Model;
-using Blueprint.Persistence;
 
 namespace Blueprint.Retry;
 
