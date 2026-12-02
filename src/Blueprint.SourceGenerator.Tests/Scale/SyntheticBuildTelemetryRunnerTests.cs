@@ -79,6 +79,8 @@ public class SyntheticBuildTelemetryRunnerTests
             CreateNoWindow = true,
         };
 
+        RealBuildCollection.DisableLongLivedBuildProcesses(process.StartInfo);
+
         using var cancellationSource = new CancellationTokenSource(TimeSpan.FromMinutes(5));
         process.Start();
 
