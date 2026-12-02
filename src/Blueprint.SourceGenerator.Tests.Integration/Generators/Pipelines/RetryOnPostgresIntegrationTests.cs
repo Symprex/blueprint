@@ -53,6 +53,21 @@ public class RetryOnPostgresIntegrationTests
         database.Race.Lookups.Should().Be(1);
     }
 
+    [PostgresFact]
+    public async Task A_find_or_create_that_loses_the_race_on_a_unique_index_is_rerun_and_answers_with_the_winner()
+    {
+        // Issue #220: the natural key is held unique by an index, not by the document id, as Signature365's Ensure
+        // organisation for a HubSpot company keys on the company id. Marten raises the clash as a
+        // DocumentAlreadyExistsException, as it does an id clash, so the save is refused the same way and rerun.
+        await using var database = await RaceDatabase.CreateAsync();
+
+        var result = await database.ExecuteAsync<RetryingEnsureKeyedClaimCommand>(static command => command.Key = "ACME", "loser");
+
+        result.Should().BeOfType<OkResult<string>>().Which.Content.Should().Be("winner");
+        (await database.LoadByKeyAsync("ACME")).Should().ContainSingle().Which.Owner.Should().Be("winner");
+        database.KeyedRace.Lookups.Should().Be(2, "the rerun looked again and found the winner");
+    }
+
     /// <summary>A Marten store on a schema of its own, dropped when disposed, and the pipeline services around it.</summary>
     private sealed class RaceDatabase : IAsyncDisposable
     {
@@ -71,6 +86,8 @@ public class RetryOnPostgresIntegrationTests
 
         public ClaimRace Race => this._provider.GetRequiredService<ClaimRace>();
 
+        public KeyedClaimRace KeyedRace => this._provider.GetRequiredService<KeyedClaimRace>();
+
         public static async Task<RaceDatabase> CreateAsync()
         {
             var connectionString = await PostgresFactAttribute.GetConnectionStringAsync();
@@ -84,6 +101,7 @@ public class RetryOnPostgresIntegrationTests
             options.Connection(connectionString);
             options.DatabaseSchemaName = schema;
             options.AutoCreateSchemaObjects = AutoCreate.All;
+            options.Schema.For<KeyedRaceClaim>().UniqueIndex(static claim => claim.Key);
             var store = new DocumentStore(options);
 
             var services = new ServiceCollection();
@@ -92,6 +110,7 @@ public class RetryOnPostgresIntegrationTests
                 new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, sp.GetRequiredService<IntegrationTestBlueprintApp>(), sp));
             services.AddSingleton<IDocumentStore>(store);
             services.AddSingleton<ClaimRace>();
+            services.AddSingleton<KeyedClaimRace>();
             services.AddScoped<IDocumentSession>(_ => store.LightweightSession());
             services.AddScoped<IUnitOfWork>(static sp => new MartenUnitOfWork(sp.GetRequiredService<IDocumentSession>(), sp));
 
@@ -124,6 +143,14 @@ public class RetryOnPostgresIntegrationTests
             await using var session = this._store.QuerySession();
 
             return await session.LoadAsync<RaceClaim>(key);
+        }
+
+        /// <summary>Loads the keyed claims for <paramref name="key"/> in a session of its own, so only what was committed.</summary>
+        public async Task<IReadOnlyList<KeyedRaceClaim>> LoadByKeyAsync(string key)
+        {
+            await using var session = this._store.QuerySession();
+
+            return await session.Query<KeyedRaceClaim>().Where(claim => claim.Key == key).ToListAsync();
         }
 
         public async ValueTask DisposeAsync()
@@ -166,6 +193,77 @@ public sealed class ClaimRace(IDocumentStore store)
         }
 
         return found;
+    }
+}
+
+/// <summary>
+/// The race of <see cref="ClaimRace"/> on a <see cref="KeyedRaceClaim"/>, found by its unique key rather than its id: the
+/// winner's claim has an id of its own and the loser's key.
+/// </summary>
+public sealed class KeyedClaimRace(IDocumentStore store)
+{
+    private int _lookups;
+
+    /// <summary>Gets how many lookups the handlers made.</summary>
+    public int Lookups => this._lookups;
+
+    /// <summary>Looks the claim up by its key, letting the winner in after the first lookup that finds nothing.</summary>
+    /// <param name="session">The handler's session.</param>
+    /// <param name="key">The claim's key.</param>
+    /// <returns>The claim, if it was there when looked up.</returns>
+    public async Task<KeyedRaceClaim?> LookUpAsync(IDocumentSession session, string key)
+    {
+        var found = await session.Query<KeyedRaceClaim>().Where(claim => claim.Key == key).SingleOrDefaultAsync();
+
+        if (Interlocked.Increment(ref this._lookups) == 1 && found is null)
+        {
+            await using var winner = store.LightweightSession();
+            winner.Insert(new KeyedRaceClaim { Id = Guid.NewGuid(), Key = key, Owner = "winner" });
+            await winner.SaveChangesAsync();
+        }
+
+        return found;
+    }
+}
+
+/// <summary>A claim on a key held unique by an index, under an id of its own.</summary>
+public sealed class KeyedRaceClaim
+{
+    /// <summary>Gets or sets the id.</summary>
+    public Guid Id { get; set; }
+
+    /// <summary>Gets or sets the key, unique across claims.</summary>
+    public string Key { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets who holds it.</summary>
+    public string Owner { get; set; } = string.Empty;
+}
+
+/// <summary>Ensures a claim found by its unique key, rerun once if its save is refused.</summary>
+[RetryOn("db-concurrency-conflict")]
+public partial class RetryingEnsureKeyedClaimCommand : ICommand<string>, IEnsureClaim
+{
+    /// <inheritdoc />
+    public string Key { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public string Owner { get; set; } = string.Empty;
+
+    /// <summary>Finds the claim by its key, or creates it for <see cref="Owner"/> under a new id.</summary>
+    /// <param name="operation">The command instance.</param>
+    /// <param name="session">The scope's session.</param>
+    /// <param name="race">The race.</param>
+    /// <returns>Who holds the claim.</returns>
+    public static async Task<string> HandleAsync(RetryingEnsureKeyedClaimCommand operation, IDocumentSession session, KeyedClaimRace race)
+    {
+        if (await race.LookUpAsync(session, operation.Key) is { } existing)
+        {
+            return existing.Owner;
+        }
+
+        session.Insert(new KeyedRaceClaim { Id = Guid.NewGuid(), Key = operation.Key, Owner = operation.Owner });
+
+        return operation.Owner;
     }
 }
 

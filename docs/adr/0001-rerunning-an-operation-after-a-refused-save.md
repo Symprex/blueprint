@@ -160,9 +160,9 @@ The proposal is on #200. Building it is a separate decision.
   generator refuses `[RetryOn("db-concurrency-conflict")]` on a background task (BPRT005), and the task runner's own retry, which restores
   the context each time, covers it. A consumer host that seeds a scope must carry that state on the context instead.
 - In a Rebus handler, Rebus's own redelivery still follows if the last rerun is refused.
-- Only what the unit of work raises as a concurrency conflict is rerun. With Marten that is a version clash or a lost
-  `Insert`, not a unique-index violation (PostgreSQL `23505`), which escapes as a 500. A find-or-create keyed on a unique
-  index must insert by id, or catch the violation itself.
+- Only what the unit of work raises as a concurrency conflict is rerun. With Marten that is a version clash, or a
+  document write refused as a duplicate, on its id or on any unique index (see *Unique-index violations*). A unique
+  violation of SQL queued with `QueueSqlCommand`, and a stream started under an id already taken, escape as a 500.
 - A conflict the caller can force, such as a write checked against a client-supplied version or ETag, fails every
   attempt the same way, at the cost of up to `Times` + 1 pipeline runs with no backoff. Such an operation should not opt
   in.
@@ -283,6 +283,61 @@ is what `DeferOnException` will be. A policy name means the same failures in bot
   Rebus redelivers after the last rerun fails, so the totals multiply. Documented now; #33 to settle.
 - **A cross-policy cap**, a limit on all reruns of one operation whichever policies cause them, as Wolverine's
   `[MaximumAttempts]`. Each policy counts its own for now.
+
+## Unique-index violations
+
+#220, part of #199. Recorded 2026-12-02.
+
+### Context
+
+#220 took it that a find-or-create keyed on a natural key held unique by an index, not on the document id (Signature365's
+*Ensure organisation for a HubSpot company*, keyed on the company id), lost its race with a 500: that Marten raised the
+PostgreSQL `23505` as a `MartenCommandException`, which `MartenUnitOfWork` does not map. It asked whether every `23505`
+should be a concurrency conflict, or only those of indexes or policies that opt in, so that a genuine duplicate from user
+input did not silently become a rerun and a 409 instead of a validation error.
+
+Pinned against a real PostgreSQL (`MartenUnitOfWorkConcurrencyConflictPostgresTests`), Marten 6.4.2 raises what a save
+of `Store`, `Insert` or `Update` meets on any unique index as a `DocumentAlreadyExistsException` around the
+`PostgresException` (`23505`, its `ConstraintName` the index's): in a lightweight or identity session, with optimistic
+concurrency, per tenant on a conjoined index, and for two documents in one batch. #198 already maps that exception. Only
+SQL queued with `QueueSqlCommand` reaches the save as a `MartenCommandException` around the `23505`. A stream started
+under an id already taken is an `ExistingStreamIdCollisionException`, which is not mapped either.
+
+Signature365 tells a race from a duplicate in three ways today, none of them by the exception's type: *Ensure
+organisation* inserts a claim document under the key as its id and catches `DocumentAlreadyExistsException` in a
+session of its own; its survey response idempotency matches the `23505` and its own index's `ConstraintName`; its
+Chargebee event processor matches any `23505` and then reads the winner, rethrowing when there is none.
+
+### Decision
+
+**Every unique violation of a document write stays a concurrency conflict, as it already was; nothing opts in.**
+Blueprint's mapping is unchanged. A find-or-create keyed on a unique index is rerun by
+`[RetryOn("db-concurrency-conflict")]` and answers with the winner (`RetryOnPostgresIntegrationTests`), and without the
+attribute is answered with its 409, as one keyed on the id is.
+
+A duplicate from user input is no different at the save: the row was not there when the handler read, or the handler
+never looked. A handler that checks the key, as its validation should, gets that validation error on the rerun, whose
+check now finds the row. One that does not check gets the 409, a fair answer to a duplicate. An operation that must
+answer a duplicate with its own error checks for it, rather than relying on how a refused save is mapped.
+
+A unique violation of queued SQL stays unmapped and escapes as before: that SQL is a consumer's own table, such as an
+outbox's, where a clash is not a race a rerun gets past.
+
+### Alternatives considered
+
+- **Narrow `DocumentAlreadyExistsException` to id clashes, and let a unique index opt in by name** (Signature365's
+  survey response pattern, as a list on the unit of work). Rejected: today's 409 for a unique index would become a 500
+  for every operation that did not opt in, to guard against a duplicate the handler's own check already answers.
+- **A separate named `[RetryOn]` policy for unique violations.** Rejected: an application can already register one
+  (`AddRetryPolicy(name, p => p.On<PostgresException>(e => e.SqlState == "23505"))`, matched inside the save's failure by
+  D3) for queued SQL if it needs it, and for documents it would duplicate `db-concurrency-conflict`.
+- **Map every `23505`, queued SQL included.** Rejected for the reason above; it can be added, by constraint name, when a
+  consumer needs it.
+
+### Later
+
+- **`ExistingStreamIdCollisionException`.** A stream started under an id another request started first is the event
+  store's lost `Insert`, but is not mapped. A separate issue.
 
 ## Later
 

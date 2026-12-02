@@ -122,8 +122,10 @@ public sealed class MartenUnitOfWork : Persistence.IUnitOfWork, Persistence.IUni
     /// <summary>
     /// Whether <paramref name="exception"/> is Marten reporting a concurrency conflict, because another request wrote first: a
     /// <see cref="ConcurrencyException"/> (a document's or a stream's version moved on since it was read, the latter as
-    /// <see cref="EventStreamUnexpectedMaxEventIdException"/>), or a <see cref="DocumentAlreadyExistsException"/> (an
-    /// <c>Insert</c> of a document another request inserted first). Marten raises an <see cref="AggregateException"/> when
+    /// <see cref="EventStreamUnexpectedMaxEventIdException"/>), or a <see cref="DocumentAlreadyExistsException"/> (a
+    /// document write refused as a duplicate, on the document's id or on any unique index: Marten 6.4.2 raises every such
+    /// <c>23505</c> so). A unique violation of SQL queued with <see cref="IDocumentOperations.QueueSqlCommand"/> is a
+    /// <see cref="MartenCommandException"/>, and is not one. Marten raises an <see cref="AggregateException"/> when
     /// more than one operation of the batch fails, which is a concurrency conflict only when every one of them is.
     /// </summary>
     private static bool IsConcurrencyConflict(Exception exception)

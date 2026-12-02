@@ -224,10 +224,16 @@ rerun loads the user's authorisation context again, unless the host supplied one
 makes first counts as the operation's: its refusal, or a transient failure `transient-db` matches, is rerun too (see above). The decision and its reasoning are
 [ADR 0001](adr/0001-rerunning-an-operation-after-a-refused-save.md).
 
-Only the races `MartenUnitOfWork` raises as a concurrency conflict are rerun: a document's or a stream's version, or an
-`Insert` of a document another request inserted first. A race on a unique index (PostgreSQL `23505`, which Marten raises
-as a `MartenCommandException`) is not one of them, so it escapes the save unchanged, as a 500, and is not rerun. A
-find-or-create keyed on a unique index must insert the document by its id instead, or catch that failure itself.
+Only the races `MartenUnitOfWork` raises as a concurrency conflict are rerun: a document's or a stream's version, or a
+document write that another request's write clashes with, on its id or on any unique index. Marten 6.4.2 raises a
+document's unique violation (PostgreSQL `23505`) as a `DocumentAlreadyExistsException`, whichever index it is on, so a
+find-or-create keyed on a natural key held unique by an index (`Schema.For<T>().UniqueIndex(...)`) is rerun like one
+keyed on the id, and its rerun's lookup finds the winner ([ADR 0001](adr/0001-rerunning-an-operation-after-a-refused-save.md),
+*Unique-index violations*). So is a duplicate the handler never looked for: a handler that checks the key first gets its
+own validation error on the rerun, and one that does not gets the 409. A unique violation of SQL queued with
+`QueueSqlCommand` is not a document write: Marten raises it as a `MartenCommandException`, which escapes the save
+unchanged, as a 500, and is not rerun. Nor is a stream started under an id another request started first
+(`ExistingStreamIdCollisionException`).
 
 Don't use it where the caller can force the conflict, such as a write checked against a version or ETag the client
 sent: every attempt then fails the same way, costing up to `Times` + 1 full pipeline runs, with no backoff between them.
