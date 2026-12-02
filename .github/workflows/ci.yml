@@ -64,8 +64,8 @@ jobs:
 
       # The [PostgresFact] tests need a real PostgreSQL. Service containers run only on Linux runners, and this job is
       # Windows (see runs-on), so it starts the PostgreSQL the Windows runner image ships, disabled, with PGBIN, PGUSER and
-      # PGPASSWORD already set for its superuser. The login and database are the ones dev/docker-compose.yml creates
-      # locally; only the port differs, so the Test step names this database in BLUEPRINT_TEST_POSTGRES.
+      # PGPASSWORD already set for its superuser. For the same reason the tests cannot start their own Testcontainers
+      # database here, so the Test step names this one in BLUEPRINT_TEST_POSTGRES.
       - name: Start PostgreSQL
         shell: pwsh
         run: |

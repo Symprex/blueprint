@@ -5,7 +5,7 @@ using FluentAssertions;
 namespace Blueprint.SourceGenerator.Tests.Integration.Utilities;
 
 /// <summary>
-/// Tests for <see cref="StringExtensions"/> casing transformations and pluralization.
+/// Tests for <see cref="Blueprint.Utilities.StringExtensions"/> casing transformations and pluralization.
 /// Covers the core inflector-style conversions (Pascalize, Camelize), general-purpose
 /// casing (ToPascalCase, ToCamelCase), Uncapitalize, and the Pluralize extension that
 /// delegates to <see cref="Inflector"/>.

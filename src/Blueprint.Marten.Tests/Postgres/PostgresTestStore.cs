@@ -43,7 +43,7 @@ public sealed class PostgresTestStore : IAsyncDisposable
     /// <returns>The store, which the caller must dispose.</returns>
     public static async Task<PostgresTestStore> CreateAsync(Action<StoreOptions>? configure = null)
     {
-        var connectionString = PostgresFactAttribute.ConnectionString;
+        var connectionString = await PostgresFactAttribute.GetConnectionStringAsync();
 
         var schema = "bp_test_" + Guid.NewGuid().ToString("N")[..12];
 
