@@ -14,8 +14,8 @@ namespace Blueprint.Marten.Tests.Postgres;
 /// that asks for <see cref="GetConnectionStringAsync"/> starts a throwaway <c>postgres:17</c> container with
 /// Testcontainers, and every later test in that process shares it; Testcontainers' Ryuk container removes it when the
 /// process exits. When Docker is not running the test fails rather than skipping, so a run that never touched a
-/// database cannot pass for one that did. CI cannot run Linux containers on its Windows runner, so it starts the
-/// runner's own PostgreSQL and sets the variable, as can anyone with a database of their own.
+/// database cannot pass for one that did. CI takes the same path on its Linux runner. Anyone with a database of their
+/// own can set the variable instead.
 /// </para>
 /// <para>
 /// Each test works in a schema of its own, which <c>PostgresTestStore</c> drops when it is disposed, so the database may

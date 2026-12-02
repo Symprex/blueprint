@@ -71,7 +71,7 @@ public class SyntheticBuildTelemetryRunnerTests
         using var process = new Process();
         process.StartInfo = new ProcessStartInfo
         {
-            FileName = "powershell",
+            FileName = "pwsh",
             Arguments = $"-NoProfile -ExecutionPolicy Bypass -File \"{scriptPath}\" -OutputDirectory \"{outputDirectory}\" -OperationCount {operationCount}",
             RedirectStandardOutput = true,
             RedirectStandardError = true,

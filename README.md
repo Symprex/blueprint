@@ -610,7 +610,7 @@ result assertions such as `ShouldBeOk<T>()` and `ShouldBeValidationFailed()`.
 
 ## Building from source
 
-You need the .NET SDK pinned in `global.json`, and Docker for the tests that need PostgreSQL. Then, from a fresh clone:
+You need the .NET SDK pinned in `global.json`, PowerShell 7 (`pwsh`) for the tests that start a PowerShell process, and Docker for the tests that need PostgreSQL. Then, from a fresh clone:
 
 ```powershell
 dotnet tool restore
@@ -624,7 +624,7 @@ dotnet test .\Blueprint.sln
   and which is removed when the run ends. That costs a few seconds per test project, more on the first run while the
   image downloads. When Docker is not running those tests fail, saying so, rather than skip.
 - `BLUEPRINT_TEST_POSTGRES` points the tests at an existing database instead, by connection string, and then no
-  container starts. CI does this, as can anyone who wants a database to inspect after a failed test.
+  container starts. Use it for a database to inspect after a failed test; CI does not need it.
 
 - Generator snapshot baselines live under `src\Blueprint.SourceGenerator.Tests\Generators\*\Snapshots\`.
 - `TestHelpers.Compile<T>()` checks that the generator's output is incrementally cacheable, as well as checking the
