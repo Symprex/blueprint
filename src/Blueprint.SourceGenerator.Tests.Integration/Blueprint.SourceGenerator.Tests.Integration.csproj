@@ -41,5 +41,10 @@
     <!-- The in-memory idempotency store the idempotency key tests run the generated pipeline over. -->
     <ProjectReference Include="..\Blueprint.Testing\Blueprint.Testing.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- The [PostgresFact] convention and its dev-database default, shared with Blueprint.Marten.Tests rather than copied. -->
+    <Compile Include="..\Blueprint.Marten.Tests\Postgres\PostgresFactAttribute.cs" LinkBase="Postgres" />
+  </ItemGroup>
 </Project>
 

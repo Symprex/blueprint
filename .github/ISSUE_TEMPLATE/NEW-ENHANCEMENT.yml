@@ -1,0 +1,29 @@
+name: Enhancement
+description: A new consumer-visible capability, or a change to an existing one
+type: Enhancement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What should change, and why? Name the consumer that needs it, and any pattern it already uses for this.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Acceptance Criteria
+      placeholder: |
+        - [ ] Generated output and diagnostics covered by tests
+        - [ ] `dotnet build ./Blueprint.sln` passes
+        - [ ] Relevant `/docs` updated
+    validations:
+      required: true
+  - type: textarea
+    id: ai_guidance
+    attributes:
+      label: AI Guidance (optional)
+      description: Advice for agents, such as public API that must not change or checks that need a human.
+    validations:
+      required: false

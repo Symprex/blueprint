@@ -26,7 +26,7 @@
 - `dotnet test .\src\Blueprint.EndToEnd.Tests\Blueprint.EndToEnd.Tests.csproj`  
   Runs the cross-service suite: the sample inner app and the sample gateway, each through its real `Startup` on real Kestrel at an ephemeral loopback port, trusting one in-process test JWT issuer. It is the default seam for behaviour that crosses the gateway-to-inner hop. New scenarios join the `SampleSystemCollection` fixture; a further app is started through `MultiAppHost.StartAsync<TStartup>` and pointed at its upstream by configuration.
 
-- Tests that need a real PostgreSQL are `[PostgresFact]` (`src\Blueprint.Marten.Tests\Postgres\`). They run only when `BLUEPRINT_TEST_POSTGRES` holds a connection string, each in a schema of its own that it drops, and are reported as skipped otherwise, which is what CI does: it provides no database. To run them locally, point the variable at a disposable database, for example `$env:BLUEPRINT_TEST_POSTGRES = "Host=localhost;Port=5432;Database=blueprint_source_gen_tests;Username=...;Password=..."`.
+- Tests that need a real PostgreSQL are `[PostgresFact]` (`src\Blueprint.Marten.Tests\Postgres\`). Start their database once with `docker compose -f dev/docker-compose.yml up -d --wait`: container `blueprint-postgres` on host port 5433, so it runs beside Signature365's `postgres` on 5432. The tests then connect with no setup, each in a schema of its own that it drops. When the database is not running they fail, as Signature365's do, rather than skip. The credentials, `blueprint` / `blueprint_password`, are checked-in dev values, not secrets: agents may use them, and should start the container rather than borrow another project's. `BLUEPRINT_TEST_POSTGRES` overrides the connection string, and `BLUEPRINT_PG_HOST_PORT` the port. CI starts the Windows runner's own PostgreSQL and sets the variable, so these tests run on every PR.
 
 - Single-test examples:
   - `dotnet test .\src\Blueprint.SourceGenerator.Tests\Blueprint.SourceGenerator.Tests.csproj --filter "FullyQualifiedName~AppDataModelSourceGeneratorTests.When_not_partial_then_reports_diagnostic"`
@@ -51,6 +51,8 @@ Repository conventions — scopes, commands, the gate — are in `.symprex/confi
 
 ## Pull requests and releases
 
+- Every change starts from an issue raised with an issue form in `.github/ISSUE_TEMPLATE/` (Bug, Enhancement, Tech work, Operational); blank issues are off.
+- A PR body follows `.github/pull_request_template.md` and keeps a literal `Closes #<n>` line under `# Issues`.
 - PR titles are Conventional Commits, `type(scope): description`, with `!` for a breaking change. The **PR title** check enforces it and labels the PR for the release notes.
 - Only the **Publish** workflow (`publish.yml`, started by hand on `main`) releases a version. Never push a `v*` tag by hand.
 - Types, the major/minor/patch rules and the publish steps: `docs/releasing.md`. The `releasing-blueprint` skill is the short form.
