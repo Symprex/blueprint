@@ -17,7 +17,8 @@ namespace Blueprint.Marten.Tests;
 /// its own (ADR 0002).
 /// </summary>
 /// <remarks>
-/// <see cref="PostgresFactAttribute"/>s: skipped, with the reason, where <c>BLUEPRINT_TEST_POSTGRES</c> is not set.
+/// <see cref="PostgresFactAttribute"/>s, run against the dev database <c>dev/docker-compose.yml</c> starts or the one
+/// <c>BLUEPRINT_TEST_POSTGRES</c> names.
 /// </remarks>
 public class MartenIdempotencyStorePostgresTests
 {

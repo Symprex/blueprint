@@ -1,5 +1,6 @@
 using Blueprint.Authorization;
 using Blueprint.Marten;
+using Blueprint.Marten.Tests.Postgres;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.Persistence;
@@ -27,12 +28,13 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// and an expired record is replaced by the request that runs again (ADR 0002).
 /// </summary>
 /// <remarks>
-/// <see cref="RequiresPostgresFactAttribute"/>s: skipped, with the reason, where <c>BLUEPRINT_TEST_POSTGRES</c> is not
-/// set. <see cref="IdempotencyKeyIntegrationTests"/> proves the pipeline's side with no database.
+/// These need a database, so they are <see cref="PostgresFactAttribute"/>s, run against the dev database
+/// <c>dev/docker-compose.yml</c> starts or the one <c>BLUEPRINT_TEST_POSTGRES</c> names.
+/// <see cref="IdempotencyKeyIntegrationTests"/> proves the pipeline's side with no database.
 /// </remarks>
 public class IdempotencyKeyPostgresIntegrationTests
 {
-    [RequiresPostgresFact]
+    [PostgresFact]
     public async Task A_repeat_is_answered_from_the_record_committed_with_the_first_change_and_the_handler_runs_once()
     {
         await using var database = await IdempotencyDatabase.CreateAsync();
@@ -53,7 +55,7 @@ public class IdempotencyKeyPostgresIntegrationTests
         (await database.WidgetIdsAsync()).Should().Equal("widget-1");
     }
 
-    [RequiresPostgresFact]
+    [PostgresFact]
     public async Task A_changed_request_sent_with_a_used_key_is_refused_with_a_422_and_changes_nothing()
     {
         await using var database = await IdempotencyDatabase.CreateAsync();
@@ -68,7 +70,7 @@ public class IdempotencyKeyPostgresIntegrationTests
         (await database.RecordsAsync()).Should().ContainSingle().Which.Content.Should().Contain("\"Name\":\"first\"");
     }
 
-    [RequiresPostgresFact]
+    [PostgresFact]
     public async Task Two_concurrent_requests_with_one_key_commit_one_change_and_the_loser_is_rerun_to_replay_the_winner()
     {
         await using var database = await IdempotencyDatabase.CreateAsync();
@@ -86,7 +88,7 @@ public class IdempotencyKeyPostgresIntegrationTests
         (await database.RecordsAsync("tenant-a")).Should().ContainSingle().Which.Content.Should().Contain(winner);
     }
 
-    [RequiresPostgresFact]
+    [PostgresFact]
     public async Task The_same_key_in_another_tenant_is_run_again_and_each_tenant_is_answered_with_its_own_result()
     {
         await using var database = await IdempotencyDatabase.CreateAsync();
@@ -108,7 +110,7 @@ public class IdempotencyKeyPostgresIntegrationTests
         (await database.RecordsAsync("tenant-b")).Should().ContainSingle().Which.Content.Should().Contain("widget-2");
     }
 
-    [RequiresPostgresFact]
+    [PostgresFact]
     public async Task An_expired_record_is_replaced_by_the_request_that_runs_again_and_a_repeat_of_it_replays_the_new_result()
     {
         await using var database = await IdempotencyDatabase.CreateAsync();
@@ -130,7 +132,7 @@ public class IdempotencyKeyPostgresIntegrationTests
         record.ExpiresAt.Should().Be(IdempotencyDatabase.Start.AddHours(48), "a day from the request that replaced it");
     }
 
-    [RequiresPostgresFact]
+    [PostgresFact]
     public async Task Two_concurrent_requests_replacing_an_expired_record_commit_one_change_and_the_loser_replays_the_winner()
     {
         await using var database = await IdempotencyDatabase.CreateAsync();
@@ -189,8 +191,11 @@ public class IdempotencyKeyPostgresIntegrationTests
 
         public static async Task<IdempotencyDatabase> CreateAsync()
         {
-            var connectionString = RequiresPostgresFactAttribute.ConnectionString
-                                   ?? throw new InvalidOperationException($"{RequiresPostgresFactAttribute.ConnectionStringVariable} is not set.");
+            var connectionString = PostgresFactAttribute.ConnectionString;
+
+            // Connect once up front, so a database that is not running fails here with the start command rather than
+            // with a socket error from deep inside Marten.
+            await (await PostgresFactAttribute.OpenConnectionAsync()).DisposeAsync();
             var schema = "bp_test_" + Guid.NewGuid().ToString("N")[..12];
 
             var services = new ServiceCollection();
