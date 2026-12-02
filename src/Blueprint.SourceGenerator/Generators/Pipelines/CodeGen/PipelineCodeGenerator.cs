@@ -91,6 +91,20 @@ internal static class PipelineCodeGenerator
             .WithReturnType("System.Threading.Tasks.ValueTask<Blueprint.OperationResult>")
             .AddParameter("Blueprint.Runtime.Exec.ApiOperationContext", "context");
 
+        // [RetryOn]: the body is one attempt, which the runtime reruns in a fresh scope when it fails as the policy covers
+        // (ADR 0001). The wrapper is not async: it hands back the helper's task.
+        if (plan.RetryTimes > 0)
+        {
+            executeMethod.WithBody(
+                writer => writer.AppendLine(
+                    $"return ExecuteRetryingAsync(this, context, {plan.RetryTimes}, static (pipeline, attemptContext) => pipeline.ExecuteAttemptAsync(attemptContext), this.Logger);"));
+
+            executeMethod = pipelineClass.AddMethod("ExecuteAttemptAsync")
+                .MakePrivateMethod()
+                .WithReturnType("System.Threading.Tasks.ValueTask<Blueprint.OperationResult>")
+                .AddParameter("Blueprint.Runtime.Exec.ApiOperationContext", "context");
+        }
+
         if (handler.IsHandlerAsync || plan.RequiresAsync)
         {
             executeMethod.MakeAsync();

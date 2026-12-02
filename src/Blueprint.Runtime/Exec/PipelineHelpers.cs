@@ -38,6 +38,11 @@ public static class PipelineHelpers
     /// Outside an HTTP request there is no request to dispose it with. The result is kept on the context instead, and
     /// <see cref="OperationExecutorShell"/> disposes its response only if a later stage fails, so a caller handed the
     /// result still owns it.
+    /// <para>
+    /// During a request to a <c>[RetryOn]</c> operation, the response is also registered with the current attempt
+    /// (<see cref="ApiOperationContext.RegisterForAttemptDispose"/>), so that the retry wrapper can dispose a failed
+    /// attempt's responses at once rather than at the request's end. Outside such an attempt that does nothing.
+    /// </para>
     /// </remarks>
     /// <param name="context">The operation's context.</param>
     /// <param name="result">The handler's result.</param>
@@ -51,6 +56,10 @@ public static class PipelineHelpers
         if (context.HttpContext is { } httpContext)
         {
             httpContext.Response.RegisterForDispose(proxy.DownstreamResponse);
+
+            // Only a [RetryOn] attempt disposes a failed attempt's responses early; every other operation leaves them to the
+            // request.
+            context.RegisterForAttemptDispose(proxy.DownstreamResponse);
         }
         else
         {
@@ -1036,6 +1045,209 @@ public static class PipelineHelpers
             {
                 throw concurrencyConflict.Create(e, e.Message);
             }
+        }
+    }
+
+    private static readonly Action<ILogger, string, string, int, int, Exception?> _logOperationRetry =
+        LoggerMessage.Define<string, string, int, int>(
+            LogLevel.Information,
+            new EventId(35, "OperationRetry"),
+            "{OperationType} failed in a way its retry policy {RetryPolicy} reruns; rerunning it in a fresh scope ({Rerun} of {Times})");
+
+    /// <summary>
+    /// Runs an operation marked <c>[RetryOn]</c>, and when an attempt fails in the way its retry policy covers, reruns it up
+    /// to <paramref name="retries"/> times. Every attempt runs in a DI scope of its own. After the last rerun fails too, its
+    /// failure goes through.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A scope of its own is what makes each attempt safe to throw away (ADR 0001). A failed attempt's scope is disposed
+    /// before the rerun begins, so its unit of work's transaction is rolled back (a unit of work over a relational session
+    /// opens one in <c>BeginAsync</c> and leaves the rollback to disposal) rather than held open, with its locks, while the
+    /// rerun runs; and its <c>IMessageOutbox</c>, background task scheduler and anything else scoped are left behind
+    /// uncommitted, so the rerun gets empty ones. The attempt's Rebus transaction scope is its own, disposed uncompleted by
+    /// the refusal. The host's scope is never used for an attempt. The last attempt's scope stays the context's for as long
+    /// as the host uses the result: disposed with the HTTP response when there is one; otherwise disposed here, with the
+    /// host's provider put back.
+    /// </para>
+    /// <para>
+    /// The one policy today is <c>db-concurrency-conflict</c>, which reruns only a refused save: an <see cref="ApiException"/> whose inner exception is a
+    /// <see cref="Blueprint.Persistence.ConcurrencyConflictException"/>, as <see cref="SaveUnitOfWorkAsync(IServiceProvider, CancellationToken, ApiExceptionFactory)"/>
+    /// and a resource event's self query throw it, or as the result the attempt returns when its handler hands on a nested
+    /// command's refused save. A nested execution is never rerun: it shares its root's scope and unit of work, so the
+    /// refusal goes through to the root. Nor is a cancelled operation. One whose provider has no
+    /// <see cref="IServiceScopeFactory"/> runs once, in the host's scope.
+    /// </para>
+    /// <para>
+    /// Each attempt starts from the user's authorisation context and the data the host gave the context, so a rerun loads
+    /// the user's own again rather than keep the one the refused attempt loaded, and sees nothing the refused attempt, or a
+    /// nested execution it ran, wrote to the shared data.
+    /// </para>
+    /// </remarks>
+    /// <typeparam name="TPipeline">The generated pipeline.</typeparam>
+    /// <param name="pipeline">The generated pipeline, handed back to <paramref name="attempt"/>.</param>
+    /// <param name="context">The operation's context, whose <see cref="ApiOperationContext.ServiceProvider"/> each attempt replaces.</param>
+    /// <param name="retries">How many times to rerun after a failure the policy covers.</param>
+    /// <param name="attempt">Runs the pipeline body once.</param>
+    /// <param name="logger">The pipeline's logger.</param>
+    /// <returns>The result of the attempt that did not fail that way, or of the last.</returns>
+    public static async ValueTask<OperationResult> ExecuteRetryingAsync<TPipeline>(
+        TPipeline pipeline,
+        ApiOperationContext context,
+        int retries,
+        Func<TPipeline, ApiOperationContext, ValueTask<OperationResult>> attempt,
+        ILogger logger)
+    {
+        var hostServices = context.ServiceProvider;
+
+        if (context.IsNested || hostServices.GetService<IServiceScopeFactory>() is not { } scopeFactory)
+        {
+            return await attempt(pipeline, context).ConfigureAwait(false);
+        }
+
+        // Flows into every attempt, and not back to the host, as this method is async.
+        Blueprint.Retry.RetryAttempt.IsRunning = true;
+
+        // What the host gave the context before the first attempt. An attempt loads the user's context only when the
+        // context has none, so one a refused attempt loaded would otherwise be kept, from that attempt's scope.
+        var hostUserContext = context.UserAuthorisationContext;
+
+        // The same for the data, which nested executions share and keep state in (a self query's depth): what a refused
+        // attempt wrote there would otherwise carry into the rerun.
+        var hostData = context.HasData ? new Dictionary<string, object>(context.Data) : null;
+
+        // During a request, what resolves from the request's services (a handler, or a service through
+        // IHttpContextAccessor) must get the attempt's instances, which the pipeline commits, not the request scope's.
+        var hostRequestServices = context.HttpContext?.RequestServices;
+        AsyncServiceScope? attemptScope = null;
+
+        try
+        {
+            for (var rerun = 1; ; rerun++)
+            {
+                attemptScope = scopeFactory.CreateAsyncScope();
+                context.ServiceProvider = attemptScope.Value.ServiceProvider;
+                context.UserAuthorisationContext = hostUserContext;
+
+                if (context.HttpContext is { } attemptHttpContext)
+                {
+                    attemptHttpContext.RequestServices = attemptScope.Value.ServiceProvider;
+                }
+
+                // Collects what this attempt owns, which RegisterForAttemptDispose records only while the list exists.
+                context.AttemptDisposables = [];
+
+                if (rerun > 1 && context.HasData)
+                {
+                    context.Data.Clear();
+
+                    foreach (var (key, value) in hostData ?? [])
+                    {
+                        context.Data[key] = value;
+                    }
+                }
+
+                OperationResult? failedResult = null;
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
+
+                try
+                {
+                    var result = await attempt(pipeline, context).ConfigureAwait(false);
+
+                    // A nested command's refused save comes back to its root as the nested shell's result, which the root's
+                    // handler may return as its own.
+                    if (result is not UnhandledExceptionResult { Exception: var returned } || !IsRetryableFailure(returned, rerun))
+                    {
+                        return result;
+                    }
+
+                    failedResult = result;
+                }
+                catch (ApiException e) when (IsRetryableFailure(e, rerun))
+                {
+                    failure = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);
+                }
+
+                // Nothing will ever see the failed attempt's upstream response, as when the shell handles a failure.
+                if (context.UnownedProxyResult is { } abandoned)
+                {
+                    context.UnownedProxyResult = null;
+                    abandoned.DownstreamResponse.Dispose();
+                }
+
+                // Nor what the attempt registered as its own, such as the upstream responses, its own or a nested
+                // execution's, registered for disposal with the request's response, which would otherwise stay open through
+                // every rerun. Disposing one twice is harmless.
+                if (context.AttemptDisposables is { } discarded)
+                {
+                    context.AttemptDisposables = null;
+
+                    foreach (var disposable in discarded)
+                    {
+                        disposable.Dispose();
+                    }
+                }
+
+                // Before the rerun begins: disposing the scope rolls back the failed attempt's transaction.
+                var failed = attemptScope.Value;
+                attemptScope = null;
+                await failed.DisposeAsync().ConfigureAwait(false);
+
+                // The operation may have been cancelled while that rollback ran: it is answered with its failure, not rerun.
+                if (context.OperationCancelled.IsCancellationRequested)
+                {
+                    failure?.Throw();
+                    return failedResult!;
+                }
+
+                _logOperationRetry(logger, context.Descriptor.Name, Blueprint.Retry.RetryOnAttribute.DbConcurrencyConflict, rerun, retries, null);
+                context.Activity?.AddEvent(new ActivityEvent(
+                    "blueprint.operation.retry",
+                    default,
+                    new ActivityTagsCollection
+                    {
+                        { "blueprint.retry.policy", Blueprint.Retry.RetryOnAttribute.DbConcurrencyConflict },
+                        { "blueprint.operation.rerun", rerun },
+                        { "blueprint.retry.times", retries },
+                    }));
+            }
+        }
+        finally
+        {
+            // Whoever owns the last attempt's disposables disposes them, as for any other operation.
+            context.AttemptDisposables = null;
+
+            if (attemptScope is { } last)
+            {
+                if (context.HttpContext is { } httpContext)
+                {
+                    // The last attempt's scope stays the request's services too while its result is written.
+                    httpContext.Response.RegisterForDisposeAsync(last);
+                }
+                else
+                {
+                    context.ServiceProvider = hostServices;
+                    await last.DisposeAsync().ConfigureAwait(false);
+                }
+            }
+            else
+            {
+                // Stopped after a failed attempt's scope was disposed: nothing may resolve from it again.
+                context.ServiceProvider = hostServices;
+
+                if (context.HttpContext is { } httpContext && hostRequestServices is not null)
+                {
+                    httpContext.RequestServices = hostRequestServices;
+                }
+            }
+        }
+
+        // What db-concurrency-conflict, the one policy today, covers: a refused save.
+        bool IsRetryableFailure(Exception exception, int rerun)
+        {
+            return exception is ApiException { InnerException: Blueprint.Persistence.ConcurrencyConflictException }
+                   && rerun <= retries
+                   && !context.OperationCancelled.IsCancellationRequested;
         }
     }
 
