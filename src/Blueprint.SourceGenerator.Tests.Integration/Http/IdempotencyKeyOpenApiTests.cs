@@ -167,6 +167,27 @@ public sealed class IdempotencyKeyOpenApiTests
         ExampleKeys(responses.GetProperty("422")).Should().Contain("IdempotencyKeyReused");
     }
 
+    [Theory]
+    [MemberData(nameof(Paths))]
+    public void Under_legacy_naming_the_idempotency_problems_types_are_snake_case_codes(string path)
+    {
+        // The type is a public contract, a snake_case code as Blueprint's security_failure and Signature365's own are.
+        using var document = Render(OpenApiSchemaNaming.Legacy);
+
+        var responses = Operation(document, path).GetProperty("responses");
+
+        ExampleType(responses.GetProperty("400"), "IdempotencyKeyInvalid").Should().Be("idempotency_key_invalid");
+        ExampleType(responses.GetProperty("422"), "IdempotencyKeyReused").Should().Be("idempotency_key_reused");
+    }
+
+    private static string? ExampleType(JsonElement response, string key)
+    {
+        return response.GetProperty("content").EnumerateObject()
+            .Select(content => content.Value.GetProperty("example").GetProperty(key).GetProperty("value").GetProperty("type").GetString())
+            .Distinct()
+            .Single();
+    }
+
     private static IEnumerable<string> ExampleKeys(JsonElement response)
     {
         return response.GetProperty("content").EnumerateObject()

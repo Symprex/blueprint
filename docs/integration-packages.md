@@ -296,7 +296,7 @@ The document is conjoined (one set of records per tenant) and its schema migrate
 The OpenAPI document says so:
 - the `Idempotency-Key` header is `required`, with `minLength: 1` and `maxLength: 255` (the lengths are not written under Legacy naming, which writes no parameter constraints);
 - the 400 and the 422 below are listed as problem responses, as the `PipelineHelpers.IdempotencyKeyInvalid` and `PipelineHelpers.IdempotencyKeyReused` factories, so under Legacy naming they carry those factories' examples as well. Their problem types are the codes
-  `idempotency-key-invalid` and `idempotency-key-reused`, so the Legacy examples are keyed `IdempotencyKeyInvalid` and
+  `idempotency_key_invalid` and `idempotency_key_reused`, so the Legacy examples are keyed `IdempotencyKeyInvalid` and
   `IdempotencyKeyReused`. Where the operation already has a response at that status, its Legacy description is the
   titles joined when the status has only problem factories, and otherwise the status's own (a 422's
   "Validation failure"): a response's description is never null.

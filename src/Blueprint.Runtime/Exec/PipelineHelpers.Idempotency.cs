@@ -33,7 +33,7 @@ public static partial class PipelineHelpers
     /// </summary>
     public static readonly ApiExceptionFactory IdempotencyKeyInvalid = new(
         "Invalid idempotency key",
-        "idempotency-key-invalid",
+        "idempotency_key_invalid",
         400);
 
     /// <summary>
@@ -42,7 +42,7 @@ public static partial class PipelineHelpers
     /// </summary>
     public static readonly ApiExceptionFactory IdempotencyKeyReused = new(
         "Idempotency key reused for a different request",
-        "idempotency-key-reused",
+        "idempotency_key_reused",
         422);
 
     // What an app with no serializer context of its own writes with, as its HTTP responses are.
