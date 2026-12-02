@@ -220,6 +220,13 @@ public sealed class HttpClientRequestBuilderModule : IBlueprintSourceGeneratorMo
             context.AddOperationMemberStep(static operationClass => AddRequestBodyBuilderInterface(operationClass, ["return null;"]));
         }
 
+        // A [FromHeader] or [FromCookie] property is sent as the header or cookie the host binds it from (#120), by every
+        // client, through the operation itself.
+        if (bindingEntries is not null && BuildRequestHeaderLines(bindingEntries, operationSymbol) is { Count: > 0 } requestHeaderLines)
+        {
+            context.AddOperationMemberStep(operationClass => AddRequestHeadersBuilderInterface(operationClass, requestHeaderLines));
+        }
+
         context.AddRenderStep(codeWriter =>
         {
             RenderCompiledHttpRequestFeatureData(codeWriter, operationFqn, urlBuilderBody, queryStringBody, emitHttpClass);
@@ -291,6 +298,73 @@ public sealed class HttpClientRequestBuilderModule : IBlueprintSourceGeneratorMo
         lines.Add("return form;");
 
         return lines;
+    }
+
+    /// <summary>
+    /// Builds the body of the operation's <c>IHttpRequestHeadersBuilder.AddRequestHeaders</c>: each header-owned property
+    /// added as the header, and each cookie-owned property as the cookie, the host binds it from, by its bound name verbatim.
+    /// </summary>
+    /// <remarks>
+    /// The host binds one value of a header or cookie, so a collection property has no single value to send, and is left out.
+    /// </remarks>
+    private static List<string> BuildRequestHeaderLines(PropertyBindingEntriesMetadata bindingEntries, INamedTypeSymbol operationSymbol)
+    {
+        const string Helpers = "global::Blueprint.Model.HttpRequestHeaderValues";
+        var propertiesByName = new Dictionary<string, IPropertySymbol>(StringComparer.Ordinal);
+
+        foreach (var property in Planning.OperationPropertyModelBuilder.GetMembersWithContributed(operationSymbol).OfType<IPropertySymbol>())
+        {
+            // The derived type's members come first: keep the first of each name, the one ownership analysis bound.
+            if (!property.IsStatic && !propertiesByName.ContainsKey(property.Name))
+            {
+                propertiesByName[property.Name] = property;
+            }
+        }
+
+        var lines = new List<string>();
+
+        foreach (var entry in bindingEntries.Entries)
+        {
+            var helper = entry.Source switch
+            {
+                PropertyOwnershipModule.PropertyOwnershipSource.Header => "AddHeader",
+                PropertyOwnershipModule.PropertyOwnershipSource.Cookie => "AddCookie",
+                _ => null,
+            };
+
+            if (helper is null
+                || entry.BindingName is not { Length: > 0 } bindingName
+                || !propertiesByName.TryGetValue(entry.PropertyName, out var property)
+                || property.GetMethod is null
+                || IsEnumerableType(property.Type, out _))
+            {
+                continue;
+            }
+
+            lines.Add($"{Helpers}.{helper}(request, {SymbolDisplay.FormatLiteral(bindingName, quote: true)}, this.{entry.PropertyName});");
+        }
+
+        return lines;
+    }
+
+    /// <summary>
+    /// Implements <c>IHttpRequestHeadersBuilder</c> on the operation's generated partial, explicitly, so it adds no member name
+    /// to the operation's own, and <c>BlueprintHttpClient</c> sends its header and cookie properties.
+    /// </summary>
+    private static void AddRequestHeadersBuilderInterface(ClassBuilder operationClass, List<string> requestHeaderLines)
+    {
+        const string BuilderInterface = "global::Blueprint.Model.IHttpRequestHeadersBuilder";
+
+        operationClass.AddInterface(BuilderInterface);
+        operationClass.AddMethod(BuilderInterface + ".AddRequestHeaders")
+            .AddParameter("global::System.Net.Http.HttpRequestMessage", "request")
+            .WithBody(codeWriter =>
+            {
+                foreach (var line in requestHeaderLines)
+                {
+                    codeWriter.AppendLine(line);
+                }
+            });
     }
 
     /// <summary>

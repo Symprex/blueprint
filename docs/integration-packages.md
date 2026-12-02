@@ -497,7 +497,35 @@ public class MyHandler
 3. Substitutes `{PropertyName}` tokens in URL from operation properties
 4. For GET: remaining properties → query string
 5. For every other method (POST/PUT/PATCH/DELETE): operation serialized as JSON body, as legacy Blueprint's client sent it
-6. Response: 2xx → deserialize, 422 → `ValidationException`, other → `BlueprintApiException`
+6. `[FromHeader]` and `[FromCookie]` properties → request headers and cookies (see below)
+7. Response: 2xx → deserialize, 422 → `ValidationException`, other → `BlueprintApiException`
+
+#### Header and cookie properties
+
+Every client — a typed client, `BlueprintHttpClient<TApp>` and a gateway's forward, `[Expose<TInner>]` included — sends an
+operation's `[FromHeader("X-Name")]` property as the `X-Name` header and its `[FromCookie("name")]` property as the `name`
+cookie, under the bound name verbatim (Symprex/blueprint#120). The generator implements `IHttpRequestHeadersBuilder` (in
+`Blueprint.Runtime.Model`) on the operation, and the transport calls it for every send.
+
+- **Written as the host parses it**, with the invariant culture, whatever the sending machine's: a `bool` as `true`/`false`,
+  an enum as its name, a `DateTime` or `DateTimeOffset` in the round-trip (`O`) format, a number with `.` as its decimal
+  separator. The host parses a `DateTime` with `DateTimeStyles.None`, so a UTC value arrives as the same instant in the
+  host's local time. A cookie's value is escaped as a URI component, which the host unescapes.
+- **Null or empty is not sent**, so the host leaves the property as it was. A collection property is not sent: the host
+  binds one header or cookie value.
+- **All cookies go in one `Cookie` header**, after any cookies the request already carries.
+- **The caller's own value wins.** The properties are added after `CallOptions.ModifyRequest`, an `OnConfigure` hook's
+  options and every `WithRequestModifier` modifier have run, and a header, or a cookie of the same name, that one of them
+  already set is left as it set it. A hook that adds the operation's header itself therefore still sends it once, its own
+  value; to send nothing, leave the property null. `CreateRequest` (for `SendRawAsync`) adds them as it builds the
+  request, so a caller that changes one there uses `Headers.Remove` first.
+- **They stay in the JSON body** of a non-GET too, as the whole operation always has been sent; a Blueprint host reads the
+  property from its header or cookie only.
+- **An operation from a contract assembly built before this** does not implement the interface, so is sent as it was,
+  without them; rebuild the contract with the current generator.
+
+A hook that only existed to send such a property, as Signature365's `PortalApi` `ModifyOptionsFor` hooks set
+`Idempotency-Key` for `SignupTenantCommand` and `SignupTenantForOrganisationCommand`, can be deleted.
 
 Steps 3 and 4 are generated onto each routed operation as a public nested class, `Op.Http` (`BuildUrl`, and
 `AppendQueryString` for a GET), unless the operation already uses the name `Http`. A class deriving from an operation
@@ -561,6 +589,7 @@ Task<R> {Name}Async(Op operation, CallOptions? options = null, CancellationToken
 - `{Name}` is the operation's type name with one trailing `Command` or `Query` removed: `GetTemplateQuery` becomes `GetTemplateAsync`, `SignupTenantCommand` becomes `SignupTenantAsync`, and a type with neither suffix keeps its whole name (`HealthCheck` becomes `HealthCheckAsync`).
 - `R` is the result the operation declares, exactly as written, not a wrapper. The HTTP method is the operation's own: its `[HttpGet]`, `[HttpPost]`… attribute, otherwise POST for an `ICommand` and GET for anything else. A GET carries the operation's other properties in the query string; every other method sends the operation as its JSON body.
 - `CallOptions.ModifyRequest` is the per-call hook; it runs on the built request.
+- `[FromHeader]` and `[FromCookie]` properties are sent as headers and cookies (see How It Works), after the hooks, which win.
 - The interface also declares `I{Class} WithCredential(IUpstreamCredential credential)` and a copy of each public method the class declares.
 
 #### Result types
@@ -613,7 +642,8 @@ internal partial class RegionalOperationsApi
         });
     }
 
-    // Per-operation hook: reads the operation, chains the caller's modifier.
+    // Per-operation hook: reads the operation, chains the caller's modifier. IdempotencyKey is [FromHeader("Idempotency-Key")],
+    // so the client already sends it; a hook that adds it too still sends it once, and is only kept here as the test of that.
     partial void OnConfigure(SignupTenantCommand operation, ref CallOptions? options)
     {
         var caller = options?.ModifyRequest;
@@ -641,8 +671,9 @@ For each call, in this order:
 2. The request is built: the HTTP method, the relative URL (with a GET's query string) and, for any other method, the JSON body.
 3. The call's `CallOptions.ModifyRequest` (the caller's, or the one `OnConfigure` installed).
 4. Each `WithRequestModifier` modifier, in the order added.
-5. The credential from `WithCredential`.
-6. The request is sent.
+5. The operation's `[FromHeader]` and `[FromCookie]` properties, except a header or cookie a step above already set.
+6. The credential from `WithCredential`.
+7. The request is sent.
 
 #### Construction and registration
 
@@ -697,6 +728,7 @@ public async Task<Results<OkResult<GatewayTemplateResource>, NotFoundResult<Gate
 ```
 
 - **No app, no lookup.** Every operation the source generator gives a nested `Http` class also implements `IHttpRequestBuilder<TSelf>` (in `Blueprint.Runtime.Model`), explicitly, over those builders. `ForwardAsync<TInner, TResult>` is constrained on it, so it sends the inner operation with the same method and URL a typed client of it sends. An operation without the `Http` class (one with its own member named `Http`) cannot be forwarded: the call does not compile.
+- **Header and cookie properties go on as headers and cookies.** A `[FromHeader]` property of the inner operation, such as an `Idempotency-Key` an `[Expose<TInner>]` gateway binds from its own caller's header, reaches the inner service as that header (see How It Works).
 - **A fresh instance of the exact type.** A forward sends only `TInner`. An instance of a derived type, such as the gateway's own operation, is refused with an `ArgumentException`, because it would be written with every property of its own.
 - **`TResult` is the type read back**: the inner operation's result, or a `Results<…>` of it, read exactly as a typed client reads it. It is not reshaped; map it in the handler.
 - **An upstream 404 becomes the declared `NotFoundResult<T>`** when `TResult` is a `Results<…>` with one, and the upstream wrote it as that result (its content as JSON). Every other failure, a thrown not-found's problem document included (the content type tells them apart: a forward sends `Accept: application/problem+json`, so even a host with `NegotiateErrorContentType` on writes its problems as `application/problem+json`; it replaces any `Accept` the caller sets through `CallOptions.ModifyRequest`), escapes as the `BlueprintApiException` the transport raises (or `ValidationException` for a 422), so the gateway answers the upstream problem unchanged. A typed client's own calls do not do this: there, a 404 always fails.

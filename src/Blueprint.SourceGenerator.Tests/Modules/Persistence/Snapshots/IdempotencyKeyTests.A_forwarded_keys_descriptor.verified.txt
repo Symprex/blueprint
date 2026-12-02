@@ -11,7 +11,7 @@ using global::Blueprint.Model;
 
 namespace TestNamespace
 {
-    public partial class CreateWidgetCommand : global::Blueprint.Model.IHttpRequestBuilder<global::TestNamespace.CreateWidgetCommand>
+    public partial class CreateWidgetCommand : global::Blueprint.Model.IHttpRequestBuilder<global::TestNamespace.CreateWidgetCommand>, global::Blueprint.Model.IHttpRequestHeadersBuilder
     {
         public static ApiOperationDescriptor Configure()
         {
@@ -27,6 +27,11 @@ namespace TestNamespace
         static global::System.Net.Http.HttpMethod global::Blueprint.Model.IHttpRequestBuilder<global::TestNamespace.CreateWidgetCommand>.GetHttpMethod()
         {
             return global::System.Net.Http.HttpMethod.Post;
+        }
+
+        void global::Blueprint.Model.IHttpRequestHeadersBuilder.AddRequestHeaders(global::System.Net.Http.HttpRequestMessage request)
+        {
+            global::Blueprint.Model.HttpRequestHeaderValues.AddHeader(request, "Idempotency-Key", this.IdempotencyKey);
         }
 
 #pragma warning disable CS0108

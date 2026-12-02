@@ -1096,6 +1096,67 @@ public class HttpClientRequestBuilderModuleTests
         source.Should().NotContain("EscapeDataString(typed.FolderPath");
     }
 
+    [Fact]
+    public void When_operation_has_header_and_cookie_properties_then_it_adds_them_to_the_request_under_their_bound_names()
+    {
+        var result = CompileDescriptor(
+            """
+            [global::Blueprint.Model.Attributes.RootLink("/widgets/{Id}")]
+            public partial class GetWidgetQuery : IQuery<string>
+            {
+                public string Id { get; set; }
+
+                [FromHeader("X-Correlation-Id")]
+                public string CorrelationId { get; set; }
+
+                [FromHeader("X-Attempts")]
+                public int? Attempts { get; set; }
+
+                [FromCookie("pref-locale")]
+                public string Locale { get; set; }
+
+                public string Filter { get; set; }
+
+                public static Task<string> HandleAsync(GetWidgetQuery operation)
+                {
+                    return Task.FromResult("ok");
+                }
+            }
+            """);
+
+        result.Diagnostics.Should().BeEmpty();
+
+        var source = string.Join("\n", result.Output.Select(static t => t.ToString()));
+        source.Should().Contain("global::Blueprint.Model.IHttpRequestHeadersBuilder.AddRequestHeaders(global::System.Net.Http.HttpRequestMessage request)");
+        source.Should().Contain("global::Blueprint.Model.HttpRequestHeaderValues.AddHeader(request, \"X-Correlation-Id\", this.CorrelationId);");
+        source.Should().Contain("global::Blueprint.Model.HttpRequestHeaderValues.AddHeader(request, \"X-Attempts\", this.Attempts);");
+        source.Should().Contain("global::Blueprint.Model.HttpRequestHeaderValues.AddCookie(request, \"pref-locale\", this.Locale);");
+        source.Should().NotContain(", this.Filter);", "a query-owned property is not a header");
+    }
+
+    [Fact]
+    public void When_operation_has_no_header_or_cookie_property_then_it_adds_nothing_to_the_request()
+    {
+        var result = CompileDescriptor(
+            """
+            [global::Blueprint.Model.Attributes.HttpPost]
+            [global::Blueprint.Model.Attributes.RootLink("/widgets")]
+            public partial class CreateWidgetCommand : ICommand<string>
+            {
+                public string Name { get; set; }
+
+                public static Task<string> HandleAsync(CreateWidgetCommand operation)
+                {
+                    return Task.FromResult("ok");
+                }
+            }
+            """);
+
+        result.Diagnostics.Should().BeEmpty();
+
+        string.Join("\n", result.Output.Select(static t => t.ToString())).Should().NotContain("IHttpRequestHeadersBuilder");
+    }
+
     private static GenerationResult CompileDescriptor(string source)
     {
         return TestHelpers.Compile<OperationDescriptorSourceGenerator>(Preamble + source);
