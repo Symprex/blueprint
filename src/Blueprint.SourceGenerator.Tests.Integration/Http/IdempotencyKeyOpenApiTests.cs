@@ -114,6 +114,68 @@ public sealed class IdempotencyKeyOpenApiTests
         }
     }
 
+    [Theory]
+    [InlineData(OpenApiSchemaNaming.Default)]
+    [InlineData(OpenApiSchemaNaming.Legacy)]
+    public void No_response_in_the_document_has_a_null_description(OpenApiSchemaNaming naming)
+    {
+        // OpenAPI 3 requires a response's description to be a string. Legacy naming used to write null where two of a
+        // status's responses disagreed, which the idempotency 400 and 422 made more common (Signature365 #8054).
+        using var document = Render(naming);
+
+        var nulls = document.RootElement.GetProperty("paths").EnumerateObject()
+            .SelectMany(static path => path.Value.EnumerateObject())
+            .Where(static operation => operation.Value.ValueKind == JsonValueKind.Object)
+            .SelectMany(static operation => operation.Value.TryGetProperty("responses", out var responses) ? responses.EnumerateObject() : [])
+            .Where(static response => response.Value.GetProperty("description").ValueKind != JsonValueKind.String)
+            .Select(static response => response.Name);
+
+        nulls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Under_legacy_naming_a_400_with_its_own_problem_and_the_idempotency_problem_is_described_by_both()
+    {
+        using var document = Render(OpenApiSchemaNaming.Legacy);
+
+        var description = Operation(document, ForwardedPath).GetProperty("responses").GetProperty("400").GetProperty("description").GetString();
+
+        description.Should().Contain("The widget's name must not be blank").And.Contain("Invalid idempotency key");
+    }
+
+    [Fact]
+    public void Under_legacy_naming_a_validation_422_with_the_idempotency_problem_is_described_as_a_validation_failure()
+    {
+        using var document = Render(OpenApiSchemaNaming.Legacy);
+
+        var description = Operation(document, ForwardedPath).GetProperty("responses").GetProperty("422").GetProperty("description").GetString();
+
+        description.Should().Be("Validation failure");
+    }
+
+    [Theory]
+    [MemberData(nameof(Paths))]
+    public void Under_legacy_naming_the_idempotency_problems_examples_are_named_as_codes(string path)
+    {
+        // Signature365's client generator copies these keys into its error-code map, beside codes such as
+        // quote_expiry_not_in_future. A key used to be made from the problem's RFC URL ("Https://tools.ietf.org/...").
+        using var document = Render(OpenApiSchemaNaming.Legacy);
+
+        var responses = Operation(document, path).GetProperty("responses");
+
+        ExampleKeys(responses.GetProperty("400")).Should().Contain("IdempotencyKeyInvalid");
+        ExampleKeys(responses.GetProperty("422")).Should().Contain("IdempotencyKeyReused");
+    }
+
+    private static IEnumerable<string> ExampleKeys(JsonElement response)
+    {
+        return response.GetProperty("content").EnumerateObject()
+            .SelectMany(static content => content.Value.TryGetProperty("example", out var example)
+                ? example.EnumerateObject().Select(static e => e.Name)
+                : [])
+            .Distinct();
+    }
+
     private static JsonDocument Render(OpenApiSchemaNaming naming)
     {
         var (_, rendered) = OpenApiDocumentEndpoint.Create(
@@ -158,12 +220,16 @@ public partial class ExposedIdempotentTemplateExportCommand : ICommand<ExportJob
 [HttpPost]
 public partial class ForwardedIdempotentWidgetCommand : ICommand<OkResult<IdempotentWidgetApiResource>>
 {
+    /// <summary>The operation's own 400, beside the idempotency 400 at the same status.</summary>
+    public static readonly ApiExceptionFactory NameBlank = new("The widget's name must not be blank.", "widget_name_blank", 400);
+
     /// <summary>Gets or sets the client's idempotency key, which the forward sends on.</summary>
     [IdempotencyKey(Forwarded = true)]
     [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
-    /// <summary>Gets or sets the widget's name.</summary>
+    /// <summary>Gets or sets the widget's name, whose validation gives the operation a 422 of its own.</summary>
+    [System.ComponentModel.DataAnnotations.Required]
     public string Name { get; set; } = string.Empty;
 
     /// <summary>Handles the command.</summary>

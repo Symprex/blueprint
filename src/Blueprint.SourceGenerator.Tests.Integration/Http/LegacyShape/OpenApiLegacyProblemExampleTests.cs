@@ -42,23 +42,27 @@ public sealed class OpenApiLegacyProblemExampleTests
     }
 
     [Fact]
-    public void Under_legacy_naming_a_status_with_two_factories_has_a_null_description_and_both_examples_in_declaration_order()
+    public void Under_legacy_naming_a_status_with_two_factories_is_described_by_both_titles_and_has_both_examples_in_declaration_order()
     {
         using var document = Render(OpenApiSchemaNaming.Legacy);
 
         var notFound = Responses(document).GetProperty("404");
-        notFound.GetProperty("description").ValueKind.Should().Be(JsonValueKind.Null);
+
+        // Legacy wrote null here, which OpenAPI 3 does not allow (Signature365 #8054).
+        notFound.GetProperty("description").GetString().Should().Be("Failed to find problem example widget; Failed to find problem example owner");
         JsonExample(notFound).EnumerateObject().Select(static p => p.Name)
             .Should().Equal("MissingProblemExampleWidget", "MissingProblemExampleOwner"); // declaration order: MissingOwner sorts first by field name
     }
 
     [Fact]
-    public void Under_legacy_naming_a_factory_at_500_has_a_null_description_beside_the_unhandled_exception()
+    public void Under_legacy_naming_a_factory_at_500_beside_the_unhandled_exception_is_described_as_an_unexpected_error()
     {
         using var document = Render(OpenApiSchemaNaming.Legacy);
 
         var serverError = Responses(document).GetProperty("500");
-        serverError.GetProperty("description").ValueKind.Should().Be(JsonValueKind.Null);
+
+        // Legacy wrote null here, which OpenAPI 3 does not allow (Signature365 #8054).
+        serverError.GetProperty("description").GetString().Should().Be("Unexpected error");
         JsonExample(serverError).EnumerateObject().Select(static p => p.Name).Should().Equal("ProblemExampleUpstreamFailed");
     }
 
