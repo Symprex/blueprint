@@ -87,6 +87,7 @@ public class IdempotencyKeyTests
             using Blueprint.Model;
             using Blueprint.Model.Attributes;
             using Blueprint.Persistence;
+            using Blueprint.Retry;
             using System.Threading.Tasks;
 
             namespace TestNamespace
@@ -122,6 +123,7 @@ public class IdempotencyKeyTests
             using Blueprint;
             using Blueprint.Model;
             using Blueprint.Persistence;
+            using Blueprint.Retry;
             using System.Threading.Tasks;
 
             namespace TestNamespace
@@ -156,6 +158,7 @@ public class IdempotencyKeyTests
             using Blueprint.Model;
             using Blueprint.Model.Attributes;
             using Blueprint.Persistence;
+            using Blueprint.Retry;
             using System.Threading.Tasks;
 
             namespace TestNamespace
@@ -428,6 +431,7 @@ public class IdempotencyKeyTests
             using Blueprint.Model;
             using Blueprint.Model.Attributes;
             using Blueprint.Persistence;
+            using Blueprint.Retry;
             using System.Threading.Tasks;
 
             namespace TestNamespace
@@ -471,6 +475,7 @@ public class IdempotencyKeyTests
             using Blueprint.Model;
             using Blueprint.Model.Attributes;
             using Blueprint.Persistence;
+            using Blueprint.Retry;
             using System.Threading.Tasks;
 
             namespace TestNamespace

@@ -132,7 +132,7 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         var operationLocation = LocationInfo.CreateFrom(operationType.Locations.First());
         var valid = true;
 
-        if (!HasAttribute(operationType, "RetryOnAttribute", "Blueprint", "Persistence"))
+        if (!HasAttribute(operationType, "RetryOnAttribute", "Blueprint", "Retry"))
         {
             context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.IdempotencyKeyWithoutRetry, operationLocation, [operationType.Name]));
             valid = false;

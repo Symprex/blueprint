@@ -3,6 +3,7 @@ using Blueprint.Marten;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.Persistence;
+using Blueprint.Retry;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Tenancy;
