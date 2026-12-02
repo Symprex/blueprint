@@ -66,7 +66,7 @@ public sealed class LargeResponseBodyTests
     [Fact]
     public async Task When_a_large_ok_body_write_finishes_after_an_await_then_the_write_allocates_less_than_the_body()
     {
-        await AssertAllocatesLessThanBodyAsync(inner => new YieldingStream(inner));
+        await AssertAllocatesLessThanBodyAsync(inner => new GatedStream(inner));
     }
 
     private static async Task AssertAllocatesLessThanBodyAsync(Func<Stream, Stream> wrap)
@@ -77,23 +77,42 @@ public sealed class LargeResponseBodyTests
         var executor = new HttpOperationResultExecutor();
 
         using var inner = new DiscardStream();
-        var http = new DefaultHttpContext { RequestServices = services, Response = { Body = wrap(inner) } };
+        var body = wrap(inner);
+        var http = new DefaultHttpContext { RequestServices = services, Response = { Body = body } };
 
+        // Every write, warm-up and measured, starts and finishes on this thread, and the test never awaits an unfinished
+        // task, so it never resumes on another thread. ArrayPool<byte>.Shared caches per thread first, and an array given
+        // back on another thread can be out of this one's reach: the test used to measure on a thread the warm-ups had
+        // not run on, and under load it saw the pool allocate a fresh 1 MiB array for a write that pools correctly (#228).
         // Warm up: the first writes size the pool's arrays, the serializer's metadata and the thread's buffer.
         for (var i = 0; i < 3; i++)
         {
-            await executor.TryExecuteAsync(http, context, result);
+            await WriteOnThisThreadAsync(executor, http, context, result, body);
         }
 
+        var thread = Environment.CurrentManagedThreadId;
         var before = GC.GetAllocatedBytesForCurrentThread();
-        var write = executor.TryExecuteAsync(http, context, result);
-        var allocatedStarting = GC.GetAllocatedBytesForCurrentThread() - before;
-        await write;
+        await WriteOnThisThreadAsync(executor, http, context, result, body);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        // The continuation after an await may run on another thread, so only what the writing thread allocated up to the
-        // await is counted: that is where the buffer is built, and it is the whole of the write when it finishes at once.
+        Environment.CurrentManagedThreadId.Should().Be(thread, "the whole write must be counted on the thread that made it");
         http.Response.ContentLength.Should().BeGreaterThan(LargeIdLength);
-        allocatedStarting.Should().BeLessThan(LargeIdLength / 2, "a ~250 KB body must be serialised into pooled memory, not into arrays of its own");
+        allocated.Should().BeLessThan(LargeIdLength / 2, "a ~250 KB body must be serialised into pooled memory, not into arrays of its own");
+    }
+
+    private static Task WriteOnThisThreadAsync(HttpOperationResultExecutor executor, HttpContext http, ApiOperationContext context, OperationResult result, Stream body)
+    {
+        var write = executor.TryExecuteAsync(http, context, result);
+
+        if (body is GatedStream gated)
+        {
+            write.IsCompleted.Should().BeFalse("the body stream's write is held open, so the response must still be writing");
+            gated.CompletePendingWrite();
+        }
+
+        write.IsCompletedSuccessfully.Should().BeTrue("the write's continuation runs on the thread that completes it");
+
+        return write;
     }
 
     private static (IServiceProvider Services, ApiOperationContext Context) CreateOperationContext()
@@ -130,6 +149,82 @@ public sealed class LargeResponseBodyTests
         {
             await Task.Yield();
             await inner.WriteAsync(buffer, cancellationToken);
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void SetLength(long value)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
+        }
+    }
+
+    /// <summary>
+    /// Holds each write open until <see cref="CompletePendingWrite"/>, as Kestrel's is held while its output is backed up,
+    /// and then finishes it on the calling thread: the continuations run there rather than on the thread pool.
+    /// </summary>
+    private sealed class GatedStream(Stream inner) : Stream
+    {
+        private TaskCompletionSource? _pending;
+
+        public override bool CanRead => false;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public void CompletePendingWrite()
+        {
+            var pending = this._pending ?? throw new InvalidOperationException("No write is waiting.");
+            this._pending = null;
+
+            // A continuation is not run inline on a thread that has a synchronisation context, as the test runner's
+            // threads do, and goes to the thread pool instead; without one, SetResult runs the rest of the write here.
+            var context = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(null);
+
+            try
+            {
+                pending.SetResult();
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(context);
+            }
+        }
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            // Continuations are not forced onto the thread pool, and the awaits do not return to a synchronisation
+            // context, so CompletePendingWrite runs the rest of the write before it returns.
+            this._pending = new TaskCompletionSource();
+            await this._pending.Task.ConfigureAwait(false);
+            await inner.WriteAsync(buffer, cancellationToken).ConfigureAwait(false);
         }
 
         public override void Flush()
