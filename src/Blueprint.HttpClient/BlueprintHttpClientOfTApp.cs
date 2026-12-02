@@ -109,7 +109,7 @@ public sealed class BlueprintHttpClient<TApp> : BlueprintHttpClient
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A task that completes when the request has been sent and the response validated.</returns>
     /// <exception cref="BlueprintApiException">Thrown for non-success status codes.</exception>
-    /// <exception cref="ValidationException">Thrown for 422 Unprocessable Entity.</exception>
+    /// <exception cref="ValidationException">Thrown for a 422 Unprocessable Entity validation problem.</exception>
     public Task SendAsync(
         IOperation operation,
         CancellationToken cancellationToken = default)
@@ -125,7 +125,7 @@ public sealed class BlueprintHttpClient<TApp> : BlueprintHttpClient
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A task that completes when the request has been sent and the response validated.</returns>
     /// <exception cref="BlueprintApiException">Thrown for non-success status codes.</exception>
-    /// <exception cref="ValidationException">Thrown for 422 Unprocessable Entity.</exception>
+    /// <exception cref="ValidationException">Thrown for a 422 Unprocessable Entity validation problem.</exception>
     public async Task SendAsync(
         IOperation operation,
         CallOptions? options,
@@ -149,7 +149,7 @@ public sealed class BlueprintHttpClient<TApp> : BlueprintHttpClient
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The deserialized resource from the event envelope.</returns>
     /// <exception cref="BlueprintApiException">Thrown for non-success status codes.</exception>
-    /// <exception cref="ValidationException">Thrown for 422 Unprocessable Entity.</exception>
+    /// <exception cref="ValidationException">Thrown for a 422 Unprocessable Entity validation problem.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the response does not contain a <c>content</c> property.</exception>
     public Task<TResource?> SendResourceEventAsync<TResource>(
         IOperation operation,
@@ -168,7 +168,7 @@ public sealed class BlueprintHttpClient<TApp> : BlueprintHttpClient
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The deserialized resource from the event envelope.</returns>
     /// <exception cref="BlueprintApiException">Thrown for non-success status codes.</exception>
-    /// <exception cref="ValidationException">Thrown for 422 Unprocessable Entity.</exception>
+    /// <exception cref="ValidationException">Thrown for a 422 Unprocessable Entity validation problem.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the response does not contain a <c>content</c> property.</exception>
     public async Task<TResource?> SendResourceEventAsync<TResource>(
         IOperation operation,
@@ -199,7 +199,7 @@ public sealed class BlueprintHttpClient<TApp> : BlueprintHttpClient
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The full <see cref="ResourceEvent{TResource}"/> envelope with properly typed <c>Data</c>.</returns>
     /// <exception cref="BlueprintApiException">Thrown for non-success status codes.</exception>
-    /// <exception cref="ValidationException">Thrown for 422 Unprocessable Entity.</exception>
+    /// <exception cref="ValidationException">Thrown for a 422 Unprocessable Entity validation problem.</exception>
     public Task<ResourceEvent<TResource>?> SendResourceEventEnvelopeAsync<TResource>(
         IOperation operation,
         CancellationToken cancellationToken = default)
@@ -219,7 +219,7 @@ public sealed class BlueprintHttpClient<TApp> : BlueprintHttpClient
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The full <see cref="ResourceEvent{TResource}"/> envelope with properly typed <c>Data</c>.</returns>
     /// <exception cref="BlueprintApiException">Thrown for non-success status codes.</exception>
-    /// <exception cref="ValidationException">Thrown for 422 Unprocessable Entity.</exception>
+    /// <exception cref="ValidationException">Thrown for a 422 Unprocessable Entity validation problem.</exception>
     public async Task<ResourceEvent<TResource>?> SendResourceEventEnvelopeAsync<TResource>(
         IOperation operation,
         CallOptions? options,

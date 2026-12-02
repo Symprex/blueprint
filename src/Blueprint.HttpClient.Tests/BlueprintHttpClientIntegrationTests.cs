@@ -336,6 +336,47 @@ public sealed class BlueprintHttpClientTests : IClassFixture<SampleAppFixture>
         ex.Which.Errors.Should().BeEmpty();
     }
 
+    // Symprex/blueprint#235: a 422 that is a problem of its own (an operation's ApiExceptionFactory with status 422, the
+    // idempotency store's idempotency_key_reused) is not a validation failure, and reading it as one dropped its type.
+    [Fact]
+    public async Task SendAsync_422_plain_problem_throws_a_blueprint_api_exception_carrying_its_type()
+    {
+        const string body = """{"type":"idempotency_key_reused","title":"Idempotency key reused for a different request","status":422,"detail":"The key was used for another request.","key":"k-1"}""";
+        var client = this._fixture.CreateClient(new FakeHttpHandler(static _ => new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/problem+json"),
+        }));
+
+        var act = () => client.SendAsync<TemplateApiResource>(new CreateTemplateCommand { HtmlSource = "<p>x</p>" });
+
+        var ex = (await act.Should().ThrowAsync<BlueprintApiException>()).Which;
+        ex.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        ex.HttpStatus.Should().Be(422);
+        ex.Type.Should().Be("idempotency_key_reused");
+        ex.Title.Should().Be("Idempotency key reused for a different request");
+        ex.Detail.Should().Be("The key was used for another request.");
+        ex.Extensions.Should().ContainKey("key").WhoseValue.Should().Be("k-1");
+        ex.ResponseBody.Should().Be(body);
+    }
+
+    // The errors decide it: a body with an errors member is a validation failure whatever type it names, and one naming a
+    // validation type is one even without errors.
+    [Theory]
+    [InlineData("""{"type":"template_rejected","title":"Rejected","status":422,"errors":{"Name":["Name is required."]}}""", 1)]
+    [InlineData("""{"type":"https://tools.ietf.org/html/rfc4918#section-11.2","title":"One or more validation errors occurred.","status":422}""", 0)]
+    [InlineData("""{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.22","title":"One or more validation errors occurred.","status":422}""", 0)]
+    public async Task SendAsync_422_with_errors_or_a_validation_type_is_still_a_validation_exception(string body, int errorCount)
+    {
+        var client = this._fixture.CreateClient(new FakeHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/problem+json"),
+        }));
+
+        var act = () => client.SendAsync<TemplateApiResource>(new CreateTemplateCommand { HtmlSource = "<p>x</p>" });
+
+        (await act.Should().ThrowAsync<ValidationException>()).Which.Errors.Should().HaveCount(errorCount);
+    }
+
     [Fact]
     public async Task SendAsync_422_whose_body_is_null_throws_a_response_empty_api_exception()
     {
