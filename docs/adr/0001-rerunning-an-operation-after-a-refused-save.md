@@ -131,7 +131,7 @@ Run time:
 - during a request, `HttpContext.RequestServices` is the attempt's scope too, so what resolves from it (a handler, or a
   service through `IHttpContextAccessor`) gets the instances the pipeline commits;
 - each rerun starts from the host's user authorisation context and context data, not the refused attempt's (the data is shared with nested executions, which keep state in it, such as a self query's depth);
-- each rerun logged and recorded on the operation's activity (`blueprint.operation.save_refused_retry`).
+- each rerun logged and recorded on the operation's activity (`blueprint.operation.retry`, tagged with the policy).
 
 Everything else in the table is documented, in `docs/integration-packages.md` and the `using-blueprint` skill.
 
