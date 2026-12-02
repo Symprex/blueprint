@@ -344,6 +344,9 @@ public static class PipelineHelpers
 
         context.Activity?.AddEvent(new ActivityEvent("blueprint.audit.started", default, operationTags));
 
+        // The record leaves the attempt's hands as it is written, whatever the sink then does: a rerun would write it again.
+        MarkRetryAttemptPublished(context.ServiceProvider);
+
         try
         {
             await auditSink.RecordAsync(context, handlerResult, CancellationToken.None).ConfigureAwait(false);
@@ -1077,7 +1080,7 @@ public static class PipelineHelpers
                 throw;
             }
 
-            attempt?.Committed = true;
+            attempt?.SaveCommitted = true;
         }
     }
 
@@ -1164,11 +1167,13 @@ public static class PipelineHelpers
     /// failure, refused or transient, is still rerun, even after an earlier save succeeded, as a refused save always was:
     /// what was saved part-way is the rerun's to tolerate (ADR 0001). Only that exception is, thrown or handed on: a refusal
     /// the handler catches frees no later failure to rerun what was committed. A handler's own save, through the unit of work or its
-    /// session, is not seen. Nor is an attempt rerun once <see cref="CommitMessageOutboxAsync(IServiceProvider, CancellationToken)"/> has committed its outbox,
-    /// or <see cref="FlushBackgroundTasksAsync(IServiceProvider)"/> has begun to dispatch its background tasks, though it saved nothing, as an
-    /// operation with <c>[DoNotSaveChanges]</c> or no unit of work does: a rerun would publish the messages or queue the
-    /// tasks again. A flush's own failure is not rerun either, as it may follow a task already queued. A nested operation
-    /// publishes nothing before its root's save (ADR 0002), so a save's own failure, which comes first, is still rerun.
+    /// session, is not seen. Nor is anything rerun once the attempt has begun to publish, whatever it saved and whatever
+    /// fails, a save's own failure included: as <see cref="CommitMessageOutboxAsync(IServiceProvider, CancellationToken)"/>
+    /// begins its outbox commit, as the generated pipeline completes its Rebus transaction
+    /// (<see cref="MarkRetryAttemptPublished"/>), as it writes an audit record, or as
+    /// <see cref="FlushBackgroundTasksAsync(IServiceProvider)"/> begins to dispatch its background tasks. A rerun would publish the messages or queue the tasks again, and a commit or flush
+    /// that fails may have sent some first. A nested operation publishes nothing before its root's save (ADR 0002), so the
+    /// root's own save comes before any of it.
     /// </para>
     /// <para>
     /// A policy with cooldowns waits before each rerun (<see cref="Blueprint.Retry.RetryPolicyBuilder.RetryWithCooldown"/>):
@@ -1399,10 +1404,12 @@ public static class PipelineHelpers
         // that matches decides: once its reruns are spent the failure goes through, rather than to a later policy.
         int FindRerunningPolicy(Exception exception)
         {
-            // Past a save that succeeded, an outbox commit or the start of the task flush, a rerun would write, publish or
-            // queue again what the attempt committed. Only a later save's own failure is still rerun, as a refused save always
-            // has been: that exception, not another failure that follows it.
-            if (context.OperationCancelled.IsCancellationRequested || (current!.Committed && !IsFailedSave(exception, current.FailedSave)))
+            // Once the attempt has published (its outbox commit, its Rebus transaction's completion or its task flush has
+            // begun), a rerun would publish it again, whatever fails. Past a save that succeeded, a rerun would write it again:
+            // only a later save's own failure is still rerun, as a refused save always has been, and that exception alone.
+            if (context.OperationCancelled.IsCancellationRequested
+                || current!.Published
+                || (current.SaveCommitted && !IsFailedSave(exception, current.FailedSave)))
             {
                 return -1;
             }
@@ -1542,18 +1549,10 @@ public static class PipelineHelpers
             return Task.CompletedTask;
         }
 
-        // An outbox committed in another scope is another unit of work's.
-        return _retryingAttempt.Value is { } running && ReferenceEquals(running.Services, serviceProvider)
-            ? CommitAsync(outbox, running, cancellationToken)
-            : outbox.CommitAsync(cancellationToken);
+        // Marked before the commit begins: it may send messages before it fails, which a rerun would send again.
+        MarkRetryAttemptPublished(serviceProvider);
 
-        static async Task CommitAsync(Blueprint.Messaging.IMessageOutbox outbox, RetryingAttempt attempt, CancellationToken cancellationToken)
-        {
-            await outbox.CommitAsync(cancellationToken).ConfigureAwait(false);
-
-            // Published: a rerun would publish it again, whether or not the attempt saved anything.
-            attempt.Committed = true;
-        }
+        return outbox.CommitAsync(cancellationToken);
     }
 
     /// <summary>
@@ -1697,6 +1696,20 @@ public static class PipelineHelpers
     }
 
     /// <summary>
+    /// Marks the <c>[RetryOn]</c> attempt running in <paramref name="serviceProvider"/>'s scope as having published what a
+    /// rerun would publish again, so it is not rerun. Generated pipelines call it as they complete their Rebus transaction.
+    /// </summary>
+    /// <param name="serviceProvider">The scoped service provider for the current operation.</param>
+    public static void MarkRetryAttemptPublished(IServiceProvider serviceProvider)
+    {
+        // Published in another scope, it is another unit of work's.
+        if (_retryingAttempt.Value is { } running && ReferenceEquals(running.Services, serviceProvider))
+        {
+            running.Published = true;
+        }
+    }
+
+    /// <summary>
     /// Flushes background tasks when an <see cref="Blueprint.Tasks.IBackgroundTaskScheduler"/> is registered.
     /// Extracted from per-pipeline inline code to reduce IL size across hundreds of generated pipelines.
     /// </summary>
@@ -1713,11 +1726,8 @@ public static class PipelineHelpers
         }
 
         // Marked before the flush begins: it dispatches task by task, so one that fails may follow one already queued,
-        // which a rerun would queue again. Flushed in another scope, the tasks are another unit of work's.
-        if (_retryingAttempt.Value is { } running && ReferenceEquals(running.Services, serviceProvider))
-        {
-            running.Committed = true;
-        }
+        // which a rerun would queue again.
+        MarkRetryAttemptPublished(serviceProvider);
 
         var valueTask = scheduler.RunNowAsync();
 
@@ -2338,14 +2348,20 @@ public static class PipelineHelpers
         ILogger? logger,
         string operationTypeName)
     {
+        // As for the general audit: what is written for the event leaves the attempt's hands, and a rerun would write it again.
         if (TryGetResourceEventAuditRepository(context, handlerResult, logger, operationTypeName, out var repository, out var resourceEvent))
         {
+            MarkRetryAttemptPublished(context.ServiceProvider);
             return ExecuteResourceEventAuditRepositoryCoreAsync(auditSink, repository, resourceEvent, context, logger, operationTypeName);
         }
 
-        return auditSink != null
-            ? ExecuteResourceEventAuditSinkCoreAsync(auditSink, context, handlerResult, operationTypeName)
-            : Task.CompletedTask;
+        if (auditSink == null)
+        {
+            return Task.CompletedTask;
+        }
+
+        MarkRetryAttemptPublished(context.ServiceProvider);
+        return ExecuteResourceEventAuditSinkCoreAsync(auditSink, context, handlerResult, operationTypeName);
     }
 
     /// <summary>
@@ -3519,17 +3535,24 @@ public static class PipelineHelpers
         public IServiceProvider Services { get; } = services;
 
         /// <summary>
-        /// Gets or sets a value indicating whether the attempt has committed something a rerun would repeat: a save of its unit
-        /// of work (<see cref="SaveUnitOfWorkAsync(IServiceProvider, CancellationToken, ApiExceptionFactory)"/>) succeeded,
-        /// <see cref="CommitMessageOutboxAsync(IServiceProvider, CancellationToken)"/> committed its outbox, or
-        /// <see cref="FlushBackgroundTasksAsync(IServiceProvider)"/> began to dispatch its background tasks, one by one. Never
-        /// cleared.
+        /// Gets or sets a value indicating whether a save of the attempt's unit of work
+        /// (<see cref="SaveUnitOfWorkAsync(IServiceProvider, CancellationToken, ApiExceptionFactory)"/>) has succeeded, after
+        /// which only a later save's own failure is rerun. Never cleared.
         /// </summary>
-        public bool Committed { get; set; }
+        public bool SaveCommitted { get; set; }
 
         /// <summary>
-        /// Gets or sets the failure of the attempt's latest save, if it failed: the one failure still rerun once the attempt has
-        /// committed, as the save's own. Cleared as each save begins.
+        /// Gets or sets a value indicating whether the attempt has begun to publish what a rerun would publish again: its
+        /// outbox commit (<see cref="CommitMessageOutboxAsync(IServiceProvider, CancellationToken)"/>), its Rebus
+        /// transaction's completion, an audit record or its task flush (<see cref="FlushBackgroundTasksAsync(IServiceProvider)"/>), each marked
+        /// as it begins (<see cref="MarkRetryAttemptPublished"/>). After it nothing is rerun, a save's own failure included.
+        /// Never cleared.
+        /// </summary>
+        public bool Published { get; set; }
+
+        /// <summary>
+        /// Gets or sets the failure of the attempt's latest save, if it failed: the one failure still rerun once a save has
+        /// committed, as the save's own, unless the attempt has published. Cleared as each save begins.
         /// </summary>
         public Exception? FailedSave { get; set; }
     }

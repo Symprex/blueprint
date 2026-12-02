@@ -159,7 +159,20 @@ public sealed class RebusTransactionModule : IBlueprintSourceGeneratorModule, IP
     private static void RenderTransactionScopeComplete(PipelineRenderContext context)
     {
         context.WriteBlankLine();
-        context.WriteStatement("if (rebusTransactionScope != null) await rebusTransactionScope.CompleteAsync().ConfigureAwait(false);");
+
+        if (!context.IsRetrying())
+        {
+            context.WriteStatement("if (rebusTransactionScope != null) await rebusTransactionScope.CompleteAsync().ConfigureAwait(false);");
+            return;
+        }
+
+        // Completing sends what the attempt sent: a [RetryOn] attempt is marked first, so that no later failure reruns it and
+        // sends it again.
+        context.WriteStatement("if (rebusTransactionScope != null)");
+        context.WriteStatement("{");
+        context.WriteStatement("    MarkRetryAttemptPublished(context.ServiceProvider);");
+        context.WriteStatement("    await rebusTransactionScope.CompleteAsync().ConfigureAwait(false);");
+        context.WriteStatement("}");
     }
 
     /// <summary>

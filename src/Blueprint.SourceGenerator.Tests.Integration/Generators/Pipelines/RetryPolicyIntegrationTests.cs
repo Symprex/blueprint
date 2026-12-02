@@ -310,6 +310,115 @@ public class RetryPolicyIntegrationTests
     }
 
     [Fact]
+    public async Task A_save_refused_after_the_attempt_has_published_is_not_rerun()
+    {
+        // A nested command a resource expander runs saves after the root's outbox commit. Its refusal is the save's own, but
+        // a rerun would publish the root's messages again.
+        var saves = new Queue<bool>([false, true]);
+        await using var provider = BuildProvider(
+            static _ => { },
+            services =>
+            {
+                services.AddScoped<IUnitOfWork>(_ => new ScriptedUnitOfWork(saves));
+                services.AddSingleton<CommitCount>();
+                services.AddScoped<Blueprint.Messaging.IMessageOutbox, CountingOutbox>();
+            });
+        var runs = 0;
+
+        var outcome = await RunAsync(
+            provider,
+            [new RetryPolicyUse(RetryOnAttribute.DbConcurrencyConflict, 0)],
+            async context =>
+            {
+                runs++;
+                await PipelineHelpers.CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled);
+                await PipelineHelpers.SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled);
+
+                return NoResultOperationResult.Instance;
+            });
+
+        runs.Should().Be(1);
+        provider.GetRequiredService<CommitCount>().Commits.Should().Be(1);
+        outcome.Failure.Should().BeOfType<ApiException>();
+    }
+
+    [Fact]
+    public async Task An_outbox_commit_that_fails_after_publishing_is_not_rerun()
+    {
+        // An outbox may send some messages before its commit fails: a rerun would send them again.
+        await using var provider = BuildProvider(
+            static b => b.AddRetryPolicy(Flaky, static p => p.On<TimeoutException>().Times(2)),
+            static services =>
+            {
+                services.AddSingleton<CommitCount>();
+                services.AddScoped<Blueprint.Messaging.IMessageOutbox, FailingAfterPublishingOutbox>();
+            });
+        var runs = 0;
+
+        var outcome = await RunAsync(
+            provider,
+            [new RetryPolicyUse(Flaky, 0)],
+            async context =>
+            {
+                runs++;
+                await PipelineHelpers.CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled);
+
+                return NoResultOperationResult.Instance;
+            });
+
+        runs.Should().Be(1);
+        provider.GetRequiredService<CommitCount>().Commits.Should().Be(1);
+        outcome.Failure.Should().BeOfType<TimeoutException>();
+    }
+
+    [Fact]
+    public async Task A_failure_after_the_attempt_has_written_its_audit_record_is_not_rerun()
+    {
+        // The audit sink swallows its own failure, but the record it wrote is out of the attempt's hands: a later failure,
+        // the task flush's or a resource expansion's, must not rerun the attempt and write it again.
+        var sink = new CountingAuditSink();
+        await using var provider = BuildProvider(static b => b.AddRetryPolicy(Flaky, static p => p.On<TimeoutException>().Times(2)));
+        var runs = 0;
+
+        var outcome = await RunAsync(
+            provider,
+            [new RetryPolicyUse(Flaky, 0)],
+            async context =>
+            {
+                runs++;
+                await PipelineHelpers.ExecuteAuditSinkAsync(sink, context, NoResultOperationResult.Instance, nameof(NotRetryingEnsureCommand));
+
+                throw new TimeoutException("a resource expansion's, after the audit");
+            });
+
+        runs.Should().Be(1);
+        sink.Records.Should().Be(1);
+        outcome.Failure.Should().BeOfType<TimeoutException>();
+    }
+
+    [Fact]
+    public async Task A_failure_after_the_attempts_rebus_transaction_is_marked_published_is_not_rerun()
+    {
+        // The generated pipeline marks the attempt as its Rebus transaction completes, which sends what the attempt sent.
+        await using var provider = BuildProvider(static b => b.AddRetryPolicy(Flaky, static p => p.On<TimeoutException>().Times(2)));
+        var runs = 0;
+
+        var outcome = await RunAsync(
+            provider,
+            [new RetryPolicyUse(Flaky, 0)],
+            context =>
+            {
+                runs++;
+                PipelineHelpers.MarkRetryAttemptPublished(context.ServiceProvider);
+
+                throw new TimeoutException("a resource expansion's, after the transaction completed");
+            });
+
+        runs.Should().Be(1);
+        outcome.Failure.Should().BeOfType<TimeoutException>();
+    }
+
+    [Fact]
     public async Task An_unrelated_failure_after_a_handled_save_refusal_is_not_rerun_when_an_earlier_save_committed()
     {
         // The second save's refusal reopens the rerun only for that refusal. Caught by the handler, it must not leave a later
@@ -800,6 +909,31 @@ public class RetryPolicyIntegrationTests
     private sealed class CommitCount
     {
         public int Commits { get; set; }
+    }
+
+    /// <summary>Records, counting each record.</summary>
+    private sealed class CountingAuditSink : Blueprint.Auditing.IAuditSink
+    {
+        public int Records { get; private set; }
+
+        public Task RecordAsync(ApiOperationContext context, OperationResult result, CancellationToken cancellationToken)
+        {
+            this.Records++;
+
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Publishes, counting each commit, then times out.</summary>
+    private sealed class FailingAfterPublishingOutbox(CommitCount count) : Blueprint.Messaging.IMessageOutbox
+    {
+        public async Task CommitAsync(CancellationToken cancellationToken)
+        {
+            await Task.Yield();
+            count.Commits++;
+
+            throw new TimeoutException("the outbox's, after it published");
+        }
     }
 
     private sealed class DispatchCount

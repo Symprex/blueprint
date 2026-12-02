@@ -320,6 +320,16 @@ public readonly struct PipelineRenderContext
     }
 
     /// <summary>
+    /// Gets a value indicating whether the operation's <c>[RetryOn]</c> makes the pipeline's body an attempt the runtime may
+    /// rerun.
+    /// </summary>
+    /// <returns><c>true</c> when the operation names at least one retry policy; otherwise <c>false</c>.</returns>
+    public bool IsRetrying()
+    {
+        return this._plan.RetryPolicies.Count > 0;
+    }
+
+    /// <summary>
     /// Gets the fully qualified operation type name used by the handler.
     /// </summary>
     /// <returns>The operation type name.</returns>

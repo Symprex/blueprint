@@ -254,10 +254,14 @@ that the failure that reruns an operation is no longer fixed. Each decision belo
   later failure, which another policy matches, to rerun what was committed before it. So `db-concurrency-conflict`, whose refusal is the save's own failure, and a `transient-db` failure of the
   save are unaffected, and what was saved part-way stays the rerun's to tolerate, as the table above says. A save made in a
   scope of its own (an in-process task, another root operation) saves another unit of work and does not count. A handler's
-  own `SaveChangesAsync` is not seen. Nor is a failure after `PipelineHelpers.CommitMessageOutboxAsync` has committed the attempt's outbox, or once
-  `FlushBackgroundTasksAsync` has begun to dispatch its tasks (one by one, so a failure may follow a task already queued),
-  rerun, though nothing was saved, as with `[DoNotSaveChanges]` or no unit of work: a rerun would publish its messages or
-  queue its tasks again. A save's own failure, which comes before them, still is: a nested operation leaves its outbox and tasks to the root (ADR 0002).
+  own `SaveChangesAsync` is not seen. Nor is anything rerun once the attempt has begun to publish: as `PipelineHelpers.CommitMessageOutboxAsync` begins
+  its outbox commit (which may send before it fails), as the pipeline completes its Rebus transaction, as it writes an
+  audit record (general or resource-event, though a failed write is swallowed), or as
+  `FlushBackgroundTasksAsync` begins to dispatch its tasks (one by one, so a failure may follow a task already queued),
+  each marking the attempt first. That holds though nothing was saved, as with `[DoNotSaveChanges]` or no unit of work,
+  and for a save's own failure too, such as a nested command's that a resource expander runs after the root published: a
+  rerun would publish the messages or queue the tasks again. A nested operation leaves its outbox and tasks to the root
+  (ADR 0002), so the root's own save comes before any of them.
 - **Telemetry.** Each rerun is logged (`OperationRetry`, event 35) and recorded on the activity as the
   `blueprint.operation.retry` event, before the wait begins, with the tags `blueprint.retry.policy`,
   `blueprint.operation.rerun`, `blueprint.retry.times` and `blueprint.retry.cooldown_ms`: #202's event and tags, with
