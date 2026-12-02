@@ -2534,8 +2534,9 @@ public static class PipelineHelpers
     /// </para>
     /// <para>
     /// Resolution is best-effort: if the SelfQuery's operation is not registered, the nested
-    /// execution returns a non-success result, or an exception occurs, Data is left null and a
-    /// warning is logged. The outer pipeline still succeeds.
+    /// execution returns a non-success result, or the self query throws, Data is left null and a
+    /// warning is logged. The outer pipeline still succeeds. The unit of work save made before the self query is not best
+    /// effort: any failure of it fails the operation, as the pipeline's own save after the handler does.
     /// </para>
     /// <para>
     /// A recursion guard prevents runaway loops when a SelfQuery inadvertently triggers another
@@ -2578,8 +2579,8 @@ public static class PipelineHelpers
     /// </summary>
     /// <remarks>
     /// The self query is best effort: a failure of its own is logged and leaves the event without data. The save before it
-    /// is not. A conflict there is the operation's 409, as it would be at the save after the handler, which may otherwise go
-    /// through and let the operation succeed with a write that conflicted.
+    /// is not. It fails the operation as the save after the handler would: a conflict there is the operation's 409, which
+    /// <c>[RetryOn]</c> can rerun, and any other failure escapes unchanged, reaching <c>[RetryOn]</c> when a policy names it.
     /// </remarks>
     /// <param name="executor">The app executor for dispatching the nested query. May be null if DI did not register one.</param>
     /// <param name="context">The current pipeline execution context.</param>
@@ -2628,8 +2629,8 @@ public static class PipelineHelpers
     }
 
     /// <summary>
-    /// Whether <paramref name="exception"/> is the problem a concurrency conflict before a self query was answered with, which the
-    /// self query's best-effort catch must let through.
+    /// Whether <paramref name="exception"/> is the problem a concurrency conflict was answered with, which the self query's
+    /// best-effort catch must let through: a self query is a nested execution, which lets a conflict through to its root.
     /// </summary>
     private static bool IsConcurrencyConflict(Exception exception)
     {
@@ -2692,22 +2693,24 @@ public static class PipelineHelpers
         var selfQuery = resourceEvent.SelfQuery!;
         var selfQueryTypeName = selfQuery.GetType().Name;
 
+        // Preflight: verify the SelfQuery operation is registered before creating a nested context.
+        // Use TryFindOperation (not FindOperation) to avoid throwing on unregistered operations.
+        if (!executor.App.TryFindOperation(selfQuery.GetType(), out _))
+        {
+            _logSelfQueryFailed(logger, operationTypeName, selfQueryTypeName, null);
+            return;
+        }
+
+        // The SelfQuery executes the target query through the full pipeline. If the parent
+        // command wrote data via IUnitOfWork/IDocumentSession, that data may not yet be
+        // committed (SaveUnitOfWork runs later in the success-guarded PostExecution phase).
+        // Flush pending persistence so the nested query can read the just-written data. The save is the operation's, not the
+        // self query's, so it is outside the best-effort catch: any failure of it fails the operation as the pipeline's own
+        // save would, a concurrency conflict as its 409, and a failure [RetryOn] names reaches it to be rerun.
+        await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled, concurrencyConflict).ConfigureAwait(false);
+
         try
         {
-            // Preflight: verify the SelfQuery operation is registered before creating a nested context.
-            // Use TryFindOperation (not FindOperation) to avoid throwing on unregistered operations.
-            if (!executor.App.TryFindOperation(selfQuery.GetType(), out _))
-            {
-                _logSelfQueryFailed(logger, operationTypeName, selfQueryTypeName, null);
-                return;
-            }
-
-            // The SelfQuery executes the target query through the full pipeline. If the parent
-            // command wrote data via IUnitOfWork/IDocumentSession, that data may not yet be
-            // committed (SaveUnitOfWork runs later in the success-guarded PostExecution phase).
-            // Flush pending persistence so the nested query can read the just-written data.
-            await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled, concurrencyConflict).ConfigureAwait(false);
-
             // Create a nested context that inherits auth, tenant, and request state from the parent. Unlike a nested
             // operation a handler creates, it skips authorisation, as legacy's self query did: the operation has just
             // changed the resource (Signature365 8b40ecc961, Blueprint.Http/Middleware/ResourceEventHandler.cs:113-121).
@@ -2782,17 +2785,18 @@ public static class PipelineHelpers
         var selfQuery = deferred.SelfQuery;
         var selfQueryTypeName = selfQuery.GetType().Name;
 
+        if (!executor.App.TryFindOperation(selfQuery.GetType(), out _))
+        {
+            _logSelfQueryFailed(logger, operationTypeName, selfQueryTypeName, null);
+            return;
+        }
+
+        // Flush pending persistence so the nested query can read just-written data. Outside the best-effort catch, as a
+        // legacy resource event's save is (ResolveResourceEventSelfQueryCoreAsync).
+        await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled, concurrencyConflict).ConfigureAwait(false);
+
         try
         {
-            if (!executor.App.TryFindOperation(selfQuery.GetType(), out _))
-            {
-                _logSelfQueryFailed(logger, operationTypeName, selfQueryTypeName, null);
-                return;
-            }
-
-            // Flush pending persistence so the nested query can read just-written data
-            await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled, concurrencyConflict).ConfigureAwait(false);
-
             // Skips authorisation as a legacy resource event's self query does (ResolveResourceEventSelfQueryCoreAsync).
             var nestedContext = context.CreateNested((IOperation)selfQuery, skipAuthorisation: true);
             nestedContext.Data[SelfQueryDepthKey] = depth + 1;
