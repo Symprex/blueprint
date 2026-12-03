@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-12-01)
 - **Date:** 2026-12-01
-- **Issues:** Symprex/blueprint#203, part of #199. Builds on #200 / #202 (ADR 0001).
+- **Issues:** Symprex/blueprint#203 and #213 (resource events), part of #199. Builds on #200 / #202 (ADR 0001).
 
 ## Context
 
@@ -40,7 +40,9 @@ stores nothing and brings no rerun. The generator refuses at compile time:
 - `[IdempotencyKey]` on an `[AllowAnonymous]` operation — with no caller, the scope cannot keep one client from
   replaying another's result;
 - more than one `[IdempotencyKey]` property, or one that is not a string;
-- an operation whose result cannot be stored and replayed (a file, stream, proxy or plain-text result).
+- an operation whose result cannot be stored and replayed (BPP012): a file, stream, proxy or plain-text result, a
+  resource event with no declared resource type, content with `Expandable<T>` properties, or a `Results<>` union of
+  more than one content type.
 
 ### Failing hard
 
@@ -93,7 +95,8 @@ After authorisation (the caller is known) and validation, before the unit of wor
      the handler or beginning the unit of work;
    - different `RequestHash` → **422**;
 3. no live record → run the handler; on a successful result with a status below 400, add the record to the store
-   before the save, so the record and the change commit together. Any other result records nothing, so a retry runs
+   before the save (before the self query's save, for a self-queried resource event), so the record and the change
+   commit together. Any other result records nothing, so a retry runs
    the handler again.
 
 A replay returns before the steps after the save, so it does not repeat the outbox commit, the audit or the background
@@ -109,9 +112,10 @@ because a refused save says only that some write clashed, not which: if it was t
 winner; if it was another document the operation writes, the rerun does the work again on fresh data. The failed
 session is also discarded with its scope. A **nested** execution ignores the key, as it ignores `[RetryOn]`: its root owns the save.
 
-### Resource events (#213, decided 2026-12-03)
+### Resource events (#213)
 
-Most commands of a typical app answer with a resource event, so the store first refused them (BPP012) and now replays them.
+Most commands of a typical app answer with a resource event, so the store records and replays resource events as it does
+any other result, with these differences.
 
 - **The record is added before the self query's save.** A self-queried event (a legacy `ResourceEvent` with a self query,
   or a `DeferredResourceEventResult<T>`) saves the unit of work before its self query runs, so the query can read the
@@ -127,11 +131,8 @@ Most commands of a typical app answer with a resource event, so the store first 
 - **A replay rebuilds the event**, regenerating its links, `href` and a created event's `Location`. A legacy event is
   stamped again with the replaying request's caller and request metadata, and nothing is audited.
 - **BPP012 refuses only what a replay cannot read back:** a non-generic `ResourceEventResult` or `ResourceEvent`, whose
-  data has no declared type, and a resource with `Expandable<T>` properties, which a replay would leave unexpanded.
-
-Considered and rejected: storing the data with a second write after the self query (above); keeping the refusal and
-asking each command to move to a stored-content result (it would block adopting the store in an app until most of its
-commands were rewritten).
+  data has no declared type, and a resource with `Expandable<T>` properties, which a replay would leave unexpanded
+  (#243 explores replaying those).
 
 ## Consequences
 
@@ -179,7 +180,12 @@ commands were rewritten).
   #203). Rejected with that direction (see Context): outside writes leave the API handler, so nothing in it needs a
   stable outside key.
 - **Read the raw header in a module** instead of a property. Rejected: a gateway would drop it, and it could not be
-  set by a typed client or a test without an HTTP request.
+  set by a typed client or a test without an HTTP request. #242 explores an opt-in that needs no declared property.
+- **Refuse resource events, and ask each command to return a result with stored content.** Rejected: most commands of
+  a typical app return a resource event, so adopting the store would wait on rewriting them.
+- **Store a self-queried event's data with a second write after the self query.** Rejected: that write could fail on
+  its own and leave a record without data, and a replay that runs the self query again answers what a `GET` of the
+  event's `Location` would.
 - **Run without idempotency when no store is registered**, with a warning. Rejected: it fails silently on exactly the
   path the key exists to protect.
 - **Hash the raw request body.** Simpler, but rejected: the body is not the whole request. A route or query value, such
