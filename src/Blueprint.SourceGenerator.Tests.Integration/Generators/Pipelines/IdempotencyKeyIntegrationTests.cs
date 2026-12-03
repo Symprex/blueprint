@@ -28,7 +28,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// status, headers and content restored, its links made again for the request it answers, and
 /// <c>Idempotent-Replayed: true</c> added (ADR 0003).
 /// </summary>
-public class IdempotencyKeyIntegrationTests
+public partial class IdempotencyKeyIntegrationTests
 {
     private const string TestUserHeader = "X-Test-User";
 
@@ -939,6 +939,12 @@ public sealed class IdempotencyProbe
 
     /// <summary>Gets or sets what runs in the middle of a handler run, before it answers.</summary>
     public Action? OnHandle { get; set; }
+
+    /// <summary>Gets or sets what runs when a self query loads a widget.</summary>
+    public Action? OnQuery { get; set; }
+
+    /// <summary>Gets or sets the name a self query loads a widget with.</summary>
+    public string QueriedName { get; set; } = "queried";
 
     /// <summary>Records a unit of work save.</summary>
     public void Save()

@@ -210,7 +210,7 @@ These attributes inspect an item count, so they only make sense on a collection 
 | BPP009 | Error | `[IdempotencyKey]` needs an operation its `db-concurrency-conflict` rerun can run: not `[DoNotSaveChanges]` or `[NoRebusTransaction]`, no `Stream` property, not a background task |
 | BPP010 | Error | `[IdempotencyKey]` cannot be used on an `[AllowAnonymous]` operation |
 | BPP011 | Error | `[IdempotencyKey]` must be on one `string` property, with a `RetainForHours` of 1 to 87600 if set |
-| BPP012 | Error | `[IdempotencyKey]` needs a result that can be stored and replayed: not a file, stream, proxied, plain text or resource event result, nor content with `Expandable<T>` properties, nor a `Results<>` union of more than one content type |
+| BPP012 | Error | `[IdempotencyKey]` needs a result that can be stored and replayed: not a file, stream, proxied or plain text result, nor a resource event with no declared resource type, nor content with `Expandable<T>` properties, nor a `Results<>` union of more than one content type |
 
 ## Retry (BPRT)
 

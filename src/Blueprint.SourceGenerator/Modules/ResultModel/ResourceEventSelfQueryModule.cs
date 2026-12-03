@@ -82,6 +82,17 @@ public sealed class ResourceEventSelfQueryModule : IBlueprintSourceGeneratorModu
         context.AddRenderStep(PipelineStage.PostExecution, ctx => RenderSelfQueryResolution(ctx, operationTypeName, concurrencyConflictArgument));
     }
 
+    /// <summary>
+    /// Whether the operation's pipeline resolves a resource event's self query, saving its unit of work first: a command
+    /// whose declared result is, or a union of which has, a <c>ResourceEvent</c> or a <c>DeferredResourceEventResult&lt;T&gt;</c>.
+    /// </summary>
+    /// <param name="operationType">The operation type.</param>
+    /// <returns>Whether it does.</returns>
+    internal static bool ResolvesSelfQuery(INamedTypeSymbol operationType)
+    {
+        return HasSelfQueryResult(operationType) && IsCommand(operationType);
+    }
+
     private static void RenderSelfQueryResolution(PipelineRenderContext context, string operationTypeName, string concurrencyConflictArgument)
     {
         context.WriteBlankLine();

@@ -32,7 +32,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// starts or the database <c>BLUEPRINT_TEST_POSTGRES</c> names.
 /// <see cref="IdempotencyKeyIntegrationTests"/> proves the pipeline's side with no database.
 /// </remarks>
-public class IdempotencyKeyPostgresIntegrationTests
+public partial class IdempotencyKeyPostgresIntegrationTests
 {
     [PostgresFact]
     public async Task A_repeat_is_answered_from_the_record_committed_with_the_first_change_and_the_handler_runs_once()
@@ -249,7 +249,7 @@ public class IdempotencyKeyPostgresIntegrationTests
         /// <paramref name="tenant"/>, or of no tenant.
         /// </summary>
         /// <returns>The result, and whether it was answered from a record.</returns>
-        public async Task<(OperationResult Result, bool Replayed)> SendAsync(CreatePostgresIdempotentWidgetCommand operation, string? tenant = null)
+        public async Task<(OperationResult Result, bool Replayed)> SendAsync(IOperation operation, string? tenant = null)
         {
             // Flows into the pipeline and its rerun, whose sessions are opened for it.
             this._provider.GetRequiredService<ITenantAccessor>().Current = tenant;

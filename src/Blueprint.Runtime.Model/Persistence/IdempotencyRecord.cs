@@ -49,6 +49,12 @@ public sealed class IdempotencyRecord
     public string? Content { get; set; }
 
     /// <summary>
+    /// Gets or sets the resource event the result was, without its <c>SecureData</c>, or <see langword="null"/> for any other
+    /// result (#213). Its data, when the handler gave it, is <see cref="Content"/>.
+    /// </summary>
+    public IdempotencyResourceEvent? ResourceEvent { get; set; }
+
+    /// <summary>
     /// Gets or sets when the result was recorded.
     /// </summary>
     public DateTimeOffset CreatedAt { get; set; }
