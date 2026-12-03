@@ -29,7 +29,7 @@ The generated pipeline, for an operation that saves (no `[DoNotSaveChanges]`), r
 6. `SaveUnitOfWorkAsync` — **the refusal is thrown here, or at step 5**;
 7. `CommitMessageOutboxAsync`, `FlushBackgroundTasksAsync`;
 8. `rebusTransactionScope.CompleteAsync()`;
-9. after the pipeline returns, the audit sink, called by the completion observer `AddAuditSink` registers (since #241; before it, it was at step 7).
+9. after the pipeline returns, the audit sink, called by the completion observer `AddBlueprintApi` registers, applying when an `IAuditSink` is registered (since #241; before it, it was at step 7).
 
 Steps 7 and 8 are success-guarded: a refused save throws past them.
 

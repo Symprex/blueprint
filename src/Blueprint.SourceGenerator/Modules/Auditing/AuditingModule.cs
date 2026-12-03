@@ -8,8 +8,8 @@ namespace Blueprint.SourceGenerator.Modules;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The operation's own <c>IAuditSink</c> record is not written here: <c>AddAuditSink</c> registers a completion observer
-/// that writes it, once the executor shell has the final result and after background tasks are flushed (#241). That
+/// The operation's own <c>IAuditSink</c> record is not written here: the completion observer <c>AddBlueprintApi</c> registers
+/// writes it when an <c>IAuditSink</c> is registered, once the executor shell has the final result and after background tasks are flushed (#241). That
 /// observer, not this module, honours <c>[DoNotAudit]</c> and emits the <c>blueprint.audit.*</c> events.
 /// </para>
 /// <para>
@@ -46,7 +46,7 @@ public sealed class AuditingModule : IBlueprintSourceGeneratorModule, IPipelineC
 
         context.RequireAsync();
 
-        // The operation's own record is written by the completion observer AddAuditSink registers (#241); what is left here
+        // The operation's own record is written by the completion observer AddBlueprintApi registers (#241); what is left here
         // is the write of the records operations it executed nested left it, once it succeeds (#204, ADR 0002).
         context.AddSuccessGuardedRenderStep(PipelineStage.PostExecution, RenderDeferredNestedAudits);
     }

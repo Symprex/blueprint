@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 
 /// <summary>
-/// Proves that a sink registered with <c>AddAuditSink</c> is called by the built-in completion observer it becomes: on
+/// Proves that a sink registered with <c>AddAuditSink</c> is called by the built-in completion observer: on
 /// success only, never for <c>[DoNotAudit]</c>, nested operations included, with the <c>blueprint.audit.*</c> events on
 /// the context's activity, and best-effort (sink exceptions do not break the pipeline).
 /// </summary>

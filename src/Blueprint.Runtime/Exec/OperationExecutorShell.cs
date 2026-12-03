@@ -178,7 +178,7 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
     /// <summary>
     /// Gets the audit sink cached at pipeline construction time, or <see langword="null"/> when
     /// auditing is not configured. Generated pipelines no longer read it: the sink is called by the completion
-    /// observer <c>AddAuditSink</c> registers. It remains for hand-written pipelines.
+    /// observer <c>AddBlueprintApi</c> registers (it applies when an <see cref="IAuditSink"/> is registered). It remains for hand-written pipelines.
     /// </summary>
     protected IAuditSink? AuditSink { get; }
 

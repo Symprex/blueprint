@@ -537,8 +537,8 @@ Post-execution steps run in a fixed order, and only when the handler succeeds:
 2. Commit the message outbox.
 3. Flush the background tasks.
 
-The audit sinks are then called, once the executor has the final result: `AddAuditSink<T>()` registers an adapter
-`IOperationCompletionObserver` that calls the sink for a success of an operation not marked `[DoNotAudit]`. So audits see
+The audit sinks are then called, once the executor has the final result: `AddBlueprintApi` registers an adapter
+`IOperationCompletionObserver`, which applies when an `IAuditSink` is registered (`AddAuditSink<T>()`) and calls the sink for a success of an operation not marked `[DoNotAudit]`. So audits see
 committed state, and messages and tasks never go out for work that was rolled back. Opt an operation out of a step
 with `[DoNotSaveChanges]`, `[DoNotAudit]` or `[DoNotRecordPerformanceMetrics]`. Mark properties `[Sensitive]` so audit
 sinks can redact them.

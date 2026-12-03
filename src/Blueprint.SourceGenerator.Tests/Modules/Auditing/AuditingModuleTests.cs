@@ -236,7 +236,7 @@ public class AuditingModuleTests
     [Fact]
     public void When_operation_is_auditable_then_pipeline_does_not_call_the_audit_sink()
     {
-        // The sink is called by the completion observer AddAuditSink registers (#241), not by the pipeline
+        // The sink is called by the completion observer AddBlueprintApi registers (#241), not by the pipeline
         const string source = """
             using Blueprint;
             using Blueprint.Model;

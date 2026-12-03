@@ -205,7 +205,7 @@ public class FullStackPipelineIntegrationTests
                 return tracker.MessageOutbox;
             }
 
-            // What AddAuditSink registers for the sink
+            // What AddBlueprintApi registers for a registered sink
             if (serviceType == typeof(IEnumerable<IOperationCompletionObserver>))
             {
                 return new IOperationCompletionObserver[] { new AuditSinkCompletionObserver(tracker.AuditSink) };
