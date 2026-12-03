@@ -394,13 +394,31 @@ public class IdempotencyKeyIntegrationTests
     }
 
     [Fact]
-    public async Task Over_http_a_request_with_no_key_gets_a_400_problem_and_the_handler_does_not_run()
+    public async Task Over_http_a_request_with_no_key_runs_as_it_would_without_the_store()
+    {
+        // The key is optional by default (#213): a client that has never heard of it keeps working.
+        var probe = new IdempotencyProbe();
+
+        await using var host = await StartHostAsync(probe);
+
+        var (first, _, firstHeaders) = await PostAsync(host, "api/idempotency/widgets", """{"name":"first"}""", key: null);
+        var (second, _, _) = await PostAsync(host, "api/idempotency/widgets", """{"name":"first"}""", key: null);
+
+        first.Should().Be(200);
+        second.Should().Be(200);
+        firstHeaders.Contains("Idempotent-Replayed").Should().BeFalse();
+        probe.Handled.Should().Be(2, "with no key there is nothing to replay");
+        host.ServerErrors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Over_http_a_request_with_no_key_to_an_operation_that_requires_one_gets_a_400_problem_and_the_handler_does_not_run()
     {
         var probe = new IdempotencyProbe();
 
         await using var host = await StartHostAsync(probe);
 
-        var (status, body, _) = await PostAsync(host, "api/idempotency/widgets", """{"name":"first"}""", key: null);
+        var (status, body, _) = await PostAsync(host, "api/idempotency/required-widgets", """{"name":"first"}""", key: null);
 
         status.Should().Be(400);
         using var problem = JsonDocument.Parse(body);
@@ -413,18 +431,105 @@ public class IdempotencyKeyIntegrationTests
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    [InlineData("   ")]
-    public async Task A_missing_or_empty_key_is_refused_with_a_400_before_the_handler_runs(string? key)
+    public async Task A_request_without_a_key_runs_its_handler_and_records_nothing(string? key)
+    {
+        // A property that defaults to "" cannot tell an absent header from an empty one, so both are "no key".
+        await using var provider = BuildProvider();
+        var app = new IntegrationTestBlueprintApp();
+
+        var answered = await SendAsync(provider, app, Widget(key!));
+
+        answered.Result.Should().BeOfType<OkResult<IdempotentWidgetApiResource>>();
+        provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(1);
+        provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_key_of_only_whitespace_is_refused_with_a_400_though_the_key_is_optional()
     {
         await using var provider = BuildProvider();
         var app = new IntegrationTestBlueprintApp();
 
-        var refused = await SendAsync(provider, app, Widget(key!));
+        var refused = await SendAsync(provider, app, Widget("   "));
+
+        refused.Result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>()
+            .Which.HttpStatus.Should().Be(400);
+        provider.GetRequiredService<IdempotencyProbe>().Attempts.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task An_operation_that_requires_its_key_refuses_a_request_without_one_with_a_400_before_the_handler_runs(string? key)
+    {
+        await using var provider = BuildProvider();
+        var app = new IntegrationTestBlueprintApp();
+
+        var refused = await SendAsync(provider, app, new CreateRequiredKeyWidgetCommand { IdempotencyKey = key, Name = "first" });
 
         refused.Result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>()
             .Which.HttpStatus.Should().Be(400);
         provider.GetRequiredService<IdempotencyProbe>().Attempts.Should().Be(0);
         provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_forwarded_key_marked_required_refuses_a_request_without_one_with_a_400_before_anything_is_forwarded()
+    {
+        // As AdminPortal's hand-written forwards: the forward stores nothing, but refuses what its downstream operation would.
+        await using var provider = BuildProvider();
+        var app = new IntegrationTestBlueprintApp();
+
+        var refused = await SendAsync(provider, app, new Http.ForwardedRequiredKeyWidgetCommand { Name = "first" });
+
+        refused.Result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>()
+            .Which.HttpStatus.Should().Be(400, "the handler, which would forward, does not run");
+    }
+
+    [Fact]
+    public async Task A_forwarded_key_in_an_app_that_requires_idempotency_keys_refuses_a_request_without_one_with_a_400()
+    {
+        await using var appServices = new ServiceCollection().AddLogging()
+            .AddIntegrationTestBlueprintApi(static builder => builder.RequireIdempotencyKeys())
+            .BuildServiceProvider();
+        var app = appServices.GetRequiredService<IntegrationTestBlueprintApp>();
+        await using var provider = BuildProvider();
+
+        var refused = await SendAsync(provider, app, new Http.ForwardedIdempotentWidgetCommand { Name = "first" });
+
+        refused.Result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>()
+            .Which.HttpStatus.Should().Be(400);
+    }
+
+    [Fact]
+    public async Task A_forwarded_key_of_only_whitespace_is_refused_with_a_400_though_the_key_is_optional()
+    {
+        await using var provider = BuildProvider();
+        var app = new IntegrationTestBlueprintApp();
+
+        var refused = await SendAsync(provider, app, new Http.ForwardedIdempotentWidgetCommand { IdempotencyKey = "   ", Name = "first" });
+
+        refused.Result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>()
+            .Which.HttpStatus.Should().Be(400);
+    }
+
+    [Fact]
+    public async Task An_app_that_requires_idempotency_keys_refuses_a_request_without_one_with_a_400()
+    {
+        // The app-wide choice, as AdminPortal makes it, where the client is under the same control as the API.
+        await using var appServices = new ServiceCollection().AddLogging()
+            .AddIntegrationTestBlueprintApi(static builder => builder.RequireIdempotencyKeys())
+            .BuildServiceProvider();
+        var app = appServices.GetRequiredService<IntegrationTestBlueprintApp>();
+        await using var provider = BuildProvider();
+
+        var refused = await SendAsync(provider, app, Widget(null!));
+
+        app.FindOperation(typeof(CreateIdempotentWidgetCommand)).IdempotencyKeyForced.Should().BeTrue();
+        refused.Result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>()
+            .Which.HttpStatus.Should().Be(400);
+        provider.GetRequiredService<IdempotencyProbe>().Attempts.Should().Be(0);
     }
 
     [Fact]
@@ -912,6 +1017,30 @@ public partial class CreateIdempotentWidgetCommand : ICommand<OkResult<Idempoten
         var widget = new IdempotentWidgetApiResource { Id = "widget-" + probe.Handle(), Name = command.Name };
 
         return Task.FromResult(OkResult.For(widget, new Dictionary<string, StringValues> { ["X-Widget-Version"] = "3", ["Set-Cookie"] = new StringValues(["theme=dark; Path=/", "region=eu; Path=/"]) }));
+    }
+}
+
+/// <summary>Makes a widget, refusing a request without a key.</summary>
+[RootLink("/idempotency/required-widgets")]
+[HttpPost]
+[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
+public partial class CreateRequiredKeyWidgetCommand : ICommand<OkResult<IdempotentWidgetApiResource>>
+{
+    /// <summary>Gets or sets the client's idempotency key, which a request must send.</summary>
+    [IdempotencyKey(Required = true)]
+    [FromHeader("Idempotency-Key")]
+    public string? IdempotencyKey { get; set; }
+
+    /// <summary>Gets or sets the widget's name.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Handles the command.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="probe">The probe.</param>
+    /// <returns>The widget.</returns>
+    public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(CreateRequiredKeyWidgetCommand command, IdempotencyProbe probe)
+    {
+        return Task.FromResult(OkResult.For(new IdempotentWidgetApiResource { Id = "widget-" + probe.Handle(), Name = command.Name }));
     }
 }
 

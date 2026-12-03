@@ -810,6 +810,35 @@ public class ExposeGeneratorTests
             .Should().Be(SpecialType.System_String);
     }
 
+    [Theory]
+    [InlineData("[Blueprint.Persistence.IdempotencyKey]", false)]
+    [InlineData("[Blueprint.Persistence.IdempotencyKey(Required = true)]", true)]
+    [InlineData("[Blueprint.Persistence.IdempotencyKey(Forwarded = true, Required = true)]", true)]
+    public void An_exposed_idempotency_key_is_forced_on_the_forwarder_as_on_its_inner_operation(string innerKeyAttribute, bool forced)
+    {
+        // The gateway is the front door its clients are generated from, so it asks for the key as the inner operation does.
+        var inner = InnerSource.Replace(
+            "[FromHeader(\"X-Region\")]",
+            "[FromHeader(\"Idempotency-Key\")]\n        " + innerKeyAttribute,
+            StringComparison.Ordinal);
+        var contract = TestHelpers.CreateReferenceFromSource<OperationDescriptorSourceGenerator>(inner, "InnerContract");
+
+        var run = RunAllGenerators([ClientSource, GatewaySource, AppSource], contract);
+
+        run.GeneratorErrors.Should().BeEmpty();
+        run.EmitErrors.Should().BeEmpty();
+        run.Source("Gateway.GetGatewayWidgetQuery_ExposedProperties.g.cs").Should().Contain(forced
+            ? "[global::Blueprint.Persistence.IdempotencyKeyAttribute(Forwarded = true, Required = true)]"
+            : "[global::Blueprint.Persistence.IdempotencyKeyAttribute(Forwarded = true)]");
+
+        var descriptor = run.Source("Gateway.GetGatewayWidgetQuery_Descriptor.g.cs");
+        descriptor.Contains("this.IdempotencyKeyForced = true;", StringComparison.Ordinal).Should().Be(forced);
+        descriptor.Should().NotContain("IdempotencyStoreRequired");
+
+        // The gateway refuses a missing forced key, or an invalid one, before it forwards anything.
+        run.Source("Gateway.GetGatewayWidgetQueryExecutorPipeline.g.cs").Should().Contain("ValidateForwardedIdempotencyKey(context, operation.Region);");
+    }
+
     [Fact]
     public void An_exposed_idempotency_key_is_forwarded_but_the_forwarder_is_not_opted_in()
     {
@@ -834,7 +863,7 @@ public class ExposeGeneratorTests
         // declared member, so a plain [IdempotencyKey] there would opt the gateway in (BPP009) when a host builds over it.
         properties.Should().Contain("[global::Blueprint.Persistence.IdempotencyKeyAttribute(Forwarded = true)]")
             .And.Contain("[global::Blueprint.Model.Attributes.FromHeaderAttribute(\"Idempotency-Key\")]");
-        run.Source("Gateway.GetGatewayWidgetQuery_Descriptor.g.cs").Should().NotContain("IdempotencyKeyRequired");
+        run.Source("Gateway.GetGatewayWidgetQuery_Descriptor.g.cs").Should().NotContain("IdempotencyStoreRequired");
         run.Source("Gateway.GetGatewayWidgetQueryExecutorPipeline.g.cs").Should().NotContain("idempotentRequest").And.NotContain("IdempotencyRecord");
     }
 

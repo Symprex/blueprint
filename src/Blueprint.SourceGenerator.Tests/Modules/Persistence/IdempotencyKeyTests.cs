@@ -49,7 +49,33 @@ public class IdempotencyKeyTests
         var result = Generate(Command(resultType: "WidgetApiResource", body: "Task.FromResult(new WidgetApiResource())"));
 
         result.Diagnostics.Should().BeEmpty();
-        DescriptorSource(result).Should().Contain("this.IdempotencyKeyRequired = true;");
+        DescriptorSource(result).Should().Contain("this.IdempotencyStoreRequired = true;");
+    }
+
+    [Fact]
+    public void By_default_an_idempotency_key_is_optional_so_the_descriptor_does_not_force_it()
+    {
+        // An older client sends no key, and must keep working: only an explicit choice forces one (#213).
+        var result = Generate(Command(resultType: "WidgetApiResource", body: "Task.FromResult(new WidgetApiResource())"));
+
+        result.Diagnostics.Should().BeEmpty();
+        DescriptorSource(result).Should().NotContain("IdempotencyKeyForced");
+    }
+
+    [Theory]
+    [InlineData("[IdempotencyKey(Required = true)]", true)]
+    [InlineData("[IdempotencyKey(Forwarded = true, Required = true)]", false)]
+    public void A_required_idempotency_key_forces_the_descriptors_key(string keyAttribute, bool stored)
+    {
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "Task.FromResult(new WidgetApiResource())",
+            keyAttribute: keyAttribute,
+            retryAttribute: stored ? "[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]" : string.Empty));
+
+        result.Diagnostics.Should().BeEmpty();
+        DescriptorSource(result).Should().Contain("this.IdempotencyKeyForced = true;");
+        DescriptorSource(result).Contains("this.IdempotencyStoreRequired = true;", StringComparison.Ordinal).Should().Be(stored);
     }
 
     [Fact]
@@ -60,7 +86,7 @@ public class IdempotencyKeyTests
 
         result.Diagnostics.Should().BeEmpty();
         PipelineSource(result).Should().NotContain("idempotentRequest").And.NotContain("IdempotentReplay").And.NotContain("IdempotencyRecord");
-        DescriptorSource(result).Should().NotContain("IdempotencyKeyRequired");
+        DescriptorSource(result).Should().NotContain("IdempotencyStoreRequired");
     }
 
     [Theory]
@@ -449,7 +475,7 @@ public class IdempotencyKeyTests
     public void A_forwarded_key_is_neither_looked_up_nor_recorded_and_needs_no_store()
     {
         // A hand-written forward binds the key and sends it on to the operation that stores it (Signature365 #8054). With no
-        // [RetryOn], none of BPP009 to BPP012 fire, and no IdempotencyKeyRequired means the startup check asks for no store.
+        // [RetryOn], none of BPP009 to BPP012 fire, and no IdempotencyStoreRequired means the startup check asks for no store.
         var result = Generate(Command(
             resultType: "WidgetApiResource",
             body: "Task.FromResult(new WidgetApiResource())",
@@ -458,7 +484,7 @@ public class IdempotencyKeyTests
 
         result.Diagnostics.Should().BeEmpty();
         PipelineSource(result).Should().NotContain("idempotentRequest").And.NotContain("IdempotencyRecord");
-        DescriptorSource(result).Should().NotContain("IdempotencyKeyRequired");
+        DescriptorSource(result).Should().NotContain("IdempotencyStoreRequired");
     }
 
     [Fact]

@@ -228,6 +228,31 @@ public sealed class BlueprintServiceBuilder
     }
 
     /// <summary>
+    /// Makes every operation's idempotency key required, as <c>[IdempotencyKey(Required = true)]</c> makes one operation's:
+    /// a request without a key is answered with a 400 (<c>idempotency_key_invalid</c>), and the OpenAPI document marks the
+    /// <c>Idempotency-Key</c> header required. By default the key is optional, so an older client that sends none keeps
+    /// working. Use it for an app whose clients are under the same control as the API. Operations without a key are not
+    /// affected.
+    /// </summary>
+    /// <returns>This builder for chaining.</returns>
+    public BlueprintServiceBuilder RequireIdempotencyKeys()
+    {
+        this.Services.AddSingleton<IOperationDescriptorConvention, RequireIdempotencyKeysConvention>();
+        return this;
+    }
+
+    /// <summary>
+    /// Forces every operation's idempotency key, on the descriptor both the pipeline and the OpenAPI document read.
+    /// </summary>
+    private sealed class RequireIdempotencyKeysConvention : IOperationDescriptorConvention
+    {
+        public void Apply(ApiOperationDescriptor descriptor)
+        {
+            descriptor.IdempotencyKeyForced = true;
+        }
+    }
+
+    /// <summary>
     /// Registers a general-purpose audit sink that records completed operation executions.
     /// </summary>
     /// <typeparam name="T">The <see cref="Blueprint.Auditing.IAuditSink"/> implementation type.</typeparam>

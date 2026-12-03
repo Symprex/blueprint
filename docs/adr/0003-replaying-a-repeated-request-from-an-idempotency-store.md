@@ -45,7 +45,13 @@ compile time:
 - An opted-in operation and **no `IIdempotencyStore` registered**: the host fails at startup, listing the operations,
   test hosts included. The first call throws too, for a host that skips hosted services. Running the handler without
   idempotency is never a fallback.
-- **A missing key** on an opted-in operation: a **400**. So is an empty or whitespace-only key, or one over 255 characters.
+- **The key is optional unless forced** (decided 2026-12-03, #213). A public API, or the Import API, cannot make its older
+  clients upgrade, so opting an operation in must not break a client that sends no key. A request without a key (null or
+  empty) runs as it would without the store: nothing is looked up or recorded, and a `[RetryOn]` rerun simply runs it
+  again. Forcing is a separate, explicit choice, per operation with `[IdempotencyKey(Required = true)]` or per app with
+  `RequireIdempotencyKeys()`, both of which set `ApiOperationDescriptor.IdempotencyKeyForced`; a forced key that is missing
+  is a **400**, and its OpenAPI header is `required`. A key of only whitespace, or over 255 characters, is a **400** either way,
+  so the 400 is listed for every operation with a key.
 
 ### The store
 
@@ -78,7 +84,8 @@ One Blueprint-owned document, `IdempotencyRecord`:
 
 After authorisation (the caller is known) and validation, before the unit of work begins:
 
-1. no key → 400;
+1. no key (null or empty) → run as without the store, unless the key is forced → 400; a key of only whitespace or over
+   255 characters → 400;
 2. a live record for scope + caller + key in the tenant:
    - same `RequestHash` → **replay**: rebuild the result from the record, regenerate its links against the current request's base
      URI, restore its status code (and, for a 200, the headers the result set), add `Idempotent-Replayed: true`, and return without running
@@ -114,6 +121,10 @@ replays it. A **nested** execution ignores the key, as it ignores `[RetryOn]`: i
   by message id.
 
 ## Alternatives considered
+
+- **Require the key on every opted-in operation**, as this ADR first decided. Rejected on 2026-12-03 (#213): turning
+  the store on for a public API, or the Import API, would break every client that sends no key, and those clients cannot
+  be made to upgrade. Requiring it stays available as an explicit choice, per operation or per app.
 
 - **Keep the key on the document the operation creates, per operation**, as Signature365 already does by hand. Its
   tenant signup stores the key as a reference on the new tenant and looks it up first. Its survey responses store it

@@ -7,7 +7,7 @@ namespace Blueprint.SourceGenerator.Modules;
 /// <summary>
 /// For an operation with an <c>[IdempotencyKey]</c> property, contributes a Validation render step that answers a repeat
 /// of a request already answered from the <c>IIdempotencyStore</c>, and a PostExecution render step that records a
-/// successful result before the unit of work save; and sets <c>IdempotencyKeyRequired</c> on the operation's descriptor
+/// successful result before the unit of work save; and sets <c>IdempotencyStoreRequired</c> on the operation's descriptor
 /// (ADR 0003). An operation without one is not touched.
 /// </summary>
 /// <remarks>
@@ -62,12 +62,18 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     /// <inheritdoc />
     public void ContributeToDescriptor(DescriptorContributorContext context)
     {
-        if (FindIdempotencyKeyProperty(context.GetOperationTypeSymbol()) is null)
+        var operationType = context.GetOperationTypeSymbol();
+
+        if (FindIdempotencyKeyProperty(operationType) is not null)
         {
-            return;
+            context.AddRenderStep(static writer => writer.AppendLine("this.IdempotencyStoreRequired = true;"));
         }
 
-        context.AddRenderStep(static writer => writer.AppendLine("this.IdempotencyKeyRequired = true;"));
+        // A stored, forwarded or exposed key marked Required: a request without it is a 400, and its header is required.
+        if (HasRequiredIdempotencyKey(operationType))
+        {
+            context.AddRenderStep(static writer => writer.AppendLine("this.IdempotencyKeyForced = true;"));
+        }
     }
 
     /// <inheritdoc />
@@ -77,6 +83,14 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
 
         if (FindIdempotencyKeyProperty(operationType) is not { } keyProperty)
         {
+            // A key the operation only forwards, its own or one an [Expose] gateway is given: nothing is stored, but a
+            // missing forced key, or an invalid one, is refused before anything is forwarded.
+            if (FindForwardedKeyName(operationType) is { } forwardedKeyName)
+            {
+                var access = Generators.Clients.OperationClientShape.EscapeIdentifier(forwardedKeyName);
+                context.AddRenderStep(PipelineStage.Validation, ctx => ctx.WriteStatement($"ValidateForwardedIdempotencyKey(context, operation.{access});"));
+            }
+
             return;
         }
 
@@ -410,6 +424,32 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     {
         return OperationPropertyModelBuilder.GetMembersWithContributed(operationType)
             .Any(static member => member is IPropertySymbol { IsStatic: false } property && FindKeyAttribute(property) is not null);
+    }
+
+    /// <summary>
+    /// The name of the key the operation forwards, its own marked <c>Forwarded</c> or one an <c>[Expose&lt;TInner&gt;]</c> inner
+    /// operation gives it, or <see langword="null"/> when it has none it can read as a string.
+    /// </summary>
+    private static string? FindForwardedKeyName(INamedTypeSymbol operationType)
+    {
+        return OperationPropertyModelBuilder.GetMembersWithContributed(operationType)
+            .OfType<IPropertySymbol>()
+            .FirstOrDefault(static property => !property.IsStatic
+                && property.GetMethod is not null
+                && property.Type.SpecialType == SpecialType.System_String
+                && FindKeyAttribute(property) is not null)?.Name;
+    }
+
+    /// <summary>
+    /// Whether the operation's key, stored, forwarded or given it by an <c>[Expose&lt;TInner&gt;]</c> inner operation, is marked
+    /// <c>[IdempotencyKey(Required = true)]</c>.
+    /// </summary>
+    private static bool HasRequiredIdempotencyKey(INamedTypeSymbol operationType)
+    {
+        return OperationPropertyModelBuilder.GetMembersWithContributed(operationType)
+            .Any(static member => member is IPropertySymbol { IsStatic: false } property
+                && FindKeyAttribute(property) is { } attribute
+                && attribute.NamedArguments.Any(static argument => argument is { Key: "Required", Value.Value: true }));
     }
 
     /// <summary>

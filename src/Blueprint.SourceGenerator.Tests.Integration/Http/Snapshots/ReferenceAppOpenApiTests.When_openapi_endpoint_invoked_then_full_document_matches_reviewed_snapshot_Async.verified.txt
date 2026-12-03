@@ -670,10 +670,11 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "required": true,
+            "required": false,
             "description": "A unique key for this request. Repeating the request with the same key returns the first response.",
             "schema": {
               "type": "string",
+              "nullable": true,
               "minLength": 1,
               "maxLength": 255
             }

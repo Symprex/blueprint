@@ -800,9 +800,12 @@ internal static class OperationPropertyModelBuilder
 
         // A copied key is the inner operation's to store; the copy only forwards it. Marking it so keeps a gateway built into
         // an assembly of its own, whose copy a host reads back as a declared member, from being opted in to the store.
+        // It keeps Required, so the gateway asks for the key as the inner operation does.
         if (attributeClass is { Name: "IdempotencyKeyAttribute" } && attributeClass.IsInNamespace("Blueprint", "Persistence"))
         {
-            return attributeClass.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "(Forwarded = true)";
+            var required = attribute.NamedArguments.Any(static argument => argument is { Key: "Required", Value.Value: true });
+
+            return attributeClass.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + (required ? "(Forwarded = true, Required = true)" : "(Forwarded = true)");
         }
 
         var arguments = new List<string>();

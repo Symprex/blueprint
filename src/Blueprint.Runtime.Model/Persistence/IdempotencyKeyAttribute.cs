@@ -42,4 +42,14 @@ public sealed class IdempotencyKeyAttribute : Attribute
     /// operation answers with, which the forward passes back. An <c>[Expose]</c> gateway is documented so without it.
     /// </summary>
     public bool Forwarded { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether a request must send the key. By default it is optional, so a client that does
+    /// not know about the key keeps working: a request with a key is answered from the store when it repeats, and a request
+    /// without one runs as it would without the store. Set to <see langword="true"/> to answer a request without a key with a
+    /// 400 (<c>idempotency_key_invalid</c>), and to mark the header required in the OpenAPI document. An app can force every
+    /// operation's key with <c>RequireIdempotencyKeys()</c> instead. A key that is sent but only whitespace, or over 255
+    /// characters, is a 400 either way.
+    /// </summary>
+    public bool Required { get; set; }
 }
