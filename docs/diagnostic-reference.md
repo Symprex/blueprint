@@ -207,7 +207,7 @@ These attributes inspect an item count, so they only make sense on a collection 
 |----|----------|-------|
 | BPP001 | — | Retired in v1.0.3: `[DoNotSaveChanges]` on a query now has effect, as the unit of work is saved after any operation without it |
 | BPP002 | Error | `[ConcurrencyConflictError]` must name a static `ApiExceptionFactory` field or property of the operation class that the generated pipeline can read |
-| BPP009 | Error | `[IdempotencyKey]` needs `[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]` |
+| BPP009 | Error | `[IdempotencyKey]` needs an operation its `db-concurrency-conflict` rerun can run: not `[DoNotSaveChanges]` or `[NoRebusTransaction]`, no `Stream` property, not a background task |
 | BPP010 | Error | `[IdempotencyKey]` cannot be used on an `[AllowAnonymous]` operation |
 | BPP011 | Error | `[IdempotencyKey]` must be on one `string` property, with a `RetainForHours` of 1 to 87600 if set |
 | BPP012 | Error | `[IdempotencyKey]` needs a result that can be stored and replayed: not a file, stream, proxied, plain text or resource event result, nor content with `Expandable<T>` properties, nor a `Results<>` union of more than one content type |

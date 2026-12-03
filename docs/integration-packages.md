@@ -357,7 +357,6 @@ request, committed in the same unit of work save as the operation's change. The 
 ```csharp
 [HttpPost]
 [MustBeAuthenticated]
-[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
 public partial class StartTemplateExportCommand : ICommand<ExportJobApiResource>
 {
     [IdempotencyKey]
@@ -366,9 +365,32 @@ public partial class StartTemplateExportCommand : ICommand<ExportJobApiResource>
 }
 ```
 
-One `string` property marked `[IdempotencyKey]`, bound from the `Idempotency-Key` header, and
-`[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]` (see [Rerunning an operation whose save is refused](#rerunning-an-operation-whose-save-is-refused)),
-which is how a concurrent duplicate ends up replaying the winner. The sample app's `StartTemplateExportCommand` is a worked example.
+One `string` property marked `[IdempotencyKey]`, bound from the `Idempotency-Key` header. The key brings the
+`db-concurrency-conflict` rerun with it (see [Rerunning an operation whose save is refused](#rerunning-an-operation-whose-save-is-refused)),
+which is how a concurrent duplicate ends up replaying the winner, so no `[RetryOn]` is needed; one the operation declares
+anyway keeps its `Times`, and policies it names for anything else run first. The sample app's `StartTemplateExportCommand`
+is a worked example.
+
+#### The key is optional unless you force it
+
+Opting an operation in does **not** make clients send a key, as a public API, or the Import API, cannot make its older
+clients upgrade. A request **with** a key gets the store: a repeat is replayed, and a changed request is a 422. A request
+**without** one runs as it would without the store: nothing is looked up or recorded, and a rerun simply
+runs it again. An empty key counts as none, as a property that defaults to `""` cannot tell an absent header from an
+empty one.
+
+Force the key where you control the clients too:
+
+| Scope | How |
+| --- | --- |
+| One operation | `[IdempotencyKey(Required = true)]`, for example a billing operation |
+| Every operation of an app | `RequireIdempotencyKeys()` in `AddBlueprintApi`, for example AdminPortal: `services.AddBlueprintApi<AdminPortalApp, AdminPortalAppExecutor>(b => b.RequireIdempotencyKeys())`. Only the app that call registers is forced: another `AddBlueprintApi` in the same host keeps its keys optional |
+
+Either sets `ApiOperationDescriptor.IdempotencyKeyForced`, which the pipeline and the OpenAPI document both read. A forced
+key's missing or empty value is a 400, and its header is `required`. An `[Expose]` gateway, and a `Forwarded` key, follow the
+same rules: the gateway copies the inner operation's `Required`, and an app's `RequireIdempotencyKeys()` forces its gateways
+and forwards too. A gateway or forward stores nothing, but checks the key itself before it forwards anything: a missing
+forced key, or one of only whitespace or over 255 characters, is a 400 there, without a round trip.
 
 #### Registration
 
@@ -385,10 +407,14 @@ The document is conjoined (one set of records per tenant) and its schema migrate
 - An opted-in operation and no `IIdempotencyStore` registered: **the host does not start**, and the error lists the
   operations (`IdempotencyStoreStartupCheck`; test hosts included). The first call throws too, for a host that skips
   hosted services. Running the handler without idempotency is never a fallback.
-- A request with **no key** is a **400**. An empty or whitespace-only key counts as missing, and a key over 255 characters is also a 400.
+- A key of **only whitespace**, or **over 255 characters**, is a **400**, forced or not. A **missing** or empty key is a
+  400 only where the key is forced.
 
 The OpenAPI document says so:
-- the `Idempotency-Key` header is `required`, with `minLength: 1` and `maxLength: 255` (the lengths are not written under Legacy naming, which writes no parameter constraints);
+- the `Idempotency-Key` header is `required` only where the key is forced, and is then never `nullable`; it has
+  `minLength: 1` and `maxLength: 255` either way (the lengths are not written under Legacy naming, which writes no
+  parameter constraints);
+- the 400 is listed for every operation with a key, forced or not, as a key that is sent can always be invalid;
 - the 400 and the 422 below are listed as problem responses, as the `PipelineHelpers.IdempotencyKeyInvalid` and `PipelineHelpers.IdempotencyKeyReused` factories, so under Legacy naming they carry those factories' examples as well. Their problem types are the codes
   `idempotency_key_invalid` and `idempotency_key_reused`, so the Legacy examples are keyed `IdempotencyKeyInvalid` and
   `IdempotencyKeyReused`. Where the operation already has a response at that status, its Legacy description is the
@@ -409,7 +435,7 @@ After authorisation and validation, before the unit of work begins, the generate
 The request hash is SHA-256 of the bound operation serialised with the app's JSON context, without the key property,
 properties bound from the caller's auth context, and system properties such as a `CancellationToken`.
 
-A **concurrent duplicate** finds no record, runs, and clashes on the insert: a refused save, which `[RetryOn]` reruns in a
+A **concurrent duplicate** finds no record, runs, and clashes on the insert: a refused save, which the key's rerun repeats in a
 fresh scope, where the lookup finds the winner's record and replays it. That guarantee holds under READ COMMITTED (Marten's
 and PostgreSQL's default); under REPEATABLE READ or SERIALIZABLE the second writer is refused with SQLSTATE 40001
 instead. A nested execution ignores the key: its root owns the save.
@@ -443,8 +469,12 @@ sequenceDiagram
     C->>G: POST with Idempotency-Key header
     G->>P: Forward, Idempotency-Key header sent on
     P->>P: Authorise and validate
-    alt Key missing, empty or over 255 characters
+    alt Key of only whitespace or over 255 characters, or missing where forced
         P-->>G: 400 idempotency_key_invalid
+    else No key, and the key is not forced
+        P->>H: Run the handler, with nothing looked up or recorded
+        H-->>P: Result
+        P-->>G: Answer
     else Key present
         P->>S: Find a record for operation, caller and key (tenant-scoped)
         alt Record found with the same request hash
@@ -466,7 +496,7 @@ sequenceDiagram
                 P-->>G: Answer
             else Insert refused (a concurrent request with the key won)
                 DB-->>P: Concurrency conflict, rolled back
-                Note over P: RetryOn(DbConcurrencyConflict) reruns in a fresh scope
+                Note over P: The key's db-concurrency-conflict rerun, in a fresh scope
                 P->>S: Find the winner's record
                 S-->>P: Winner's record
                 P-->>G: Winner's answer, Idempotent-Replayed true
@@ -493,12 +523,12 @@ result with expandable properties is refused (BPP012). Resource-event results ar
 
 | ID | Refuses |
 | --- | --- |
-| [BPP009](diagnostic-reference.md) | `[IdempotencyKey]` without `[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]` |
+| [BPP009](diagnostic-reference.md) | `[IdempotencyKey]` on an operation its rerun cannot run: `[DoNotSaveChanges]`, `[NoRebusTransaction]`, a `Stream` property or a background task |
 | [BPP010](diagnostic-reference.md) | `[IdempotencyKey]` on an `[AllowAnonymous]` operation |
 | [BPP011](diagnostic-reference.md) | More than one `[IdempotencyKey]` property, one that is not a `string`, or a `RetainForHours` outside 1 to 87600 |
 | [BPP012](diagnostic-reference.md) | A result that cannot be stored and replayed: a file, stream, proxy, plain-text or resource-event result, content with `Expandable<T>` properties, or a `Results<>` union of more than one content type |
 
-The `[RetryOn]` refusals (BPRT001 to BPRT006) apply as well.
+The `[RetryOn]` refusals (BPRT001 to BPRT006) apply as well to any `[RetryOn]` the operation declares.
 
 #### Retention and clean-up
 
@@ -523,15 +553,16 @@ as a singleton or as a scoped decorator over one (as Signature365 does), with sc
 
 #### Other things to know
 
-- **An `[Expose]` gateway** carries the key property and forwards the `Idempotency-Key` header, but is not itself opted in
-  and needs no store: the store belongs where the work commits. Its OpenAPI document still describes the header as
-  required and lists the 400 and 422, which the gateway passes back from the inner operation, so a client generated from
-  the gateway's document sends the key.
+- **An `[Expose]` gateway** carries the key property, copied as `[IdempotencyKey(Forwarded = true)]`, and forwards the `Idempotency-Key` header, but is not itself opted in
+  and needs no store: the store belongs where the work commits. Its OpenAPI document describes the header as the inner
+  operation forces it (the copy keeps `Required`), or as its own app does with `RequireIdempotencyKeys()`, and lists the
+  400 and 422, which the gateway passes back from the inner operation.
 - **A hand-written forward** that binds the key itself and sends it on marks it `[IdempotencyKey(Forwarded = true)]`
-  with `[FromHeader("Idempotency-Key")]`. The key is then only forwarded: no store, no `[RetryOn]`, none of BPP009 to
+  with `[FromHeader("Idempotency-Key")]`. The key is then only forwarded: no store, no rerun, none of BPP009 to
   BPP012, no lookup or record, and the startup check does not ask for a store. The OpenAPI document describes it as an
-  `[Expose]` gateway's: the header required, and the 400 and 422 listed. The forward must send the header on, or the
-  downstream operation answers every request with the 400.
+  `[Expose]` gateway's: the 400 and 422 listed, and the header required where it is forced, with
+  `[IdempotencyKey(Forwarded = true, Required = true)]` or the app's `RequireIdempotencyKeys()`. The forward must send
+  the header on, or a downstream operation that forces its key answers every request with the 400.
 - **A strict serializer policy or an AOT app** must register each opted-in operation in its serializer context
   (`[JsonSerializable(typeof(StartTemplateExportCommand))]`), because the request hash falls back to reflection for an
   operation the context does not know.

@@ -49,7 +49,33 @@ public class IdempotencyKeyTests
         var result = Generate(Command(resultType: "WidgetApiResource", body: "Task.FromResult(new WidgetApiResource())"));
 
         result.Diagnostics.Should().BeEmpty();
-        DescriptorSource(result).Should().Contain("this.IdempotencyKeyRequired = true;");
+        DescriptorSource(result).Should().Contain("this.IdempotencyStoreRequired = true;");
+    }
+
+    [Fact]
+    public void By_default_an_idempotency_key_is_optional_so_the_descriptor_does_not_force_it()
+    {
+        // An older client sends no key, and must keep working: only an explicit choice forces one (#213).
+        var result = Generate(Command(resultType: "WidgetApiResource", body: "Task.FromResult(new WidgetApiResource())"));
+
+        result.Diagnostics.Should().BeEmpty();
+        DescriptorSource(result).Should().NotContain("IdempotencyKeyForced");
+    }
+
+    [Theory]
+    [InlineData("[IdempotencyKey(Required = true)]", true)]
+    [InlineData("[IdempotencyKey(Forwarded = true, Required = true)]", false)]
+    public void A_required_idempotency_key_forces_the_descriptors_key(string keyAttribute, bool stored)
+    {
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "Task.FromResult(new WidgetApiResource())",
+            keyAttribute: keyAttribute,
+            retryAttribute: stored ? "[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]" : string.Empty));
+
+        result.Diagnostics.Should().BeEmpty();
+        DescriptorSource(result).Should().Contain("this.IdempotencyKeyForced = true;");
+        DescriptorSource(result).Contains("this.IdempotencyStoreRequired = true;", StringComparison.Ordinal).Should().Be(stored);
     }
 
     [Fact]
@@ -60,7 +86,7 @@ public class IdempotencyKeyTests
 
         result.Diagnostics.Should().BeEmpty();
         PipelineSource(result).Should().NotContain("idempotentRequest").And.NotContain("IdempotentReplay").And.NotContain("IdempotencyRecord");
-        DescriptorSource(result).Should().NotContain("IdempotencyKeyRequired");
+        DescriptorSource(result).Should().NotContain("IdempotencyStoreRequired");
     }
 
     [Theory]
@@ -200,26 +226,94 @@ public class IdempotencyKeyTests
     }
 
     [Fact]
-    public void When_an_operation_declares_an_idempotency_key_without_retrying_on_a_concurrency_conflict_then_BPP009()
+    public void When_an_operation_declares_an_idempotency_key_without_retry_on_then_its_pipeline_reruns_on_a_concurrency_conflict()
     {
-        var result = Generate(Command(resultType: "WidgetApiResource", body: "throw new System.NotImplementedException()", retryAttribute: string.Empty));
+        // The rerun is what answers a concurrent duplicate with the first request's result, so a stored key brings it with it.
+        // A missing [RetryOn(RetryOnAttribute.DbConcurrencyConflict)] used to be BPP009, a compile error.
+        var result = Generate(Command(resultType: "WidgetApiResource", body: "Task.FromResult(new WidgetApiResource())", retryAttribute: string.Empty));
 
-        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP009")
-            .Which.GetMessage().Should().Contain("CreateWidgetCommand").And.Contain("[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]");
+        result.Diagnostics.Should().BeEmpty();
+        PipelineSource(result).Should().Contain("new(\"db-concurrency-conflict\", 0)").And.Contain("ExecuteRetryingAsync(");
     }
 
     [Fact]
-    public void When_an_operation_with_an_idempotency_key_retries_only_on_another_policy_then_BPP009()
+    public void When_an_operation_with_an_idempotency_key_retries_only_on_another_policy_then_the_concurrency_rerun_is_added_after_it()
     {
-        // Named retry policies (#215) let an operation declare [RetryOn] for something else. Any [RetryOn] used to satisfy
-        // BPP009, though only a rerun on a concurrency conflict replays the winner of two requests sent with one key.
+        // Named retry policies (#215) let an operation declare [RetryOn] for something else, which does not replay the winner
+        // of two requests sent with one key. The operation's own policies come first, in the order it names them.
         var result = Generate(Command(
             resultType: "WidgetApiResource",
-            body: "throw new System.NotImplementedException()",
+            body: "Task.FromResult(new WidgetApiResource())",
             retryAttribute: "[RetryOn(\"transient-db\")]"));
 
+        result.Diagnostics.Should().BeEmpty();
+        PipelineSource(result).Should().Contain("new(\"transient-db\", 0), new(\"db-concurrency-conflict\", 0)");
+    }
+
+    [Fact]
+    public void When_an_operation_with_an_idempotency_key_declares_the_concurrency_rerun_itself_then_its_times_are_kept_and_it_is_not_added_twice()
+    {
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "Task.FromResult(new WidgetApiResource())",
+            retryAttribute: "[RetryOn(RetryOnAttribute.DbConcurrencyConflict, Times = 2)]"));
+
+        result.Diagnostics.Should().BeEmpty();
+        var pipeline = PipelineSource(result);
+        pipeline.Should().Contain("new(\"db-concurrency-conflict\", 2)");
+        pipeline.Split("\"db-concurrency-conflict\"").Should().HaveCount(2, "the policy is named once");
+    }
+
+    [Fact]
+    public void When_an_operation_with_an_idempotency_key_has_do_not_save_changes_then_BPP009_says_it_cannot_be_rerun()
+    {
+        // The record is written by the pipeline's save, and the rerun needs that save to be refused: without one, neither happens.
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "Task.FromResult(new WidgetApiResource())",
+            retryAttribute: string.Empty,
+            operationAttributes: "[DoNotSaveChanges]"));
+
         result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP009")
-            .Which.GetMessage().Should().Contain("[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]");
+            .Which.GetMessage().Should().Contain("CreateWidgetCommand").And.Contain("[DoNotSaveChanges]");
+        result.Diagnostics.Should().NotContain(static d => d.Id.StartsWith("BPRT", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void When_an_operation_with_an_idempotency_key_has_no_rebus_transaction_then_BPP009_says_it_cannot_be_rerun()
+    {
+        // A send joins the host's transaction and would survive the refused attempt (ADR 0001), so the rerun is not safe.
+        var source = Command(
+            resultType: "WidgetApiResource",
+            body: "Task.FromResult(new WidgetApiResource())",
+            retryAttribute: string.Empty,
+            operationAttributes: "[Blueprint.Rebus.NoRebusTransaction]") + """
+
+            namespace Blueprint.Rebus
+            {
+                [System.AttributeUsage(System.AttributeTargets.Class)]
+                public sealed class NoRebusTransactionAttribute : System.Attribute { }
+            }
+            """;
+
+        var result = Generate(source);
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP009")
+            .Which.GetMessage().Should().Contain("[NoRebusTransaction]");
+    }
+
+    [Fact]
+    public void When_an_operation_with_an_idempotency_key_reads_a_stream_then_BPP009_says_it_cannot_be_rerun()
+    {
+        // A request body stream is read once, so a rerun would see it empty.
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "Task.FromResult(new WidgetApiResource())",
+            retryAttribute: string.Empty,
+            members: "public System.IO.Stream? Content { get; set; }"));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP009")
+            .Which.GetMessage().Should().Contain("Content");
     }
 
     [Fact]
@@ -255,14 +349,14 @@ public class IdempotencyKeyTests
     }
 
     [Fact]
-    public void When_only_a_base_class_declares_retry_on_then_BPP009_says_it_must_be_on_the_operation_itself()
+    public void When_the_key_is_declared_on_a_base_class_then_the_operation_still_reruns_on_a_concurrency_conflict()
     {
-        // Signature365's commands derive from base types. [RetryOn] is not inherited (Inherited = false), and the rerun is
-        // generated only for an operation that declares it, so one on a base class reruns nothing and the key would be unsafe.
+        // Signature365's commands derive from base types. [RetryOn] is not inherited (Inherited = false), so one on a base
+        // class used to rerun nothing and was BPP009; the key the operation inherits now brings the rerun itself.
         var result = Generate(DerivedCommand(baseAttributes: "[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]", operationAttributes: string.Empty));
 
-        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP009")
-            .Which.GetMessage().Should().Contain("not inherited from a base class");
+        result.Diagnostics.Should().BeEmpty();
+        PipelineSource(result).Should().Contain("new(\"db-concurrency-conflict\", 0)");
     }
 
     [Fact]
@@ -449,7 +543,7 @@ public class IdempotencyKeyTests
     public void A_forwarded_key_is_neither_looked_up_nor_recorded_and_needs_no_store()
     {
         // A hand-written forward binds the key and sends it on to the operation that stores it (Signature365 #8054). With no
-        // [RetryOn], none of BPP009 to BPP012 fire, and no IdempotencyKeyRequired means the startup check asks for no store.
+        // [RetryOn], none of BPP009 to BPP012 fire, and no IdempotencyStoreRequired means the startup check asks for no store.
         var result = Generate(Command(
             resultType: "WidgetApiResource",
             body: "Task.FromResult(new WidgetApiResource())",
@@ -458,7 +552,7 @@ public class IdempotencyKeyTests
 
         result.Diagnostics.Should().BeEmpty();
         PipelineSource(result).Should().NotContain("idempotentRequest").And.NotContain("IdempotencyRecord");
-        DescriptorSource(result).Should().NotContain("IdempotencyKeyRequired");
+        DescriptorSource(result).Should().NotContain("IdempotencyStoreRequired");
     }
 
     [Fact]

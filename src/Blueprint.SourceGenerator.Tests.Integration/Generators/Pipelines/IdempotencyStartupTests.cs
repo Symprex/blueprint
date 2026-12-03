@@ -55,6 +55,21 @@ public class IdempotencyStartupTests
     }
 
     [Fact]
+    public void RequireIdempotencyKeys_forces_only_the_app_whose_registration_asked_for_it()
+    {
+        // Two AddBlueprintApi calls in one host: an internal app forces keys, and a public one keeps them optional for the
+        // older clients it cannot make upgrade. The setting used to be a container-wide convention, and forced both.
+        var services = new ServiceCollection().AddLogging();
+        services.AddBlueprintApi<AppWithoutIdempotentOperations, IntegrationTestBlueprintAppExecutor>(static builder => builder.RequireIdempotencyKeys());
+        services.AddIntegrationTestBlueprintApi();
+        using var provider = services.BuildServiceProvider();
+
+        var app = provider.GetRequiredService<IntegrationTestBlueprintApp>();
+
+        app.FindOperation(typeof(CreateIdempotentWidgetCommand)).IdempotencyKeyForced.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_host_started_with_a_store_starts()
     {
         await using var app = BuildApp(static services => services.AddInMemoryIdempotencyStore());

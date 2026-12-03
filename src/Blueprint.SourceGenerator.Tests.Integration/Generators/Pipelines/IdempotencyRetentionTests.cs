@@ -83,7 +83,7 @@ public class IdempotencyRetentionTests
             ? PipelineHelpers.CreateIdempotentRequest(context, "key-1", "IdempotencyKey")
             : PipelineHelpers.CreateIdempotentRequest(context, "key-1", "IdempotencyKey", retainForHours);
 
-        PipelineHelpers.AddIdempotencyRecord(context, request, new NoResultOperationResult());
+        PipelineHelpers.AddIdempotencyRecord(context, request!, new NoResultOperationResult());
 
         return added!.ExpiresAt;
     }

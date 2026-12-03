@@ -58,6 +58,42 @@ public static partial class PipelineHelpers
             "{OperationType} was answered from the idempotency record of key {IdempotencyKey} rather than run again");
 
     /// <summary>
+    /// Checks the idempotency key of an operation that only forwards it, a key marked <c>Forwarded</c> or one an
+    /// <c>[Expose]</c> gateway carries from its inner operation, before anything is forwarded: such an operation stores
+    /// nothing, but refuses what the operation it forwards to would.
+    /// </summary>
+    /// <param name="context">The operation's context.</param>
+    /// <param name="key">The key the caller sent.</param>
+    /// <exception cref="ApiException">
+    /// The key is only whitespace or over 255 characters, or it is missing or empty where it is forced
+    /// (<see cref="ApiOperationDescriptor.IdempotencyKeyForced"/>): a 400.
+    /// </exception>
+    public static void ValidateForwardedIdempotencyKey(ApiOperationContext context, string? key)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        if (string.IsNullOrEmpty(key))
+        {
+            if (context.Descriptor.IdempotencyKeyForced)
+            {
+                throw IdempotencyKeyInvalid.Create($"{context.Descriptor.Name} needs an idempotency key, and none was sent.");
+            }
+
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            throw IdempotencyKeyInvalid.Create($"{context.Descriptor.Name} was sent an idempotency key of only whitespace.");
+        }
+
+        if (key.Length > MaxIdempotencyKeyLength)
+        {
+            throw IdempotencyKeyInvalid.Create($"The idempotency key is {key.Length} characters long, and may be at most {MaxIdempotencyKeyLength}.");
+        }
+    }
+
+    /// <summary>
     /// Makes the <see cref="IdempotentRequest"/> of the context's operation: the operation's name and the caller scope the
     /// key, and the request is hashed as the app serialises the operation.
     /// </summary>
@@ -81,15 +117,29 @@ public static partial class PipelineHelpers
     /// <param name="retainForHours">
     /// The key attribute's <c>RetainForHours</c>, or zero to use <see cref="IdempotencyOptions.Retention"/>.
     /// </param>
-    /// <returns>The request.</returns>
+    /// <returns>
+    /// The request, or <see langword="null"/> when no key was sent (null or empty) and neither the operation nor its app
+    /// forces one (<see cref="ApiOperationDescriptor.IdempotencyKeyForced"/>): the request then runs as it would without the
+    /// store, with nothing looked up or recorded.
+    /// </returns>
     /// <exception cref="InvalidOperationException">
     /// The context has no authenticated caller to scope the key to, or no unit of work is registered to write the record, or the
     /// store-wide retention is not positive.
     /// </exception>
-    /// <exception cref="ApiException">The key is missing, empty or over 255 characters: a 400.</exception>
-    public static IdempotentRequest CreateIdempotentRequest(ApiOperationContext context, string? key, string keyPropertyName, int retainForHours = 0)
+    /// <exception cref="ApiException">
+    /// The key is only whitespace or over 255 characters, or it is missing or empty where it is forced: a 400.
+    /// </exception>
+    public static IdempotentRequest? CreateIdempotentRequest(ApiOperationContext context, string? key, string keyPropertyName, int retainForHours = 0)
     {
         var scope = context.Descriptor.Name;
+
+        // The key is optional unless the operation or its app forces it (#213): a request without one runs as it would without
+        // the store, so an older client keeps working. An empty key is no key, as a property that defaults to "" cannot tell
+        // an absent header from an empty one; a key of only whitespace was sent, and is refused below.
+        if (string.IsNullOrEmpty(key) && !context.Descriptor.IdempotencyKeyForced)
+        {
+            return null;
+        }
 
         // An anonymous context's id may be every anonymous caller's.
         if (context.UserAuthorisationContext is not { IsAnonymous: false, Id: { Length: > 0 } caller })

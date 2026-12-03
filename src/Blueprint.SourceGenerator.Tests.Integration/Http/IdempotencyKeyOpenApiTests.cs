@@ -9,6 +9,7 @@ using Blueprint.SourceGenerator.Sample.Contract.Api;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 
@@ -35,6 +36,7 @@ public sealed class IdempotencyKeyOpenApiTests
     private const string StoredPath = "/idempotency/widgets";
     private const string GatewayPath = "/idempotency/gateway/template-export-jobs";
     private const string ForwardedPath = "/idempotency/forwarded-widgets";
+    private const string RequiredPath = "/idempotency/required-widgets";
 
     public static TheoryData<string, OpenApiSchemaNaming> PathsAndNamings => new()
     {
@@ -46,19 +48,50 @@ public sealed class IdempotencyKeyOpenApiTests
         { ForwardedPath, OpenApiSchemaNaming.Legacy },
     };
 
-    public static TheoryData<string> Paths => new() { StoredPath, GatewayPath, ForwardedPath };
+    public static TheoryData<string> Paths => new() { StoredPath, GatewayPath, ForwardedPath, RequiredPath };
 
     [Theory]
     [MemberData(nameof(PathsAndNamings))]
-    public void When_an_operation_has_an_idempotency_key_then_its_header_is_required(string path, OpenApiSchemaNaming naming)
+    public void By_default_an_operations_idempotency_key_header_is_optional(string path, OpenApiSchemaNaming naming)
+    {
+        // An older client that sends no key keeps working, so a client generated from the document need not send one (#213).
+        using var document = Render(naming);
+
+        var header = Header(document, path);
+
+        header.GetProperty("in").GetString().Should().Be("header");
+        (header.TryGetProperty("required", out var required) && required.GetBoolean()).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(OpenApiSchemaNaming.Default)]
+    [InlineData(OpenApiSchemaNaming.Legacy)]
+    public void The_idempotency_key_header_of_an_operation_that_requires_its_key_is_required_and_never_null(OpenApiSchemaNaming naming)
     {
         using var document = Render(naming);
 
-        var header = Operation(document, path).GetProperty("parameters").EnumerateArray()
-            .Single(static p => p.GetProperty("name").GetString() == "Idempotency-Key");
+        var header = Header(document, RequiredPath);
 
-        header.GetProperty("in").GetString().Should().Be("header");
         header.GetProperty("required").GetBoolean().Should().BeTrue();
+        header.GetProperty("schema").TryGetProperty("nullable", out _).Should().BeFalse("a required key is never null");
+    }
+
+    [Theory]
+    [InlineData(OpenApiSchemaNaming.Default)]
+    [InlineData(OpenApiSchemaNaming.Legacy)]
+    public void The_idempotency_key_header_of_every_operation_of_an_app_that_requires_keys_is_required(OpenApiSchemaNaming naming)
+    {
+        // As AdminPortal makes the choice for its whole app, the gateway's and the forward's keys included.
+        using var services = new ServiceCollection().AddLogging()
+            .AddIntegrationTestBlueprintApi(static builder => builder.RequireIdempotencyKeys())
+            .BuildServiceProvider();
+
+        using var document = Render(naming, services.GetRequiredService<IntegrationTestBlueprintApp>());
+
+        foreach (var path in new[] { StoredPath, GatewayPath, ForwardedPath })
+        {
+            Header(document, path).GetProperty("required").GetBoolean().Should().BeTrue(path);
+        }
     }
 
     [Theory]
@@ -67,13 +100,10 @@ public sealed class IdempotencyKeyOpenApiTests
     {
         using var document = Render(OpenApiSchemaNaming.Default);
 
-        var header = Operation(document, path).GetProperty("parameters").EnumerateArray()
-            .Single(static p => p.GetProperty("name").GetString() == "Idempotency-Key");
+        var schema = Header(document, path).GetProperty("schema");
 
-        var schema = header.GetProperty("schema");
         schema.GetProperty("minLength").GetInt32().Should().Be(1);
         schema.GetProperty("maxLength").GetInt32().Should().Be(255);
-        schema.TryGetProperty("nullable", out _).Should().BeFalse("a required key is never null");
     }
 
     [Theory]
@@ -235,13 +265,19 @@ public sealed class IdempotencyKeyOpenApiTests
             .Distinct();
     }
 
-    private static JsonDocument Render(OpenApiSchemaNaming naming)
+    private static JsonDocument Render(OpenApiSchemaNaming naming, IntegrationTestBlueprintApp? app = null)
     {
         var (_, rendered) = OpenApiDocumentEndpoint.Create(
-            new IntegrationTestBlueprintApp(),
+            app ?? new IntegrationTestBlueprintApp(),
             new OpenApiInfoOptions { SchemaNaming = naming });
 
         return JsonDocument.Parse(rendered.Json);
+    }
+
+    private static JsonElement Header(JsonDocument document, string path)
+    {
+        return Operation(document, path).GetProperty("parameters").EnumerateArray()
+            .Single(static p => p.GetProperty("name").GetString() == "Idempotency-Key");
     }
 
     private static JsonElement Operation(JsonDocument document, string path)
@@ -335,6 +371,28 @@ public partial class LooseKeyIdempotentWidgetCommand : ICommand<OkResult<Idempot
     /// <param name="command">The command.</param>
     /// <returns>Never: the document is all this fixture is for.</returns>
     public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(LooseKeyIdempotentWidgetCommand command)
+    {
+        throw new NotSupportedException();
+    }
+}
+
+/// <summary>Makes a widget by sending the request on, with a key the forward requires, to an operation that stores it.</summary>
+[RootLink("/idempotency/forwarded-required-widgets")]
+[HttpPost]
+public partial class ForwardedRequiredKeyWidgetCommand : ICommand<OkResult<IdempotentWidgetApiResource>>
+{
+    /// <summary>Gets or sets the client's idempotency key, which a request must send and the forward sends on.</summary>
+    [IdempotencyKey(Forwarded = true, Required = true)]
+    [FromHeader("Idempotency-Key")]
+    public string? IdempotencyKey { get; set; }
+
+    /// <summary>Gets or sets the widget's name.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Handles the command.</summary>
+    /// <param name="command">The command.</param>
+    /// <returns>Never: the forward is not what these fixtures prove.</returns>
+    public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(ForwardedRequiredKeyWidgetCommand command)
     {
         throw new NotSupportedException();
     }

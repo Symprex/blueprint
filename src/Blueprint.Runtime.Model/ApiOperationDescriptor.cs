@@ -94,16 +94,25 @@ public class ApiOperationDescriptor
     public bool AnonymousAccessAllowed { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether this operation requires an idempotency key. Set to <see langword="true"/> by
-    /// the generated descriptor when the operation declares a <c>Blueprint.Persistence.IdempotencyKeyAttribute</c>
-    /// property, whose pipeline then answers a repeated request from the <c>IIdempotencyStore</c>, so that the host can
-    /// find, without reflection, the operations that cannot run until a store is registered.
+    /// Gets or sets a value indicating whether this operation needs an <c>IIdempotencyStore</c>. Set to <see langword="true"/>
+    /// by the generated descriptor when the operation declares a <c>Blueprint.Persistence.IdempotencyKeyAttribute</c>
+    /// property it stores, whose pipeline then answers a repeated request from the store, so that the host can find, without
+    /// reflection, the operations that cannot run until a store is registered.
     /// </summary>
     /// <remarks>
-    /// An <c>[Expose]</c> forwarder that carries an inner operation's key property is not set: it forwards the key to the
-    /// operation that stores it, and needs no store of its own.
+    /// An <c>[Expose]</c> forwarder that carries an inner operation's key property, or a key marked <c>Forwarded</c>, is not
+    /// set: it forwards the key to the operation that stores it, and needs no store of its own.
     /// </remarks>
-    public bool IdempotencyKeyRequired { get; set; }
+    public bool IdempotencyStoreRequired { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether a request to this operation must send its idempotency key. By default the key
+    /// is optional: a request without one runs as it would without the store. Set to <see langword="true"/> by the generated
+    /// descriptor for a key marked <c>[IdempotencyKey(Required = true)]</c>, or by <c>RequireIdempotencyKeys()</c> for every
+    /// operation of an app; a request without a key is then answered with a 400, and the OpenAPI document marks the header
+    /// required. It has no effect on an operation without an idempotency key.
+    /// </summary>
+    public bool IdempotencyKeyForced { get; set; }
 
     /// <summary>
     /// Gets or sets an optional compiled factory that creates new instances of the operation type without

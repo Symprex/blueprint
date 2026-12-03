@@ -42,7 +42,7 @@ public static class ServiceCollectionExtensions
         // read-only, before the app is ever resolved.
         services.AddSingleton(sp => new BlueprintAppSerializerContextInstaller<TApp>(
             sp,
-            () => ApplyOperationDescriptorConventions(new TApp { HateoasLinksDisabled = builder.HateoasLinksDisabled }, sp)));
+            () => ApplyOperationDescriptorConventions(ForceIdempotencyKeys(new TApp { HateoasLinksDisabled = builder.HateoasLinksDisabled }, builder.IdempotencyKeysRequired), sp)));
         services.AddSingleton<IPostConfigureOptions<BlueprintJsonOptions>>(static sp => sp.GetRequiredService<BlueprintAppSerializerContextInstaller<TApp>>());
         services.AddSingleton<TApp>(static sp => sp.GetRequiredService<BlueprintAppSerializerContextInstaller<TApp>>().ResolveApp());
         services.AddSingleton<BlueprintApp>(static sp => sp.GetRequiredService<TApp>());
@@ -137,6 +137,24 @@ public static class ServiceCollectionExtensions
     /// It runs inside the app's one-time creation, from the service provider, so a convention registered after
     /// <c>AddBlueprintApi</c> applies as well as one registered before it.
     /// </remarks>
+    /// <summary>
+    /// Forces the idempotency key of every operation of <paramref name="app"/> when its own registration asked for it with
+    /// <see cref="BlueprintServiceBuilder.RequireIdempotencyKeys"/>; another app in the same host is left as it is.
+    /// </summary>
+    private static TApp ForceIdempotencyKeys<TApp>(TApp app, bool required)
+        where TApp : BlueprintApp
+    {
+        if (required)
+        {
+            foreach (var descriptor in app.Operations)
+            {
+                descriptor.IdempotencyKeyForced = true;
+            }
+        }
+
+        return app;
+    }
+
     private static TApp ApplyOperationDescriptorConventions<TApp>(TApp app, IServiceProvider services)
         where TApp : BlueprintApp
     {
@@ -226,6 +244,26 @@ public sealed class BlueprintServiceBuilder
     {
         this.Services = services;
     }
+
+    /// <summary>
+    /// Makes every operation's idempotency key required, as <c>[IdempotencyKey(Required = true)]</c> makes one operation's:
+    /// a request without a key is answered with a 400 (<c>idempotency_key_invalid</c>), and the OpenAPI document marks the
+    /// <c>Idempotency-Key</c> header required. By default the key is optional, so an older client that sends none keeps
+    /// working. Use it for an app whose clients are under the same control as the API. Operations without a key are not
+    /// affected.
+    /// </summary>
+    /// <returns>This builder for chaining.</returns>
+    public BlueprintServiceBuilder RequireIdempotencyKeys()
+    {
+        this.IdempotencyKeysRequired = true;
+        return this;
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether <see cref="RequireIdempotencyKeys"/> has been called. Only the app registered with this
+    /// builder is forced: another <c>AddBlueprintApi</c> in the same host, a public API say, keeps its keys optional.
+    /// </summary>
+    internal bool IdempotencyKeysRequired { get; private set; }
 
     /// <summary>
     /// Registers a general-purpose audit sink that records completed operation executions.

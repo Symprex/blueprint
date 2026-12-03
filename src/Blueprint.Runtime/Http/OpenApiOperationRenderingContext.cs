@@ -672,18 +672,20 @@ public sealed partial record OpenApiOperationRenderingContext(
                     break;
 
                 case PropertyBindingSource.Header:
-                    // ADR 0003: the pipeline answers a request without an idempotency key, or with an empty one or one over
-                    // 255 characters, with a 400, so the key is described as the required, bounded string it is. A key the
-                    // operation only forwards, and one an [Expose] gateway carries from its inner operation, is described
-                    // the same: the downstream operation answers it, and the forward passes the 400 back. Its lengths lie within
-                    // both the key's own declared ones, which validation enforces too, and the store's.
+                    // ADR 0003: a key is optional unless the operation or its app forces it (#213), and is then required and
+                    // never null, as the pipeline answers a request without one with a 400. Sent, it is a bounded string either
+                    // way: one of only whitespace or over 255 characters is a 400. A key the operation only forwards, and one an
+                    // [Expose] gateway carries from its inner operation, is described the same: the downstream operation answers
+                    // it, and the forward passes the 400 back. Its lengths lie within both the key's own declared ones, which
+                    // validation enforces too, and the store's.
                     var isIdempotencyKey = clrProperty?.GetCustomAttribute<Blueprint.Persistence.IdempotencyKeyAttribute>() is not null;
                     var boundsIdempotencyKey = isIdempotencyKey && naming != OpenApiSchemaNaming.Legacy;
+                    var forcesIdempotencyKey = isIdempotencyKey && descriptor.IdempotencyKeyForced;
 
                     parameters.Add(new OpenApiParameterModel(
                         entry.BindingName ?? entry.PropertyName,
                         "header",
-                        Required: isRequired || isIdempotencyKey,
+                        Required: isRequired || forcesIdempotencyKey,
                         schemaType,
                         parameterFormat)
                     {
@@ -699,7 +701,7 @@ public sealed partial record OpenApiOperationRenderingContext(
                         ExclusiveMinimum = parameterConstraints.ExclusiveMinimum,
                         ExclusiveMaximum = parameterConstraints.ExclusiveMaximum,
                         EnumValues = enumValues,
-                        IsNullable = entry.IsNullable && !isIdempotencyKey,
+                        IsNullable = entry.IsNullable && !forcesIdempotencyKey,
                         IsDeprecated = isDeprecated,
                         DeprecationReason = propertyDeprecationReason,
                         ExampleValue = exampleValueAttr?.Value,

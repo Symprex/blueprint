@@ -11,7 +11,7 @@ namespace Blueprint.Runtime.Idempotency;
 /// </summary>
 /// <remarks>
 /// <para>
-/// It reads <see cref="ApiOperationDescriptor.IdempotencyKeyRequired"/>, which the generator sets on the opted-in
+/// It reads <see cref="ApiOperationDescriptor.IdempotencyStoreRequired"/>, which the generator sets on the opted-in
 /// operations, and inspects the registrations with <see cref="IServiceProviderIsService"/> rather than resolving the
 /// store, which is scoped. An app with no opted-in operation does nothing here beyond that scan.
 /// </para>
@@ -50,7 +50,7 @@ public sealed class IdempotencyStoreStartupCheck(IServiceProvider services) : IH
         // Every app, one per AddBlueprintApi call: GetService would return only the last registered.
         var operations = services.GetServices<BlueprintApp>()
             .SelectMany(static app => app.Operations)
-            .Where(static operation => operation.IdempotencyKeyRequired)
+            .Where(static operation => operation.IdempotencyStoreRequired)
             .Select(static operation => operation.Name)
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
