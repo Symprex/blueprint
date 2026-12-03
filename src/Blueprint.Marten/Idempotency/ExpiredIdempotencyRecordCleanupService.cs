@@ -26,7 +26,7 @@ namespace Blueprint.Marten.Idempotency;
 /// </para>
 /// <para>
 /// The <see cref="IDocumentStore"/> is resolved in a scope of its own for the start check and for each pass, never held,
-/// so the service works whether the app registers the store as a singleton or, as Signature365 does, as a scoped decorator
+/// so the service works whether the app registers the store as a singleton or as a scoped decorator
 /// over it (Symprex/blueprint#219).
 /// </para>
 /// </remarks>

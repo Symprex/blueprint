@@ -11,7 +11,7 @@ Without a key each send does the work again. Blueprint's client can already send
 (`CallOptions.ModifyRequest`), but nothing on the server reads it, stores it or replays a result.
 
 The first version of #203 also tried to make a handler's **outside calls** repeatable, with ids and downstream keys
-derived from the request key. That direction was dropped on 2026-12-01 ("Our State First", agreed with barclayadam):
+derived from the request key. That direction was dropped on 2026-12-01 (agreed with barclayadam):
 an API handler makes no third-party writes; it changes our own state, and outside writes go through the outbox to
 message handlers keyed by message id. So this store is about one thing: **a repeated request gets the first request's
 answer, and its change is committed once.**
@@ -47,8 +47,7 @@ stores nothing and brings no rerun. The generator refuses at compile time:
 - An opted-in operation and **no `IIdempotencyStore` registered**: the host fails at startup, listing the operations,
   test hosts included. The first call throws too, for a host that skips hosted services. Running the handler without
   idempotency is never a fallback.
-- **The key is optional unless forced** (decided 2026-12-03, #213). A public API, or the Import API, cannot make its older
-  clients upgrade, so opting an operation in must not break a client that sends no key. A request without a key (null or
+- **The key is optional unless forced** (decided 2026-12-03, #213). A public API cannot make its older clients upgrade, so opting an operation in must not break a client that sends no key. A request without a key (null or
   empty) runs as it would without the store: nothing is looked up or recorded, and a rerun simply runs it again. Forcing is a separate, explicit choice, per operation with `[IdempotencyKey(Required = true)]` or per app with
   `RequireIdempotencyKeys()`, both of which set `ApiOperationDescriptor.IdempotencyKeyForced`; a forced key that is missing
   is a **400**, and its OpenAPI header is `required`. A key of only whitespace, or over 255 characters, is a **400** either way,
@@ -103,7 +102,11 @@ type.
 
 An expired record is treated as absent. A **concurrent duplicate** finds no record, runs, and clashes on the insert: a
 refused save, which the key's `db-concurrency-conflict` rerun repeats in a fresh scope, and the rerun finds the winner's
-record and replays it. A **nested** execution ignores the key, as it ignores `[RetryOn]`: its root owns the save.
+record and replays it: the first request wins, and the rerun answers as if its lookup had run after the winner
+committed. The handler does not run again. The rerun is used rather than looking the record up straight after the clash
+because a refused save says only that some write clashed, not which: if it was the key, the rerun's lookup replays the
+winner; if it was another document the operation writes, the rerun does the work again on fresh data. The failed
+session is also discarded with its scope. A **nested** execution ignores the key, as it ignores `[RetryOn]`: its root owns the save.
 
 ## Consequences
 
@@ -117,46 +120,47 @@ record and replays it. A **nested** execution ignores the key, as it ignores `[R
 - A replay is not byte-identical: links are regenerated against the current request's base URI.
 - Only the pipeline's own save is held to the key. A save the handler or a nested command makes before it commits on
   its own, so two requests at once with one key both make it, and a root that then fails leaves it. An opted-in
-  operation is written with one save, the pipeline's, as "Our State First" already asks.
+  operation is written with one save, the pipeline's, with its outside writes in outbox messages (see Context).
 - The store is shaped for a Rebus inbox (a later piece under #199): a record with no content, scoped by handler, keyed
   by message id.
 
 ## Alternatives considered
 
 - **Require the key on every opted-in operation**, as this ADR first decided. Rejected on 2026-12-03 (#213): turning
-  the store on for a public API, or the Import API, would break every client that sends no key, and those clients cannot
-  be made to upgrade. Requiring it stays available as an explicit choice, per operation or per app.
+  the store on for a public API would break every client that sends no key, and those clients cannot be made to
+  upgrade. Requiring it stays available as an explicit choice, per operation or per app.
 
-- **Keep the key on the document the operation creates, per operation**, as Signature365 already does by hand. Its
-  tenant signup stores the key as a reference on the new tenant and looks it up first. Its survey responses store it
-  in a column with a unique index, and treat a refused insert as a repeat of the response that won. That needs no
-  Blueprint change, and it would do for one create that makes one document and makes no outside calls, as Signature365
-  #8019's quote does once "Our State First" moves its Chargebee writes into outbox messages. Rejected as the general
-  answer:
+- **Keep the key on the document the operation creates, per operation**, as an app can do by hand: store the key as a
+  reference on the new document and look it up first, or in a column with a unique index, treating a refused insert as
+  a repeat of the request that won. That needs no Blueprint change, and it would do for one create that makes one
+  document and makes no outside calls. Rejected as the general answer:
   - It only fits an operation that creates exactly one document, which can carry the key and be read back as the
     answer. An update, a command that writes more than one document, or a result that is not the stored document has
     nowhere to put the key.
-  - Each operation solves the hard parts again by hand, and Signature365's two copies differ:
-    - The tenant signup has no unique index, so two signups at once can both create a tenant.
-    - Neither tells a changed request from a repeat: the same key with a different body gets the first result
+  - Each operation solves the hard parts again by hand, and hand-written copies drift apart:
+    - Without a unique index, two requests at once can both create the document.
+    - A changed request is not told from a repeat: the same key with a different body gets the first result
       silently, not a 422.
-    - Neither scopes the key to the caller.
-    - The survey pattern saves outside the pipeline's unit of work, in a session and outbox of its own, so that a
-      refused insert publishes nothing.
-  - Nothing documents or checks it: no required header in OpenAPI, no compile-time refusal of an unsafe use, and no
-    startup check.
+    - The key is not scoped to the caller.
+    - For a refused insert to publish nothing, it must save outside the pipeline's unit of work, in a session and
+      outbox of its own.
+  - Nothing documents or checks it: no header in OpenAPI, no compile-time refusal of an unsafe use, and no startup check.
 
-  Signature365's survey pattern is what this store does, made specific to one document. The store does it once, in the
+  The unique-index pattern is what this store does, made specific to one document. The store does it once, in the
   pipeline seams app code cannot reach: after authorisation and validation, before the unit of work begins, and in the
   same save as the change.
 - **Derive ids and downstream keys from the request key**, so a handler's outside calls repeat safely (the first
-  #203). Rejected by "Our State First": outside writes leave the API handler, so nothing in it needs a stable outside
-  key.
+  #203). Rejected with that direction (see Context): outside writes leave the API handler, so nothing in it needs a
+  stable outside key.
 - **Read the raw header in a module** instead of a property. Rejected: a gateway would drop it, and it could not be
   set by a typed client or a test without an HTTP request.
 - **Run without idempotency when no store is registered**, with a warning. Rejected: it fails silently on exactly the
   path the key exists to protect.
-- **Hash the raw request body.** Rejected: Blueprint does not keep it once bound, and a non-HTTP caller has none.
+- **Hash the raw request body.** Simpler, but rejected: the body is not the whole request. A route or query value, such
+  as the id in `PUT /widgets/{id}`, is bound into the operation but is not in the body, so two different requests with
+  one key and one body would be taken for a repeat and the second answered with the first's result, not a 422. Blueprint
+  also does not keep the body once bound, and a non-HTTP caller (an in-process execution, a test) has none. The cost of
+  hashing the bound operation is one serialisation per request that sends a key; one that sends none pays nothing.
 - **Store the response bytes and replay them raw.** Simpler, but links and `Location` would point at the first
   request's base URI, and there is no raw-replay path in the result executor.
 - **Require `[RetryOn("db-concurrency-conflict")]` beside a stored key**, as BPP009 did until review of #216. Rejected on
