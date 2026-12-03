@@ -286,9 +286,11 @@ A request then runs through that operation's generated pipeline:
 6. **Post-execution, on success only.** In this order:
    1. The unit of work is saved.
    2. The message outbox is committed.
-   3. The audit sinks are called.
-   4. Background tasks queued by the handler are flushed.
-   5. Links are added to any returned resources.
+   3. Background tasks queued by the handler are flushed.
+   4. Links are added to any returned resources.
+
+   Once the executor has the final result, and so after those steps, the audit sinks are called, as completion observers.
+   They run for a success only.
 7. **Translate the result.** The HTTP result executor writes the response: the status code for the result type,
    the JSON body through your serialiser context, and `Location` and `ETag` headers where they apply.
 
@@ -533,10 +535,11 @@ Post-execution steps run in a fixed order, and only when the handler succeeds:
 
 1. Save the unit of work.
 2. Commit the message outbox.
-3. Call the audit sinks.
-4. Flush the background tasks.
+3. Flush the background tasks.
 
-So audits see committed state, and messages and tasks never go out for work that was rolled back. Opt an operation out of a step
+The audit sinks are then called, once the executor has the final result: `AddAuditSink<T>()` registers an adapter
+`IOperationCompletionObserver` that calls the sink for a success of an operation not marked `[DoNotAudit]`. So audits see
+committed state, and messages and tasks never go out for work that was rolled back. Opt an operation out of a step
 with `[DoNotSaveChanges]`, `[DoNotAudit]` or `[DoNotRecordPerformanceMetrics]`. Mark properties `[Sensitive]` so audit
 sinks can redact them.
 

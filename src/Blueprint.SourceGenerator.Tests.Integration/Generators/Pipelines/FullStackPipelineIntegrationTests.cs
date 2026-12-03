@@ -13,8 +13,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 
 /// <summary>
 /// Proves that ALL pipeline modules cooperate correctly in a single command execution,
-/// verifying the complete Signature365-equivalent pipeline: validation → handler → audit →
-/// unit-of-work save → message outbox commit → background task flush.
+/// verifying the complete Signature365-equivalent pipeline: validation → handler →
+/// unit-of-work save → message outbox commit → background task flush → audit (by completion observer).
 /// This is the definitive proof that the source-generated pipeline composition produces
 /// the correct execution order and short-circuit behavior.
 /// </summary>
@@ -115,8 +115,7 @@ public class FullStackPipelineIntegrationTests
         // Pipeline should still return handler result (audit is best-effort)
         result.Should().NotBeOfType<ValidationFailedResult>();
 
-        // UoW and outbox should still have succeeded (they run before audit in pipeline order:
-        // UoW=900 < Audit=950 < BackgroundTaskFlush=1000)
+        // UoW and outbox should still have succeeded (they have run before the audit sink is told)
         tracker.UnitOfWork.SaveChangesCallCount.Should().Be(1, "UoW should save regardless of audit failure");
         tracker.MessageOutbox.CommitCallCount.Should().Be(1, "outbox should commit regardless of audit failure");
         tracker.BackgroundTaskScheduler.FlushCallCount.Should().Be(1, "tasks should flush regardless of audit failure");
@@ -129,7 +128,7 @@ public class FullStackPipelineIntegrationTests
     }
 
     [Fact]
-    public async Task When_command_succeeds_then_execution_order_is_uow_then_outbox_then_audit_then_tasks()
+    public async Task When_command_succeeds_then_execution_order_is_uow_then_outbox_then_tasks_then_audit()
     {
         var tracker = new ExecutionOrderTracker();
         var app = new IntegrationTestBlueprintApp();
@@ -148,13 +147,13 @@ public class FullStackPipelineIntegrationTests
         result.Should().NotBeOfType<ValidationFailedResult>();
 
         // The pipeline execution order (by module Order) should be:
-        // UoW (900) → Audit (950) → BackgroundTaskFlush (1000)
-        // MessageOutbox (910) is between UoW and Audit
+        // UoW (900) → MessageOutbox (910) → BackgroundTaskFlush (1000)
+        // and the audit sink, told by the completion observer once the pipeline has returned, comes last (#241)
         tracker.ExecutionLog.Should().ContainInOrder(
             "UnitOfWork.SaveChanges",
             "MessageOutbox.Commit",
-            "AuditSink.Record",
-            "BackgroundTaskScheduler.Flush");
+            "BackgroundTaskScheduler.Flush",
+            "AuditSink.Record");
     }
 
     [Fact]
@@ -206,9 +205,10 @@ public class FullStackPipelineIntegrationTests
                 return tracker.MessageOutbox;
             }
 
-            if (serviceType == typeof(IAuditSink))
+            // What AddAuditSink registers for the sink
+            if (serviceType == typeof(IEnumerable<IOperationCompletionObserver>))
             {
-                return tracker.AuditSink;
+                return new IOperationCompletionObserver[] { new AuditSinkCompletionObserver(tracker.AuditSink) };
             }
 
             if (serviceType == typeof(IBackgroundTaskScheduler))

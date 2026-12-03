@@ -136,11 +136,6 @@ namespace Blueprint.Generated
                 await CommitDeferredMessageOutboxAsync(context).ConfigureAwait(false);
             }
 
-            if (this.AuditSink != null)
-            {
-                await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, "GetUserItemsQuery").ConfigureAwait(false);
-            }
-
             await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
 
             if (this.HasBackgroundTaskScheduler)

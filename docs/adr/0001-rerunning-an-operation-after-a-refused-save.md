@@ -27,8 +27,9 @@ The generated pipeline, for an operation that saves (no `[DoNotSaveChanges]`), r
 4. the handler;
 5. a resource event's self query, which saves first (`ResolveResourceEventSelfQueryAsync`);
 6. `SaveUnitOfWorkAsync` — **the refusal is thrown here, or at step 5**;
-7. `CommitMessageOutboxAsync`, the audit sink, `FlushBackgroundTasksAsync`;
-8. `rebusTransactionScope.CompleteAsync()`.
+7. `CommitMessageOutboxAsync`, `FlushBackgroundTasksAsync`;
+8. `rebusTransactionScope.CompleteAsync()`;
+9. after the pipeline returns, the audit sink, called by the completion observer `AddAuditSink` registers (since #241; before it, it was at step 7).
 
 Steps 7 and 8 are success-guarded: a refused save throws past them.
 
@@ -78,9 +79,9 @@ has already written to. A cancelled operation is not rerun.
 | **`IMessageOutbox`** (`MessageOutboxModule`) | Discarded | `CommitAsync` is success-guarded after the save; the contract says an uncommitted outbox discards on dispose. It is scoped, so the rerun gets an empty one. | Enforced: fresh scope. Documented: an `IMessageOutbox` must be scoped (as `IMessageOutbox`'s docs already say). |
 | **Domain events** (`DomainEventDispatchingSessionListener`, `OutboxPublishingSessionListener`) | In-process handlers **ran**; their store writes and bus publishes are discarded as above | They run in `BeforeSaveChangesAsync`, inside the refused save. | Documented: an in-process domain event handler is part of the operation for this rule; its outside calls repeat (below). |
 | **Background tasks** (`BackgroundTaskFlushModule`) | Discarded | `BackgroundTaskScheduler` buffers per scope and dispatches in `RunNowAsync`, success-guarded after the save. Blueprint registers it scoped. | Enforced: fresh scope. Documented: a custom scheduler must be scoped. |
-| **Audit** (`AuditingModule`, resource event audit) | Not written | The audit sink runs success-guarded after the save. A refusal is not audited; the attempt that succeeds is audited once. | Enforced by the pipeline order. |
+| **Audit** (`AuditingModule`, resource event audit) | Not written | The audit sink runs, success-only, once the pipeline has returned after the save. A refusal is not audited; the attempt that succeeds is audited once. | Enforced by the pipeline order. |
 | **Nested operations' Rebus sends** | Discarded | A nested execution opens no Rebus scope of its own (`RebusTransactionModule`, for every kind of operation since #204: a nested command used to open and complete one), so its sends join the attempt's, which the refusal disposes uncompleted. | Enforced: the attempt's Rebus scope (ADR 0002). |
-| **What a nested operation used to commit when it returned**: the shared `IMessageOutbox`, the shared background tasks, its own audit record | Discarded | Since #204 a nested execution commits none of them: it leaves the outbox commit and the task flush to its root's own steps, and queues its audit record on the root context, which writes it after its own. All run after the root's save, and a refusal disposes them with the attempt; the retry wrapper clears the queue before each attempt. | Enforced: ADR 0002. A nested command's messages follow the root, not its part-way save. |
+| **What a nested operation used to commit when it returned**: the shared `IMessageOutbox`, the shared background tasks, its own audit record | Discarded | Since #204 a nested execution commits none of them: it leaves the outbox commit and the task flush to its root's own steps, and queues its audit record on the root context, which writes it once the root has saved (ahead of the root's own record, which the completion observer writes after the pipeline). All run after the root's save, and a refusal disposes them with the attempt; the retry wrapper clears the queue before each attempt. | Enforced: ADR 0002. A nested command's messages follow the root, not its part-way save. |
 | **Direct outside calls** (HTTP, Chargebee, email, anything not through the above) | **Repeated** | Nothing Blueprint holds can take them back. | Documented, with the rule below. Not detectable at compile time in general. |
 
 ### The rule for outside calls

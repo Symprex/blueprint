@@ -123,7 +123,7 @@ public class AuditingModuleTests
     // ── Pipeline snapshot test ────────────────────────────────────────
 
     [Fact]
-    public async Task When_operation_with_handler_then_pipeline_snapshot_includes_audit_sink_call()
+    public async Task When_operation_with_handler_then_pipeline_snapshot_has_no_audit_sink_call()
     {
         const string source = """
             using Blueprint;
@@ -231,6 +231,45 @@ public class AuditingModuleTests
         fullOutput.Should().NotContain("auditSink", "DoNotAudit should exclude audit code from the pipeline");
         fullOutput.Should().NotContain("IAuditSink");
         fullOutput.Should().Contain("await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);", "the records of operations it ran nested are written once it succeeds (#204)");
+    }
+
+    [Fact]
+    public void When_operation_is_auditable_then_pipeline_does_not_call_the_audit_sink()
+    {
+        // The sink is called by the completion observer AddAuditSink registers (#241), not by the pipeline
+        const string source = """
+            using Blueprint;
+            using Blueprint.Model;
+            using System.Threading.Tasks;
+
+            namespace TestNamespace
+            {
+                [BlueprintAppScan]
+                public partial class TestApp : BlueprintApp { }
+
+                public partial class GetOrderQuery : IQuery<string>
+                {
+                    public static Task<string> HandleAsync(GetOrderQuery operation)
+                    {
+                        return Task.FromResult("result");
+                    }
+                }
+            }
+            """;
+
+        var generators = new[]
+        {
+            TestHelpers.CreateTrackedGenerator<OperationDescriptorSourceGenerator>(),
+            TestHelpers.CreateTrackedGenerator<OperationExecutorPipelineSourceGenerator>(),
+        };
+
+        var result = TestHelpers.CompileWithTrackedGenerators(generators, [source], ["Input0.cs"]);
+
+        result.Diagnostics.Should().BeEmpty("the compilation should have no diagnostics");
+
+        var fullOutput = string.Concat(result.GetGeneratedSources(nameof(OperationExecutorPipelineSourceGenerator)).Select(static s => s.SourceText));
+        fullOutput.Should().NotContain("AuditSink", "the audit sink is called by a completion observer, not by the generated pipeline");
+        fullOutput.Should().Contain("await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);", "the records of operations it ran nested are still written once it succeeds (#204)");
     }
 
     // ── Helpers ───────────────────────────────────────────────────────

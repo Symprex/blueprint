@@ -150,11 +150,6 @@ namespace Blueprint.Generated
                 await CommitMessageOutboxAsync(context).ConfigureAwait(false);
             }
 
-            if (this.AuditSink != null)
-            {
-                await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, "AttachCommand").ConfigureAwait(false);
-            }
-
             await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
 
             if (this.HasBackgroundTaskScheduler)

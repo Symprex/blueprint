@@ -4,72 +4,65 @@ using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using FluentAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 
 /// <summary>
-/// Proves that the <c>AuditingModule</c> correctly invokes <see cref="IAuditSink"/> through
-/// the generated pipeline: called on handler success, not called on validation failure,
-/// and best-effort (sink exceptions do not break the pipeline).
+/// Proves that a sink registered with <c>AddAuditSink</c> is called by the built-in completion observer it becomes: on
+/// success only, never for <c>[DoNotAudit]</c>, nested operations included, with the <c>blueprint.audit.*</c> events on
+/// the context's activity, and best-effort (sink exceptions do not break the pipeline).
 /// </summary>
 public class AuditingModuleIntegrationTests
 {
     [Fact]
     public async Task When_handler_succeeds_then_audit_sink_is_called()
     {
-        var app = new IntegrationTestBlueprintApp();
-        var auditSink = new TestAuditSink();
-        var serviceProvider = new AuditTestServiceProvider(auditSink);
-        var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, serviceProvider);
-
-        var pipeline = executor.GetPipeline(typeof(AuditableQuery));
-        var context = new ApiOperationContext(serviceProvider, app, AuditableQuery.Configure(), CancellationToken.None)
-        {
-            SkipAuthorisation = true,
-        };
+        var log = new AuditLog();
+        await using var provider = BuildProvider(log, static b => b.AddAuditSink<TestAuditSink>());
+        var (pipeline, context) = CreateContext(provider, new AuditableQuery());
 
         var result = await pipeline.ExecuteAsync(context);
 
         result.Should().NotBeOfType<ValidationFailedResult>();
-        auditSink.RecordCallCount.Should().Be(1, "audit sink should be called exactly once after successful handler execution");
-        auditSink.LastContext.Should().BeSameAs(context);
-        auditSink.LastResult.Should().BeSameAs(result);
+        log.RecordCallCount.Should().Be(1, "audit sink should be called exactly once after successful handler execution");
+        log.LastContext.Should().BeSameAs(context);
+        log.LastResult.Should().BeSameAs(result);
     }
 
     [Fact]
     public async Task When_handler_fails_validation_then_audit_sink_is_not_called()
     {
-        var app = new IntegrationTestBlueprintApp();
-        var auditSink = new TestAuditSink();
-        var serviceProvider = new AuditTestServiceProvider(auditSink);
-        var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, serviceProvider);
+        var log = new AuditLog();
+        await using var provider = BuildProvider(log, static b => b.AddAuditSink<TestAuditSink>());
 
-        var pipeline = executor.GetPipeline(typeof(AuditableWriteCommand));
-        var context = new ApiOperationContext(serviceProvider, app, AuditableWriteCommand.Configure(), CancellationToken.None)
-        {
-            SkipAuthorisation = true,
-        };
+        // RequiredField is left null to trigger validation failure
+        var (pipeline, context) = CreateContext(provider, new AuditableWriteCommand());
 
-        // Leave RequiredField null to trigger validation failure
         var result = await pipeline.ExecuteAsync(context);
 
         result.Should().BeOfType<ValidationFailedResult>();
-        auditSink.RecordCallCount.Should().Be(0, "audit sink should NOT be called when validation fails");
+        log.RecordCallCount.Should().Be(0, "audit sink should NOT be called when validation fails");
+    }
+
+    [Fact]
+    public async Task When_handler_throws_then_audit_sink_is_not_called()
+    {
+        var log = new AuditLog();
+        await using var provider = BuildProvider(log, static b => b.AddAuditSink<TestAuditSink>());
+        var (pipeline, context) = CreateContext(provider, new CompletionObserverQuery { Fail = true });
+
+        var result = await pipeline.ExecuteAsync(context);
+
+        result.Should().BeOfType<UnhandledExceptionResult>();
+        log.RecordCallCount.Should().Be(0, "audit sink should NOT be called when the handler throws");
     }
 
     [Fact]
     public async Task When_no_audit_sink_registered_then_pipeline_completes_without_error()
     {
-        var app = new IntegrationTestBlueprintApp();
-        var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, NullServiceProvider.Instance);
-        var serviceProvider = new AuditTestServiceProvider(auditSink: null);
-
-        var pipeline = executor.GetPipeline(typeof(AuditableQuery));
-        var context = new ApiOperationContext(serviceProvider, app, AuditableQuery.Configure(), CancellationToken.None)
-        {
-            SkipAuthorisation = true,
-        };
+        await using var provider = BuildProvider(new AuditLog(), static _ => { });
+        var (pipeline, context) = CreateContext(provider, new AuditableQuery());
 
         var result = await pipeline.ExecuteAsync(context);
 
@@ -79,16 +72,8 @@ public class AuditingModuleIntegrationTests
     [Fact]
     public async Task When_audit_sink_throws_then_pipeline_still_returns_success()
     {
-        var app = new IntegrationTestBlueprintApp();
-        var auditSink = new ThrowingAuditSink();
-        var serviceProvider = new AuditTestServiceProvider(auditSink);
-        var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, serviceProvider);
-
-        var pipeline = executor.GetPipeline(typeof(AuditableQuery));
-        var context = new ApiOperationContext(serviceProvider, app, AuditableQuery.Configure(), CancellationToken.None)
-        {
-            SkipAuthorisation = true,
-        };
+        await using var provider = BuildProvider(new AuditLog(), static b => b.AddAuditSink<ThrowingAuditSink>());
+        var (pipeline, context) = CreateContext(provider, new AuditableQuery());
 
         var result = await pipeline.ExecuteAsync(context);
 
@@ -99,21 +84,31 @@ public class AuditingModuleIntegrationTests
     [Fact]
     public async Task When_operation_has_DoNotAudit_then_audit_sink_is_not_called()
     {
-        var app = new IntegrationTestBlueprintApp();
-        var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, NullServiceProvider.Instance);
-        var auditSink = new TestAuditSink();
-        var serviceProvider = new AuditTestServiceProvider(auditSink);
-
-        var pipeline = executor.GetPipeline(typeof(NonAuditableQuery));
-        var context = new ApiOperationContext(serviceProvider, app, NonAuditableQuery.Configure(), CancellationToken.None)
-        {
-            SkipAuthorisation = true,
-        };
+        var log = new AuditLog();
+        await using var provider = BuildProvider(log, static b => b.AddAuditSink<TestAuditSink>());
+        var (pipeline, context) = CreateContext(provider, new NonAuditableQuery());
 
         var result = await pipeline.ExecuteAsync(context);
 
-        result.Should().NotBeNull();
-        auditSink.RecordCallCount.Should().Be(0, "audit sink should NOT be called for [DoNotAudit] operations");
+        result.Should().BeOfType<OkResult<string>>();
+        log.RecordCallCount.Should().Be(0, "audit sink should NOT be called for [DoNotAudit] operations");
+    }
+
+    [Fact]
+    public async Task When_an_operation_is_nested_then_the_root_and_the_nested_operation_are_both_audited()
+    {
+        var log = new AuditLog();
+        await using var provider = BuildProvider(log, static b => b.AddAuditSink<TestAuditSink>());
+        var (pipeline, context) = CreateContext(provider, new NestingCompletionObserverQuery());
+
+        var result = await pipeline.ExecuteAsync(context);
+
+        result.Should().BeOfType<OkResult<string>>();
+
+        // A nested record is its root's to write, once the root has saved, so it is written ahead of the root's own
+        log.Records.Should().Equal(
+            (typeof(CompletionObserverQuery), true),
+            (typeof(NestingCompletionObserverQuery), false));
     }
 
     [Fact]
@@ -122,17 +117,10 @@ public class AuditingModuleIntegrationTests
         using var activity = new Activity("audit-correlation-test");
         activity.Start();
 
-        var app = new IntegrationTestBlueprintApp();
-        var auditSink = new TestAuditSink();
-        var serviceProvider = new AuditTestServiceProvider(auditSink);
-        var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, serviceProvider);
-
-        var pipeline = executor.GetPipeline(typeof(AuditableQuery));
-        var context = new ApiOperationContext(serviceProvider, app, AuditableQuery.Configure(), CancellationToken.None)
-        {
-            SkipAuthorisation = true,
-            Activity = activity,
-        };
+        var log = new AuditLog();
+        await using var provider = BuildProvider(log, static b => b.AddAuditSink<TestAuditSink>());
+        var (pipeline, context) = CreateContext(provider, new AuditableQuery());
+        context.Activity = activity;
 
         await pipeline.ExecuteAsync(context);
 
@@ -158,17 +146,9 @@ public class AuditingModuleIntegrationTests
         using var activity = new Activity("audit-failure-correlation-test");
         activity.Start();
 
-        var app = new IntegrationTestBlueprintApp();
-        var auditSink = new ThrowingAuditSink();
-        var serviceProvider = new AuditTestServiceProvider(auditSink);
-        var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, serviceProvider);
-
-        var pipeline = executor.GetPipeline(typeof(AuditableQuery));
-        var context = new ApiOperationContext(serviceProvider, app, AuditableQuery.Configure(), CancellationToken.None)
-        {
-            SkipAuthorisation = true,
-            Activity = activity,
-        };
+        await using var provider = BuildProvider(new AuditLog(), static b => b.AddAuditSink<ThrowingAuditSink>());
+        var (pipeline, context) = CreateContext(provider, new AuditableQuery());
+        context.Activity = activity;
 
         await pipeline.ExecuteAsync(context);
 
@@ -201,15 +181,8 @@ public class AuditingModuleIntegrationTests
     [Fact]
     public async Task When_operation_has_DoNotRecordPerformanceMetrics_then_no_activity_is_created()
     {
-        var app = new IntegrationTestBlueprintApp();
-        var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, NullServiceProvider.Instance);
-        var serviceProvider = new AuditTestServiceProvider(null);
-
-        var pipeline = executor.GetPipeline(typeof(NoMetricsQuery));
-        var context = new ApiOperationContext(serviceProvider, app, NoMetricsQuery.Configure(), CancellationToken.None)
-        {
-            SkipAuthorisation = true,
-        };
+        await using var provider = BuildProvider(new AuditLog(), static _ => { });
+        var (pipeline, context) = CreateContext(provider, new NoMetricsQuery());
 
         // Capture the current activity before pipeline execution
         var activityBefore = Activity.Current;
@@ -226,47 +199,63 @@ public class AuditingModuleIntegrationTests
             "pipeline should not create a trace activity for [DoNotRecordPerformanceMetrics] operations");
     }
 
-    private sealed class AuditTestServiceProvider : IServiceProvider
+    private static ServiceProvider BuildProvider(AuditLog log, Action<BlueprintServiceBuilder> configure)
     {
-        private readonly IAuditSink? _auditSink;
+        var services = new ServiceCollection().AddLogging();
+        services.AddSingleton(log);
 
-        public AuditTestServiceProvider(IAuditSink? auditSink)
-        {
-            this._auditSink = auditSink;
-        }
+        // The nested operation's handler takes the host's clock
+        services.AddSingleton(TimeProvider.System);
+        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(configure);
 
-        public object? GetService(Type serviceType)
-        {
-            if (serviceType == typeof(IAuditSink))
-            {
-                return this._auditSink;
-            }
-
-            return null;
-        }
+        return services.BuildServiceProvider();
     }
+
+    private static (IOperationExecutorPipeline Pipeline, ApiOperationContext Context) CreateContext(ServiceProvider provider, IOperation operation)
+    {
+        var app = provider.GetRequiredService<IntegrationTestBlueprintApp>();
+        var context = new ApiOperationContext(provider.CreateScope().ServiceProvider, app, app.FindOperation(operation.GetType())!, CancellationToken.None)
+        {
+            Operation = operation,
+            SkipAuthorisation = true,
+        };
+
+        var executor = provider.GetRequiredService<IntegrationTestBlueprintAppExecutor>();
+
+        return (executor.GetPipeline(operation.GetType()), context);
+    }
+}
+
+/// <summary>
+/// What the <see cref="TestAuditSink"/> was called with.
+/// </summary>
+public sealed class AuditLog
+{
+    /// <summary>Gets the number of times RecordAsync was called.</summary>
+    public int RecordCallCount => this.Records.Count;
+
+    /// <summary>Gets or sets the last context passed to RecordAsync.</summary>
+    public ApiOperationContext? LastContext { get; set; }
+
+    /// <summary>Gets or sets the last result passed to RecordAsync.</summary>
+    public OperationResult? LastResult { get; set; }
+
+    /// <summary>Gets the operation type and nesting of each call, in order.</summary>
+    public List<(Type OperationType, bool IsNested)> Records { get; } = [];
 }
 
 /// <summary>
 /// Test audit sink that records calls for assertion.
 /// </summary>
-public sealed class TestAuditSink : IAuditSink
+/// <param name="log">Where the calls are recorded.</param>
+public sealed class TestAuditSink(AuditLog log) : IAuditSink
 {
-    /// <summary>Gets the number of times RecordAsync was called.</summary>
-    public int RecordCallCount { get; private set; }
-
-    /// <summary>Gets the last context passed to RecordAsync.</summary>
-    public ApiOperationContext? LastContext { get; private set; }
-
-    /// <summary>Gets the last result passed to RecordAsync.</summary>
-    public OperationResult? LastResult { get; private set; }
-
     /// <inheritdoc />
     public Task RecordAsync(ApiOperationContext context, OperationResult result, CancellationToken cancellationToken)
     {
-        this.RecordCallCount++;
-        this.LastContext = context;
-        this.LastResult = result;
+        log.Records.Add((context.Descriptor.OperationType, context.IsNested));
+        log.LastContext = context;
+        log.LastResult = result;
         return Task.CompletedTask;
     }
 }

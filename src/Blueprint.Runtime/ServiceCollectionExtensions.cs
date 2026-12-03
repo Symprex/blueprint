@@ -227,12 +227,19 @@ public sealed class BlueprintServiceBuilder
     /// <summary>
     /// Registers a general-purpose audit sink that records completed operation executions.
     /// </summary>
+    /// <remarks>
+    /// The sink is told of each successful execution of an operation not marked
+    /// <see cref="Blueprint.Auditing.DoNotAuditAttribute"/> by an <see cref="Blueprint.Runtime.Exec.IOperationCompletionObserver"/>
+    /// registered with it, so after the operation's background tasks are flushed, not before.
+    /// </remarks>
     /// <typeparam name="T">The <see cref="Blueprint.Auditing.IAuditSink"/> implementation type.</typeparam>
     /// <returns>This builder for chaining.</returns>
     public BlueprintServiceBuilder AddAuditSink<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>()
         where T : class, Blueprint.Auditing.IAuditSink
     {
         this.Services.AddSingleton<Blueprint.Auditing.IAuditSink, T>();
+        this.Services.AddSingleton<Blueprint.Runtime.Exec.IOperationCompletionObserver>(
+            static sp => new Blueprint.Auditing.AuditSinkCompletionObserver(sp.GetRequiredService<Blueprint.Auditing.IAuditSink>()));
         return this;
     }
 

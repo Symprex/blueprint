@@ -124,11 +124,6 @@ namespace Blueprint.Generated
                 await CommitMessageOutboxAsync(context).ConfigureAwait(false);
             }
 
-            if (this.AuditSink != null)
-            {
-                await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, "ImportCommand").ConfigureAwait(false);
-            }
-
             await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
 
             if (this.HasBackgroundTaskScheduler)

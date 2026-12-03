@@ -241,7 +241,7 @@ A rerun is safe when what the refused attempt did is thrown away or repeatable:
 | A deferred or forwarded copy of the message being handled | Dropped: held back until the attempt's own transaction commits |
 | Outbox rows a drain writes during the save | Rolled back with the refused save |
 | `IMessageOutbox` messages, background tasks | Never committed: left in the refused attempt's scope (both must be scoped) |
-| Audit | Not written: the audit sink runs only after a successful save |
+| Audit | Not written: the audit sink is called only for a success, after the pipeline has returned |
 | In-process domain event handlers | Ran during the refused save; their writes and sends are thrown away as above |
 | Writes saved part-way (the handler's own save, a nested command's) | **Kept**: the rerun must tolerate them |
 | What a nested operation buffers: `IMessageOutbox` messages, background tasks, Rebus sends, its audit record | Never committed: a nested execution leaves them to its root, which commits them once, after its own save ([ADR 0002](adr/0002-nested-executions-leave-their-commits-to-the-root.md)) |

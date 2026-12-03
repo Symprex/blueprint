@@ -43,9 +43,9 @@ public class RetryOnIntegrationTests
             "handler in scope 2",
             "save in scope 2",
             "outbox commit in scope 2",
-            "audit",
             "task flush in scope 2",
-            "rebus commit in scope 2");
+            "rebus commit in scope 2",
+            "audit");
     }
 
     [Fact]
@@ -415,10 +415,10 @@ public class RetryOnIntegrationTests
             "save in scope 2",
             "save in scope 2",
             "outbox commit in scope 2",
-            "audit",
             "audit nested",
             "task flush in scope 2",
-            "rebus commit in scope 2");
+            "rebus commit in scope 2",
+            "audit");
     }
 
     [Fact]
@@ -439,10 +439,10 @@ public class RetryOnIntegrationTests
             "save in scope 1",
             "save in scope 1",
             "outbox commit in scope 1",
-            "audit",
             "audit nested",
             "task flush in scope 1",
-            "rebus commit in scope 1");
+            "rebus commit in scope 1",
+            "audit");
     }
 
     [Fact]
@@ -459,9 +459,9 @@ public class RetryOnIntegrationTests
         log.Entries.Should().Equal(
             "query handler in scope 1",
             "save in scope 1",
-            "audit",
             "task flush in scope 1",
-            "rebus commit in scope 1");
+            "rebus commit in scope 1",
+            "audit");
     }
 
     [Fact]
@@ -508,7 +508,7 @@ public class RetryOnIntegrationTests
     [Fact]
     public async Task A_query_an_expander_runs_nested_is_audited_and_its_tasks_flushed_once_the_root_has_expanded_its_result()
     {
-        // Expansion runs after the root's own audit and task flush, so what a query an expander runs nested leaves the root
+        // Expansion runs after the root's own task flush, so what a query an expander runs nested leaves the root
         // needs a later drain.
         await using var provider = BuildProvider(refusals: 0);
         using var hostScope = provider.CreateScope();
@@ -522,12 +522,12 @@ public class RetryOnIntegrationTests
         log.Entries.Should().Equal(
             "team handler in scope 1",
             "save in scope 1",
-            "audit",
             "task flush in scope 1",
             "rebus commit in scope 1",
             "query handler in scope 1",
             "audit nested",
-            "task flush in scope 1");
+            "task flush in scope 1",
+            "audit");
     }
 
     private static System.Security.Claims.ClaimsPrincipal AuthenticatedUser()
@@ -577,7 +577,7 @@ public class RetryOnIntegrationTests
         services.AddScoped<IBackgroundTaskScheduler, ProbeBackgroundTaskScheduler>();
 
         // A root singleton, as the pipeline shell resolves it from the root provider.
-        services.AddSingleton<IAuditSink, ProbeAuditSink>();
+        new BlueprintServiceBuilder(services).AddAuditSink<ProbeAuditSink>();
         services.AddSingleton<IResourceEventAuditSink, ProbeResourceEventAuditSink>();
         services.AddScoped<Blueprint.Http.IResourceEventAuditRepository, ProbeResourceEventAuditRepository>();
         services.AddSingleton<Blueprint.Runtime.Expansion.IResourceExpander, NestedQueryLeadExpander>();

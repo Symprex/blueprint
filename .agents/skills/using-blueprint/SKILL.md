@@ -295,10 +295,10 @@ A body sent as content takes the operation's streams over: sending reads them, a
 
 ## Auditing and observability contract
 
-- **Audit opt-out:** `[DoNotAudit]` (from `Blueprint.Auditing`) on an operation class suppresses the PostExecution audit sink call.
+- **Audit opt-out:** `[DoNotAudit]` (from `Blueprint.Auditing`) on an operation class stops the audit sink being called for it (the observer `AddAuditSink<T>()` registers does not apply to it).
 - **Sensitive properties:** `[Sensitive]` (from `Blueprint.Auditing`) on a public property signals audit sinks and logging pipelines to redact or mask that value. Does not affect HTTP/OpenAPI contracts.
 - **Trace suppression:** `[DoNotRecordPerformanceMetrics]` (from `Blueprint.Auditing`) on an operation class suppresses Activity/trace span creation for noisy or polling endpoints.
-- **Generated audit events:** The generated pipeline emits structured `blueprint.audit.started`, `blueprint.audit.succeeded`, and `blueprint.audit.failed` activity events with `blueprint.operation.type` tags when an `IAuditSink` is registered. Trace correlation is inherent via the enclosing Activity.
+- **Generated audit events:** The audit sink completion observer emits structured `blueprint.audit.started`, `blueprint.audit.succeeded`, and `blueprint.audit.failed` activity events with `blueprint.operation.type` tags when an `IAuditSink` is registered. Trace correlation is inherent via the enclosing Activity.
 
 ## Background tasks contract
 
@@ -368,7 +368,7 @@ public sealed class EfCoreUnitOfWork(AppDbContext db) : IUnitOfWork
 }
 ```
 
-Pipeline order: Authorisation → Validation → UoW Begin → Rebus scope → Handler → UoW Save (900) → Audit (950) → Background Task Flush (1000). This ensures committed state is audited and tasks reference committed data.
+Pipeline order: Authorisation → Validation → UoW Begin → Rebus scope → Handler → UoW Save (900) → Background Task Flush (1000); the audit sink is called last, by the completion observer `AddAuditSink<T>()` registers once the pipeline has returned. This ensures committed state is audited and tasks reference committed data.
 
 ## Result contract
 

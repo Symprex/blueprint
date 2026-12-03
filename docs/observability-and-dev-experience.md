@@ -139,20 +139,25 @@ The OpenAPI document generation declares `ProblemDetails` response schemas for a
 
 The auditing module contributes compile-time and runtime observability hooks:
 
-### AuditingModule (pipeline contributor)
+### AuditingModule (pipeline contributor) and the audit sink observer
 
-`src\Blueprint.SourceGenerator\Modules\Auditing\AuditingModule.cs` generates a PostExecution audit-sink call in every pipeline where auditing is not suppressed. Generated code:
+The operation's own `IAuditSink` record is no longer generated into the pipeline. `AddAuditSink<T>()` registers `T` and an
+`AuditSinkCompletionObserver` (`srcBlueprint.RuntimeAuditingAuditSinkCompletionObserver.cs`), an `IOperationCompletionObserver`
+the executor shell tells once the result is final, after the pipeline (background-task flush included) has run:
 
-- Checks `handlerResult.WasSuccessful` before auditing (only successful operations are audited)
-- Resolves `IAuditSink` from DI at runtime (no-op if not registered)
-- Respects `[DoNotAudit]` on the operation class to opt out entirely
+- Applies only to operations without `[DoNotAudit]`, decided once per pipeline from the descriptor's `TypeAttributes`
+- Calls the sink only when `Result.WasSuccessful`; a thrown exception or a validation failure is never audited
+- Operations executed nested are still audited: their records are queued on the root and written, ahead of the root's own, once the root succeeds
 - Best-effort: failures in the sink do not break the pipeline
+
+`AuditingModule` (Order 950) now generates only the write of those queued nested records.
 
 Key files:
 
 - `src\Blueprint.Runtime\Auditing\IAuditSink.cs`
-- `src\Blueprint.Runtime\Auditing\DoNotAuditAttribute.cs`
-- `src\Blueprint.SourceGenerator\Modules\Auditing\AuditingModule.cs`
+- `srcBlueprint.RuntimeAuditingDoNotAuditAttribute.cs`
+- `srcBlueprint.RuntimeAuditingAuditSinkCompletionObserver.cs`
+- `srcBlueprint.SourceGeneratorModulesAuditingAuditingModule.cs`
 
 ### SensitivePropertyMetadataModule (descriptor contributor)
 
@@ -185,7 +190,7 @@ Key files:
 
 ### Structured audit events with trace correlation
 
-The generated audit pipeline emits `System.Diagnostics.Activity` events with `blueprint.audit.*` semantic names:
+The audit sink observer emits `System.Diagnostics.Activity` events, on the context's activity (the host's, not the pipeline's own span, which has ended by then), with `blueprint.audit.*` semantic names:
 
 - `blueprint.audit.started` — emitted before calling `IAuditSink` with a `blueprint.operation.type` tag
 - `blueprint.audit.succeeded` — emitted after successful audit recording with a `blueprint.operation.type` tag
@@ -240,7 +245,7 @@ Key files:
 
 ### Messaging outbox coordination
 
-The `MessageOutboxModule` contributes a PostExecution render step at Order 920 (after UnitOfWork save at 900, before auditing at 950) that commits enqueued messages via `IMessageOutbox.CommitAsync`. `IMessageOutbox` is Blueprint's own seam, with no legacy equivalent; legacy Blueprint's `StartRebusTransactionScopeMiddleware` / `CommitRebusTransactionScopeMiddleware` pair is replaced by the `RebusTransactionModule`, and its Marten session outbox by a consumer's `IRebusTransactionEnlistment`.
+The `MessageOutboxModule` contributes a PostExecution render step at Order 920 (after UnitOfWork save at 900, before the nested audit write at 950) that commits enqueued messages via `IMessageOutbox.CommitAsync`. `IMessageOutbox` is Blueprint's own seam, with no legacy equivalent; legacy Blueprint's `StartRebusTransactionScopeMiddleware` / `CommitRebusTransactionScopeMiddleware` pair is replaced by the `RebusTransactionModule`, and its Marten session outbox by a consumer's `IRebusTransactionEnlistment`.
 
 Key characteristics:
 - **Commands and background tasks**: only command and background task operations participate (queries never have outbox commits); background tasks joined in v1.0.3

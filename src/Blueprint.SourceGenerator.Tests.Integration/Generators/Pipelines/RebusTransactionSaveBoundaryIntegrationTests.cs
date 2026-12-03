@@ -28,7 +28,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 public class RebusTransactionSaveBoundaryIntegrationTests
 {
     [Fact]
-    public async Task When_command_saves_a_unit_of_work_then_the_outbox_commit_audit_and_task_flush_run_after_the_save_inside_the_transaction()
+    public async Task When_command_saves_a_unit_of_work_then_the_outbox_commit_and_task_flush_run_after_the_save_inside_the_transaction_and_the_audit_after_it()
     {
         await using var provider = BuildProvider();
         using var scope = provider.CreateScope();
@@ -48,12 +48,13 @@ public class RebusTransactionSaveBoundaryIntegrationTests
             "handler",
             "save",
             "message outbox commit",
-            "audit",
             "background task flush",
-            "rebus commit");
-        log.AmbientDuringPostSaveSteps.Should().OnlyContain(
+            "rebus commit",
+            "audit");
+        log.AmbientDuringPostSaveSteps.Take(2).Should().OnlyContain(
             ambient => ReferenceEquals(ambient, log.EnlistedTransaction),
-            "each post-save step runs inside the transaction the enlistment was given, so what it sends joins that transaction");
+            "each post-save step the pipeline runs is inside the transaction the enlistment was given, so what it sends joins that transaction");
+        log.AmbientDuringPostSaveSteps.Last().Should().BeNull("the audit sink is told once the pipeline has returned and its Rebus transaction is complete (#241)");
     }
 
     private static ServiceProvider BuildProvider()
@@ -69,7 +70,7 @@ public class RebusTransactionSaveBoundaryIntegrationTests
         services.AddScoped<IBackgroundTaskScheduler, LoggingBackgroundTaskScheduler>();
 
         // A root singleton, as the pipeline shell resolves it from the root provider; it logs to the operation's scope.
-        services.AddSingleton<IAuditSink, LoggingAuditSink>();
+        new BlueprintServiceBuilder(services).AddAuditSink<LoggingAuditSink>();
 
         return services.BuildServiceProvider();
     }
