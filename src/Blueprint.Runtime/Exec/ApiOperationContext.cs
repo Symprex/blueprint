@@ -209,8 +209,9 @@ public sealed class ApiOperationContext : IHttpOperationContext
 
     /// <summary>
     /// Gets or sets a value indicating whether the executor shell is to tell completion observers of this execution once
-    /// its pipeline returns. Set by the shell before it runs the pipeline, so that the retry wrapper leaves it the last
-    /// attempt's scope (<see cref="ObservedAttemptScope"/>) rather than dispose it as it returns.
+    /// its pipeline returns. Set by the shell only while it runs the pipeline and tells the observers, so that the retry
+    /// wrapper leaves it the last attempt's scope (<see cref="ObservedAttemptScope"/>) rather than dispose it as it
+    /// returns, and disposes it itself when the context is executed again unobserved.
     /// </summary>
     internal bool IsObserved { get; set; }
 

@@ -27,7 +27,9 @@ namespace Blueprint.Runtime.Exec;
 /// Though the pipeline has returned, observers are told as it left the operation: under the tenant its tenant resolution
 /// made current in the <c>ITenantAccessor</c> (the caller's own, when it resolved none), and, for a <c>[RetryOn]</c>
 /// operation executed outside an HTTP request, with the context's <see cref="ApiOperationContext.ServiceProvider"/> still
-/// the scope of the attempt whose result it is, which is disposed once every observer has been told.
+/// the scope of the attempt whose result it is, which is disposed once every observer has been told. Should disposing it
+/// fail, the result returned to the host is that failure, an <see cref="UnhandledExceptionResult"/>, though every observer
+/// was told of the result before it, a success included.
 /// </para>
 /// <para>
 /// An observer never changes the outcome. One that throws, from <see cref="AppliesTo"/> or

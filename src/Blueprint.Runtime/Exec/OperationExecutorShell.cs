@@ -475,7 +475,9 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
     /// resolution made current, and, for a <c>[RetryOn]</c> operation outside an HTTP request, with the context's services
     /// still those of the attempt whose result it is, whose scope is disposed, and the host's services put back, once they
     /// have been told. A failure to dispose it becomes the result, as it did when the retry wrapper disposed it, though the
-    /// observers have been told of the result before it.
+    /// observers have been told of the result before it. A failure of the shell's own between the pipeline and the
+    /// observers (a pipeline that returned no result, a tenant accessor that throws) is translated into the result too, and
+    /// that scope is still disposed: nothing is thrown to the host.
     /// </remarks>
     private async ValueTask<OperationResult> ExecuteObservedAsync(ApiOperationContext context, IOperationCompletionObserver[] observers)
     {
@@ -487,46 +489,63 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
         // So the retry wrapper leaves the last attempt's scope to be disposed below, once the observers have been told
         context.IsObserved = true;
 
-        var result = await this.ExecuteAndTranslateAsync(context).ConfigureAwait(false);
+        OperationResult result;
 
-        // The pipeline's span started in this method's execution context and, when it was awaited, ended in another, so here it
-        // is still current though it has ended: observers run in the span that was current when the operation was entered
-        Activity.Current = hostActivity;
-
-        var completion = new OperationCompletion(context, result, startedAt, Stopwatch.GetElapsedTime(started));
-
-        // The pipeline made its tenant current in its own execution context, which never flows back here, even when it
-        // completed synchronously. Made current again in this async method's own, it never flows back to the caller either.
-        // A pipeline that resolved none leaves the observers the caller's.
-        if (context.IsTenantResolved && this.TenantAccessor is { } tenantAccessor)
+        try
         {
-            tenantAccessor.Current = context.ResolvedTenantId;
+            result = await this.ExecuteAndTranslateAsync(context).ConfigureAwait(false);
+
+            // The pipeline's span started in this method's execution context and, when it was awaited, ended in another, so here
+            // it is still current though it has ended: observers run in the span that was current when the operation was entered
+            Activity.Current = hostActivity;
+
+            var completion = new OperationCompletion(context, result, startedAt, Stopwatch.GetElapsedTime(started));
+
+            // The pipeline made its tenant current in its own execution context, which never flows back here, even when it
+            // completed synchronously. Made current again in this async method's own, it never flows back to the caller
+            // either. A pipeline that resolved none leaves the observers the caller's.
+            if (context.IsTenantResolved && this.TenantAccessor is { } tenantAccessor)
+            {
+                tenantAccessor.Current = context.ResolvedTenantId;
+            }
+
+            foreach (var observer in observers)
+            {
+                try
+                {
+                    await observer.OnCompletedAsync(completion).ConfigureAwait(false);
+                }
+                catch (Exception e)
+                {
+                    this.RecordObserverFailure(context.Activity, observer, e);
+                }
+            }
         }
-
-        foreach (var observer in observers)
+        catch (Exception e)
         {
-            try
-            {
-                await observer.OnCompletedAsync(completion).ConfigureAwait(false);
-            }
-            catch (Exception e)
-            {
-                this.RecordObserverFailure(context.Activity, observer, e);
-            }
+            // An observer's own failure is caught above and never changes the result. This is the shell's: a pipeline that
+            // returned no result to make a completion of, or a tenant accessor that refused the tenant. Like any other failure
+            // of the execution it is translated, never thrown to the host.
+            result = this.HandleException(context, e);
         }
-
-        if (context.ObservedAttemptScope is { } attempt)
+        finally
         {
-            context.ObservedAttemptScope = null;
-            context.ServiceProvider = attempt.HostServices;
+            // A context the host executes again, unobserved, has its last attempt's scope disposed by the retry wrapper
+            context.IsObserved = false;
 
-            try
+            if (context.ObservedAttemptScope is { } attempt)
             {
-                await attempt.Scope.DisposeAsync().ConfigureAwait(false);
-            }
-            catch (Exception e)
-            {
-                result = this.HandleException(context, e);
+                context.ObservedAttemptScope = null;
+                context.ServiceProvider = attempt.HostServices;
+
+                try
+                {
+                    await attempt.Scope.DisposeAsync().ConfigureAwait(false);
+                }
+                catch (Exception e)
+                {
+                    result = this.HandleException(context, e);
+                }
             }
         }
 

@@ -118,6 +118,53 @@ public class RetryOnIntegrationTests
         log.DisposedScopes.Should().Equal(1, 2);
     }
 
+    [Fact]
+    public async Task A_failure_of_the_observed_shell_itself_is_the_result_and_the_last_attempts_scope_is_still_disposed()
+    {
+        // A hand-written pipeline that returns no result leaves the shell no completion to tell its observers of
+        await using var provider = BuildProvider(refusals: 0);
+        using var hostScope = provider.CreateScope();
+        var context = CreateContext<RetryingEnsureCommand>(hostScope.ServiceProvider);
+        var log = provider.GetRequiredService<RetryLog>();
+        var pipeline = new NoResultRetryingPipeline(new PipelineServices(provider));
+
+        var result = await pipeline.ExecuteAsync(context);
+
+        result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ArgumentNullException>();
+        log.Entries.Should().Equal("attempt in scope 1");
+        context.ServiceProvider.Should().BeSameAs(hostScope.ServiceProvider);
+        log.DisposedScopes.Should().Equal(1);
+    }
+
+    [Fact]
+    public async Task A_context_executed_again_with_no_observer_applying_has_its_last_attempts_scope_disposed_as_it_returns()
+    {
+        await using var observed = BuildProvider(refusals: 0);
+        await using var unobserved = BuildProvider(refusals: 0, configure: static services => services.RemoveAll<IAuditSink>());
+        using var hostScope = observed.CreateScope();
+        var context = CreateContext<RetryingEnsureCommand>(hostScope.ServiceProvider);
+        var log = observed.GetRequiredService<RetryLog>();
+
+        await ExecuteAsync<RetryingEnsureCommand>(observed, context);
+        await ExecuteAsync<RetryingEnsureCommand>(unobserved, context);
+
+        // Each attempt runs in a scope of the host's provider, so both are recorded in the observed provider's log
+        log.Entries.Should().Equal(
+            "handler in scope 1",
+            "save in scope 1",
+            "outbox commit in scope 1",
+            "task flush in scope 1",
+            "rebus commit in scope 1",
+            "audit",
+            "handler in scope 2",
+            "save in scope 2",
+            "outbox commit in scope 2",
+            "task flush in scope 2",
+            "rebus commit in scope 2");
+        context.ServiceProvider.Should().BeSameAs(hostScope.ServiceProvider);
+        log.DisposedScopes.Should().Equal(1, 2);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -833,6 +880,22 @@ public class RetryOnIntegrationTests
         {
             log.Entries.Add(context.IsNested ? "audit nested" : "audit");
             return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>A hand-written pipeline whose single retried attempt breaks the shell's contract by returning no result.</summary>
+    private sealed class NoResultRetryingPipeline(PipelineServices services)
+        : OperationExecutorShell(NullLoggerFactory.Instance, "NoResultRetrying", services, suppressActivity: true)
+    {
+        protected override ValueTask<OperationResult> ExecuteCoreAsync(ApiOperationContext context)
+        {
+            return PipelineHelpers.ExecuteRetryingAsync(this, context, [], static (_, attemptContext) => ReturnNoResult(attemptContext), this.Logger);
+        }
+
+        private static ValueTask<OperationResult> ReturnNoResult(ApiOperationContext attemptContext)
+        {
+            attemptContext.ServiceProvider.GetRequiredService<RetryProbe>().Add("attempt");
+            return new ValueTask<OperationResult>((OperationResult)null!);
         }
     }
 
