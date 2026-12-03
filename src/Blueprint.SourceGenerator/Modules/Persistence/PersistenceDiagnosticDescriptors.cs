@@ -70,5 +70,5 @@ internal static class PersistenceDiagnosticDescriptors
         category: Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "A replay answers a repeat from the stored status code, headers and JSON content. A file, stream, proxied or plain text result has no content to store; a resource event is not replayed yet (Symprex/blueprint#213); content with Expandable<T> properties would be stored unexpanded, as a replay does not expand it again; and a Results<> union of more than one content type cannot be read back as one. Remove [IdempotencyKey], or return a result with one stored content type.");
+        description: "A replay answers a repeat from the stored status code, headers and JSON content. A file, stream, proxied or plain text result has no content to store; a resource event with no declared resource type (a non-generic ResourceEvent or ResourceEventResult) has data a replay cannot read back as one type; content with Expandable<T> properties would be stored unexpanded, as a replay does not expand it again; and a Results<> union of more than one content type cannot be read back as one. Remove [IdempotencyKey], or return a result with one stored content type.");
 }
