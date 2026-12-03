@@ -88,7 +88,8 @@ absent, and the store replaces it.
 
 - **`[RetryOn]` (ADR 0001, #215):** each attempt looks up and records in its own scope. A refused save from the inbox
   race is rerun and dropped, as above. A `[RetryOn("transient-db")]` rerun after a commit that landed finds the record
-  and is dropped too.
+  and is dropped too. An operation with an `[IdempotencyKey]` property gets the `db-concurrency-conflict` rerun without
+  naming it (#216), so the inbox race is settled the same way there, a missing key included.
 - **Rebus's own retries:** a failed delivery committed nothing, so its retry runs. Second-level retries dispatch in the
   same transaction, where the record is already added, so the activator adds it once.
 - **#211 (ADR 0002):** a nested execution's commits are deferred to its root, and the root's save writes the root's

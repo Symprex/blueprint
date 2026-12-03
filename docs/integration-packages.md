@@ -589,7 +589,8 @@ without running its handler. Nothing to opt into. Reasoning: [ADR 0004](adr/0004
    commits no record, so Rebus's retry runs the handler again.
 
 Two deliveries of one message at once both run; the second's save clashes with the first's record and is refused.
-`[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]` reruns it, or Rebus retries it, and the rerun is dropped.
+`[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]` reruns it (so does the rerun an `[IdempotencyKey]` property implies),
+or Rebus retries it, and the rerun is dropped.
 
 | Record part | Value |
 | --- | --- |

@@ -2,6 +2,7 @@ using Blueprint.Marten;
 using Blueprint.Marten.Idempotency;
 using Blueprint.Marten.Tests.Postgres;
 using Blueprint.Model;
+using Blueprint.Model.Attributes;
 using Blueprint.Persistence;
 using Blueprint.Rebus;
 using Blueprint.Retry;
@@ -90,6 +91,28 @@ public class RebusInboxPostgresIntegrationTests
         database.ErrorDetails().Should().BeNull("Rebus's retry of the loser finds the winner's id and is dropped");
         database.Probe.Handled.Should().Be(2);
         (await database.WidgetNamesAsync()).Should().ContainSingle();
+    }
+
+    [PostgresFact]
+    public async Task Two_deliveries_at_once_of_an_operation_with_an_idempotency_key_are_settled_by_the_rerun_the_key_implies()
+    {
+        // #216: a stored idempotency key brings its own db-concurrency-conflict rerun. With one delivery attempt only, it is
+        // that rerun, not Rebus's retry, that runs the loser of the inbox's insert again and drops it.
+        await using var database = await InboxDatabase.CreateAsync(workers: 2, maxDeliveryAttempts: 1);
+        database.HoldTheNextTwoHandlersUntilBothHaveStarted();
+        var messageId = Guid.NewGuid().ToString();
+
+        await database.SendAsync(new KeyedPostgresInboxRebusCommand { Name = "a" }, messageId);
+        await database.SendAsync(new KeyedPostgresInboxRebusCommand { Name = "b" }, messageId);
+        await database.WaitForAsync(() => database.Probe.Committed >= 1 && database.Probe.Handled >= 2);
+        await database.SendMarkerAndWaitAsync();
+        await database.SendMarkerAndWaitAsync();
+
+        database.ErrorDetails().Should().BeNull("the implied rerun of the loser finds the winner's id and is dropped");
+        database.Probe.Handled.Should().Be(2);
+        (await database.WidgetNamesAsync()).Should().ContainSingle();
+        (await database.RecordsAsync()).Should().ContainSingle()
+            .Which.Id.Should().Be(IdempotencyRecord.CreateId(RebusInbox.Scope, InputQueue, messageId));
     }
 
     [PostgresFact]
@@ -387,5 +410,24 @@ public partial class PostgresInboxMarkerRebusCommand : ICommand
     public static void Handle(PostgresInboxMarkerRebusCommand operation, RebusInboxPostgresProbe probe)
     {
         probe.RecordMarker();
+    }
+}
+
+/// <summary>
+/// A message in the inbox with an idempotency key property, so its pipeline reruns a refused save without naming
+/// <c>[RetryOn]</c> (#216). A message carries no key, which is optional, so only the implied rerun is in play.
+/// </summary>
+public partial class KeyedPostgresInboxRebusCommand : ICommand
+{
+    /// <summary>Gets or sets the idempotency key, which a message leaves unset.</summary>
+    [IdempotencyKey]
+    [FromHeader("Idempotency-Key")]
+    public string? IdempotencyKey { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    public static void Handle(KeyedPostgresInboxRebusCommand operation, IDocumentSession session, RebusInboxPostgresProbe probe)
+    {
+        probe.Handle(session, operation.Name);
     }
 }
