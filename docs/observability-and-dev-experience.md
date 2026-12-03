@@ -209,6 +209,35 @@ The exception handling pipeline has two observable layers:
 
 This two-layer design means trace spans naturally carry the exception info (with correct severity) while the HTTP response controls what the client sees. OTel spans show the full picture; client responses show only safe details.
 
+### Operation completion observers
+
+An `IOperationCompletionObserver` (`AddOperationCompletionObserver<T>()`, a singleton; several may be registered) is
+told of every outcome of the operations it applies to, success or failure. `OperationExecutorShell.ExecuteAsync` tells
+it, so it sees operations executed over HTTP, from Rebus messages and as Hangfire background tasks alike.
+
+- **Targeting**: `AppliesTo(ApiOperationDescriptor)` is asked once per operation, on its first execution, and the answer
+  kept, as the authoriser arrays are filtered. An operation no observer applies to keeps the synchronous fast path
+  unchanged: no clock is read and nothing is allocated.
+- **When**: once the result is final, after the shell has translated any exception, so a failure arrives as
+  `UnhandledExceptionResult` or `ValidationFailedResult`. The observers that apply run one after another, in
+  registration order, before the result is returned to the host; slow work belongs on a queue, not in the observer.
+- **What**: `OnCompletedAsync(OperationCompletion)` receives a `readonly struct` carrying the `Context` (with
+  `IsNested`, so telemetry can count root operations only), the `Result`, `StartedAt` (read once from the host's
+  `TimeProvider`), `Elapsed` (the monotonic clock's, covering the pipeline but not the HTTP response write), `EndedAt`
+  and `HttpStatusCode`. The status is `HttpOperationResultExecutor.GetStatusCode(Result)`, the mapping the HTTP executor
+  itself writes from, or null when the operation was not executed in an HTTP request.
+- **Failure**: an observer never changes the result. One that throws, from `AppliesTo` or `OnCompletedAsync`, is
+  recorded as a `blueprint.observer.failed` event on the operation's `Activity`, with `blueprint.operation.type`,
+  `blueprint.observer.type`, `exception.type`, `exception.message` and `exception.stacktrace` tags, and the next
+  observer is still told. One whose `AppliesTo` throws is treated as not applying. Observers are not cancelled with the
+  operation.
+
+Key files:
+
+- `src\Blueprint.Runtime\Exec\IOperationCompletionObserver.cs`
+- `src\Blueprint.Runtime\Exec\OperationCompletion.cs`
+- `src\Blueprint.Runtime\Exec\OperationExecutorShell.cs`
+
 ### Messaging outbox coordination
 
 The `MessageOutboxModule` contributes a PostExecution render step at Order 920 (after UnitOfWork save at 900, before auditing at 950) that commits enqueued messages via `IMessageOutbox.CommitAsync`. `IMessageOutbox` is Blueprint's own seam, with no legacy equivalent; legacy Blueprint's `StartRebusTransactionScopeMiddleware` / `CommitRebusTransactionScopeMiddleware` pair is replaced by the `RebusTransactionModule`, and its Marten session outbox by a consumer's `IRebusTransactionEnlistment`.

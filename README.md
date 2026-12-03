@@ -518,6 +518,7 @@ builder.Services.AddBlueprintApi<MyApp, MyAppExecutor>(blueprint =>
     blueprint.AddUnitOfWork<MyUnitOfWork>();                       // saved after a successful handler
     blueprint.AddBackgroundTaskScheduler<MyTaskScheduler>();       // tasks flushed only on success
     blueprint.AddAuditSink<MyAuditSink>();                         // per-operation audit events
+    blueprint.AddOperationCompletionObserver<MyClientTelemetry>(); // every outcome, success or failure
     blueprint.AddResourceEventAuditSink<MyResourceEventAuditSink>();
     blueprint.AddMessageOutbox<MyOutbox>();
     blueprint.AddTenancy<AsyncLocalTenantAccessor, MyTenantResolver>();
@@ -538,6 +539,11 @@ Post-execution steps run in a fixed order, and only when the handler succeeds:
 So audits see committed state, and messages and tasks never go out for work that was rolled back. Opt an operation out of a step
 with `[DoNotSaveChanges]`, `[DoNotAudit]` or `[DoNotRecordPerformanceMetrics]`. Mark properties `[Sensitive]` so audit
 sinks can redact them.
+
+**Completion observers** (`IOperationCompletionObserver`) are told of every outcome, success or failure, of the
+operations their `AppliesTo` accepts, once the result is final: its context, result, start, elapsed time and HTTP status.
+They run in registration order, never change the result, and cost nothing for an operation none applies to. See
+[docs/observability-and-dev-experience.md](docs/observability-and-dev-experience.md#operation-completion-observers).
 
 **Background tasks** are operations that also implement `IBackgroundTask`. A handler enqueues one with
 `IBackgroundTaskScheduler.Enqueue(...)`. The task runs later through its own generated pipeline, on Hangfire

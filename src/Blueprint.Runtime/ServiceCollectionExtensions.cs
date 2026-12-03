@@ -237,6 +237,24 @@ public sealed class BlueprintServiceBuilder
     }
 
     /// <summary>
+    /// Registers an <see cref="Blueprint.Runtime.Exec.IOperationCompletionObserver"/>, as a singleton, to be told of the
+    /// outcome of every execution of the operations it applies to, success or failure. Each call adds an observer; those
+    /// that apply to an operation are told one after another, in registration order.
+    /// </summary>
+    /// <remarks>
+    /// An operation no observer applies to executes exactly as it would with none registered. An observer that throws is
+    /// recorded on the operation's activity and never changes its result.
+    /// </remarks>
+    /// <typeparam name="T">The <see cref="Blueprint.Runtime.Exec.IOperationCompletionObserver"/> implementation type.</typeparam>
+    /// <returns>This builder for chaining.</returns>
+    public BlueprintServiceBuilder AddOperationCompletionObserver<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>()
+        where T : class, Blueprint.Runtime.Exec.IOperationCompletionObserver
+    {
+        this.Services.AddSingleton<Blueprint.Runtime.Exec.IOperationCompletionObserver, T>();
+        return this;
+    }
+
+    /// <summary>
     /// Registers a resource-event audit sink that records domain events after successful handler execution.
     /// </summary>
     /// <typeparam name="T">The <see cref="Blueprint.Auditing.IResourceEventAuditSink"/> implementation type.</typeparam>

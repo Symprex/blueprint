@@ -19,6 +19,8 @@ namespace Blueprint;
 /// The shell also resolves and caches common cross-cutting services (tenancy, property population, auditing)
 /// so that every generated pipeline shares the same field layout without per-pipeline field duplication.
 /// Generated code references the protected properties to invoke these services at the correct pipeline stage.
+/// The shell itself tells the <see cref="IOperationCompletionObserver"/>s that apply to the operation of each execution's
+/// final result, after exception translation, so they see every outcome however the operation is hosted.
 /// </remarks>
 public abstract class OperationExecutorShell : IOperationExecutorPipeline
 {
@@ -49,8 +51,14 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
     private readonly string _activityName;
     private readonly bool _suppressActivity;
     private readonly IServiceProvider? _rootServiceProvider;
+    private readonly IOperationCompletionObserver[] _completionObservers;
+    private readonly TimeProvider _timeProvider;
     private BlueprintAppExecutor? _executorCached;
     private bool _executorResolved;
+
+    // The completion observers that apply to this pipeline's operation, filtered on its first execution and kept, as the
+    // authoriser arrays are: the answer depends only on the descriptor, so a benign race computes the same array twice.
+    private IOperationCompletionObserver[]? _applicableCompletionObservers;
 
     /// <summary>
     /// Gets the pipeline-scoped logger created from the <see cref="ILoggerFactory"/> supplied at construction time.
@@ -364,6 +372,8 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
         this.ResourceAuthorizationProviders = [];
         this.ApiAuthorisers = [];
         this.OperationAuthorisers = [];
+        this._completionObservers = [];
+        this._timeProvider = TimeProvider.System;
     }
 
     /// <summary>
@@ -398,6 +408,8 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
         this.OperationAuthorisers = PipelineHelpers.ResolveServiceArray<IOperationAuthoriser>(serviceProvider);
         this.UserAuthorisationContextFactory = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<IUserAuthorisationContextFactory>(serviceProvider);
         this.ResourceEventAuditSink = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<IResourceEventAuditSink>(serviceProvider);
+        this._completionObservers = PipelineHelpers.ResolveServiceArray<IOperationCompletionObserver>(serviceProvider);
+        this._timeProvider = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<TimeProvider>(serviceProvider) ?? TimeProvider.System;
 
         // Store the root service provider for lazy Executor resolution — see Executor property.
         this._rootServiceProvider = serviceProvider;
@@ -436,6 +448,8 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
         this.HasBackgroundTaskScheduler = services.HasBackgroundTaskScheduler;
         this.HasUnitOfWork = services.HasUnitOfWork;
         this.HasMessageOutbox = services.HasMessageOutbox;
+        this._completionObservers = services.CompletionObservers;
+        this._timeProvider = services.TimeProvider;
 
         // Store the root service provider for lazy Executor resolution — see Executor property.
         this._rootServiceProvider = services.ServiceProvider;
@@ -443,6 +457,115 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
 
     /// <inheritdoc />
     public ValueTask<OperationResult> ExecuteAsync(ApiOperationContext context)
+    {
+        // Only an execution some observer applies to is timed: an operation with none keeps the fast path as it was
+        var observers = this._applicableCompletionObservers ??= this.FilterApplicableCompletionObservers(context);
+
+        return observers.Length == 0
+            ? this.ExecuteAndTranslateAsync(context)
+            : this.ExecuteObservedAsync(context, observers);
+    }
+
+    /// <summary>
+    /// Executes the operation as <see cref="ExecuteAndTranslateAsync"/> does, timed, and once its result is final tells
+    /// each observer in turn. An observer that throws is recorded and passed over; the result is returned as it was.
+    /// </summary>
+    private async ValueTask<OperationResult> ExecuteObservedAsync(ApiOperationContext context, IOperationCompletionObserver[] observers)
+    {
+        // The wall clock is read once, for the start; the duration is the monotonic clock's, which no adjustment moves
+        var startedAt = this._timeProvider.GetUtcNow();
+        var started = Stopwatch.GetTimestamp();
+
+        var result = await this.ExecuteAndTranslateAsync(context).ConfigureAwait(false);
+
+        var completion = new OperationCompletion(context, result, startedAt, Stopwatch.GetElapsedTime(started));
+
+        foreach (var observer in observers)
+        {
+            try
+            {
+                await observer.OnCompletedAsync(completion).ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                this.RecordObserverFailure(context.Activity, observer, e);
+            }
+        }
+
+        return result;
+    }
+
+    private IOperationCompletionObserver[] FilterApplicableCompletionObservers(ApiOperationContext context)
+    {
+        var all = this._completionObservers;
+
+        if (all.Length == 0)
+        {
+            return all;
+        }
+
+        // One pass, so each observer is asked once and the array holds exactly those that answered yes
+        var applicable = new IOperationCompletionObserver[all.Length];
+        var count = 0;
+
+        foreach (var observer in all)
+        {
+            bool applies;
+
+            try
+            {
+                applies = observer.AppliesTo(context.Descriptor);
+            }
+            catch (Exception e)
+            {
+                // An observer never changes an outcome, so one that cannot say whether it applies does not apply
+                this.RecordObserverFailure(context.Activity, observer, e);
+                applies = false;
+            }
+
+            if (applies)
+            {
+                applicable[count++] = observer;
+            }
+        }
+
+        if (count == all.Length)
+        {
+            return all;
+        }
+
+        if (count == 0)
+        {
+            return [];
+        }
+
+        Array.Resize(ref applicable, count);
+
+        return applicable;
+    }
+
+    private void RecordObserverFailure(Activity? activity, IOperationCompletionObserver observer, Exception exception)
+    {
+        if (activity == null)
+        {
+            return;
+        }
+
+        activity.AddEvent(new ActivityEvent("blueprint.observer.failed", default, new ActivityTagsCollection
+        {
+            { "blueprint.operation.type", this._operationTypeName },
+            { "blueprint.observer.type", observer.GetType().FullName },
+            { "exception.type", exception.GetType().FullName },
+            { "exception.message", exception.Message },
+            { "exception.stacktrace", exception.StackTrace },
+        }));
+    }
+
+    /// <summary>
+    /// Executes the operation-specific pipeline inside the operation's activity and translates any exception it throws into
+    /// the result it returns, completing synchronously, with no allocation of its own, when the pipeline does.
+    /// </summary>
+    private ValueTask<OperationResult> ExecuteAndTranslateAsync(ApiOperationContext context)
     {
         var activity = this._suppressActivity
             ? null
