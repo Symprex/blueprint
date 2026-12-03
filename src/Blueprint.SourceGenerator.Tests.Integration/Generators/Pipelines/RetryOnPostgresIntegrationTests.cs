@@ -56,8 +56,8 @@ public class RetryOnPostgresIntegrationTests
     [PostgresFact]
     public async Task A_find_or_create_that_loses_the_race_on_a_unique_index_is_rerun_and_answers_with_the_winner()
     {
-        // Issue #220: the natural key is held unique by an index, not by the document id, as Signature365's Ensure
-        // organisation for a HubSpot company keys on the company id. Marten raises the clash as a
+        // Issue #220: the natural key is held unique by an index, not by the document id, as a find-or-create keyed on an
+        // external id is. Marten raises the clash as a
         // DocumentAlreadyExistsException, as it does an id clash, so the save is refused the same way and rerun.
         await using var database = await RaceDatabase.CreateAsync();
 

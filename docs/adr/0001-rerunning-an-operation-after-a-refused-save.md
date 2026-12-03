@@ -290,8 +290,8 @@ is what `DeferOnException` will be. A policy name means the same failures in bot
 
 ### Context
 
-#220 took it that a find-or-create keyed on a natural key held unique by an index, not on the document id (Signature365's
-*Ensure organisation for a HubSpot company*, keyed on the company id), lost its race with a 500: that Marten raised the
+#220 took it that a find-or-create keyed on a natural key held unique by an index, not on the document id (for example,
+an external system's id for the record), lost its race with a 500: that Marten raised the
 PostgreSQL `23505` as a `MartenCommandException`, which `MartenUnitOfWork` does not map. It asked whether every `23505`
 should be a concurrency conflict, or only those of indexes or policies that opt in, so that a genuine duplicate from user
 input did not silently become a rerun and a 409 instead of a validation error.
@@ -303,10 +303,10 @@ concurrency, per tenant on a conjoined index, and for two documents in one batch
 SQL queued with `QueueSqlCommand` reaches the save as a `MartenCommandException` around the `23505`. A stream started
 under an id already taken is an `ExistingStreamIdCollisionException`, which is not mapped either.
 
-Signature365 tells a race from a duplicate in three ways today, none of them by the exception's type: *Ensure
-organisation* inserts a claim document under the key as its id and catches `DocumentAlreadyExistsException` in a
-session of its own; its survey response idempotency matches the `23505` and its own index's `ConstraintName`; its
-Chargebee event processor matches any `23505` and then reads the winner, rethrowing when there is none.
+Handlers that tell a race from a duplicate themselves do it in one of three ways, none of them by the exception's type:
+insert a claim document under the key as its id and catch `DocumentAlreadyExistsException` in a session of their own;
+match the `23505` and their own index's `ConstraintName`; or match any `23505` and then read the winner, rethrowing when
+there is none.
 
 ### Decision
 
@@ -325,8 +325,8 @@ outbox's, where a clash is not a race a rerun gets past.
 
 ### Alternatives considered
 
-- **Narrow `DocumentAlreadyExistsException` to id clashes, and let a unique index opt in by name** (Signature365's
-  survey response pattern, as a list on the unit of work). Rejected: today's 409 for a unique index would become a 500
+- **Narrow `DocumentAlreadyExistsException` to id clashes, and let a unique index opt in by name** (the
+  `ConstraintName` match above, as a list on the unit of work). Rejected: today's 409 for a unique index would become a 500
   for every operation that did not opt in, to guard against a duplicate the handler's own check already answers.
 - **A separate named `[RetryOn]` policy for unique violations.** Rejected: an application can already register one
   (`AddRetryPolicy(name, p => p.On<PostgresException>(e => e.SqlState == "23505"))`, matched inside the save's failure by
