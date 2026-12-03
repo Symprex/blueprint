@@ -52,6 +52,41 @@ public sealed class GatewayModule : IBlueprintSourceGeneratorModule, IDescriptor
             ReportRenamesWithoutForwardsTo(context, operationType);
         }
 
+        // D6: an [UpstreamLinks<TInner>] that cannot gate the operation is refused, rather than its links left ungated unsaid.
+        if (UpstreamLinkGate.FindMisuse(operationType, context.GetGatewayClients) is { } misuse)
+        {
+            var attributeLocation = misuse.Attribute.ApplicationSyntaxReference is { } attributeReference
+                ? LocationInfo.CreateFrom(attributeReference.GetSyntax())
+                : LocationInfo.CreateFrom(operationType.Locations.First());
+
+            context.AddDiagnostic(new DiagnosticInfo(GatewayDiagnosticDescriptors.UpstreamLinksCannotGate, attributeLocation, [operationType.Name, misuse.Inner.Name, misuse.Cause, misuse.Fix]));
+        }
+
+        // D4, D6, D12: every forwarding operation is gated, with no attribute, on the links its inner operation writes; one
+        // with a hand-written handler, on those of the operation its [UpstreamLinks<TInner>] names.
+        if (UpstreamLinkGate.Resolve(operationType, context.GetGatewayClients) is { } gate)
+        {
+            context.AddRenderStep(writer => writer.AppendLine(gate.Render()));
+        }
+
+        // D5: a link of this operation the inner operation cannot vouch for stays gateway-only, which is said, not assumed.
+        foreach (var (link, resource, inner, innerUnexposed) in UpstreamLinkGate.FindUnvouchedLinks(operationType, context.GetGatewayClients))
+        {
+            var linkLocation = link.ApplicationSyntaxReference is { } linkReference
+                ? LocationInfo.CreateFrom(linkReference.GetSyntax())
+                : LocationInfo.CreateFrom(operationType.Locations.First());
+            var cause = innerUnexposed ? "is [UnexposedOperation], so Blueprint writes no link to it" : "writes no link to it";
+
+            context.AddDiagnostic(new DiagnosticInfo(GatewayDiagnosticDescriptors.UpstreamCannotVouchForLink, linkLocation, [operationType.Name, resource.Name, inner.Name, cause]));
+        }
+
+        // A forward is gated on its client, which a build that cannot see one gates nothing with, unsaid; where this
+        // compilation also generates the forward, BPGW003 reports the same absence as an error beside this.
+        if (UpstreamLinkGate.FindUnreachableClient(operationType, context.GetGatewayClients) is { } unreachableInner)
+        {
+            context.AddDiagnostic(new DiagnosticInfo(GatewayDiagnosticDescriptors.UpstreamLinksCannotBeGated, LocationInfo.CreateFrom(operationType.Locations.First()), [operationType.Name, unreachableInner.Name]));
+        }
+
         if (OperationPropertyModelBuilder.FindGatewayInnerType(operationType, out var exposeAttribute) is null)
         {
             return;

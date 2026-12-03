@@ -20,4 +20,9 @@ BenchmarkDotNet.Artifacts/
 
 # Symprex workflow session state
 .symprex/STATE.md
+
+# Symprex prototype harness: working files
+.symprex/prototypes/**
+
+# Symprex QA instructions: per-session output
 .symprex/QA.md

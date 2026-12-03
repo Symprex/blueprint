@@ -100,6 +100,10 @@ public static class ServiceCollectionExtensions
         // scoped dependencies (e.g. per-request claim inspectors).
         services.TryAddScoped<Blueprint.Authorization.IApiAuthoriserAggregator, Blueprint.Authorization.ApiAuthoriserAggregator>();
 
+        // A gateway's links to the operations it forwards follow the inner service's own links, with no consumer wiring. It
+        // applies only to the descriptors the generator gated, so an app that forwards nothing never asks it.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Blueprint.Authorization.ILinkVisibilityAuthoriser, Blueprint.Authorization.UpstreamLinkVisibilityAuthoriser>());
+
         // Pre-rendered OpenAPI document holder — populated at endpoint mapping time
         services.TryAddSingleton<PreRenderedOpenApiDocumentHolder>();
 

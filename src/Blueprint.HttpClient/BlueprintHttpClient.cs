@@ -62,6 +62,18 @@ public class BlueprintHttpClient
     private readonly JsonSerializerOptions _jsonOptions;
 
     /// <summary>
+    /// The options this transport was given, which <see cref="_jsonOptions"/> is made from for a client's transport, and which
+    /// <see cref="WithSerializerContext"/> derives from.
+    /// </summary>
+    private readonly JsonSerializerOptions _givenJsonOptions;
+
+    /// <summary>
+    /// The <c>[BlueprintClient]</c> class this is the transport of, which is recorded on every resource it reads; or
+    /// <see langword="null"/> for a transport made for no client, which records nothing.
+    /// </summary>
+    private readonly Type? _client;
+
+    /// <summary>
     /// Initialises a new instance of the <see cref="BlueprintHttpClient"/> class.
     /// </summary>
     /// <param name="httpClient">The configured <see cref="System.Net.Http.HttpClient"/>, whose base address the URLs are relative to.</param>
@@ -70,9 +82,24 @@ public class BlueprintHttpClient
     /// transport given none shares.
     /// </param>
     public BlueprintHttpClient(System.Net.Http.HttpClient httpClient, JsonSerializerOptions? jsonOptions = null)
+        : this(httpClient, jsonOptions, client: null)
+    {
+    }
+
+    /// <summary>
+    /// Initialises a new instance of the <see cref="BlueprintHttpClient"/> class as the transport of a <c>[BlueprintClient]</c>,
+    /// which records the links its upstream wrote and the client on each resource it reads where the upstream checked links
+    /// (<see cref="ApiResource.UpstreamLinkEvidence"/>).
+    /// </summary>
+    /// <param name="httpClient">The configured <see cref="System.Net.Http.HttpClient"/>, whose base address the URLs are relative to.</param>
+    /// <param name="jsonOptions">JSON serialization options, as the public constructor takes them.</param>
+    /// <param name="client">The <c>[BlueprintClient]</c> class, or <see langword="null"/> for a transport of none.</param>
+    internal BlueprintHttpClient(System.Net.Http.HttpClient httpClient, JsonSerializerOptions? jsonOptions, Type? client)
     {
         this._httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
-        this._jsonOptions = jsonOptions ?? _defaultJsonOptions.Value;
+        this._givenJsonOptions = jsonOptions ?? _defaultJsonOptions.Value;
+        this._client = client;
+        this._jsonOptions = client is null ? this._givenJsonOptions : UpstreamLinkCapture.GetOptions(this._givenJsonOptions);
     }
 
     /// <summary>
@@ -85,6 +112,13 @@ public class BlueprintHttpClient
     /// Gets the JSON options every call reads and writes with, by which a typed client finds the metadata it resolved from
     /// them once. They are read-only once a call has used them or metadata has been resolved from them.
     /// </summary>
+    /// <remarks>
+    /// The transport of a <c>[BlueprintClient]</c> (<see cref="BlueprintClientTransport.Create{TClient}"/>, or the one
+    /// <c>AddBlueprintClient</c> resolves the client with) reads and writes with a copy of the options it was given, made once,
+    /// which keeps the rels of the links its upstream wrote on each resource it reads. Where the upstream checked links (the
+    /// content it answered and a collection's items) they are recorded with the client, the evidence a gateway's links to the
+    /// operations it forwards are gated on. The copy writes exactly as the options it was made from.
+    /// </remarks>
     public JsonSerializerOptions JsonOptions => this._jsonOptions;
 
     /// <summary>
@@ -97,6 +131,8 @@ public class BlueprintHttpClient
     /// transport given no options shares one default instance, and one given them from DI is given the same instance each time.
     /// Options still open to change are derived afresh each time instead, as what was derived from them would otherwise be
     /// returned after they changed; they are read-only once a serializer call or <see cref="ResolveTypeInfo{T}"/> has used them.
+    /// The transport of a <c>[BlueprintClient]</c> makes one for the same client, which still records what it reads
+    /// (<see cref="JsonOptions"/>).
     /// </remarks>
     /// <param name="context">The context whose metadata is consulted before the options' own.</param>
     /// <returns>The new client; this client is unchanged.</returns>
@@ -104,7 +140,8 @@ public class BlueprintHttpClient
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        return new BlueprintHttpClient(this._httpClient, GetDerivedOptions(this._jsonOptions, context));
+        // Derived from the options this transport was given, not from the client's copy of them, which is made again from these.
+        return new BlueprintHttpClient(this._httpClient, GetDerivedOptions(this._givenJsonOptions, context), this._client);
     }
 
     /// <summary>
@@ -243,6 +280,11 @@ public class BlueprintHttpClient
             }
 
             var result = await reader.ReadAsync(context, cancellationToken).ConfigureAwait(false);
+
+            if (this._client is not null)
+            {
+                UpstreamLinkCapture.Commit(result, response.StatusCode, this._client);
+            }
 
             if (reader.TakesResponse)
             {
@@ -433,7 +475,10 @@ public class BlueprintHttpClient
     /// </para>
     /// <para>
     /// A forwarded resource arrives without the inner service's <c>$links</c>: <see cref="ApiResource.Links"/> is get-only and
-    /// never read from JSON, and a gateway generates its own from its own routes.
+    /// never read from JSON, and a gateway generates its own from its own routes. Through the transport of a
+    /// <c>[BlueprintClient]</c>, each resource read where the inner service checked links (the content it answered and a
+    /// collection's items) records the rels of the <c>$links</c> it wrote on it and the client (<see cref="JsonOptions"/>),
+    /// never their hrefs.
     /// </para>
     /// </remarks>
     /// <typeparam name="TInner">The inner operation's type, exactly: a forward sends a fresh instance of it and nothing else.</typeparam>

@@ -482,9 +482,40 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
     /// (Signature365's Portal calls <c>DeleteGroupCommand</c> through the <c>DeleteGroup</c> link). Only a missing
     /// <c>Rel</c> takes it: an empty one is kept as written, as legacy's <c>??</c> kept it.
     /// </remarks>
-    private static string GetDefaultRel(INamedTypeSymbol operationType)
+    /// <param name="operationType">The operation the link is declared on.</param>
+    /// <returns>The default rel.</returns>
+    internal static string GetDefaultRel(INamedTypeSymbol operationType)
     {
         return OperationNameHelpers.GetDescriptorName(operationType.Name);
+    }
+
+    /// <summary>
+    /// Gives the rel a self link takes when its attribute sets none.
+    /// </summary>
+    internal const string SelfLinkRel = "self";
+
+    /// <summary>
+    /// Reads the <c>Rel</c> a <c>[Link]</c> or <c>[SelfLink]</c> sets: <c>[Link]</c>'s third constructor argument, then the
+    /// named argument (<c>Rel = "relName"</c>), which wins.
+    /// </summary>
+    /// <param name="attribute">The link attribute.</param>
+    /// <param name="ignoreBlank">Whether a blank named <c>Rel</c> is ignored, as a self link's is.</param>
+    /// <returns>The rel, or <see langword="null"/> when the attribute sets none.</returns>
+    internal static string? GetExplicitRel(AttributeData attribute, bool ignoreBlank)
+    {
+        var rel = attribute.ConstructorArguments.Length >= 3
+            ? attribute.ConstructorArguments[2].Value as string
+            : null;
+
+        foreach (var namedArg in attribute.NamedArguments)
+        {
+            if (namedArg.Key == "Rel" && namedArg.Value.Value is string namedRel && !(ignoreBlank && string.IsNullOrWhiteSpace(namedRel)))
+            {
+                rel = namedRel;
+            }
+        }
+
+        return rel;
     }
 
     private static void LookForSelfLinks(DescriptorContributorContext context, List<(int Position, object[] Metadata)> registrations)
@@ -505,20 +536,8 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
             var (_, resourceLocation, resourceType) = selfLinkAttribute.GetConstructorArgument(SelfLinkAttributeDescriptor.ResourceTypeArgument);
 
             // Resolve the effective rel: default is "self", but can be overridden via Rel = "..." on the attribute
-            var effectiveRel = "self";
             var rawAttr = parsedIndex < rawSelfLinkAttributes.Count ? rawSelfLinkAttributes[parsedIndex] : null;
-
-            if (rawAttr is not null)
-            {
-
-                foreach (var namedArg in rawAttr.NamedArguments)
-                {
-                    if (namedArg.Key == "Rel" && namedArg.Value.Value is string namedRel && !string.IsNullOrWhiteSpace(namedRel))
-                    {
-                        effectiveRel = namedRel;
-                    }
-                }
-            }
+            var effectiveRel = (rawAttr is null ? null : GetExplicitRel(rawAttr, ignoreBlank: true)) ?? SelfLinkRel;
 
             parsedIndex++;
 
@@ -694,21 +713,7 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
             }
 
             // Resolve the Rel value — third constructor arg or named argument
-            string? rel = null;
-
-            if (attribute.ConstructorArguments.Length >= 3)
-            {
-                rel = attribute.ConstructorArguments[2].Value as string;
-            }
-
-            // Also check named arguments (Rel can be set via property syntax: Rel = "relName")
-            foreach (var namedArg in attribute.NamedArguments)
-            {
-                if (namedArg.Key == "Rel" && namedArg.Value.Value is string namedRel)
-                {
-                    rel = namedRel;
-                }
-            }
+            var rel = GetExplicitRel(attribute, ignoreBlank: false);
 
             // When resourceType is null, treat as root-link semantics (URL registration only)
             if (resourceTypeArg.IsNull)

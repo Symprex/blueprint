@@ -25,7 +25,9 @@ public static class BlueprintClientTransport
     /// The JSON options are the one <see cref="BlueprintJsonOptions.SerializerOptions"/> instance of the container's
     /// <see cref="IOptions{TOptions}"/>, made read-only here if they are not yet, so that what is cached per options is made
     /// once. Where reflection-based serialization is disabled and they have no resolver, they are given an empty one before
-    /// being frozen, so a client's serializer context supplies the metadata.
+    /// being frozen, so a client's serializer context supplies the metadata. The transport is <typeparamref name="TClient"/>'s,
+    /// so records it, and the links its upstream wrote, on each resource it reads where the upstream checked links
+    /// (<see cref="BlueprintHttpClient.JsonOptions"/>), as the transport <c>AddBlueprintClient</c> resolves the client with does.
     /// </remarks>
     /// <typeparam name="TClient">The generated typed client class.</typeparam>
     /// <param name="services">The container to resolve the named client and the JSON options from.</param>
@@ -43,7 +45,7 @@ public static class BlueprintClientTransport
                 $"The HTTP client '{typeof(TClient).Name}' has no base address. Register {typeof(TClient).Name} with AddBlueprintClient, setting its base address, before forwarding through it.");
         }
 
-        return TClient.ConfigureTransport(new BlueprintHttpClient(httpClient, GetJsonOptions(services)));
+        return TClient.ConfigureTransport(new BlueprintHttpClient(httpClient, GetJsonOptions(services), typeof(TClient)));
     }
 
     /// <summary>

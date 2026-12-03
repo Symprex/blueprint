@@ -18,6 +18,12 @@
     <!-- RecurringTaskManager gives each collected schedule its legacy id through an internal constructor, so that the id
          is not settable by anyone else. -->
     <InternalsVisibleTo Include="Blueprint.Runtime" />
+
+    <!-- A Blueprint client's transport records ApiResource.UpstreamLinkEvidence on each resource it reads, which the
+         gateway's link authoriser reads; neither the property nor the recording is public surface (UpstreamLinkEvidence's
+         TryGet and CopyTo are). -->
+    <InternalsVisibleTo Include="Blueprint.HttpClient" />
+    <InternalsVisibleTo Include="Blueprint.HttpClient.Tests" />
   </ItemGroup>
 
 </Project>
