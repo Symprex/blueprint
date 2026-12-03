@@ -295,10 +295,11 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
 
         // A replay answers with what was stored, never with the resource loaded again: a later change would answer the repeat
         // with something the first request never returned. A self query loads its data after the save, so the data cannot
-        // be in the record that save writes.
-        if (ResourceEventSelfQueryModule.ResolvesSelfQuery(operationType))
+        // be in the record that save writes. A query's pipeline runs no self query, but such an event is still never recorded,
+        // so it is refused there too rather than accepting a key that replays nothing.
+        if (ResourceEventSelfQueryModule.HasSelfQueryResult(operationType))
         {
-            return "is a resource event whose data its self query loads after the save (a DeferredResourceEventResult<T>, or a "
+            return "is a resource event whose data a self query loads after the save (a DeferredResourceEventResult<T>, or a "
                 + "ResourceEvent), so its data cannot be stored with the record, and a replay would have to load the resource "
                 + "again. Remove [IdempotencyKey], or return a ResourceEventResult<T> with its data";
         }
@@ -309,7 +310,7 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     /// <summary>
     /// What a result of this type is, when its answer cannot be stored: a file or stream, plain text, a proxied response, or a
     /// resource event with no declared resource type, whose data a replay could not read back as one (#213). A resource event
-    /// of a declared resource type is stored: its event, without its <c>SecureData</c>, and its data or its self query.
+    /// of a declared resource type is stored: its event, without its <c>SecureData</c>, and its data.
     /// </summary>
     private static string? GetUnstorableKind(ITypeSymbol resultType)
     {
