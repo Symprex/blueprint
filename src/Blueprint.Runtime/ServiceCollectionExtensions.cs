@@ -42,7 +42,7 @@ public static class ServiceCollectionExtensions
         // read-only, before the app is ever resolved.
         services.AddSingleton(sp => new BlueprintAppSerializerContextInstaller<TApp>(
             sp,
-            () => ApplyOperationDescriptorConventions(ForceIdempotencyKeys(new TApp { HateoasLinksDisabled = builder.HateoasLinksDisabled }, builder.IdempotencyKeysRequired), sp)));
+            () => ApplyOperationDescriptorConventions(ForceIdempotencyKeys(UseAppWideIdempotencyKeys(new TApp { HateoasLinksDisabled = builder.HateoasLinksDisabled }, builder.IdempotencyKeysUsed), builder.IdempotencyKeysRequired), sp)));
         services.AddSingleton<IPostConfigureOptions<BlueprintJsonOptions>>(static sp => sp.GetRequiredService<BlueprintAppSerializerContextInstaller<TApp>>());
         services.AddSingleton<TApp>(static sp => sp.GetRequiredService<BlueprintAppSerializerContextInstaller<TApp>>().ResolveApp());
         services.AddSingleton<BlueprintApp>(static sp => sp.GetRequiredService<TApp>());
@@ -137,6 +137,28 @@ public static class ServiceCollectionExtensions
     /// It runs inside the app's one-time creation, from the service provider, so a convention registered after
     /// <c>AddBlueprintApi</c> applies as well as one registered before it.
     /// </remarks>
+    /// <summary>
+    /// Gives each eligible command of <paramref name="app"/> the app-wide idempotency key when its own registration asked for
+    /// it with <see cref="BlueprintServiceBuilder.UseIdempotencyKeys"/>, and so needs a store; another app in the host is left as it is.
+    /// </summary>
+    private static TApp UseAppWideIdempotencyKeys<TApp>(TApp app, bool used)
+        where TApp : BlueprintApp
+    {
+        if (used)
+        {
+            foreach (var descriptor in app.Operations)
+            {
+                if (descriptor.AppWideIdempotencyKeyEligible)
+                {
+                    descriptor.AppWideIdempotencyKey = true;
+                    descriptor.IdempotencyStoreRequired = true;
+                }
+            }
+        }
+
+        return app;
+    }
+
     /// <summary>
     /// Forces the idempotency key of every operation of <paramref name="app"/> when its own registration asked for it with
     /// <see cref="BlueprintServiceBuilder.RequireIdempotencyKeys"/>; another app in the same host is left as it is.
@@ -264,6 +286,26 @@ public sealed class BlueprintServiceBuilder
     /// builder is forced: another <c>AddBlueprintApi</c> in the same host, a public API say, keeps its keys optional.
     /// </summary>
     internal bool IdempotencyKeysRequired { get; private set; }
+
+    /// <summary>
+    /// Gives every eligible command of this app the app-wide idempotency key (#242, ADR 0003): a request that sends an
+    /// <c>Idempotency-Key</c> header, or an in-process caller that sets <c>ApiOperationContext.IdempotencyKey</c>, is answered
+    /// from the <c>IIdempotencyStore</c> when it repeats one already answered, with no change to any operation. A command is
+    /// eligible when it would be accepted with an <c>[IdempotencyKey]</c> property and declares none; any other operation runs
+    /// as before. The key is optional unless <see cref="RequireIdempotencyKeys"/> forces it, and the host needs a store.
+    /// </summary>
+    /// <returns>This builder for chaining.</returns>
+    public BlueprintServiceBuilder UseIdempotencyKeys()
+    {
+        this.IdempotencyKeysUsed = true;
+        return this;
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether <see cref="UseIdempotencyKeys"/> has been called. Only the app registered with this
+    /// builder takes the app-wide key.
+    /// </summary>
+    internal bool IdempotencyKeysUsed { get; private set; }
 
     /// <summary>
     /// Registers a general-purpose audit sink that records completed operation executions.
