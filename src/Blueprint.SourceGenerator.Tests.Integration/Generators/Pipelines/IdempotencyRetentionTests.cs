@@ -1,4 +1,5 @@
 using Blueprint.Authorization;
+using Blueprint.Idempotency;
 using Blueprint.Persistence;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;

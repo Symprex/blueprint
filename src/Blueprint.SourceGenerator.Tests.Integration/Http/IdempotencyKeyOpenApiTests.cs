@@ -1,8 +1,8 @@
 using System.Text.Json;
 using Blueprint.HttpClient;
+using Blueprint.Idempotency;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
-using Blueprint.Persistence;
 using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Sample.Contract.Api;

@@ -1,5 +1,5 @@
+using Blueprint.Idempotency;
 using Blueprint.Model;
-using Blueprint.Persistence;
 using Microsoft.Extensions.Options;
 
 namespace Blueprint.Runtime.Idempotency;

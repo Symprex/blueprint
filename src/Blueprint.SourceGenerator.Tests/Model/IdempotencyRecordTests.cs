@@ -1,4 +1,4 @@
-using Blueprint.Persistence;
+using Blueprint.Idempotency;
 using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Model;

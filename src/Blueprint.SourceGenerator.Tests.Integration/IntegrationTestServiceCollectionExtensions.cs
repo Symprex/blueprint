@@ -1,5 +1,5 @@
 using Blueprint;
-using Blueprint.Persistence;
+using Blueprint.Idempotency;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 // ReSharper disable once CheckNamespace

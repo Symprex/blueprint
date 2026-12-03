@@ -415,7 +415,7 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     {
         var attribute = property.GetAttributes().FirstOrDefault(static attribute =>
             attribute.AttributeClass is { Name: "IdempotencyKeyAttribute" } attributeClass
-            && attributeClass.IsInNamespace("Blueprint", "Persistence"));
+            && attributeClass.IsInNamespace("Blueprint", "Idempotency"));
 
         if (attribute is null)
         {
@@ -485,7 +485,7 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     {
         return property.GetAttributes().FirstOrDefault(static attribute =>
             attribute.AttributeClass is { Name: "IdempotencyKeyAttribute" } attributeClass
-            && attributeClass.IsInNamespace("Blueprint", "Persistence"));
+            && attributeClass.IsInNamespace("Blueprint", "Idempotency"));
     }
 
     /// <summary>

@@ -158,6 +158,7 @@ public class IdempotencyKeyTests
             using Blueprint;
             using Blueprint.Model;
             using Blueprint.Model.Attributes;
+            using Blueprint.Idempotency;
             using Blueprint.Persistence;
             using Blueprint.Retry;
             using System.Threading.Tasks;
@@ -194,6 +195,7 @@ public class IdempotencyKeyTests
         const string source = """
             using Blueprint;
             using Blueprint.Model;
+            using Blueprint.Idempotency;
             using Blueprint.Persistence;
             using Blueprint.Retry;
             using System.Threading.Tasks;
@@ -229,6 +231,7 @@ public class IdempotencyKeyTests
             using Blueprint;
             using Blueprint.Model;
             using Blueprint.Model.Attributes;
+            using Blueprint.Idempotency;
             using Blueprint.Persistence;
             using Blueprint.Retry;
             using System.Threading.Tasks;
@@ -651,6 +654,7 @@ public class IdempotencyKeyTests
             using Blueprint;
             using Blueprint.Model;
             using Blueprint.Model.Attributes;
+            using Blueprint.Idempotency;
             using Blueprint.Persistence;
             using Blueprint.Retry;
             using System.Threading.Tasks;
@@ -696,6 +700,7 @@ public class IdempotencyKeyTests
             using Blueprint.Http;
             using Blueprint.Model;
             using Blueprint.Model.Attributes;
+            using Blueprint.Idempotency;
             using Blueprint.Persistence;
             using Blueprint.Retry;
             using System.Threading.Tasks;
@@ -742,6 +747,7 @@ public class IdempotencyKeyTests
             using Blueprint;
             using Blueprint.Model;
             using Blueprint.Model.Attributes;
+            using Blueprint.Idempotency;
             using Blueprint.Persistence;
             using Blueprint.Retry;
             using System.Threading.Tasks;

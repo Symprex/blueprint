@@ -1,3 +1,4 @@
+using Blueprint.Idempotency;
 using Blueprint.Tenancy;
 using JetBrains.Annotations;
 using Marten;
@@ -187,9 +188,9 @@ public static class MartenServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Registers <see cref="Idempotency.MartenIdempotencyStore"/> as the <see cref="Persistence.IIdempotencyStore"/> that
-    /// answers a repeat of a request to an operation with an <see cref="Persistence.IdempotencyKeyAttribute"/> property
-    /// from its record (ADR 0003), and configures the <see cref="Persistence.IdempotencyRecord"/> document with
+    /// Registers <see cref="Idempotency.MartenIdempotencyStore"/> as the <see cref="IIdempotencyStore"/> that
+    /// answers a repeat of a request to an operation with an <see cref="IdempotencyKeyAttribute"/> property
+    /// from its record (ADR 0003), and configures the <see cref="IdempotencyRecord"/> document with
     /// <see cref="AddBlueprintIdempotencyRecords"/>.
     /// </summary>
     /// <remarks>
@@ -211,20 +212,20 @@ public static class MartenServiceCollectionExtensions
     /// It also registers <see cref="Idempotency.ExpiredIdempotencyRecordCleanupService"/>, which deletes the records that have
     /// expired, in every tenant, hourly. Configure it, or turn it off, with
     /// <see cref="Idempotency.ExpiredIdempotencyRecordCleanupOptions"/>; how long a record lasts is
-    /// <see cref="Persistence.IdempotencyOptions.Retention"/>, or an operation's <c>RetainForHours</c>.
+    /// <see cref="IdempotencyOptions.Retention"/>, or an operation's <c>RetainForHours</c>.
     /// </para>
     /// </remarks>
     /// <param name="services">The service collection to configure.</param>
     /// <returns>The service collection for chaining.</returns>
     public static IServiceCollection AddMartenIdempotencyStore(this IServiceCollection services)
     {
-        services.AddScoped<Persistence.IIdempotencyStore>(static sp => new Idempotency.MartenIdempotencyStore(
+        services.AddScoped<IIdempotencyStore>(static sp => new Idempotency.MartenIdempotencyStore(
             sp.GetRequiredService<IDocumentSession>(),
             sp.GetService<TimeProvider>() ?? TimeProvider.System));
 
         services.ConfigureMarten(static options => options.AddBlueprintIdempotencyRecords());
 
-        services.AddOptions<Persistence.IdempotencyOptions>();
+        services.AddOptions<IdempotencyOptions>();
         services.AddOptions<Idempotency.ExpiredIdempotencyRecordCleanupOptions>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, Idempotency.ExpiredIdempotencyRecordCleanupService>());
 
@@ -232,8 +233,8 @@ public static class MartenServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Configures the <see cref="Persistence.IdempotencyRecord"/> document in <paramref name="options"/>: conjoined, so each
-    /// tenant's records are its own, with its <see cref="Persistence.IdempotencyRecord.ExpiresAt"/> duplicated into an
+    /// Configures the <see cref="IdempotencyRecord"/> document in <paramref name="options"/>: conjoined, so each
+    /// tenant's records are its own, with its <see cref="IdempotencyRecord.ExpiresAt"/> duplicated into an
     /// indexed <c>expires_at</c> column, which expired records are found by.
     /// </summary>
     /// <remarks>
@@ -255,7 +256,7 @@ public static class MartenServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        options.Schema.For<Persistence.IdempotencyRecord>()
+        options.Schema.For<IdempotencyRecord>()
             .MultiTenanted()
             .Duplicate(static record => record.ExpiresAt);
 

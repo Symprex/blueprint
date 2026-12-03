@@ -1,9 +1,9 @@
 using System.Text.Json;
 using Blueprint.Http;
+using Blueprint.Idempotency;
 using Blueprint.Marten.Tests.Postgres;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
-using Blueprint.Persistence;
 using FluentAssertions;
 using Marten;
 

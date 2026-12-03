@@ -1,6 +1,7 @@
+using Blueprint.Persistence;
 using JetBrains.Annotations;
 
-namespace Blueprint.Persistence;
+namespace Blueprint.Idempotency;
 
 /// <summary>
 /// Keeps what an operation with an <see cref="IdempotencyKeyAttribute"/> property answered, so that a repeat of the request

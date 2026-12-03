@@ -1,7 +1,7 @@
 using System.ComponentModel;
+using Blueprint.Idempotency;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
-using Blueprint.Persistence;
 
 namespace Blueprint.SourceGenerator.Sample.Contract.Api;
 

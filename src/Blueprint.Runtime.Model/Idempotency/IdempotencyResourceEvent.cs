@@ -1,7 +1,7 @@
 using Blueprint.Model;
 using JetBrains.Annotations;
 
-namespace Blueprint.Persistence;
+namespace Blueprint.Idempotency;
 
 /// <summary>
 /// The resource event an <see cref="IdempotencyRecord"/> answers with: what a replay rebuilds the event from (ADR 0003, #213).

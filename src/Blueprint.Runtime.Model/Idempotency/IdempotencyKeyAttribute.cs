@@ -1,6 +1,6 @@
 using JetBrains.Annotations;
 
-namespace Blueprint.Persistence;
+namespace Blueprint.Idempotency;
 
 /// <summary>
 /// Marks the one <see cref="string"/> property of an operation that carries the client's idempotency key, bound from the

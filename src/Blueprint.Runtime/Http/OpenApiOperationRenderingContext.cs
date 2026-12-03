@@ -680,7 +680,7 @@ public sealed partial record OpenApiOperationRenderingContext(
                     // validation enforces too, and the store's. A key that is not forced may be left out whatever its
                     // nullability, so the non-nullable rule does not make it required; a [Required] it declares does, as
                     // validation then enforces it.
-                    var isIdempotencyKey = clrProperty?.GetCustomAttribute<Blueprint.Persistence.IdempotencyKeyAttribute>() is not null;
+                    var isIdempotencyKey = clrProperty?.GetCustomAttribute<Blueprint.Idempotency.IdempotencyKeyAttribute>() is not null;
                     var boundsIdempotencyKey = isIdempotencyKey && naming != OpenApiSchemaNaming.Legacy;
                     var forcesIdempotencyKey = isIdempotencyKey && descriptor.IdempotencyKeyForced;
 
