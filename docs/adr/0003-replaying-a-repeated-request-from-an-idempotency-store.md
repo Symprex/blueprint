@@ -134,6 +134,58 @@ any other result, with these differences.
   data has no declared type, and a resource with `Expandable<T>` properties, which a replay would leave unexpanded
   (#243 explores replaying those).
 
+### App-wide keys (#242)
+
+Amended 2026-12-03. A declared `[IdempotencyKey]` property is a change to every operation that wants a key, and a typical
+app's commands implement `ICommand` directly, with no shared base where one declaration could go. So an app can opt every
+eligible command in at once, with no change to any of them:
+
+```csharp
+services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
+```
+
+- **Scoped to that registration's app**, as `RequireIdempotencyKeys()` is: another `AddBlueprintApi` in the host is left
+  as it is.
+- **Eligible commands.** The generator marks a command eligible (`ApiOperationDescriptor.AppWideIdempotencyKeyEligible`)
+  when a declared key would be accepted on it: it implements `ICommand`, can be rerun on a refused save (none of BPP009's
+  refusals: `[DoNotSaveChanges]`, `[NoRebusTransaction]`, a `Stream` property, a background task), is not
+  `[AllowAnonymous]`, and has a result a record can hold (BPP012's rules). It also declares no `[IdempotencyKey]` of its
+  own, stored or `Forwarded`, and is not an `[Expose]` gateway or a declared forward, which carry the key on rather than
+  store it. **An ineligible command is skipped, not refused**: an opted-in app builds with all of its existing commands, and
+  one that cannot be replayed runs as before. `UseIdempotencyKeys()` sets `AppWideIdempotencyKey` and
+  `IdempotencyStoreRequired` on the app's eligible commands as the app is made, so the startup check lists them when no
+  store is registered.
+- **The key is read from the request, not a property**: `ApiOperationContext.IdempotencyKey` when the caller set it (an
+  in-process execution, a test), else the request's `Idempotency-Key` header, its first value, read as a declared key is,
+  its quoted Structured Field String form included. A nested execution ignores it, as it ignores a declared key.
+- **The steps are generated for every eligible command, and dormant** unless its descriptor says the app opted in. The
+  lookup, the replay, the 422 and the record are a declared key's, with the same placement for a self-queried resource
+  event; the request hash leaves out no key property, as there is none, and the retention is the store-wide one.
+- **The concurrency rerun applies only when the app opted in and a key was sent.** A declared key brings the
+  `db-concurrency-conflict` rerun always. An app-wide one cannot: it would rerun every eligible command of every app, opted in
+  or not, on a refused save that today is answered once. So the generated pipeline picks its policies per request: the
+  operation's own `[RetryOn]` policies, plus `db-concurrency-conflict` only for a request that sent a key to an opted-in app.
+  A request without one is run exactly as before, rerun or not as the operation itself says.
+- **A declared key wins.** An operation with an `[IdempotencyKey]` property is not eligible, so its property, `Required`
+  and `RetainForHours` apply as before. That stays the way to force a key, or set its retention, for one operation.
+- **`RequireIdempotencyKeys()`** forces the key of every operation that has one, declared or app-wide: a request without
+  one to an opted-in eligible command is a 400.
+- **Forwards send the key on.** `BlueprintHttpClient.ForwardAsync(context, …)`, which every `[Expose]` gateway's generated
+  forward and a hand-written forward that passes its context call, sends the incoming key (the context's, else its
+  `Idempotency-Key` header) as the outgoing request's `Idempotency-Key`, unless the inner operation's own key property, or
+  `CallOptions.ModifyRequest`, already set one. It does so whether or not either app opted in: the gateway cannot know
+  whether the inner app did, a header the inner operation does not read changes nothing, and the gateway stores nothing.
+  A forward that does not pass its context sets the header itself, with `CallOptions.ModifyRequest`.
+- **OpenAPI** documents, for every opted-in eligible command, the `Idempotency-Key` header (optional unless forced, 1 to
+  255 characters) and the 400 and 422, as it does a declared key's. A command the app did not cover gets neither.
+- **Resource events** are recorded and replayed as for a declared key (#213), self query included.
+- **The Rebus inbox** (#239) is unaffected: it keys a delivered message by its message id under its own scope
+  (`rebus-inbox`), and a delivered command has no request header, so its app-wide key is dormant.
+
+This answers the two objections that first rejected reading the raw header (see Alternatives): a gateway no longer drops
+the key, as the forward sends it on with no property to copy, and an in-process caller or a test sets it on the context with
+no HTTP request. A typed client sends it as any header, with `CallOptions.ModifyRequest`.
+
 ## Consequences
 
 - A client that sends a key can retry a create freely: it gets the first answer, and the change happens once.
@@ -179,8 +231,15 @@ any other result, with these differences.
 - **Derive ids and downstream keys from the request key**, so a handler's outside calls repeat safely (the first
   #203). Rejected with that direction (see Context): outside writes leave the API handler, so nothing in it needs a
   stable outside key.
-- **Read the raw header in a module** instead of a property. Rejected: a gateway would drop it, and it could not be
-  set by a typed client or a test without an HTTP request. #242 explores an opt-in that needs no declared property.
+- **Read the raw header in a module** instead of a property. Rejected at first: a gateway would drop it, and it could not
+  be set by a typed client or a test without an HTTP request. Revisited by #242 for app-wide keys (see App-wide keys),
+  which answers both: the context's forward sends the key on, and an in-process caller sets it on the context. A declared
+  property stays, for an operation that forces its key or sets its own retention.
+- **Opt app-wide keys in at compile time**, with an attribute on the app, so only an opted-in app's pipelines carry the
+  steps. Rejected: Blueprint's other app-wide switches (`RequireIdempotencyKeys()`, the unit of work, the audit sink) are
+  made on the registration and read by dormant generated code, and the dormant steps cost one flag check per request.
+- **Bring the rerun with an app-wide key always**, as a declared key does. Rejected: it would rerun every eligible command
+  of every app on a refused save, changing behaviour for an app that never opted in.
 - **Refuse resource events, and ask each command to return a result with stored content.** Rejected: most commands of
   a typical app return a resource event, so adopting the store would wait on rewriting them.
 - **Store a self-queried event's data with a second write after the self query.** Rejected: that write could fail on

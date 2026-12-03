@@ -120,13 +120,15 @@ public class IdempotencyKeyTests
     }
 
     [Fact]
-    public void When_operation_declares_no_idempotency_key_then_neither_its_pipeline_nor_its_descriptor_uses_one()
+    public void When_operation_declares_no_idempotency_key_then_it_stores_none_unless_its_app_opts_in()
     {
-        // The same property, bound from the same header, without [IdempotencyKey]: an ordinary header-bound property.
+        // The same property, bound from the same header, without [IdempotencyKey]: an ordinary header-bound property. The
+        // command is left the app-wide key (#242), which reads the request's key only when its app opted in, and needs no
+        // store until then.
         var result = Generate(Command(resultType: "WidgetApiResource", body: "Task.FromResult(new WidgetApiResource())", keyAttribute: string.Empty));
 
         result.Diagnostics.Should().BeEmpty();
-        PipelineSource(result).Should().NotContain("idempotentRequest").And.NotContain("IdempotentReplay").And.NotContain("IdempotencyRecord");
+        PipelineSource(result).Should().NotContain("CreateIdempotentRequest(").And.Contain("var idempotentRequest = CreateAppWideIdempotentRequest(context);");
         DescriptorSource(result).Should().NotContain("IdempotencyStoreRequired");
     }
 

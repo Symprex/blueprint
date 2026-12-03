@@ -432,7 +432,9 @@ public class LinkPopulationModuleTests
 
         var pipelineText = updatePipeline!.SourceText;
         pipelineText.Should().NotContain("AddLink(", "the pipeline makes no link of its own");
-        System.Text.RegularExpressions.Regex.Matches(pipelineText, @"await PopulateHateoasLinksAsync\(").Count.Should().Be(
+
+        // The handler's result; an app-wide idempotency key's replay (#242) makes its own links, on its own path.
+        System.Text.RegularExpressions.Regex.Matches(pipelineText, @"await PopulateHateoasLinksAsync\(context\.ServiceProvider, context, handlerResult\)").Count.Should().Be(
             1,
             "the result is handed to the runtime link population once, however many operations declare its self link");
     }

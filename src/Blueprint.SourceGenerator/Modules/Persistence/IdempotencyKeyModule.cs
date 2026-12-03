@@ -74,14 +74,40 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         {
             context.AddRenderStep(static writer => writer.AppendLine("this.IdempotencyKeyForced = true;"));
         }
+
+        // #242: a command that could declare a key, and does not, takes the app-wide one when its app opts in.
+        if (IsAppWideIdempotencyKeyEligible(operationType, context.FindTypeByMetadataName))
+        {
+            context.AddRenderStep(static writer => writer.AppendLine("this.AppWideIdempotencyKeyEligible = true;"));
+        }
     }
 
     /// <inheritdoc />
     public void ContributeToPipeline(PipelineContributorContext context)
     {
         var operationType = context.Operation.TypeSymbol;
+        string requestExpression;
+        string comment;
 
-        if (FindIdempotencyKeyProperty(operationType) is not { } keyProperty)
+        if (FindIdempotencyKeyProperty(operationType) is { } keyProperty)
+        {
+            if (!Validate(context, operationType))
+            {
+                return;
+            }
+
+            var retainForHours = GetRetainForHours(keyProperty);
+            requestExpression = $"context.IsNested ? null : CreateIdempotentRequest(context, operation.{Generators.Clients.OperationClientShape.EscapeIdentifier(keyProperty.Name)}, \"{keyProperty.Name}\"{(retainForHours is { } hours ? $", {hours}" : string.Empty)})";
+            comment = "// [IdempotencyKey]: a repeat of a request already answered is answered again, without running its handler";
+        }
+        else if (IsAppWideIdempotencyKeyEligible(operationType, context.FindTypeByMetadataName))
+        {
+            // #242: the request's key, read only when the app opted in with UseIdempotencyKeys(); otherwise null, and the
+            // pipeline runs as it would without these steps.
+            requestExpression = "CreateAppWideIdempotentRequest(context)";
+            comment = "// App-wide idempotency key (UseIdempotencyKeys()): a repeat of a request already answered is answered again, without running its handler";
+        }
+        else
         {
             // A key the operation only forwards, its own or one an [Expose] gateway is given: nothing is stored, but a
             // missing forced key, or an invalid one, is refused before anything is forwarded.
@@ -94,13 +120,6 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             return;
         }
 
-        if (!Validate(context, operationType))
-        {
-            return;
-        }
-
-        var keyPropertyName = keyProperty.Name;
-        var retainForHours = GetRetainForHours(keyProperty);
         var contentTypeName = GetReplayedContentTypeName(context, operationType);
         var makesLinks = HttpHostExposureHelper.HasHttpHostExposure(operationType);
 
@@ -114,7 +133,7 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             new VariableKey(HandlerExecutionModule.HandlerResultTypeName, HandlerExecutionModule.HandlerResultPurpose),
             requiredBy: recordsBeforeSelfQuery ? PipelineStage.Execution : PipelineStage.PostExecution);
 
-        context.AddRenderStep(PipelineStage.Validation, ctx => RenderReplay(ctx, keyPropertyName, retainForHours, contentTypeName, makesLinks));
+        context.AddRenderStep(PipelineStage.Validation, ctx => RenderReplay(ctx, comment, requestExpression, contentTypeName, makesLinks));
 
         if (recordsBeforeSelfQuery)
         {
@@ -124,6 +143,28 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         {
             context.AddSuccessGuardedRenderStep(PipelineStage.PostExecution, RenderRecord);
         }
+    }
+
+    /// <summary>
+    /// Whether the operation takes the app-wide idempotency key <c>UseIdempotencyKeys()</c> turns on (#242): a command that
+    /// would be accepted with an <c>[IdempotencyKey]</c> property, and declares none. It can be rerun on a refused save (none
+    /// of BPP009's refusals), is not <c>[AllowAnonymous]</c> (BPP010), and has a result a record can hold (BPP012); and it
+    /// declares no key of its own, stored or forwarded, and is not an <c>[Expose]</c> gateway or a declared forward, which
+    /// send the key on rather than store it. Any other operation is skipped, not refused, so an app can opt in with all of
+    /// its existing commands.
+    /// </summary>
+    /// <param name="operationType">The operation type.</param>
+    /// <param name="findType">Finds a type of the compilation by its metadata name.</param>
+    /// <returns>Whether it is eligible.</returns>
+    internal static bool IsAppWideIdempotencyKeyEligible(INamedTypeSymbol operationType, Func<string, INamedTypeSymbol?> findType)
+    {
+        return UnitOfWorkModule.IsCommand(operationType)
+            && !HasDocumentedIdempotencyKey(operationType)
+            && OperationPropertyModelBuilder.FindExposedType(operationType, out _) is null
+            && Gateway.DeclaredForward.FindForwardedType(operationType, out _) is null
+            && UnitOfWorkModule.GetConcurrencyRerunRefusal(operationType) is null
+            && !HasAttribute(operationType, "AllowAnonymousAttribute", "Blueprint", "Model", "Attributes")
+            && GetResultRefusal(findType, operationType) is null;
     }
 
     /// <summary>
@@ -241,7 +282,7 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             }
         }
 
-        if (GetResultRefusal(context, operationType) is { } refusal)
+        if (GetResultRefusal(context.FindTypeByMetadataName, operationType) is { } refusal)
         {
             context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.IdempotencyKeyResultNotReplayable, operationLocation, [operationType.Name, refusal]));
             valid = false;
@@ -253,15 +294,15 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     /// <summary>
     /// Why the operation's declared result cannot be stored and replayed, with the fix, or <see langword="null"/> when it can.
     /// </summary>
-    private static string? GetResultRefusal(PipelineContributorContext context, INamedTypeSymbol operationType)
+    private static string? GetResultRefusal(Func<string, INamedTypeSymbol?> findType, INamedTypeSymbol operationType)
     {
         if (OperationResultContractHelper.GetDeclaredOperationResultType(operationType) is not { } declared)
         {
             return null;
         }
 
-        var operationResultType = context.FindTypeByMetadataName("Blueprint.OperationResult");
-        var expandableType = context.FindTypeByMetadataName("Blueprint.Model.Expandable`1");
+        var operationResultType = findType("Blueprint.OperationResult");
+        var expandableType = findType("Blueprint.Model.Expandable`1");
         var members = OperationResultContractHelper.TryGetResultsUnionMembers(declared, out var unionMembers)
             ? unionMembers
             : [declared];
@@ -591,11 +632,11 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         return null;
     }
 
-    private static void RenderReplay(PipelineRenderContext context, string keyPropertyName, int? retainForHours, string contentTypeName, bool makesLinks)
+    private static void RenderReplay(PipelineRenderContext context, string comment, string requestExpression, string contentTypeName, bool makesLinks)
     {
         context.WriteBlankLine();
-        context.WriteStatement("// [IdempotencyKey]: a repeat of a request already answered is answered again, without running its handler");
-        context.WriteStatement($"var idempotentRequest = context.IsNested ? null : CreateIdempotentRequest(context, operation.{Generators.Clients.OperationClientShape.EscapeIdentifier(keyPropertyName)}, \"{keyPropertyName}\"{(retainForHours is { } hours ? $", {hours}" : string.Empty)});");
+        context.WriteStatement(comment);
+        context.WriteStatement($"var idempotentRequest = {requestExpression};");
         context.WriteStatement($"if (idempotentRequest != null && await FindIdempotentReplayAsync<{contentTypeName}>(context, idempotentRequest, this.Logger).ConfigureAwait(false) is {{ }} idempotentReplay)");
         context.WriteStatement("{");
 

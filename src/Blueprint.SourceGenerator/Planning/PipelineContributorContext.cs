@@ -136,6 +136,18 @@ public readonly struct PipelineContributorContext
     }
 
     /// <summary>
+    /// Makes the generated pipeline rerun its body as <see cref="RetryOn"/> does, but only for a request that sent an
+    /// app-wide idempotency key to an app that opted in to them (#242), after the policies <see cref="RetryOn"/> added. Any
+    /// other request runs with those policies alone, as it would without the call.
+    /// </summary>
+    /// <param name="policy">The policy's name.</param>
+    /// <param name="times">How many reruns, 1 to 5; or 0, for as many as the registered policy says.</param>
+    public void RetryOnWhenAppWideIdempotencyKeySent(string policy, int times)
+    {
+        this._plan.AddAppWideIdempotencyKeyRetryPolicy(new RetryPolicyUse(policy, times));
+    }
+
+    /// <summary>
     /// Declares that the handler result variable is guaranteed to be a successful
     /// <c>OperationResult</c> at compile time (e.g. <c>OkResult&lt;T&gt;</c>
     /// or <c>NoResultOperationResult</c>). When set, the code generator omits the

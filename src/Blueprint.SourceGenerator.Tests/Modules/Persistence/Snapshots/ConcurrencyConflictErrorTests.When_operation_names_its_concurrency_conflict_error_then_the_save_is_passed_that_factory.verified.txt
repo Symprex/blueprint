@@ -46,14 +46,19 @@ namespace Blueprint.Generated
     internal sealed partial class SetReferenceCommandExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
+            ["TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "IdempotencyKeyModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
+        readonly Blueprint.Retry.RetryPolicy[] _appWideIdempotencyKeyRetryPolicies;
+        static readonly Blueprint.Retry.RetryPolicyUse[] _appWideIdempotencyKeyRetryPolicyUses =
+            [new("db-concurrency-conflict", 0)];
 
         internal SetReferenceCommandExecutorPipeline(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Blueprint.Runtime.Exec.PipelineServices pipelineServices)
             : base(loggerFactory, "SetReferenceCommand", pipelineServices)
         {
+            var serviceProvider = pipelineServices.ServiceProvider;
+            this._appWideIdempotencyKeyRetryPolicies = ResolveRetryPolicies(serviceProvider, "SetReferenceCommand", _appWideIdempotencyKeyRetryPolicyUses);
         }
 
-        protected override async System.Threading.Tasks.ValueTask<Blueprint.OperationResult> ExecuteCoreAsync(Blueprint.Runtime.Exec.ApiOperationContext context)
+        private async System.Threading.Tasks.ValueTask<Blueprint.OperationResult> ExecuteAttemptAsync(Blueprint.Runtime.Exec.ApiOperationContext context)
         {
             var operation = (global::TestNamespace.SetReferenceCommand)context.Operation;
 
@@ -81,6 +86,13 @@ namespace Blueprint.Generated
             }
 
 
+            // App-wide idempotency key (UseIdempotencyKeys()): a repeat of a request already answered is answered again, without running its handler
+            var idempotentRequest = CreateAppWideIdempotentRequest(context);
+            if (idempotentRequest != null && await FindIdempotentReplayAsync<object>(context, idempotentRequest, this.Logger).ConfigureAwait(false) is { } idempotentReplay)
+            {
+                return idempotentReplay;
+            }
+
             if (this.HasUnitOfWork)
             {
                 await BeginUnitOfWorkAsync(context).ConfigureAwait(false);
@@ -88,6 +100,11 @@ namespace Blueprint.Generated
             await global::TestNamespace.SetReferenceCommand.HandleAsync(operation).ConfigureAwait(false);
             var handlerResult = (Blueprint.OperationResult)Blueprint.Runtime.Exec.NoResultOperationResult.Instance;
 
+
+            if (idempotentRequest != null)
+            {
+                AddIdempotencyRecord(context, idempotentRequest, handlerResult);
+            }
 
             if (this.HasUnitOfWork)
             {
@@ -114,6 +131,16 @@ namespace Blueprint.Generated
             await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 
             return handlerResult;
+        }
+
+        protected override System.Threading.Tasks.ValueTask<Blueprint.OperationResult> ExecuteCoreAsync(Blueprint.Runtime.Exec.ApiOperationContext context)
+        {
+            if (UsesAppWideIdempotencyKey(context))
+            {
+                return ExecuteRetryingAsync(this, context, this._appWideIdempotencyKeyRetryPolicies, static (pipeline, attemptContext) => pipeline.ExecuteAttemptAsync(attemptContext), this.Logger);
+            }
+
+            return this.ExecuteAttemptAsync(context);
         }
 
         public static System.Collections.Generic.IReadOnlyList<string> GetAppliedModules()
