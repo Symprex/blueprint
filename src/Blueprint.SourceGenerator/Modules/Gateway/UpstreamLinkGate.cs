@@ -212,6 +212,31 @@ internal sealed class UpstreamLinkGate
     }
 
     /// <summary>
+    /// Finds the inner operation of a forwarding operation that has links to gate, which no <c>[BlueprintClient]</c> visible
+    /// to this compilation includes, so that its links cannot be gated: an operation declared in a contract assembly the
+    /// client is not visible to is compiled without one, and the host that does see it only registers the operation. A hand-written
+    /// operation is not asked, as BPGW037 reports it; an inner operation that several clients include is not either, which
+    /// is a choice made elsewhere.
+    /// </summary>
+    /// <param name="operationType">The operation.</param>
+    /// <param name="clientIndex">Gets the clients that include each operation; called only for a forwarding operation that links.</param>
+    /// <returns>The inner operation, or <see langword="null"/> when the operation's links are gated or need no gate.</returns>
+    public static INamedTypeSymbol? FindUnreachableClient(INamedTypeSymbol operationType, Func<IReadOnlyDictionary<string, List<string>>> clientIndex)
+    {
+        if (OperationPropertyModelBuilder.FindGatewayInnerType(operationType, out _) is not { } innerType
+            || IsIgnored(operationType)
+            || IsUnexposed(innerType)
+            || !operationType.GetAttributes().Any(static a => TryGetLinkedResource(a, out _, out _)))
+        {
+            return null;
+        }
+
+        return clientIndex().TryGetValue(innerType.ToFullMetadataName(), out var clients) && clients.Count > 0
+            ? null
+            : innerType;
+    }
+
+    /// <summary>
     /// Renders the statement that sets the gate on the descriptor.
     /// </summary>
     /// <returns>The statement.</returns>

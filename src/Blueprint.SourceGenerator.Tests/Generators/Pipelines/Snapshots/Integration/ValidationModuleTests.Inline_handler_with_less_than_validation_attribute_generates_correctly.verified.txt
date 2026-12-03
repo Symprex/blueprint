@@ -18,7 +18,7 @@ namespace Blueprint.Generated
     internal sealed partial class CreateUserCommandExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "ValidationModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "PipelineReturnModule"];
+            ["TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "ValidationModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
 
         internal CreateUserCommandExecutorPipeline(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Blueprint.Runtime.Exec.PipelineServices pipelineServices)
             : base(loggerFactory, "CreateUserCommand", pipelineServices)
@@ -77,7 +77,7 @@ namespace Blueprint.Generated
 
             if (this.HasMessageOutbox)
             {
-                await CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
+                await CommitMessageOutboxAsync(context).ConfigureAwait(false);
             }
 
             if (this.AuditSink != null)
@@ -85,10 +85,14 @@ namespace Blueprint.Generated
                 await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, "CreateUserCommand").ConfigureAwait(false);
             }
 
+            await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+
             if (this.HasBackgroundTaskScheduler)
             {
-                await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
+                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
             }
+
+            await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 
             return handlerResult;
         }

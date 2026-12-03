@@ -20,7 +20,7 @@ namespace Blueprint.Marten.Tests;
 /// that batch. These tests pin the behaviour rather than the reading of it.
 /// </para>
 /// <para>
-/// They need a database, so they are <see cref="PostgresFactAttribute"/>s: skipped where none is configured, as in CI.
+/// They need a database, so they are <see cref="PostgresFactAttribute"/>s, run against the container the test process starts or the database <c>BLUEPRINT_TEST_POSTGRES</c> names.
 /// </para>
 /// </remarks>
 public class MartenSaveListenerPostgresTests

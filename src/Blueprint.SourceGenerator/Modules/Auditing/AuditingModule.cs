@@ -54,12 +54,6 @@ public sealed class AuditingModule : IBlueprintSourceGeneratorModule, IPipelineC
     {
         var operationType = context.Operation.TypeSymbol;
 
-        // Respect explicit opt-out via [DoNotAudit]
-        if (HasDoNotAuditAttribute(operationType))
-        {
-            return;
-        }
-
         // Audit sink is cached by OperationExecutorShell base class — no CacheService needed.
 
         var operationTypeName = context.Operation.TypeName;
@@ -69,19 +63,33 @@ public sealed class AuditingModule : IBlueprintSourceGeneratorModule, IPipelineC
             requiredBy: PipelineStage.PostExecution);
 
         context.RequireAsync();
-        context.AddSuccessGuardedRenderStep(PipelineStage.PostExecution, ctx => RenderAuditSink(ctx, operationTypeName));
+
+        // [DoNotAudit] leaves out the operation's own record, not those operations it executed nested left it to write
+        // (#204, ADR 0002).
+        context.AddSuccessGuardedRenderStep(
+            PipelineStage.PostExecution,
+            HasDoNotAuditAttribute(operationType) ? RenderDeferredNestedAudits : ctx => RenderAuditSink(ctx, operationTypeName));
     }
 
     private static void RenderAuditSink(PipelineRenderContext context, string operationTypeName)
     {
         context.WriteBlankLine();
 
-        // Inline null check avoids method call + try/catch setup when no audit sink is registered.
+        // Inline null check avoids method call + try/catch setup when no audit sink is registered. A nested execution's
+        // record is left to its root, which writes it after its own.
         context.WriteStatement("if (this.AuditSink != null)");
         context.WriteStatement("{");
         context.WriteStatement(
             $"    await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, \"{operationTypeName}\").ConfigureAwait(false);");
         context.WriteStatement("}");
+
+        RenderDeferredNestedAudits(context);
+    }
+
+    private static void RenderDeferredNestedAudits(PipelineRenderContext context)
+    {
+        context.WriteBlankLine();
+        context.WriteStatement("await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);");
     }
 
     private static bool HasDoNotAuditAttribute(INamedTypeSymbol operationType)

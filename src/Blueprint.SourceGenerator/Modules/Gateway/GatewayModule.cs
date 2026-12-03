@@ -80,6 +80,13 @@ public sealed class GatewayModule : IBlueprintSourceGeneratorModule, IDescriptor
             context.AddDiagnostic(new DiagnosticInfo(GatewayDiagnosticDescriptors.UpstreamCannotVouchForLink, linkLocation, [operationType.Name, resource.Name, inner.Name, cause]));
         }
 
+        // A forward is gated on its client, which a build that cannot see one gates nothing with, unsaid; where this
+        // compilation also generates the forward, BPGW003 reports the same absence as an error beside this.
+        if (UpstreamLinkGate.FindUnreachableClient(operationType, context.GetGatewayClients) is { } unreachableInner)
+        {
+            context.AddDiagnostic(new DiagnosticInfo(GatewayDiagnosticDescriptors.UpstreamLinksCannotBeGated, LocationInfo.CreateFrom(operationType.Locations.First()), [operationType.Name, unreachableInner.Name]));
+        }
+
         if (OperationPropertyModelBuilder.FindGatewayInnerType(operationType, out var exposeAttribute) is null)
         {
             return;

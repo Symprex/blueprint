@@ -46,7 +46,7 @@ namespace Blueprint.Generated
     internal sealed partial class GetParentQueryExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "AuditingModule", "BackgroundTaskFlushModule", "ResourceExpansionModule", "PipelineReturnModule"];
+            ["TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "ResourceExpansionModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
 
         internal GetParentQueryExecutorPipeline(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Blueprint.Runtime.Exec.PipelineServices pipelineServices)
             : base(loggerFactory, "GetParentQuery", pipelineServices)
@@ -93,14 +93,21 @@ namespace Blueprint.Generated
                 await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
             }
 
+            if (this.HasMessageOutbox)
+            {
+                await CommitDeferredMessageOutboxAsync(context).ConfigureAwait(false);
+            }
+
             if (this.AuditSink != null)
             {
                 await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, "GetParentQuery").ConfigureAwait(false);
             }
 
+            await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+
             if (this.HasBackgroundTaskScheduler)
             {
-                await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
+                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
             }
 
             if (handlerResult is global::Blueprint.Runtime.Exec.OkResult<global::TestNamespace.ParentResource> okResult_F32BB3DD)
@@ -111,6 +118,8 @@ namespace Blueprint.Generated
                     await global::Blueprint.Runtime.Expansion.ResourceExpansionRuntime.TryExpandAsync(context, handlerResult, expansionContent_F32BB3DD?.Child, "Child", typeof(global::TestNamespace.ChildResource), false).ConfigureAwait(false);
                 }
             }
+
+            await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 
             return handlerResult;
         }

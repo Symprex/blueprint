@@ -31,8 +31,9 @@ internal sealed class KestrelTestHost : IAsyncDisposable
     public ConcurrentQueue<Exception> ServerErrors { get; }
 
     /// <summary>Starts the integration app on Kestrel, on a free local port.</summary>
+    /// <param name="configureServices">Registers what a test needs beside the app.</param>
     /// <returns>The started host.</returns>
-    public static async Task<KestrelTestHost> StartAsync()
+    public static async Task<KestrelTestHost> StartAsync(Action<IServiceCollection>? configureServices = null)
     {
         var serverErrors = new ConcurrentQueue<Exception>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -47,6 +48,8 @@ internal sealed class KestrelTestHost : IAsyncDisposable
 
             // As AddBlueprintApi registers it, so that a pipeline can execute a nested operation such as a self query.
             .AddSingleton<Blueprint.BlueprintAppExecutor>(static sp => sp.GetRequiredService<IntegrationTestBlueprintAppExecutor>());
+
+        configureServices?.Invoke(builder.Services);
 
         var app = builder.Build();
 

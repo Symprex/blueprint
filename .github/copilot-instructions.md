@@ -26,7 +26,7 @@
 - `dotnet test .\src\Blueprint.EndToEnd.Tests\Blueprint.EndToEnd.Tests.csproj`  
   Runs the cross-service suite: the sample inner app and the sample gateway, each through its real `Startup` on real Kestrel at an ephemeral loopback port, trusting one in-process test JWT issuer. It is the default seam for behaviour that crosses the gateway-to-inner hop. New scenarios join the `SampleSystemCollection` fixture; a further app is started through `MultiAppHost.StartAsync<TStartup>` and pointed at its upstream by configuration.
 
-- Tests that need a real PostgreSQL are `[PostgresFact]` (`src\Blueprint.Marten.Tests\Postgres\`). They run only when `BLUEPRINT_TEST_POSTGRES` holds a connection string, each in a schema of its own that it drops, and are reported as skipped otherwise, which is what CI does: it provides no database. To run them locally, point the variable at a disposable database, for example `$env:BLUEPRINT_TEST_POSTGRES = "Host=localhost;Port=5432;Database=blueprint_source_gen_tests;Username=...;Password=..."`.
+- Tests that need a real PostgreSQL are `[PostgresFact]` (`src\Blueprint.Marten.Tests\Postgres\`). With Docker running they need no setup: the first one in a test process starts a throwaway `postgres:17` container with Testcontainers, which every later one in that process shares and Testcontainers removes when the process exits. Each test works in a schema of its own that it drops. When Docker is not running they fail, saying so, rather than skip. `BLUEPRINT_TEST_POSTGRES` points them at an existing database by connection string instead, and then no container starts. CI runs on Linux, where they start their container the same way, so these tests run on every PR.
 
 - Single-test examples:
   - `dotnet test .\src\Blueprint.SourceGenerator.Tests\Blueprint.SourceGenerator.Tests.csproj --filter "FullyQualifiedName~AppDataModelSourceGeneratorTests.When_not_partial_then_reports_diagnostic"`
@@ -51,6 +51,8 @@ Repository conventions — scopes, commands, the gate — are in `.symprex/confi
 
 ## Pull requests and releases
 
+- Every change starts from an issue raised with an issue form in `.github/ISSUE_TEMPLATE/` (Bug, Enhancement, Tech work, Operational); blank issues are off.
+- A PR body follows `.github/pull_request_template.md` and keeps a literal `Closes #<n>` line under `# Issues`.
 - PR titles are Conventional Commits, `type(scope): description`, with `!` for a breaking change. The **PR title** check enforces it and labels the PR for the release notes.
 - Only the **Publish** workflow (`publish.yml`, started by hand on `main`) releases a version. Never push a `v*` tag by hand.
 - Types, the major/minor/patch rules and the publish steps: `docs/releasing.md`. The `releasing-blueprint` skill is the short form.

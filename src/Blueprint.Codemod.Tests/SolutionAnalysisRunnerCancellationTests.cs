@@ -55,7 +55,7 @@ public sealed class SolutionAnalysisRunnerCancellationTests
     {
         var startInfo = new ProcessStartInfo
         {
-            FileName = "powershell",
+            FileName = "pwsh",
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,

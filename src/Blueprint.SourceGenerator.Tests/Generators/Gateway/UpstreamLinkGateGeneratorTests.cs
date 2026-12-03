@@ -113,6 +113,14 @@ public class UpstreamLinkGateGeneratorTests
 
         """;
 
+    private const string LinkedExposedOperation = """
+        [Expose<Inner.ArchiveWidgetCommand>]
+        [AllowAnonymous]
+        [Link(typeof(Inner.WidgetResult), "/gateway/widgets/{Id}/archive", Rel = "archive")]
+        [HttpPost]
+        public partial class ArchiveGatewayWidgetCommand : ICommand<Inner.WidgetResult>;
+        """;
+
     private static readonly Lazy<MetadataReference> _innerContract = new(
         static () => TestHelpers.CreateReferenceFromSource<OperationDescriptorSourceGenerator>(InnerSource, "InnerContract"));
 
@@ -575,6 +583,126 @@ public class UpstreamLinkGateGeneratorTests
         run.GeneratorDiagnostics.Should().NotContain(static d => d.Id == "BPGW037" || d.Id == "BPGW036");
         run.EmitErrors.Should().BeEmpty();
         run.Source("Gateway.ArchiveHandWrittenWidgetCommand_Descriptor.g.cs").Should().NotContain("UpstreamLinkGate");
+    }
+
+    /// <summary>
+    /// A compilation of the gateway operation alone against the inner contract, as a contract assembly that no client is visible to.
+    /// </summary>
+    private static ExposeGeneratorTests.AllGeneratorsRun RunWithoutClient(string gatewayOperation)
+    {
+        var gateway = "namespace Gateway\n{\n    using Blueprint.Model;\n    using Blueprint.Model.Attributes;\n\n" + gatewayOperation + "\n}";
+
+        return ExposeGeneratorTests.RunAllGenerators([gateway], _innerContract.Value);
+    }
+
+    [Fact]
+    public void A_linked_exposed_operation_no_client_is_visible_to_is_reported_by_BPGW038()
+    {
+        var run = RunWithoutClient(LinkedExposedOperation);
+
+        var diagnostic = run.GeneratorDiagnostics.Should().ContainSingle(static d => d.Id == "BPGW038").Which;
+        diagnostic.Severity.Should().Be(DiagnosticSeverity.Warning);
+        diagnostic.GetMessage().Should().Contain("ArchiveGatewayWidgetCommand").And.Contain("ArchiveWidgetCommand").And.Contain("IgnoreUpstreamLinks");
+    }
+
+    [Fact]
+    public void A_forwarding_operation_that_ignores_upstream_links_is_not_reported_by_BPGW038()
+    {
+        var run = RunWithoutClient("[IgnoreUpstreamLinks]\n" + LinkedExposedOperation);
+
+        run.GeneratorDiagnostics.Should().NotContain(static d => d.Id == "BPGW038");
+    }
+
+    [Fact]
+    public void A_forwarding_operation_with_no_links_is_not_reported_by_BPGW038()
+    {
+        var run = RunWithoutClient("""
+            [Expose<Inner.ArchiveWidgetCommand>]
+            [AllowAnonymous]
+            [HttpPost]
+            public partial class ArchiveGatewayWidgetCommand : ICommand<Inner.WidgetResult>;
+            """);
+
+        run.GeneratorDiagnostics.Should().NotContain(static d => d.Id == "BPGW038");
+    }
+
+    [Fact]
+    public void A_forwarding_operation_to_an_unexposed_inner_operation_is_not_reported_by_BPGW038()
+    {
+        var run = RunWithoutClient("""
+            [Expose<Inner.HideWidgetCommand>]
+            [AllowAnonymous]
+            [Link(typeof(Inner.WidgetResult), "/gateway/widgets/{Id}/hide", Rel = "hide")]
+            [HttpPost]
+            public partial class HideGatewayWidgetCommand : ICommand<Inner.WidgetResult>;
+            """);
+
+        run.GeneratorDiagnostics.Should().NotContain(static d => d.Id == "BPGW038");
+    }
+
+    [Fact]
+    public void A_forwarding_operation_whose_client_is_visible_is_not_reported_by_BPGW038()
+    {
+        var run = Run(LinkedExposedOperation);
+
+        run.GeneratorDiagnostics.Should().NotContain(static d => d.Id == "BPGW038");
+    }
+
+    [Fact]
+    public void A_hand_written_operation_no_client_is_visible_to_is_reported_by_BPGW037_alone()
+    {
+        var run = RunWithoutClient(HandWrittenArchive("Inner.ArchiveWidgetCommand"));
+
+        run.GeneratorDiagnostics.Should().ContainSingle(static d => d.Id == "BPGW037");
+        run.GeneratorDiagnostics.Should().NotContain(static d => d.Id == "BPGW038");
+    }
+
+    [Fact]
+    public void An_inner_operation_several_clients_include_is_not_reported_by_BPGW038_and_gates_nothing()
+    {
+        const string SecondClient = """
+            namespace Gateway
+            {
+                using Blueprint.HttpClient;
+
+                [BlueprintClient]
+                [BlueprintClientInclude(typeof(Inner.ArchiveWidgetCommand))]
+                public partial class SecondWidgetApi;
+            }
+            """;
+
+        var run = Run(LinkedExposedOperation, SecondClient);
+
+        run.GeneratorDiagnostics.Should().NotContain(static d => d.Id == "BPGW038");
+        UpstreamLinkGate.Resolve(run.Output.GetTypeByMetadataName("Gateway.ArchiveGatewayWidgetCommand")!, () => GatewayForward.GetClientIndex(run.Output))
+            .Should().BeNull("whose reads vouch for the link is ambiguous");
+    }
+
+    [Fact]
+    public void The_cache_key_tells_no_visible_client_from_several()
+    {
+        // Neither resolves a gate, so only the BPGW038 input tells them apart.
+        const string TwoClients = """
+            namespace Gateway
+            {
+                using Blueprint.HttpClient;
+
+                [BlueprintClient]
+                [BlueprintClientInclude(typeof(Inner.ArchiveWidgetCommand))]
+                public partial class FirstApi;
+
+                [BlueprintClient]
+                [BlueprintClientInclude(typeof(Inner.ArchiveWidgetCommand))]
+                public partial class SecondApi;
+            }
+            """;
+
+        var gateway = "namespace Gateway\n{\n    using Blueprint.Model;\n    using Blueprint.Model.Attributes;\n\n" + LinkedExposedOperation + "\n}";
+        var without = ExposeGeneratorTests.RunAllGenerators([gateway], _innerContract.Value);
+        var with = ExposeGeneratorTests.RunAllGenerators([TwoClients, gateway], _innerContract.Value);
+
+        OperationDescriptorSourceGenerator.GetUpstreamLinkGateKey(without.Output.GetTypeByMetadataName("Gateway.ArchiveGatewayWidgetCommand")!, without.Output)
+            .Should().NotBe(OperationDescriptorSourceGenerator.GetUpstreamLinkGateKey(with.Output.GetTypeByMetadataName("Gateway.ArchiveGatewayWidgetCommand")!, with.Output));
     }
 
     [Fact]

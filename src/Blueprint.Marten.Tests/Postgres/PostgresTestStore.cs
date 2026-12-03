@@ -15,12 +15,9 @@ namespace Blueprint.Marten.Tests.Postgres;
 /// </remarks>
 public sealed class PostgresTestStore : IAsyncDisposable
 {
-    private readonly string _connectionString;
-
-    private PostgresTestStore(DocumentStore store, string connectionString, string schema)
+    private PostgresTestStore(DocumentStore store, string schema)
     {
         this.Store = store;
-        this._connectionString = connectionString;
         this.Schema = schema;
     }
 
@@ -46,15 +43,11 @@ public sealed class PostgresTestStore : IAsyncDisposable
     /// <returns>The store, which the caller must dispose.</returns>
     public static async Task<PostgresTestStore> CreateAsync(Action<StoreOptions>? configure = null)
     {
-        var connectionString = PostgresFactAttribute.ConnectionString
-                               ?? throw new InvalidOperationException(
-                                   $"{PostgresFactAttribute.ConnectionStringVariable} is not set; mark the test [PostgresFact].");
+        var connectionString = await PostgresFactAttribute.GetConnectionStringAsync();
 
         var schema = "bp_test_" + Guid.NewGuid().ToString("N")[..12];
 
-        await ExecuteAsync(
-            connectionString,
-            $"create schema {schema}; create table {schema}.test_outbox (id text primary key, body text not null);");
+        await ExecuteAsync($"create schema {schema}; create table {schema}.test_outbox (id text primary key, body text not null);");
 
         var options = new StoreOptions();
         options.Connection(connectionString);
@@ -62,7 +55,7 @@ public sealed class PostgresTestStore : IAsyncDisposable
         options.AutoCreateSchemaObjects = AutoCreate.All;
         configure?.Invoke(options);
 
-        return new PostgresTestStore(new DocumentStore(options), connectionString, schema);
+        return new PostgresTestStore(new DocumentStore(options), schema);
     }
 
     /// <summary>
@@ -71,8 +64,7 @@ public sealed class PostgresTestStore : IAsyncDisposable
     /// <returns>The ids, in order.</returns>
     public async Task<IReadOnlyList<string>> ReadOutboxIdsAsync()
     {
-        await using var connection = new NpgsqlConnection(this._connectionString);
-        await connection.OpenAsync();
+        await using var connection = await PostgresFactAttribute.OpenConnectionAsync();
         await using var command = new NpgsqlCommand($"select id from {this.OutboxTable} order by id", connection);
         await using var reader = await command.ExecuteReaderAsync();
 
@@ -92,7 +84,7 @@ public sealed class PostgresTestStore : IAsyncDisposable
     /// <returns>A task that completes when the row is committed.</returns>
     public Task InsertOutboxRowAsync(string id)
     {
-        return ExecuteAsync(this._connectionString, $"insert into {this.OutboxTable} (id, body) values ('{id}', 'existing')");
+        return ExecuteAsync($"insert into {this.OutboxTable} (id, body) values ('{id}', 'existing')");
     }
 
     /// <inheritdoc />
@@ -100,13 +92,12 @@ public sealed class PostgresTestStore : IAsyncDisposable
     {
         this.Store.Dispose();
 
-        await ExecuteAsync(this._connectionString, $"drop schema if exists {this.Schema} cascade");
+        await ExecuteAsync($"drop schema if exists {this.Schema} cascade");
     }
 
-    private static async Task ExecuteAsync(string connectionString, string sql)
+    private static async Task ExecuteAsync(string sql)
     {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync();
+        await using var connection = await PostgresFactAttribute.OpenConnectionAsync();
         await using var command = new NpgsqlCommand(sql, connection);
         await command.ExecuteNonQueryAsync();
     }

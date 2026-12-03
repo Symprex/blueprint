@@ -1,0 +1,61 @@
+name: Bug
+description: A Blueprint package, the source generator or a diagnostic is broken
+type: Bug
+labels: ["bug"]
+body:
+  - type: input
+    id: packages
+    attributes:
+      label: Affected package(s) and version
+      placeholder: "Blueprint.SourceGenerator 1.0.11"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: .NET SDK and runtime, OS, and the consumer if it matters.
+      placeholder: ".NET 10.0.100, Windows 11, Signature365"
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options:
+        - "Annoying with mitigation"
+        - "Annoying without mitigation"
+        - "Show-stopper"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: The smallest operation, handler or project that shows it.
+      placeholder: |
+        1. Declare an operation with ...
+        2. Build
+        3. Observe the generated code or diagnostic
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Result
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual Result
+      description: Include the exception, diagnostic ID or generated code where relevant. Never paste secrets or customer data.
+    validations:
+      required: true
+  - type: textarea
+    id: ai_guidance
+    attributes:
+      label: AI Guidance (optional)
+      description: Advice for agents, such as areas to avoid or checks that need a human.
+    validations:
+      required: false

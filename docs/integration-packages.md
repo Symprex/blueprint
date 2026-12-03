@@ -161,6 +161,22 @@ lost. The mistake is now loud. Once a transaction with an enlistment has run its
 session since its save. A generated pipeline then fails the operation. For a received message, the transport has
 already acknowledged it, so Rebus logs the failure and does not redeliver.
 
+When another request wrote first, Marten fails the save with a `ConcurrencyException` (optimistic
+concurrency, or an event stream's expected version), a `DocumentAlreadyExistsException` (an `Insert` that lost a race),
+or an `AggregateException` of only those. `MartenUnitOfWork` raises any of them as a concurrency conflict, a
+`Blueprint.Persistence.ConcurrencyConflictException`, with Marten's as its inner
+exception. A generated pipeline answers it with a 409: the factory the operation names with `[ConcurrencyConflictError]`, or
+`ConcurrencyConflictErrors.Default` (`concurrency-conflict`). Any other failure of the save escapes unchanged.
+`MartenUnitOfWorkConcurrencyConflictPostgresTests` pins which exceptions Marten raises.
+
+A command whose resource event has a self query (a legacy `ResourceEvent` with no data, or a
+`DeferredResourceEventResult<T>`) saves before the self query runs, so the query reads what the command wrote. That save
+is the operation's own and fails it as the save after the handler does: a concurrency conflict is the 409, a failure
+`[RetryOn]` names is rerun, and anything else fails the operation. Only the self query itself is best effort: when it
+is unregistered, fails or finds nothing, the failure is logged (`ResourceEventSelfQueryFailed`) and the event goes out
+without data. Before #231 that save sat inside the self query's best-effort catch, so any failure of it but a
+concurrency conflict was logged as the self query's and the operation carried on.
+
 `MartenUnitOfWork` makes its own scope `MartenScopeAccessor.Current` for the save, so the listeners also run for a
 plain handler's save, where no generated pipeline has set it.
 
@@ -196,6 +212,137 @@ Two Marten 6.4.2 facts the drain depends on, pinned against a real PostgreSQL by
 Marten also creates a document type's storage before it runs the listeners, so a drain that stores a document type the
 session did not already hold needs that type's schema in place beforehand, as it is once a deployed app has applied
 its schema. SQL queued with `QueueSqlCommand` is unaffected.
+
+#### Rerunning an operation whose save is refused
+
+A find-or-create loses its race after its handler has returned, so it cannot answer with the winner itself. Mark it
+`[RetryOn("db-concurrency-conflict")]` (or `[RetryOn("db-concurrency-conflict", Times = n)]`, 1 to 5) and the generated pipeline reruns the whole operation when its
+save is refused. Every attempt, the first included, runs in a DI scope of its own, disposed before the next begins, so a refused attempt's transaction is rolled back rather than left open and the rerun gets a fresh session whose lookup finds the winner. After the last rerun
+the answer is the concurrency-conflict 409 described earlier in this section. Only a root execution is rerun (a nested one lets the refusal through to its root, which
+also reruns when its handler returns a nested command's refused save as its result), and never a cancelled one. Each
+rerun loads the user's authorisation context again, unless the host supplied one. The save a resource event's self query
+makes first counts as the operation's: its refusal, or a transient failure `transient-db` matches, is rerun too (see above). The decision and its reasoning are
+[ADR 0001](adr/0001-rerunning-an-operation-after-a-refused-save.md).
+
+Only the races `MartenUnitOfWork` raises as a concurrency conflict are rerun: a document's or a stream's version, or an
+`Insert` of a document another request inserted first. A race on a unique index (PostgreSQL `23505`, which Marten raises
+as a `MartenCommandException`) is not one of them, so it escapes the save unchanged, as a 500, and is not rerun. A
+find-or-create keyed on a unique index must insert the document by its id instead, or catch that failure itself.
+
+Don't use it where the caller can force the conflict, such as a write checked against a version or ETag the client
+sent: every attempt then fails the same way, costing up to `Times` + 1 full pipeline runs, with no backoff between them.
+
+A rerun is safe when what the refused attempt did is thrown away or repeatable:
+
+| The refused attempt's | On a rerun |
+| --- | --- |
+| Store writes in the unit of work | Rolled back with the refused save |
+| Rebus sends and publishes in the pipeline's transaction | Dropped: the transaction is disposed uncompleted |
+| A deferred or forwarded copy of the message being handled | Dropped: held back until the attempt's own transaction commits |
+| Outbox rows a drain writes during the save | Rolled back with the refused save |
+| `IMessageOutbox` messages, background tasks | Never committed: left in the refused attempt's scope (both must be scoped) |
+| Audit | Not written: the audit sink runs only after a successful save |
+| In-process domain event handlers | Ran during the refused save; their writes and sends are thrown away as above |
+| Writes saved part-way (the handler's own save, a nested command's) | **Kept**: the rerun must tolerate them |
+| What a nested operation buffers: `IMessageOutbox` messages, background tasks, Rebus sends, its audit record | Never committed: a nested execution leaves them to its root, which commits them once, after its own save ([ADR 0002](adr/0002-nested-executions-leave-their-commits-to-the-root.md)) |
+| Direct outside calls (HTTP, a payment provider, email) | **Repeated** |
+
+So the attribute is the author's statement that the handler can run again. A handler that calls outside directly is
+safe only if every call carries an idempotency key that is the same on every rerun (made from the operation's identity,
+such as a Rebus message id, and the call's purpose; never per attempt) and sends the same request: Chargebee, for one,
+answers a repeated key with a changed body with a 422. Better, send the call as a message through the outbox to a
+handler of its own, where the refused attempt's message is thrown away with it.
+
+A nested operation commits nothing it shares with its root: its `IMessageOutbox` messages, background tasks and Rebus
+sends go once, after the root's save, and its audit record is written after the root's. A root that fails drops them, even
+where the nested command's own part-way save stays. A query root commits the outbox only when a nested command left it
+messages. One case is left: an outbox drain (`AddBlueprintOutboxListener`) also runs on a nested command's part-way
+save, and writes the messages sent so far in the root's transaction into that save, which stays.
+
+The generator refuses `[RetryOn("db-concurrency-conflict")]` on an operation with `[DoNotSaveChanges]` (BPRT001), whose pipeline makes
+no save of its own after the handler to refuse. It refuses any `[RetryOn]`, whatever its policy, with `[NoRebusTransaction]`, whose sends would survive
+a failed attempt (BPRT002), with a count outside 1 to 5 (BPRT003), on an operation with a `Stream` property (or one of a derived type, such as a `MemoryStream`),
+which the first attempt reads to its end (BPRT004), and on a background task, whose context the task executor restores into the task's own scope; the task runner's retry covers it (BPRT005). It also refuses a name that is null, empty or whitespace, and the same name twice on one operation (BPRT006). A JSON or multipart body is safe to rerun.
+
+#### Named retry policies
+
+`[RetryOn("<policy>")]` names the policy that decides which failures rerun the operation. Blueprint has
+`db-concurrency-conflict` built in (`RetryOnAttribute.DbConcurrencyConflict`, the refused save above) and
+`AddBlueprintMarten` registers `transient-db` (`MartenRetryPolicies.TransientDb`). An application registers its own in
+`AddBlueprintApi`:
+
+```csharp
+services.AddBlueprintApi<MyApp, MyAppExecutor>(blueprint => blueprint
+    .AddRetryPolicy("flaky-upstream", p => p
+        .On<HttpRequestException>(e => e.StatusCode is HttpStatusCode.BadGateway)
+        .Times(2)
+        .RetryWithCooldown(TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(1))
+        .WithJitter())
+    .ConfigureRetryPolicy("db-concurrency-conflict", p => p.Times(2)));
+```
+
+- **What it matches.** Each `On<TException>(when?)` adds an exception type, with an optional predicate; the policy matches
+  when any does. The exception is looked for in the failure itself, its `InnerException` chain and each of an
+  `AggregateException`'s inner exceptions, so a refused save (an `ApiException` around the store's exception) and a driver's
+  exception inside the store's own are found. A predicate that throws is taken as not matching. A policy that matches
+  nothing is refused when it is registered. What a built-in policy matches cannot be changed.
+- **How often.** `Times(n)`, 1 to 5, once if never set; an operation's own `Times` wins over the policy's. `ConfigureRetryPolicy`
+  changes `Times` or the cooldowns of any registered policy, built-in ones included, before or after its registration.
+- **Several policies on one operation.** `[RetryOn]` allows more than one, each naming a different policy. A failure goes
+  to the first, in the order the attributes are written, whose policy matches it, and each policy counts its own reruns;
+  once its reruns are spent the failure goes through, not to a later policy.
+- **Cooldowns.** `RetryWithCooldown(a, b, ...)` waits `a` before the first rerun, `b` before the second, and the last
+  before any rerun beyond the list. The wait begins after the failed attempt's scope is disposed, so its transaction is rolled
+  back and not held open, and runs on the host's `TimeProvider`, or the system clock. An operation cancelled while it waits, or
+  once the wait is over but before the rerun begins, is not rerun: it is answered with the failure it waited after. There is
+  no budget across the waits, so a caller waits for their sum as well as the attempts. Cooldowns are validated when they are
+  registered (zero to about 49.7 days, no `null`).
+- **Jitter.** `WithJitter()` waits a random part of each cooldown (full jitter: uniform from zero to the cooldown, in whole
+  milliseconds, afresh for every rerun), so requests that failed together do not all return together. `ConfigureRetryPolicy`
+  can turn it on but not off.
+- **Never after a save that succeeded.** A failure that comes after a save of the attempt's unit of work succeeded goes
+  through, whatever the policies match: the save has committed, and a rerun would write the attempt's documents and send its
+  messages again. The pipeline saves before it commits its `IMessageOutbox`, audits and flushes its background tasks, so a
+  `TimeoutException` from the outbox commit is not rerun by an `On<TimeoutException>()` policy. The save may be the root's,
+  a self query's or a nested command's on the shared session. A save's own failure, and only that exception, is still
+  rerun after an earlier save succeeded (a refusal the handler catches frees no later failure to rerun), so a refused save (`db-concurrency-conflict`) and a transient failure of the save (`transient-db`) rerun as
+  before, and what was saved part-way stays the rerun's to tolerate (the table above). A handler's own `SaveChangesAsync`, and
+  a save in a scope of its own, are not counted. Nor is anything rerun once the attempt has begun to
+  publish (its `IMessageOutbox` commit, its Rebus transaction's completion, an audit record or its background-task flush), though nothing
+  was saved (`[DoNotSaveChanges]`, or no unit of work), a save's own failure included: its messages would be published, or
+  its tasks queued, again.
+- **An unknown name fails at startup.** Every operation's `[RetryOn]`, in every app registered (each `AddBlueprintApi` call
+  registers one), is checked when the executor is made, before any of its pipelines, so `MapBlueprintApi` and a Rebus
+  handler, which make it before the host's hosted services start, report every name; and by a hosted service as the host
+  starts, for a host that never makes the executor. Either fails with every unregistered name and its operation in one
+  error, each once however many apps have its operation. A pipeline made by an executor from elsewhere fails when it is
+  made, so an operation is never run without its reruns. A name registered twice, or a built-in name, or a
+  `ConfigureRetryPolicy` for a policy no one registered, fails too.
+- **Telemetry.** Each rerun is logged (`OperationRetry`, event 35) and recorded on the operation's activity as the
+  `blueprint.operation.retry` event, with the tags `blueprint.retry.policy`, `blueprint.operation.rerun`,
+  `blueprint.retry.times` and `blueprint.retry.cooldown_ms`, before the wait begins.
+
+The policy decides which failures rerun, never whether the operation is safe to run again: marking the operation is that
+statement, and the table above applies to every policy.
+
+##### `transient-db`
+
+`AddBlueprintMarten` registers `transient-db`, which reruns an operation whose database call failed in a way a rerun can get
+past, a `NpgsqlException` (anywhere inside the failure) that says it is transient (`NpgsqlException.IsTransient`), or a
+`PostgresException` with SQLSTATE `57P01` (administrator shutdown), `57P02` (crash shutdown), `57P03` (cannot connect now) or
+`08P01` (protocol violation). It reruns twice, after 200 ms and then 1 s, with jitter. Marten 6.4.2 does not retry
+internally, and surfaces `40001` (serialisation failure) as `ConcurrentUpdateException` and `57P01` as `MartenCommandException`,
+each wrapping the `PostgresException`; the policy finds it inside. A failure that is itself an `OperationCanceledException`
+is never matched, whatever it wraps. An application's own policy cannot take the name `transient-db` once `AddBlueprintMarten`
+is called, in whichever order the two are registered: the registry refuses it when it is made.
+
+An ambiguous commit is documented, not detected: a connection lost during `COMMIT` may have committed. The rerun then repeats
+what the first attempt did, so a blind insert is refused as a duplicate and an outbox row already committed is written again.
+`transient-db` suits an operation that is safe to rerun after a commit that landed, such as a find-or-create; others need
+the work tracked in #203.
+
+A rerun multiplies with Rebus's own redelivery: an operation that handles a message and fails after its last rerun is
+redelivered by Rebus, and each delivery reruns again.
 
 ### Multi-Tenancy Gap
 
@@ -522,6 +669,7 @@ State-based and authorisation link checkers live once, beside the inner handlers
 - **The rel is the one the inner contract declares** for `TInner` on that resource type (the `[Link]`'s `Rel`, else its operation name; a `[SelfLink]` on `TInner` contributes `self`). `[UpstreamLinks<TInner>(Rel = "…")]` names it explicitly.
 - **Fallback: no evidence, no change.** A resource with no evidence, or evidence recorded by another client than the one that includes `TInner`, is decided by the gateway's checks alone. Evidence from the right client *without* the rel hides the link, an empty `$links` included.
 - **Where evidence is recorded.** Only where the inner host generates links: top-level content and collection items, and `OkResult` and event content. A resource held in a property, or the content of `Created`, `Accepted` and `NotFound` results, carries none, so the gateway's checks alone apply. Only clients from `BlueprintClientTransport.Create<TClient>` or `AddBlueprintClient<…>` record it; `BlueprintHttpClient<TApp>` does not.
+- **The client must be visible where the operation is declared.** The `[BlueprintClient]` including `TInner` has to be visible to the assembly that declares the gateway operation, not only to the host; an operation in a contract assembly the client's project is not referenced from is compiled ungated, which BPGW038 reports.
 - **Rels are compared ordinally** with the declared rel. An inner app whose `DictionaryKeyPolicy` rewrites `$links` keys would mis-gate.
 - **An inner app with `DisableHateoasLinks()`** writes an empty `$links`, so every gated link over its resources hides. Opt out with `[IgnoreUpstreamLinks]`.
 

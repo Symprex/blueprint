@@ -1,8 +1,11 @@
 name: CI
 
+# No push trigger for main. Every commit reaches main through the merge queue, which fast-forwards
+# main to the commit its merge_group run tested, so that commit already carries a "Build and test"
+# check run. Publish's "Require a green CI run" step looks the check up by commit SHA and finds it
+# there; a push run only built the same tree a third time. nuget-cache.yml runs on push instead, to
+# keep main's NuGet cache warm for pull requests.
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
   # The merge queue builds (main + queued PRs) on a temporary branch and waits for the required
@@ -15,35 +18,34 @@ on:
 permissions:
   contents: read
 
+# One run per event and branch. A new push to a pull request cancels the run it supersedes. A
+# merge_group run is never cancelled: the queue waits on its result, and each queue entry has its
+# own ref anyway.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   DOTNET_NOLOGO: true
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
+  # In the workspace rather than the runner profile, so actions/cache has one known path. The
+  # checkout's clean runs before the cache restores, so it never removes the packages.
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
 
 jobs:
   build-and-test:
     name: Build and test
-    # windows-latest, not ubuntu-latest, and this is load-bearing rather than incidental. The
-    # first CI run on Linux failed 68 tests: 67 Verify snapshot mismatches, because the committed
-    # .verified.txt baselines carry CRLF and a BOM while the generator emits LF on Linux, and one
-    # Blueprint.Codemod test that starts `powershell`, which does not exist there. This repository
-    # is Windows-native throughout — .symprex/config.json, copilot-instructions.md and the Husky
-    # hooks are all PowerShell — so CI matching the developer environment is the fix. Moving back
-    # to ubuntu means making 67 baselines line-ending agnostic and the process invocation `pwsh`
-    # first; it is not a one-line change.
-    runs-on: windows-latest
+    # ubuntu-latest so the [PostgresFact] tests start their own PostgreSQL with Testcontainers, as
+    # they do on a developer machine; a Windows runner cannot run Linux containers. The snapshot
+    # baselines and the tests that start PowerShell (as pwsh) work the same on Linux and Windows.
+    runs-on: ubuntu-latest
     steps:
       # MinVer derives the package version from git tags and commit height, and the default
       # fetch-depth: 1 shallow clone gives it neither — without full history a local pack and a
       # CI pack would silently disagree. publish.yml packs the same way, and PR/branch builds
       # go through the same MinVer-versioned props, so they need the same history to compute a
       # sane (if unpublished) version.
-      # Must precede checkout. Windows MAX_PATH is 260 characters and the Verify snapshot
-      # baselines have long, descriptive filenames; under the runner workspace path the
-      # checkout itself fails with "Filename too long" before a single step runs.
-      - name: Enable git long paths
-        run: git config --system core.longpaths true
-
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -51,6 +53,17 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+
+      # There are no lock files, so setup-dotnet's own cache has nothing to key on; this key hashes
+      # what decides the package set instead. A pull request can read main's cache, which
+      # nuget-cache.yml keeps warm, but not another pull request's. A changed key starts from the
+      # nearest older cache through restore-keys, and restore fetches only the difference.
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/Directory.Build.props', '**/Directory.Build.targets', '**/Directory.Packages.props', 'NuGet.config', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
 
       - name: Restore
         run: dotnet restore Blueprint.sln
@@ -66,6 +79,8 @@ jobs:
       # than vstest's default 90 seconds to connect. vstest then aborts that project's run without
       # running a test, and the job fails although nothing did. Five minutes is well over what a host
       # needs, so a slow start no longer counts as a failure, while a host that never starts still does.
+      # BLUEPRINT_TEST_POSTGRES is deliberately unset: the [PostgresFact] tests start their database
+      # with Testcontainers in the runner's Docker, the same path a developer machine takes.
       - name: Test
         env:
           VSTEST_CONNECTION_TIMEOUT: 300

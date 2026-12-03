@@ -403,4 +403,18 @@ internal static class GatewayDiagnosticDescriptors
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    /// <summary>
+    /// BPGW038: a forwarding operation (<c>[Expose&lt;TInner&gt;]</c> or <c>[ForwardsTo&lt;TInner&gt;]</c>) with links, declared
+    /// in an assembly no <c>[BlueprintClient]</c> that includes <c>TInner</c> is visible to, such as a contract assembly the
+    /// host's client is in. Its links cannot be gated on the inner service's checks, so they are shown on the gateway's own
+    /// checks alone.
+    /// </summary>
+    public static readonly DiagnosticDescriptor UpstreamLinksCannotBeGated = new(
+        id: "BPGW038",
+        title: "No client is visible to gate a gateway operation's links",
+        messageFormat: "Gateway operation '{0}' has links, but no [BlueprintClient] that includes '{1}' is visible to this assembly, so links to it cannot be gated on the inner service's link checks and are shown on the gateway's own checks alone. Reference the project of the client from this assembly (or declare the operation where the client is visible), or opt out with [IgnoreUpstreamLinks].",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
 }

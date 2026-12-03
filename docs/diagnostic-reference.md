@@ -206,6 +206,18 @@ These attributes inspect an item count, so they only make sense on a collection 
 | ID | Severity | Title |
 |----|----------|-------|
 | BPP001 | — | Retired in v1.0.3: `[DoNotSaveChanges]` on a query now has effect, as the unit of work is saved after any operation without it |
+| BPP002 | Error | `[ConcurrencyConflictError]` must name a static `ApiExceptionFactory` field or property of the operation class that the generated pipeline can read |
+
+## Retry (BPRT)
+
+| ID | Severity | Title |
+|----|----------|-------|
+| BPRT001 | Error | `[RetryOn("db-concurrency-conflict")]` needs a unit of work save: not with `[DoNotSaveChanges]` (other policies are allowed there) |
+| BPRT002 | Error | `[RetryOn]` needs the pipeline's Rebus transaction: not with `[NoRebusTransaction]`, whatever the policy |
+| BPRT003 | Error | `[RetryOn]` must rerun 1 to 5 times |
+| BPRT004 | Error | `[RetryOn]` cannot rerun an operation that reads a stream |
+| BPRT005 | Error | `[RetryOn]` cannot rerun a background task |
+| BPRT006 | Error | `[RetryOn]` must name a retry policy, once: the name is not null, empty or whitespace, and no policy is named twice on an operation |
 
 ## Messaging (BPM)
 
@@ -274,6 +286,7 @@ BPGW001 to BPGW014, BPGW018 to BPGW021 and BPGW035 are reported for an operation
 | BPGW035 | Error | `[Hide]` on a property the inner operation requires, which the operation's `OnMap` or `OnMapAsync` never assigns. The hook has to assign `inner.X` unconditionally in its own body, by any assignment operator, so the check can see it: as its expression body or a statement of its body (a nested plain block counts). An assignment under an `if`, a loop, a `try`, a lambda or a local function, after a `return` or `goto` of the hook's own, or in a helper it calls, does not count, and none does in a hook that rebinds its `inner` parameter, by assignment or as a `ref` or `out` argument. Assign it in the hook, or bind it instead |
 | BPGW036 | Warning | A `[Link]` or `[SelfLink]` of a gateway operation to a gated operation that the inner operation cannot vouch for: `TInner` is `[UnexposedOperation]`, which Blueprint writes no link to, or the inner contract declares no link to that resource type. The link stays on the gateway's own checks alone. Declare the link on `TInner` in the inner contract (and remove `[UnexposedOperation]`), opt out with `[IgnoreUpstreamLinks]` on the operation, or silence one link with `#pragma warning disable BPGW036` around it |
 | BPGW037 | Error | `[UpstreamLinks<TInner>]` that cannot gate its operation: on an `[Expose]` or `[ForwardsTo]` operation with a different `TInner`; a blank or whitespace `Rel`; or, on a hand-written operation, a `TInner` that zero or several `[BlueprintClient]`s include. See [Inner link checks reach the gateway](integration-packages.md#inner-link-checks-reach-the-gateway) |
+| BPGW038 | Warning | An `[Expose]` or `[ForwardsTo]` operation with `[Link]`s or `[SelfLink]`s, declared in an assembly that sees no `[BlueprintClient]` including its `TInner`, so its links cannot be gated on the inner service's link checks. Reference the client's project from the assembly, or opt out with `[IgnoreUpstreamLinks]`. See [Inner link checks reach the gateway](integration-packages.md#inner-link-checks-reach-the-gateway) |
 
 ## Module system (BPMOD)
 
