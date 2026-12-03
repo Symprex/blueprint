@@ -465,7 +465,6 @@ public partial class KeyedPostgresInboxRebusCommand : ICommand
 {
     /// <summary>Gets or sets the idempotency key, which a message leaves unset.</summary>
     [IdempotencyKey]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     public string Name { get; set; } = string.Empty;
