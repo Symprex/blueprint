@@ -541,7 +541,9 @@ sequenceDiagram
 #### Scope
 
 A key is scoped to the **operation, the caller (`IUserAuthorisationContext.Id`) and the tenant**, so one caller never
-gets another's result. An `[AllowAnonymous]` operation is refused at compile time (BPP010), and a request that reaches the
+gets another's result. The operation is its type's full name, not its descriptor name, so two apps sharing a store, or a
+gateway and the operation it exposes, never answer each other's keys; moving or renaming the type starts its keys
+afresh. An `[AllowAnonymous]` operation is refused at compile time (BPP010), and a request that reaches the
 pipeline with no caller id is refused when it runs, as the scope could not keep one client from replaying another's.
 
 #### What a replay does not repeat

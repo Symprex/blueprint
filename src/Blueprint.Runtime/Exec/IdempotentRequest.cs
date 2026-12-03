@@ -15,7 +15,7 @@ public sealed class IdempotentRequest
     /// <summary>
     /// Initialises a new instance of the <see cref="IdempotentRequest"/> class.
     /// </summary>
-    /// <param name="scope">The operation's name.</param>
+    /// <param name="scope">The operation type's full name.</param>
     /// <param name="caller">The caller's id.</param>
     /// <param name="key">The key the caller sent.</param>
     /// <param name="requestHash">The hash of the request.</param>
@@ -30,7 +30,8 @@ public sealed class IdempotentRequest
     }
 
     /// <summary>
-    /// Gets the operation's name, which scopes the key.
+    /// Gets the operation type's full name, which scopes the key: unlike the operation's name, it is not shared by an
+    /// operation of another app using the same store.
     /// </summary>
     public string Scope { get; }
 

@@ -40,7 +40,7 @@ public interface IIdempotencyStore
     /// <paramref name="scope"/> names, in the current tenant, whether or not it has expired: the caller decides whether an
     /// expired one still counts.
     /// </summary>
-    /// <param name="scope">The operation's name (a message handler's, for an inbox).</param>
+    /// <param name="scope">The operation type's full name (a message handler's name, for an inbox).</param>
     /// <param name="caller">The caller's id.</param>
     /// <param name="key">The key the caller sent.</param>
     /// <param name="cancellationToken">Cancellation token for the read.</param>
