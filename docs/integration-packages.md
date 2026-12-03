@@ -632,6 +632,8 @@ It covers both kinds of handler:
 - **An operation delivered as a message:** the generated pipeline checks once the tenant is resolved and the operation
   authorised and validated, straight after the outbox is enlisted, in each `[RetryOn]` attempt's own scope. Not a nested
   execution (its root's record covers it), nor an operation a handler executes.
+- **A resource event's self query** saves before it loads, and the record, added before the handler, is in that save;
+  a dropped redelivery runs neither the handler nor the self query.
 - **Plain `IHandleMessages<T>`:** `BlueprintApiActivator` checks once per delivery, before any handler runs, and the
   record joins the unit of work it saves on commit.
 

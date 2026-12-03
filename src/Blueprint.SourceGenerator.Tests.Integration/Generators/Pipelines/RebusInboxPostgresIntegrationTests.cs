@@ -1,3 +1,4 @@
+using Blueprint.Http;
 using Blueprint.Marten;
 using Blueprint.Marten.Idempotency;
 using Blueprint.Marten.Tests.Postgres;
@@ -113,6 +114,34 @@ public class RebusInboxPostgresIntegrationTests
         (await database.WidgetNamesAsync()).Should().ContainSingle();
         (await database.RecordsAsync()).Should().ContainSingle()
             .Which.Id.Should().Be(IdempotencyRecord.CreateId(RebusInbox.Scope, InputQueue, messageId));
+    }
+
+    [PostgresFact]
+    public async Task An_operation_answering_with_a_resource_event_commits_its_id_in_the_self_querys_save_and_a_redelivery_is_dropped()
+    {
+        // #213 (through #216): the self query saves before it loads, so the inbox record, added before the handler, must be
+        // committed by that save with the change, and a redelivery must run neither the handler nor the self query again.
+        await using var database = await InboxDatabase.CreateAsync();
+        var messageId = Guid.NewGuid().ToString();
+        int? recordsAtSelfQuery = null;
+        database.Probe.OnQuery = () => recordsAtSelfQuery = database.RecordsAsync().GetAwaiter().GetResult().Count;
+
+        await database.SendAsync(new ResourceEventPostgresInboxRebusCommand { Name = "first" }, messageId);
+        await database.WaitForAsync(() => database.Probe.Committed >= 1 && database.Probe.Queries >= 1);
+        database.Probe.OnQuery = null;
+        await database.SendAsync(new ResourceEventPostgresInboxRebusCommand { Name = "second" }, messageId);
+        await database.SendMarkerAndWaitAsync();
+
+        database.ErrorDetails().Should().BeNull();
+        recordsAtSelfQuery.Should().Be(1, "the self query's save committed the inbox record with the widget");
+        database.Probe.Handled.Should().Be(1);
+        database.Probe.Queries.Should().Be(1, "a dropped redelivery runs no self query");
+        (await database.WidgetNamesAsync()).Should().Equal("first");
+
+        var record = (await database.RecordsAsync()).Should().ContainSingle().Subject;
+        record.Id.Should().Be(IdempotencyRecord.CreateId(RebusInbox.Scope, InputQueue, messageId));
+        record.ResourceEvent.Should().BeNull("an inbox record says only that the message was handled");
+        record.Content.Should().BeNull();
     }
 
     [PostgresFact]
@@ -326,6 +355,7 @@ public sealed class RebusInboxPostgresProbe
     private int _handled;
     private int _committed;
     private int _markers;
+    private int _queries;
 
     /// <summary>Gets or sets what a handler runs first, to hold it.</summary>
     public Action? OnHandle { get; set; }
@@ -338,6 +368,19 @@ public sealed class RebusInboxPostgresProbe
 
     /// <summary>Gets how many markers were handled.</summary>
     public int Markers => Volatile.Read(ref this._markers);
+
+    /// <summary>Gets how many times a resource event's self query ran.</summary>
+    public int Queries => Volatile.Read(ref this._queries);
+
+    /// <summary>Gets or sets what a self query runs first.</summary>
+    public Action? OnQuery { get; set; }
+
+    /// <summary>Records a self query, after <see cref="OnQuery"/>.</summary>
+    public void RecordQuery()
+    {
+        this.OnQuery?.Invoke();
+        Interlocked.Increment(ref this._queries);
+    }
 
     /// <summary>Records a handler run.</summary>
     public void RecordHandled()
@@ -360,12 +403,13 @@ public sealed class RebusInboxPostgresProbe
     /// <summary>Stores a widget named <paramref name="name"/> in <paramref name="session"/>, after <see cref="OnHandle"/>.</summary>
     /// <param name="session">The handler's session.</param>
     /// <param name="name">The widget's name.</param>
-    public void Handle(IDocumentSession session, string name)
+    /// <param name="id">The widget's id, or <see langword="null"/> for a new one.</param>
+    public void Handle(IDocumentSession session, string name, string? id = null)
     {
         this.OnHandle?.Invoke();
         this.RecordHandled();
 
-        session.Store(new InboxWidgetDocument { Id = Guid.NewGuid().ToString(), Name = name });
+        session.Store(new InboxWidgetDocument { Id = id ?? Guid.NewGuid().ToString(), Name = name });
         session.Listeners.Add(new CommittedListener(this));
     }
 
@@ -429,5 +473,55 @@ public partial class KeyedPostgresInboxRebusCommand : ICommand
     public static void Handle(KeyedPostgresInboxRebusCommand operation, IDocumentSession session, RebusInboxPostgresProbe probe)
     {
         probe.Handle(session, operation.Name);
+    }
+}
+
+/// <summary>A widget as a resource, loaded by <see cref="GetInboxWidgetQuery"/>.</summary>
+public partial class InboxWidgetApiResource : ApiResource
+{
+    /// <summary>Gets or sets the widget's id.</summary>
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the widget's name.</summary>
+    public string Name { get; set; } = string.Empty;
+}
+
+/// <summary>Loads a widget <see cref="ResourceEventPostgresInboxRebusCommand"/> stored: its event's self query.</summary>
+/// <remarks>
+/// It has no link: a linked query's pipeline reads the HTTP route before it checks for nesting, so as the self query of an
+/// operation delivered as a message, with no HTTP context, it fails.
+/// </remarks>
+[AllowAnonymous]
+public partial class GetInboxWidgetQuery : IQuery<InboxWidgetApiResource>
+{
+    /// <summary>Gets or sets the widget's id.</summary>
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Handles the query.</summary>
+    /// <param name="query">The query.</param>
+    /// <param name="session">The scope's session.</param>
+    /// <param name="probe">The probe.</param>
+    /// <returns>The widget.</returns>
+    public static async Task<InboxWidgetApiResource> HandleAsync(GetInboxWidgetQuery query, IDocumentSession session, RebusInboxPostgresProbe probe)
+    {
+        probe.RecordQuery();
+
+        var widget = await session.LoadAsync<InboxWidgetDocument>(query.Id) ?? throw new InvalidOperationException($"No widget {query.Id}.");
+
+        return new InboxWidgetApiResource { Id = widget.Id, Name = widget.Name };
+    }
+}
+
+/// <summary>A message in the inbox whose handler stores a widget and answers with a resource event its self query loads.</summary>
+public partial class ResourceEventPostgresInboxRebusCommand : ICommand<ResourceEvent<InboxWidgetApiResource>>
+{
+    public string Name { get; set; } = string.Empty;
+
+    public static Task<ResourceEvent<InboxWidgetApiResource>> HandleAsync(ResourceEventPostgresInboxRebusCommand operation, IDocumentSession session, RebusInboxPostgresProbe probe)
+    {
+        var id = Guid.NewGuid().ToString();
+        probe.Handle(session, operation.Name, id);
+
+        return Task.FromResult<ResourceEvent<InboxWidgetApiResource>>(new ResourceCreated<InboxWidgetApiResource>(new GetInboxWidgetQuery { Id = id }));
     }
 }

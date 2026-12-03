@@ -92,6 +92,10 @@ absent, and the store replaces it.
   naming it (#216), so the inbox race is settled the same way there, a missing key included.
 - **Rebus's own retries:** a failed delivery committed nothing, so its retry runs. Second-level retries dispatch in the
   same transaction, where the record is already added, so the activator adds it once.
+- **Resource events (#213):** an operation answering with a self-queried resource event saves before its self query
+  loads. The inbox record, added before the handler, is in that save with the change, and a dropped redelivery runs
+  neither the handler nor the self query. An inbox record has no resource event: it says only that the message was
+  handled.
 - **#211 (ADR 0002):** a nested execution's commits are deferred to its root, and the root's save writes the root's
   record with them, so a nested operation needs and gets no record of its own.
 - **`[NoRebusTransaction]`:** its sends go out at once, before the save, which is why BPRT002 refuses `[RetryOn]` there.
