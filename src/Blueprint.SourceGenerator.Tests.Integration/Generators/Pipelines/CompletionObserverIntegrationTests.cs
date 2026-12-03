@@ -235,6 +235,27 @@ public class CompletionObserverIntegrationTests
     }
 
     [Fact]
+    public async Task A_context_executed_again_that_fails_before_resolving_a_tenant_is_observed_under_the_callers_not_the_last_executions()
+    {
+        await using var provider = BuildProvider(
+            static _ => { },
+            static b => b.AddTenancy<AsyncLocalTenantAccessor, TenantClaimResolver>().AddOperationCompletionObserver<TenantRecordingObserver>());
+        var accessor = provider.GetRequiredService<ITenantAccessor>();
+        var observer = provider.GetServices<IOperationCompletionObserver>().OfType<TenantRecordingObserver>().Single();
+        var (executor, context) = CreateContext(provider, new CompletionObserverQuery(), inRequest: true);
+        context.UserPrincipal = TenantClaimResolver.PrincipalOf("tenant-7");
+        accessor.Current = "host-tenant";
+
+        await executor.ExecuteAsync(context);
+
+        // Fails before its tenant resolution, as an authentication or binding failure does
+        var result = await new ThrowingBeforeReturningPipeline(new PipelineServices(provider)).ExecuteAsync(context);
+
+        result.Should().BeOfType<UnhandledExceptionResult>();
+        observer.Tenants.Should().Equal(["tenant-7", "host-tenant"], "the second execution resolved no tenant of its own to carry");
+    }
+
+    [Fact]
     public async Task A_nested_execution_is_observed_as_nested_and_before_the_root_that_executed_it()
     {
         var observer = new TargetedObserver(appliesTo: null);

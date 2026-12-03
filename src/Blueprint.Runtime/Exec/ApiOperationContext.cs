@@ -225,7 +225,8 @@ public sealed class ApiOperationContext : IHttpOperationContext
 
     /// <summary>
     /// Gets or sets a value indicating whether the pipeline's tenant resolution has run for this execution, setting
-    /// <see cref="ResolvedTenantId"/>.
+    /// <see cref="ResolvedTenantId"/>. The executor shell clears both before an execution it observes, so a context executed
+    /// again carries only that execution's tenant.
     /// </summary>
     internal bool IsTenantResolved { get; set; }
 

@@ -489,6 +489,11 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
         // So the retry wrapper leaves the last attempt's scope to be disposed below, once the observers have been told
         context.IsObserved = true;
 
+        // Only this execution's tenant resolution is carried: a context executed again that fails before resolving one is
+        // observed under the caller's tenant, not its last execution's. Unobserved, the tenant is never read, so it is not reset.
+        context.IsTenantResolved = false;
+        context.ResolvedTenantId = null;
+
         OperationResult result;
 
         try
