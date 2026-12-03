@@ -236,11 +236,14 @@ Retry IDs:
 - `BPP010` (error) reports an `[IdempotencyKey]` operation that is `[AllowAnonymous]`: a key is scoped to the caller, and an
   anonymous request has none. `[AllowAnonymous]` is not inherited either, so one on a base class leaves the operation
   authenticated and is not reported. The `[IdempotencyKey]` property itself may be declared on a base class.
-- `BPP011` (error) reports an operation with more than one `[IdempotencyKey]` property, one that is not a `string`, or a `RetainForHours` that is not between 1 and 87600 (ten years). It also reports a key property that a derived type hides with a member of the same name, or one that is an explicit interface implementation: the pipeline reads `operation.<Name>`, which would not be the key.
+- `BPP011` (error) reports an operation with more than one `[IdempotencyKey]` property, one that is not a `string`, or a `RetainForHours` that is not between 1 and 87600 (ten years). A key is always bound from the `Idempotency-Key` header, which `[IdempotencyKey]` alone implies, so it also reports a key with any other binding: `[FromHeader]` of another name, `[FromQuery]`, `[FromBody]`, `[FromCookie]`, `[FromRoute]` or `[FromAuthContext]` (`[FromHeader("Idempotency-Key")]` is accepted but redundant). It also reports a key property that a derived type hides with a member of the same name, or one that is an explicit interface implementation: the pipeline reads `operation.<Name>`, which would not be the key.
 - `BPP012` (error) reports an `[IdempotencyKey]` operation whose declared result cannot be stored and replayed: a file, stream,
   proxied or plain text result; a resource event with no declared resource type (a non-generic `ResourceEventResult` or
-  `ResourceEvent`, whose data a replay cannot read back as one type); content with `Expandable<T>` properties, a resource
-  event's resource included;
+  `ResourceEvent`, whose data a replay cannot read back as one type); a self-queried resource event (a
+  `DeferredResourceEventResult<T>`, or a legacy `ResourceEvent` family result, on a command or a query),
+  whose data is loaded after the save and so cannot be in the record, and which a replay could only answer by loading
+  the resource again (return a `ResourceEventResult<T>` with its data instead); content with `Expandable<T>` properties,
+  a resource event's resource included;
   content that is an abstract class or an interface other than a collection, which a replay cannot read back; or a
   `Results<>` union of more than one content type. An `[Expose]` forwarder is not opted in, so none of these apply to one.
 

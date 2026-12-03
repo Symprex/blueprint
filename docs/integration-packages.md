@@ -354,17 +354,24 @@ request, committed in the same unit of work save as the operation's change. The 
 #### Opting in
 
 ```csharp
+using Blueprint.Idempotency;
+
 [HttpPost]
 [MustBeAuthenticated]
 public partial class StartTemplateExportCommand : ICommand<ExportJobApiResource>
 {
     [IdempotencyKey]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 }
 ```
 
-One `string` property marked `[IdempotencyKey]`, bound from the `Idempotency-Key` header. The key brings the
+One `string` property marked `[IdempotencyKey]` (in `Blueprint.Idempotency`). Blueprint owns the header: the attribute
+alone binds the property from `Idempotency-Key`, the header of the IETF draft draft-ietf-httpapi-idempotency-key-header,
+so no `[FromHeader]` is needed. A `[FromHeader("Idempotency-Key")]` beside it is accepted but redundant; any other
+binding (`[FromHeader]` of another name, `[FromQuery]`, `[FromBody]`, `[FromCookie]`, `[FromRoute]`,
+`[FromAuthContext]`) is refused with BPP011. A key sent as the draft's quoted Structured Field String (`"abc"`, with
+`\"` and `\\` escapes) is unquoted, so it is the same key as `abc` sent bare. A browser client needs `Idempotency-Key`
+in the app's CORS `Access-Control-Allow-Headers`. The key brings the
 `db-concurrency-conflict` rerun with it (see [Rerunning an operation whose save is refused](#rerunning-an-operation-whose-save-is-refused)),
 which is how a concurrent duplicate ends up replaying the winner, so no `[RetryOn]` is needed; one the operation declares
 anyway keeps its `Times`, and policies it names for anything else run first. The sample app's `StartTemplateExportCommand`
@@ -441,28 +448,28 @@ instead. A nested execution ignores the key: its root owns the save.
 
 #### Resource events
 
-An operation that answers with a resource event is replayed too (#213): `ResourceEventResult<T>`,
-`DeferredResourceEventResult<T>`, `KeyOnlyResourceEventResult`, and the legacy `ResourceEvent<T>` family
-(`ResourceCreated<T>`, `ResourceUpdated<T>`, `ResourceDeleted<T>`) that most commands of an app built on it return.
+An operation that answers with a resource event whose data its handler gave is replayed too (#213):
+`ResourceEventResult<T>` and `KeyOnlyResourceEventResult`. A replay answers only with what was stored; it never loads
+the resource again.
 
 | | |
 | --- | --- |
-| **What is recorded** | `IdempotencyRecord.ResourceEvent`: the event's kind, id, change type and resource id, the metadata and changed values the handler gave it, its correlation id, and either its data (`IdempotencyRecord.Content`, when the handler gave it) or its self query (the query as JSON, and its operation type's full name). **Never its `SecureData`**, which no part of the record holds |
-| **When** | As for any result, before the save. A self-queried event's pipeline saves the unit of work before its self query runs, so its record is added **as the handler returns, before that save**: the record and the change commit together, and a concurrent duplicate's change is refused with its record |
-| **The replay** | Rebuilds the event the handler answered with. A self-queried event's self query is **run again**, as the first answer's was (through the app's executor, authorisation skipped, best effort), but with nothing to save first. Its links, `href` and, for a created `ResourceEventResult<T>` or `DeferredResourceEventResult<T>`, the 201's `Location` are made again for the current request. A legacy event is answered as the 200 it was, stamped again with the replaying request's caller and request metadata |
-| **Status** | `ResourceEventResult<T>`, `DeferredResourceEventResult<T>` and `KeyOnlyResourceEventResult` answer 201 (created), 200 (updated) or 204 (deleted); a legacy `ResourceEvent` answers 200 |
+| **What is recorded** | `IdempotencyRecord.ResourceEvent`: the event's kind, id, change type and resource id, the metadata and changed values the handler gave it, and its correlation id. A `ResourceEventResult<T>`'s data is `IdempotencyRecord.Content`, as the handler gave it; a `KeyOnlyResourceEventResult` has none. **Never its `SecureData`**, which no part of the record holds |
+| **When** | As for any result, before the pipeline's save, so the record and the change commit together |
+| **The replay** | Rebuilds the event the handler answered with, from the record. Its links, `href` and, for a created event, the 201's `Location` are made again for the current request |
+| **Status** | 201 (created), 200 (updated) or 204 (deleted) |
 
-Why the self query is run again rather than its data stored: the record has to commit in the save the self query needs, so
-the data does not exist yet when the record is written. Storing it would take a second write that could fail on its own,
-and the self query's meaning is the resource as it is now, which a `GET` of the event's `Location` answers too. So a
-replay's data can differ from the first answer's when the resource has changed since; a self query that fails or finds
-nothing leaves the replayed event without data, as it would have the first time.
+**A self-queried resource event is refused (BPP012):** a `DeferredResourceEventResult<T>`, or a legacy `ResourceEvent`,
+`ResourceEvent<T>`, `ResourceCreated<T>`, `ResourceUpdated<T>` or `ResourceDeleted<T>`. Its data is loaded by the self
+query after the save, so it cannot be in the record that save writes, and a replay would have to load the resource again.
+That is not idempotent: a later change would answer the repeat with something the first request never returned. A query
+runs no self query, but such an event is never recorded either, so it is refused there too. Return a
+`ResourceEventResult<T>` with its data instead.
 
 A replay of a resource event does not repeat what the first answer did after its save: its audit, outbox commit and
-background tasks. A replay answers without the event's `SecureData`, which the first answer's envelope carried. A legacy
-event's JSON may list its properties in another order, as it is replayed as a `ResourceEvent` of its resource type.
+background tasks. A replay answers without the event's `SecureData`, which the first answer's envelope carried.
 
-BPP012 still refuses a non-generic `ResourceEventResult` or `ResourceEvent`, whose data a replay cannot read back as one
+BPP012 also refuses a non-generic `ResourceEventResult` or `ResourceEvent`, whose data a replay cannot read back as one
 type, and an event whose resource has `Expandable<T>` properties, which a replay would answer unexpanded.
 
 **Only the pipeline's save is held to the key.** The record commits with the save the pipeline makes after the handler.
@@ -504,9 +511,6 @@ sequenceDiagram
         P->>S: Find a record for operation, caller and key (tenant-scoped)
         alt Record found with the same request hash
             S-->>P: Stored status, headers and content, or resource event
-            opt A self-queried resource event
-                P->>DB: Run the self query again (nothing saved)
-            end
             P->>P: Rebuild the result and regenerate its links (and a 201's Location)
             P-->>G: First answer, Idempotent-Replayed true
         else Record found for a different request
@@ -518,7 +522,7 @@ sequenceDiagram
             opt Status below 400
                 P->>S: Add the record, without SecureData (Insert into the same session)
             end
-            P->>DB: Save the change and the record together (a self-queried event's save comes before its self query)
+            P->>DB: Save the change and the record together
             alt Save commits
                 DB-->>P: Committed
                 P-->>G: Answer
@@ -544,8 +548,8 @@ pipeline with no caller id is refused when it runs, as the scope could not keep 
 
 A replay returns before the steps after the save, so it does **not** run the outbox commit, the audit, the background
 task flush or resource expansion again: those happened for the first request. For the same reason an `[IdempotencyKey]`
-result with expandable properties is refused (BPP012). A resource event's self query is the exception: a replay runs it
-again ([Resource events](#resource-events)).
+result with expandable properties is refused (BPP012), as is a self-queried resource event, which a replay could only
+answer by loading the resource again ([Resource events](#resource-events)).
 
 #### Compile errors
 
@@ -553,8 +557,8 @@ again ([Resource events](#resource-events)).
 | --- | --- |
 | [BPP009](diagnostic-reference.md) | `[IdempotencyKey]` on an operation its rerun cannot run: `[DoNotSaveChanges]`, `[NoRebusTransaction]`, a `Stream` property or a background task |
 | [BPP010](diagnostic-reference.md) | `[IdempotencyKey]` on an `[AllowAnonymous]` operation |
-| [BPP011](diagnostic-reference.md) | More than one `[IdempotencyKey]` property, one that is not a `string`, or a `RetainForHours` outside 1 to 87600 |
-| [BPP012](diagnostic-reference.md) | A result that cannot be stored and replayed: a file, stream, proxy or plain-text result, a resource event with no declared resource type (non-generic `ResourceEventResult` or `ResourceEvent`), content with `Expandable<T>` properties, content that is an abstract class or an interface, or a `Results<>` union of more than one content type |
+| [BPP011](diagnostic-reference.md) | More than one `[IdempotencyKey]` property, one that is not a `string`, one bound from anything but the `Idempotency-Key` header, or a `RetainForHours` outside 1 to 87600 |
+| [BPP012](diagnostic-reference.md) | A result that cannot be stored and replayed: a file, stream, proxy or plain-text result, a resource event with no declared resource type (non-generic `ResourceEventResult` or `ResourceEvent`), a self-queried resource event (`DeferredResourceEventResult<T>`, a legacy `ResourceEvent`), content with `Expandable<T>` properties, content that is an abstract class or an interface, or a `Results<>` union of more than one content type |
 
 The `[RetryOn]` refusals (BPRT001 to BPRT006) apply as well to any `[RetryOn]` the operation declares.
 
@@ -585,8 +589,8 @@ as a singleton or as a scoped decorator over one, with scope validation on.
   and needs no store: the store belongs where the work commits. Its OpenAPI document describes the header as the inner
   operation forces it (the copy keeps `Required`), or as its own app does with `RequireIdempotencyKeys()`, and lists the
   400 and 422, which the gateway passes back from the inner operation.
-- **A hand-written forward** that binds the key itself and sends it on marks it `[IdempotencyKey(Forwarded = true)]`
-  with `[FromHeader("Idempotency-Key")]`. The key is then only forwarded: no store, no rerun, none of BPP009 to
+- **A hand-written forward** that binds the key itself and sends it on marks it `[IdempotencyKey(Forwarded = true)]`,
+  which binds it from the `Idempotency-Key` header as a stored key is. The key is then only forwarded: no store, no rerun, none of BPP009 to
   BPP012, no lookup or record, and the startup check does not ask for a store. The OpenAPI document describes it as an
   `[Expose]` gateway's: the 400 and 422 listed, and the header required where it is forced, with
   `[IdempotencyKey(Forwarded = true, Required = true)]` or the app's `RequireIdempotencyKeys()`. The forward must send
@@ -867,8 +871,8 @@ internal partial class RegionalOperationsApi
         });
     }
 
-    // Per-operation hook: reads the operation, chains the caller's modifier. IdempotencyKey is [FromHeader("Idempotency-Key")],
-    // so the client already sends it; a hook that adds it too still sends it once, and is only kept here as the test of that.
+    // Per-operation hook: reads the operation, chains the caller's modifier. IdempotencyKey is bound from the Idempotency-Key
+    // header, so the client already sends it; a hook that adds it too still sends it once, and is only kept here as the test of that.
     partial void OnConfigure(SignupTenantCommand operation, ref CallOptions? options)
     {
         var caller = options?.ModifyRequest;
@@ -953,7 +957,7 @@ public async Task<Results<OkResult<GatewayTemplateResource>, NotFoundResult<Gate
 ```
 
 - **No app, no lookup.** Every operation the source generator gives a nested `Http` class also implements `IHttpRequestBuilder<TSelf>` (in `Blueprint.Runtime.Model`), explicitly, over those builders. `ForwardAsync<TInner, TResult>` is constrained on it, so it sends the inner operation with the same method and URL a typed client of it sends. An operation without the `Http` class (one with its own member named `Http`) cannot be forwarded: the call does not compile.
-- **Header and cookie properties go on as headers and cookies.** A `[FromHeader]` property of the inner operation, such as an `Idempotency-Key` an `[Expose<TInner>]` gateway binds from its own caller's header, reaches the inner service as that header (see How It Works).
+- **Header and cookie properties go on as headers and cookies.** A `[FromHeader]` property of the inner operation, or an `[IdempotencyKey]` one, which is bound from the `Idempotency-Key` header without saying so, such as the key an `[Expose<TInner>]` gateway binds from its own caller's header, reaches the inner service as that header (see How It Works).
 - **A fresh instance of the exact type.** A forward sends only `TInner`. An instance of a derived type, such as the gateway's own operation, is refused with an `ArgumentException`, because it would be written with every property of its own.
 - **`TResult` is the type read back**: the inner operation's result, or a `Results<…>` of it, read exactly as a typed client reads it. It is not reshaped; map it in the handler.
 - **An upstream 404 becomes the declared `NotFoundResult<T>`** when `TResult` is a `Results<…>` with one, and the upstream wrote it as that result (its content as JSON). Every other failure, a thrown not-found's problem document included (the content type tells them apart: a forward sends `Accept: application/problem+json`, so even a host with `NegotiateErrorContentType` on writes its problems as `application/problem+json`; it replaces any `Accept` the caller sets through `CallOptions.ModifyRequest`), escapes as the `BlueprintApiException` the transport raises (or `ValidationException` for a 422), so the gateway answers the upstream problem unchanged. A typed client's own calls do not do this: there, a 404 always fails.

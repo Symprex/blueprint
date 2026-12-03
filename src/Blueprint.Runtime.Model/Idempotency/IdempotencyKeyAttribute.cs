@@ -3,11 +3,15 @@ using JetBrains.Annotations;
 namespace Blueprint.Idempotency;
 
 /// <summary>
-/// Marks the one <see cref="string"/> property of an operation that carries the client's idempotency key, bound from the
-/// <c>Idempotency-Key</c> header with <c>[FromHeader("Idempotency-Key")]</c>, so that a repeat of a request already answered
-/// gets the first answer again instead of being run again.
+/// Marks the one <see cref="string"/> property of an operation that carries the client's idempotency key, so that a repeat
+/// of a request already answered gets the first answer again instead of being run again.
 /// </summary>
 /// <remarks>
+/// <para>
+/// The property is bound from the <c>Idempotency-Key</c> header of draft-ietf-httpapi-idempotency-key-header, which Blueprint
+/// picks: it needs no <c>[FromHeader]</c>, and any other binding is refused (BPP011). A key sent as the draft's quoted
+/// Structured Field String is the same key as its value sent bare.
+/// </para>
 /// <para>
 /// Once the request is authorised and validated, and before its unit of work begins, the generated pipeline looks the key
 /// up in the <see cref="IIdempotencyStore"/>. A record for the same operation, caller and tenant whose request hash matches
@@ -17,10 +21,11 @@ namespace Blueprint.Idempotency;
 /// </para>
 /// <para>
 /// The key is scoped to the operation, the caller (<c>IUserAuthorisationContext.Id</c>) and the tenant, so one caller never
-/// gets another's result. A nested execution ignores it: its root owns the save. The operation also declares
-/// <c>[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]</c>, so a concurrent duplicate, whose insert of the record is refused, is
-/// rerun and replays the winner's record. Being a property, the key travels through an <c>[Expose]</c> gateway as any
-/// other header-bound property does. See <c>docs/adr/0003-replaying-a-repeated-request-from-an-idempotency-store.md</c>.
+/// gets another's result. A nested execution ignores it: its root owns the save. A stored key brings the
+/// <c>db-concurrency-conflict</c> rerun with it, so a concurrent duplicate, whose insert of the record is refused, is rerun
+/// and replays the winner's record. A replay answers with what was stored, never with the resource loaded again, so a
+/// resource event whose data a self query loads after the save is refused (BPP012). Being a property, the key travels
+/// through an <c>[Expose]</c> gateway as any other header-bound property does. See <c>docs/adr/0003-replaying-a-repeated-request-from-an-idempotency-store.md</c>.
 /// </para>
 /// </remarks>
 [PublicAPI]
