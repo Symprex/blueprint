@@ -811,9 +811,9 @@ public class ExposeGeneratorTests
     }
 
     [Theory]
-    [InlineData("[Blueprint.Persistence.IdempotencyKey]", false)]
-    [InlineData("[Blueprint.Persistence.IdempotencyKey(Required = true)]", true)]
-    [InlineData("[Blueprint.Persistence.IdempotencyKey(Forwarded = true, Required = true)]", true)]
+    [InlineData("[Blueprint.Idempotency.IdempotencyKey]", false)]
+    [InlineData("[Blueprint.Idempotency.IdempotencyKey(Required = true)]", true)]
+    [InlineData("[Blueprint.Idempotency.IdempotencyKey(Forwarded = true, Required = true)]", true)]
     public void An_exposed_idempotency_key_is_forced_on_the_forwarder_as_on_its_inner_operation(string innerKeyAttribute, bool forced)
     {
         // The gateway is the front door its clients are generated from, so it asks for the key as the inner operation does.
@@ -828,8 +828,8 @@ public class ExposeGeneratorTests
         run.GeneratorErrors.Should().BeEmpty();
         run.EmitErrors.Should().BeEmpty();
         run.Source("Gateway.GetGatewayWidgetQuery_ExposedProperties.g.cs").Should().Contain(forced
-            ? "[global::Blueprint.Persistence.IdempotencyKeyAttribute(Forwarded = true, Required = true)]"
-            : "[global::Blueprint.Persistence.IdempotencyKeyAttribute(Forwarded = true)]");
+            ? "[global::Blueprint.Idempotency.IdempotencyKeyAttribute(Forwarded = true, Required = true)]"
+            : "[global::Blueprint.Idempotency.IdempotencyKeyAttribute(Forwarded = true)]");
 
         var descriptor = run.Source("Gateway.GetGatewayWidgetQuery_Descriptor.g.cs");
         descriptor.Contains("this.IdempotencyKeyForced = true;", StringComparison.Ordinal).Should().Be(forced);
@@ -847,7 +847,7 @@ public class ExposeGeneratorTests
         // BPP009 to BPP012 refusals and no rerun, though the key is the only thing that marks it.
         var inner = InnerSource.Replace(
             "[FromHeader(\"X-Region\")]",
-            "[FromHeader(\"Idempotency-Key\")]\n        [Blueprint.Persistence.IdempotencyKey]",
+            "[FromHeader(\"Idempotency-Key\")]\n        [Blueprint.Idempotency.IdempotencyKey]",
             StringComparison.Ordinal);
         var contract = TestHelpers.CreateReferenceFromSource<OperationDescriptorSourceGenerator>(inner, "InnerContract");
 
@@ -861,7 +861,7 @@ public class ExposeGeneratorTests
 
         // Copied as Forwarded: a gateway compiled into an assembly of its own is read back from metadata, where the copy is a
         // declared member, so a plain [IdempotencyKey] there would opt the gateway in, store and rerun included, when a host builds over it.
-        properties.Should().Contain("[global::Blueprint.Persistence.IdempotencyKeyAttribute(Forwarded = true)]")
+        properties.Should().Contain("[global::Blueprint.Idempotency.IdempotencyKeyAttribute(Forwarded = true)]")
             .And.Contain("[global::Blueprint.Model.Attributes.FromHeaderAttribute(\"Idempotency-Key\")]");
         run.Source("Gateway.GetGatewayWidgetQuery_Descriptor.g.cs").Should().NotContain("IdempotencyStoreRequired");
         run.Source("Gateway.GetGatewayWidgetQueryExecutorPipeline.g.cs").Should().NotContain("idempotentRequest").And.NotContain("IdempotencyRecord");
@@ -874,7 +874,7 @@ public class ExposeGeneratorTests
         // 422 for a reused one back, so its own descriptor documents both, though it holds no store.
         var inner = InnerSource.Replace(
             "[FromHeader(\"X-Region\")]",
-            "[FromHeader(\"Idempotency-Key\")]\n        [Blueprint.Persistence.IdempotencyKey]",
+            "[FromHeader(\"Idempotency-Key\")]\n        [Blueprint.Idempotency.IdempotencyKey]",
             StringComparison.Ordinal);
         var contract = TestHelpers.CreateReferenceFromSource<OperationDescriptorSourceGenerator>(inner, "InnerContract");
 

@@ -1,4 +1,4 @@
-using Blueprint.Persistence;
+using Blueprint.Idempotency;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;

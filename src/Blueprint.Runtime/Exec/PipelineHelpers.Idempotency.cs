@@ -3,7 +3,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
-using Blueprint.Http;
+using Blueprint.Idempotency;
 using Blueprint.Model;
 using Blueprint.Persistence;
 using Blueprint.Runtime.Http;
@@ -132,6 +132,7 @@ public static partial class PipelineHelpers
     public static IdempotentRequest? CreateIdempotentRequest(ApiOperationContext context, string? key, string keyPropertyName, int retainForHours = 0)
     {
         var scope = context.Descriptor.Name;
+        key = UnquoteIdempotencyKey(key);
 
         // The key is optional unless the operation or its app forces it (#213): a request without one runs as it would without
         // the store, so an older client keeps working. An empty key is no key, as a property that defaults to "" cannot tell
@@ -180,6 +181,47 @@ public static partial class PipelineHelpers
     }
 
     /// <summary>
+    /// Reads a key sent as draft-ietf-httpapi-idempotency-key-header's Structured Field String (RFC 9651 §3.3.3), quoted
+    /// with <c>\"</c> and <c>\\</c> escapes, as its value, so that it is the same key as that value sent bare. A key that
+    /// is not one quoted string is returned as it was sent.
+    /// </summary>
+    /// <param name="key">The key as it was sent.</param>
+    /// <returns>The key.</returns>
+    internal static string? UnquoteIdempotencyKey(string? key)
+    {
+        if (key is not { Length: >= 2 } || key[0] != '"' || key[^1] != '"')
+        {
+            return key;
+        }
+
+        var value = new System.Text.StringBuilder(key.Length - 2);
+        for (var i = 1; i < key.Length - 1; i++)
+        {
+            var c = key[i];
+            if (c == '\\')
+            {
+                // Only \" and \\ are escapes; anything else, or a closing quote inside the value, is not one string.
+                if (i + 1 >= key.Length - 1 || key[i + 1] is not ('"' or '\\'))
+                {
+                    return key;
+                }
+
+                value.Append(key[++i]);
+            }
+            else if (c == '"')
+            {
+                return key;
+            }
+            else
+            {
+                value.Append(c);
+            }
+        }
+
+        return value.ToString();
+    }
+
+    /// <summary>
     /// Finds the record of a request already answered and rebuilds its result, or returns <see langword="null"/> when there
     /// is none to answer this request with, and the handler is to run.
     /// </summary>
@@ -223,7 +265,7 @@ public static partial class PipelineHelpers
         }
 
         var result = record.ResourceEvent is { } recordedEvent
-            ? await RebuildIdempotentResourceEventAsync<TContent>(context, record, recordedEvent, logger).ConfigureAwait(false)
+            ? RebuildIdempotentResourceEvent<TContent>(context, record, recordedEvent)
             : RebuildIdempotentResult<TContent>(context, record);
 
         if (context.HttpContext is { } httpContext)
@@ -249,10 +291,10 @@ public static partial class PipelineHelpers
     /// it runs again. The content is written with the app's serializer before the link step, so it holds no links.
     /// </para>
     /// <para>
-    /// A resource event is recorded too (#213), as an <see cref="IdempotencyResourceEvent"/>: its event id, change type,
-    /// resource id, the metadata and changed values its handler gave it and its data or, for a self-queried event, its self
-    /// query, but never its <c>SecureData</c>. A self-queried event's pipeline adds the record as the handler returns, before
-    /// the self query's save, which so writes it with the change.
+    /// A resource event the handler gave its data, a <see cref="ResourceEventResult"/> or a
+    /// <see cref="KeyOnlyResourceEventResult"/>, is recorded too (#213), as an <see cref="IdempotencyResourceEvent"/>: its
+    /// event id, change type, resource id, the metadata and changed values its handler gave it and its data, but never its
+    /// <c>SecureData</c>. A self-queried event is refused at compile time (BPP012): its data is loaded after the save.
     /// </para>
     /// </remarks>
     /// <param name="context">The operation's context.</param>
@@ -320,7 +362,6 @@ public static partial class PipelineHelpers
                     eventResult.EventId,
                     eventResult.ChangeType,
                     eventResult.ResourceId,
-                    selfQuery: null,
                     eventResult.Metadata,
                     eventResult.ChangedValues,
                     eventResult.CorrelationId);
@@ -334,44 +375,13 @@ public static partial class PipelineHelpers
                     keyOnly.EventId,
                     keyOnly.ChangeType,
                     keyOnly.ResourceId,
-                    selfQuery: null,
                     metadata: null,
                     changedValues: null,
                     correlationId: null);
                 break;
 
-            // Recorded as the handler returns, before its self query has loaded the content: a replay runs it again.
-            case IDeferredResourceEventResult deferred:
-                statusCode = MapIdempotentChangeTypeToStatusCode(deferred.ChangeType);
-                content = deferred.ResolvedContent;
-                resourceEvent = CreateIdempotencyResourceEvent(
-                    context,
-                    IdempotencyResourceEventKind.DeferredResourceEventResult,
-                    deferred.EventId,
-                    deferred.ChangeType,
-                    deferred.ResourceId,
-                    content is null ? deferred.SelfQuery : null,
-                    deferred.Metadata,
-                    changedValues: null,
-                    deferred.CorrelationId);
-                break;
-
-            // Legacy answered every resource event as a 200 with the event (HttpOperationResultExecutor).
-            case ResourceEvent legacy:
-                statusCode = 200;
-                content = legacy.Data;
-                resourceEvent = CreateIdempotencyResourceEvent(
-                    context,
-                    IdempotencyResourceEventKind.ResourceEvent,
-                    legacy.EventId,
-                    (ChangeType)legacy.ChangeType,
-                    legacy.Data is IHaveResourceKey { ResourceKey: { } resourceKey } ? resourceKey : null,
-                    content is null ? legacy.SelfQuery : null,
-                    legacy.Metadata.Count > 0 ? legacy.Metadata : null,
-                    legacy.ChangedValues,
-                    legacy.CorrelationId);
-                break;
-
+            // A self-queried event (a DeferredResourceEventResult<T>, a legacy ResourceEvent) is refused by BPP012, and is
+            // never recorded: its data is loaded after the save, so a replay could only load it again.
             default:
                 return;
         }
@@ -400,7 +410,6 @@ public static partial class PipelineHelpers
         string eventId,
         ChangeType changeType,
         string? resourceId,
-        object? selfQuery,
         Dictionary<string, object>? metadata,
         Dictionary<string, object>? changedValues,
         string? correlationId)
@@ -411,8 +420,6 @@ public static partial class PipelineHelpers
             EventId = eventId,
             ChangeType = changeType,
             ResourceId = string.IsNullOrEmpty(resourceId) ? null : resourceId,
-            SelfQueryOperation = selfQuery?.GetType().FullName,
-            SelfQuery = selfQuery is null ? null : JsonSerializer.Serialize(selfQuery, GetIdempotencyTypeInfo(context, selfQuery.GetType())),
             Metadata = metadata is null ? null : JsonSerializer.Serialize(metadata, GetIdempotencyTypeInfo(context, typeof(Dictionary<string, object>))),
             ChangedValues = changedValues is null ? null : JsonSerializer.Serialize(changedValues, GetIdempotencyTypeInfo(context, typeof(Dictionary<string, object>))),
             CorrelationId = correlationId,
@@ -433,43 +440,32 @@ public static partial class PipelineHelpers
     }
 
     /// <summary>
-    /// Rebuilds the resource event a record holds, running its self query again for its data when it had one (#213).
+    /// Rebuilds the resource event a record holds, from what was stored: its data as the first answer returned it, never
+    /// loaded again (#213).
     /// </summary>
-    /// <remarks>
-    /// A self-queried event's data is not stored: the record is added before the self query's save, so it commits with the
-    /// change, and the data did not exist yet. The self query runs as the first answer's did, through the app's executor with
-    /// authorisation skipped, but with nothing to save first, and best effort: a failure leaves the event without data. A
-    /// legacy event is stamped and given its href again, for this request, as its first answer was; nothing is audited.
-    /// </remarks>
-    private static async ValueTask<OperationResult> RebuildIdempotentResourceEventAsync<TContent>(
+    private static OperationResult RebuildIdempotentResourceEvent<TContent>(
         ApiOperationContext context,
         IdempotencyRecord record,
-        IdempotencyResourceEvent recorded,
-        ILogger logger)
+        IdempotencyResourceEvent recorded)
         where TContent : notnull
     {
-        var content = record.Content is null ? (object?)null : JsonSerializer.Deserialize(record.Content, GetIdempotencyTypeInfo(context, typeof(TContent)));
-        var metadata = ReadIdempotentValues(context, recorded.Metadata);
-        var changedValues = ReadIdempotentValues(context, recorded.ChangedValues);
-        var selfQuery = ReadIdempotentSelfQuery(context, recorded);
-        var executor = context.ServiceProvider.GetService<BlueprintAppExecutor>();
-        var operationTypeName = context.Descriptor.OperationType.Name;
-
         switch (recorded.Kind)
         {
             case IdempotencyResourceEventKind.ResourceEventResult:
                 {
-                    var typed = (TContent)(content ?? throw MissingIdempotentContent(record));
+                    var content = record.Content is null
+                        ? throw MissingIdempotentContent(record)
+                        : (TContent)JsonSerializer.Deserialize(record.Content, GetIdempotencyTypeInfo(context, typeof(TContent)))!;
                     var result = string.IsNullOrEmpty(recorded.ResourceId)
-                        ? new ResourceEventResult<TContent>(recorded.ChangeType, recorded.EventId, typed)
-                        : new ResourceEventResult<TContent>(recorded.ChangeType, recorded.EventId, recorded.ResourceId, typed);
+                        ? new ResourceEventResult<TContent>(recorded.ChangeType, recorded.EventId, content)
+                        : new ResourceEventResult<TContent>(recorded.ChangeType, recorded.EventId, recorded.ResourceId, content);
 
-                    foreach (var (key, value) in metadata ?? [])
+                    foreach (var (key, value) in ReadIdempotentValues(context, recorded.Metadata) ?? [])
                     {
                         result.WithMetadata(key, value);
                     }
 
-                    foreach (var (key, value) in changedValues ?? [])
+                    foreach (var (key, value) in ReadIdempotentValues(context, recorded.ChangedValues) ?? [])
                     {
                         result.WithChangedValue(key, value);
                     }
@@ -483,61 +479,6 @@ public static partial class PipelineHelpers
                     ? new KeyOnlyResourceEventResult(recorded.ChangeType)
                     : new KeyOnlyResourceEventResult(recorded.ChangeType, recorded.EventId, recorded.ResourceId);
 
-            case IdempotencyResourceEventKind.DeferredResourceEventResult:
-                {
-                    var query = selfQuery ?? content ?? throw MissingIdempotentContent(record);
-                    var deferred = string.IsNullOrEmpty(recorded.ResourceId)
-                        ? new DeferredResourceEventResult<TContent>(recorded.ChangeType, recorded.EventId, query)
-                        : new DeferredResourceEventResult<TContent>(recorded.ChangeType, recorded.EventId, recorded.ResourceId, query);
-
-                    foreach (var (key, value) in metadata ?? [])
-                    {
-                        deferred.WithMetadata(key, value);
-                    }
-
-                    deferred.CorrelationId = recorded.CorrelationId;
-
-                    if (content is not null)
-                    {
-                        deferred.SetResolvedContent(content);
-                    }
-                    else if (executor is not null)
-                    {
-                        await ResolveDeferredResourceEventCoreAsync(executor, context, deferred, logger, operationTypeName, ConcurrencyConflictErrors.Default, saveFirst: false).ConfigureAwait(false);
-                    }
-
-                    return deferred;
-                }
-
-            case IdempotencyResourceEventKind.ResourceEvent:
-                {
-                    var changeType = (ResourceEventChangeType)recorded.ChangeType;
-                    var legacy = content is not null
-                        ? new ResourceEvent(changeType, recorded.EventId, content)
-                        : new ResourceEvent(changeType, recorded.EventId, typeof(TContent), selfQuery as IQuery ?? throw MissingIdempotentContent(record));
-
-                    legacy.ResourceType = typeof(TContent);
-                    legacy.Created = record.CreatedAt;
-                    legacy.ChangedValues = changedValues;
-                    legacy.CorrelationId = recorded.CorrelationId;
-
-                    foreach (var (key, value) in metadata ?? [])
-                    {
-                        legacy.Metadata[key] = value;
-                    }
-
-                    // A deleted resource cannot be loaded, so its first answer did not try (ResolveResourceEventSelfQueryAsync).
-                    if (legacy is { SelfQuery: not null, Data: null } && changeType != ResourceEventChangeType.Deleted && executor is not null)
-                    {
-                        await ResolveResourceEventSelfQueryCoreAsync(executor, context, legacy, logger, operationTypeName, ConcurrencyConflictErrors.Default, saveFirst: false).ConfigureAwait(false);
-                    }
-
-                    StampResourceEvent(context, legacy);
-                    legacy.CorrelationId ??= context.Activity?.Id;
-                    PopulateResourceEventHref(context, legacy);
-                    return legacy;
-                }
-
             default:
                 throw new InvalidOperationException($"The idempotency record '{record.Id}' holds a resource event of kind {recorded.Kind}, which this version cannot replay.");
         }
@@ -545,7 +486,7 @@ public static partial class PipelineHelpers
 
     private static InvalidOperationException MissingIdempotentContent(IdempotencyRecord record)
     {
-        return new InvalidOperationException($"The idempotency record '{record.Id}' holds a resource event with neither its data nor a self query to load it with.");
+        return new InvalidOperationException($"The idempotency record '{record.Id}' holds a resource event without its data.");
     }
 
     private static Dictionary<string, object>? ReadIdempotentValues(ApiOperationContext context, string? json)
@@ -553,25 +494,6 @@ public static partial class PipelineHelpers
         return json is null
             ? null
             : (Dictionary<string, object>?)JsonSerializer.Deserialize(json, GetIdempotencyTypeInfo(context, typeof(Dictionary<string, object>)));
-    }
-
-    /// <summary>
-    /// Reads a recorded self query back as the app's operation of the type it names, or <see langword="null"/> when it has none.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">The app has no operation of the recorded type.</exception>
-    private static object? ReadIdempotentSelfQuery(ApiOperationContext context, IdempotencyResourceEvent recorded)
-    {
-        if (recorded.SelfQuery is null || recorded.SelfQueryOperation is null)
-        {
-            return null;
-        }
-
-        // Found among the app's own operations, never by loading a type the stored name gives.
-        var descriptor = context.App.Operations.FirstOrDefault(d => string.Equals(d.OperationType.FullName, recorded.SelfQueryOperation, StringComparison.Ordinal))
-            ?? throw new InvalidOperationException(
-                $"The self query of a recorded resource event is a {recorded.SelfQueryOperation}, which is not an operation of this app, so the event cannot be replayed.");
-
-        return JsonSerializer.Deserialize(recorded.SelfQuery, GetIdempotencyTypeInfo(context, descriptor.OperationType));
     }
 
     private static TimeSpan GetIdempotencyRetention(ApiOperationContext context, string scope, int retainForHours)

@@ -1,5 +1,5 @@
+using Blueprint.Idempotency;
 using Blueprint.Marten.Idempotency;
-using Blueprint.Persistence;
 using FluentAssertions;
 using Marten;
 using Marten.Schema;

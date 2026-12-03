@@ -1,8 +1,8 @@
 using System.Text.Json;
 using Blueprint.HttpClient;
+using Blueprint.Idempotency;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
-using Blueprint.Persistence;
 using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
@@ -339,7 +339,6 @@ public partial class ForwardedIdempotentWidgetCommand : ICommand<OkResult<Idempo
 
     /// <summary>Gets or sets the client's idempotency key, which the forward sends on.</summary>
     [IdempotencyKey(Forwarded = true)]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name, whose validation gives the operation a 422 of its own.</summary>
@@ -362,7 +361,6 @@ public partial class NonNullableKeyIdempotentWidgetCommand : ICommand<OkResult<I
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey(Forwarded = true)]
-    [FromHeader("Idempotency-Key")]
     public string IdempotencyKey { get; set; } = string.Empty;
 
     /// <summary>Handles the command.</summary>
@@ -381,7 +379,6 @@ public partial class BoundedKeyIdempotentWidgetCommand : ICommand<OkResult<Idemp
 {
     /// <summary>Gets or sets the client's idempotency key, between 16 and 64 characters.</summary>
     [IdempotencyKey(Forwarded = true)]
-    [FromHeader("Idempotency-Key")]
     [System.ComponentModel.DataAnnotations.StringLength(64, MinimumLength = 16)]
     public string? IdempotencyKey { get; set; }
 
@@ -401,7 +398,6 @@ public partial class LooseKeyIdempotentWidgetCommand : ICommand<OkResult<Idempot
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey(Forwarded = true)]
-    [FromHeader("Idempotency-Key")]
     [System.ComponentModel.DataAnnotations.MaxLength(1000)]
     public string? IdempotencyKey { get; set; }
 
@@ -421,7 +417,6 @@ public partial class ForwardedRequiredKeyWidgetCommand : ICommand<OkResult<Idemp
 {
     /// <summary>Gets or sets the client's idempotency key, which a request must send and the forward sends on.</summary>
     [IdempotencyKey(Forwarded = true, Required = true)]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name.</summary>

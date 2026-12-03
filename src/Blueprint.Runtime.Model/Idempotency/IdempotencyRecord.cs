@@ -1,6 +1,6 @@
 using JetBrains.Annotations;
 
-namespace Blueprint.Persistence;
+namespace Blueprint.Idempotency;
 
 /// <summary>
 /// What an operation with an <see cref="IdempotencyKeyAttribute"/> property answered a key with, kept by an

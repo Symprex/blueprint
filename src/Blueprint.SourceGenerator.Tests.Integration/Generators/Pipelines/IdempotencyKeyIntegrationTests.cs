@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Blueprint.Authorization;
+using Blueprint.Idempotency;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.Persistence;
@@ -60,6 +61,25 @@ public partial class IdempotencyKeyIntegrationTests
         // This host's app writes with its serializer context's default options, so a link's members are Pascal-cased.
         body.RootElement.GetProperty("$links").GetProperty("self").GetProperty("Href").GetString()
             .Should().EndWith("/idempotency/widgets/widget-1", "the replay's links are made again, by the link step's own helper");
+    }
+
+    [Fact]
+    public async Task Over_http_a_key_sent_as_the_IETF_drafts_quoted_string_is_the_same_key_as_its_bare_value()
+    {
+        // draft-ietf-httpapi-idempotency-key-header makes the header a Structured Field String, which is quoted on the wire;
+        // most clients send the bare value. Both are one key.
+        var probe = new IdempotencyProbe();
+
+        await using var host = await StartHostAsync(probe);
+
+        var (firstStatus, _, _) = await PostAsync(host, "api/idempotency/widgets", """{"name":"first"}""", key: "\"key-1\"");
+        var (repeatStatus, _, repeat) = await PostAsync(host, "api/idempotency/widgets", """{"name":"first"}""", key: "key-1");
+
+        host.ServerErrors.Should().BeEmpty();
+        firstStatus.Should().Be(200);
+        repeatStatus.Should().Be(200);
+        probe.Handled.Should().Be(1, "the quoted key and the bare key are the same key");
+        repeat.GetValues("Idempotent-Replayed").Should().Equal("true");
     }
 
     [Fact]
@@ -940,12 +960,6 @@ public sealed class IdempotencyProbe
     /// <summary>Gets or sets what runs in the middle of a handler run, before it answers.</summary>
     public Action? OnHandle { get; set; }
 
-    /// <summary>Gets or sets what runs when a self query loads a widget.</summary>
-    public Action? OnQuery { get; set; }
-
-    /// <summary>Gets or sets the name a self query loads a widget with.</summary>
-    public string QueriedName { get; set; } = "queried";
-
     /// <summary>Records a unit of work save.</summary>
     public void Save()
     {
@@ -1006,7 +1020,6 @@ public partial class CreateIdempotentWidgetCommand : ICommand<OkResult<Idempoten
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name.</summary>
@@ -1036,7 +1049,6 @@ public partial class CreateRequiredKeyWidgetCommand : ICommand<OkResult<Idempote
 {
     /// <summary>Gets or sets the client's idempotency key, which a request must send.</summary>
     [IdempotencyKey(Required = true)]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name.</summary>
@@ -1060,7 +1072,6 @@ public partial class CreateIdempotentCreatedWidgetCommand : ICommand<CreatedResu
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name.</summary>
@@ -1085,7 +1096,6 @@ public partial class ArchiveIdempotentWidgetsCommand : ICommand
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     /// <summary>Handles the command.</summary>
@@ -1107,7 +1117,6 @@ public partial class AcceptIdempotentWidgetsCommand : ICommand<StatusCodeResult>
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     /// <summary>Handles the command.</summary>
@@ -1132,7 +1141,6 @@ public partial class CreateIdempotentCancellableWidgetCommand : ICommand<OkResul
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name.</summary>

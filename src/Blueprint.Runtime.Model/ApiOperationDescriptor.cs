@@ -95,7 +95,7 @@ public class ApiOperationDescriptor
 
     /// <summary>
     /// Gets or sets a value indicating whether this operation needs an <c>IIdempotencyStore</c>. Set to <see langword="true"/>
-    /// by the generated descriptor when the operation declares a <c>Blueprint.Persistence.IdempotencyKeyAttribute</c>
+    /// by the generated descriptor when the operation declares a <c>Blueprint.Idempotency.IdempotencyKeyAttribute</c>
     /// property it stores, whose pipeline then answers a repeated request from the store, so that the host can find, without
     /// reflection, the operations that cannot run until a store is registered.
     /// </summary>

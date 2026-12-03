@@ -104,26 +104,13 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         var contentTypeName = GetReplayedContentTypeName(context, operationType);
         var makesLinks = HttpHostExposureHelper.HasHttpHostExposure(operationType);
 
-        // A resource event's self query saves the unit of work before it runs, and so commits the change ahead of the save the
-        // record is otherwise added before: the record is added as the handler returns instead, so that save writes it with
-        // the change, and a concurrent duplicate's insert is refused with it (#213).
-        var recordsBeforeSelfQuery = ResourceEventSelfQueryModule.ResolvesSelfQuery(operationType);
-
         context.RequireAsync();
         context.RequireVariable(
             new VariableKey(HandlerExecutionModule.HandlerResultTypeName, HandlerExecutionModule.HandlerResultPurpose),
-            requiredBy: recordsBeforeSelfQuery ? PipelineStage.Execution : PipelineStage.PostExecution);
+            requiredBy: PipelineStage.PostExecution);
 
         context.AddRenderStep(PipelineStage.Validation, ctx => RenderReplay(ctx, keyPropertyName, retainForHours, contentTypeName, makesLinks));
-
-        if (recordsBeforeSelfQuery)
-        {
-            context.AddRenderStep(PipelineStage.Execution, RenderRecordBeforeSelfQuery);
-        }
-        else
-        {
-            context.AddSuccessGuardedRenderStep(PipelineStage.PostExecution, RenderRecord);
-        }
+        context.AddSuccessGuardedRenderStep(PipelineStage.PostExecution, RenderRecord);
     }
 
     /// <summary>
@@ -217,6 +204,18 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
 
         foreach (var property in keyProperties)
         {
+            if (GetForeignBinding(property) is { } binding)
+            {
+                context.AddDiagnostic(new DiagnosticInfo(
+                    PersistenceDiagnosticDescriptors.IdempotencyKeyPropertyInvalid,
+                    operationLocation,
+                    [operationType.Name, $"'{property.Name}' has {binding}, but a key is always bound from the {PropertyOwnershipModule.IdempotencyKeyHeaderName} header; remove {binding}"]));
+                valid = false;
+            }
+        }
+
+        foreach (var property in keyProperties)
+        {
             var retainForHours = GetRetainForHours(property);
 
             if (retainForHours is <= 0 or > MaxRetainForHours)
@@ -294,13 +293,24 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             }
         }
 
+        // A replay answers with what was stored, never with the resource loaded again: a later change would answer the repeat
+        // with something the first request never returned. A self query loads its data after the save, so the data cannot
+        // be in the record that save writes. A query's pipeline runs no self query, but such an event is still never recorded,
+        // so it is refused there too rather than accepting a key that replays nothing.
+        if (ResourceEventSelfQueryModule.HasSelfQueryResult(operationType))
+        {
+            return "is a resource event whose data a self query loads after the save (a DeferredResourceEventResult<T>, or a "
+                + "ResourceEvent), so its data cannot be stored with the record, and a replay would have to load the resource "
+                + "again. Remove [IdempotencyKey], or return a ResourceEventResult<T> with its data";
+        }
+
         return null;
     }
 
     /// <summary>
     /// What a result of this type is, when its answer cannot be stored: a file or stream, plain text, a proxied response, or a
     /// resource event with no declared resource type, whose data a replay could not read back as one (#213). A resource event
-    /// of a declared resource type is stored: its event, without its <c>SecureData</c>, and its data or its self query.
+    /// of a declared resource type is stored: its event, without its <c>SecureData</c>, and its data.
     /// </summary>
     private static string? GetUnstorableKind(ITypeSymbol resultType)
     {
@@ -415,7 +425,7 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     {
         var attribute = property.GetAttributes().FirstOrDefault(static attribute =>
             attribute.AttributeClass is { Name: "IdempotencyKeyAttribute" } attributeClass
-            && attributeClass.IsInNamespace("Blueprint", "Persistence"));
+            && attributeClass.IsInNamespace("Blueprint", "Idempotency"));
 
         if (attribute is null)
         {
@@ -481,11 +491,38 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             && !attribute.NamedArguments.Any(static argument => argument is { Key: "Forwarded", Value.Value: true });
     }
 
+    /// <summary>
+    /// The binding a key property declares that is not the <c>Idempotency-Key</c> header, as it is written, or
+    /// <see langword="null"/> when it declares none or <c>[FromHeader("Idempotency-Key")]</c>.
+    /// </summary>
+    private static string? GetForeignBinding(IPropertySymbol property)
+    {
+        foreach (var attribute in property.GetAttributes())
+        {
+            if (attribute.AttributeClass is not { Name: "FromRouteAttribute" or "FromQueryAttribute" or "FromBodyAttribute" or "FromHeaderAttribute" or "FromCookieAttribute" or "FromAuthContextAttribute" } attributeClass
+                || !attributeClass.IsInNamespace("Blueprint", "Model", "Attributes"))
+            {
+                continue;
+            }
+
+            if (attributeClass.Name == "FromHeaderAttribute"
+                && attribute.ConstructorArguments is [{ Value: string header }]
+                && string.Equals(header, PropertyOwnershipModule.IdempotencyKeyHeaderName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            return "[" + attributeClass.Name.Substring(0, attributeClass.Name.Length - "Attribute".Length) + "]";
+        }
+
+        return null;
+    }
+
     private static AttributeData? FindKeyAttribute(IPropertySymbol property)
     {
         return property.GetAttributes().FirstOrDefault(static attribute =>
             attribute.AttributeClass is { Name: "IdempotencyKeyAttribute" } attributeClass
-            && attributeClass.IsInNamespace("Blueprint", "Persistence"));
+            && attributeClass.IsInNamespace("Blueprint", "Idempotency"));
     }
 
     /// <summary>
@@ -566,16 +603,6 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         }
 
         context.WriteStatement("    return idempotentReplay;");
-        context.WriteStatement("}");
-    }
-
-    private static void RenderRecordBeforeSelfQuery(PipelineRenderContext context)
-    {
-        context.WriteBlankLine();
-        context.WriteStatement("// [IdempotencyKey]: recorded before the self query's save, which writes it with the change");
-        context.WriteStatement("if (idempotentRequest != null && handlerResult.WasSuccessful)");
-        context.WriteStatement("{");
-        context.WriteStatement("    AddIdempotencyRecord(context, idempotentRequest, handlerResult);");
         context.WriteStatement("}");
     }
 

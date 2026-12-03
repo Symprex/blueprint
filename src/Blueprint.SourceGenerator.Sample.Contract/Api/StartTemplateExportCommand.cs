@@ -1,7 +1,7 @@
 using System.ComponentModel;
+using Blueprint.Idempotency;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
-using Blueprint.Persistence;
 
 namespace Blueprint.SourceGenerator.Sample.Contract.Api;
 
@@ -22,7 +22,6 @@ public partial class StartTemplateExportCommand : ICommand<ExportJobApiResource>
     /// The client's key for this request.
     /// </summary>
     [IdempotencyKey]
-    [FromHeader("Idempotency-Key")]
     [Description("A unique key for this request. Repeating the request with the same key returns the first response.")]
     public string? IdempotencyKey { get; set; }
 

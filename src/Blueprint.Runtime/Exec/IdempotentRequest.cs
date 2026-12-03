@@ -1,7 +1,7 @@
 namespace Blueprint.Runtime.Exec;
 
 /// <summary>
-/// A request to an operation with a <c>Blueprint.Persistence.IdempotencyKeyAttribute</c> property, as its generated
+/// A request to an operation with a <c>Blueprint.Idempotency.IdempotencyKeyAttribute</c> property, as its generated
 /// pipeline looks it up and records it: the scope, caller and key its record is found by, and the hash that tells a repeat
 /// of the request from another request sent with the same key.
 /// </summary>

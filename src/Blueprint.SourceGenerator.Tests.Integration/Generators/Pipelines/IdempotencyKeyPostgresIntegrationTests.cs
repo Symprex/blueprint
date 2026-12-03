@@ -1,9 +1,9 @@
 using Blueprint.Authorization;
+using Blueprint.Idempotency;
 using Blueprint.Marten;
 using Blueprint.Marten.Tests.Postgres;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
-using Blueprint.Persistence;
 using Blueprint.Retry;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
@@ -275,6 +275,17 @@ public partial class IdempotencyKeyPostgresIntegrationTests
             return (result, httpContext.Response.Headers.ContainsKey("Idempotent-Replayed"));
         }
 
+        /// <summary>Renames a committed widget, as a later request would.</summary>
+        public async Task RenameWidgetAsync(string id, string name)
+        {
+            await using var session = this._provider.GetRequiredService<IDocumentStore>().LightweightSession();
+
+            var widget = await session.LoadAsync<IdempotentWidgetDocument>(id) ?? throw new InvalidOperationException($"No widget {id}.");
+            widget.Name = name;
+            session.Update(widget);
+            await session.SaveChangesAsync();
+        }
+
         /// <summary>Gets the ids of the committed widgets, in order.</summary>
         public async Task<IReadOnlyList<string>> WidgetIdsAsync()
         {
@@ -341,7 +352,6 @@ public partial class CreatePostgresIdempotentWidgetCommand : ICommand<OkResult<I
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name.</summary>

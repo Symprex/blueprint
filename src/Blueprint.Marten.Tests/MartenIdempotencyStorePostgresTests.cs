@@ -1,3 +1,4 @@
+using Blueprint.Idempotency;
 using Blueprint.Marten.Idempotency;
 using Blueprint.Marten.Tests.Postgres;
 using Blueprint.Persistence;

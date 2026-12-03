@@ -1,6 +1,6 @@
 using JetBrains.Annotations;
 
-namespace Blueprint.Persistence;
+namespace Blueprint.Idempotency;
 
 /// <summary>
 /// Options for the <see cref="IIdempotencyStore"/> that apply to every operation with an
