@@ -228,10 +228,11 @@ Retry IDs:
 - `BPP001` (retired in v1.0.3) warned that `[DoNotSaveChanges]` on a non-command operation had no effect. The
   `UnitOfWorkModule` now saves after any operation without `[DoNotSaveChanges]`, queries included, as legacy
   Blueprint's save middleware did, so the attribute has effect on every operation and nothing is reported.
-- `BPP009` (error) reports an `[IdempotencyKey]` operation without `[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]`: a concurrent
-  duplicate's record would be refused and answered with a conflict, not the first request's result. `[RetryOn]` is not
-  inherited, so one declared only on a base class still reports it: declare it on the operation. A `[RetryOn]` naming
-  another policy does not count, as only the rerun on a concurrency conflict replays the first request's result.
+- `BPP009` (error) reports an `[IdempotencyKey]` operation that cannot be rerun on a refused save: one with
+  `[DoNotSaveChanges]` or `[NoRebusTransaction]`, a `Stream` property, or a background task. A stored key brings the
+  `db-concurrency-conflict` rerun with it, after any policies the operation's `[RetryOn]` names, because only that rerun
+  answers a concurrent duplicate with the first request's result. A key marked `Forwarded = true` stores nothing and is
+  not checked.
 - `BPP010` (error) reports an `[IdempotencyKey]` operation that is `[AllowAnonymous]`: a key is scoped to the caller, and an
   anonymous request has none. `[AllowAnonymous]` is not inherited either, so one on a base class leaves the operation
   authenticated and is not reported. The `[IdempotencyKey]` property itself may be declared on a base class.

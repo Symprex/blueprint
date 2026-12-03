@@ -149,8 +149,8 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     }
 
     /// <summary>
-    /// Reports what an <c>[IdempotencyKey]</c> operation cannot honour, as compile errors (ADR 0003): BPP009 without
-    /// <c>[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]</c>, BPP010 under <c>[AllowAnonymous]</c>, BPP011 for a key
+    /// Reports what an <c>[IdempotencyKey]</c> operation cannot honour, as compile errors (ADR 0003): BPP009 for an
+    /// operation that cannot be rerun on a refused save, which the key brings with it, BPP010 under <c>[AllowAnonymous]</c>, BPP011 for a key
     /// property that is not one string, and BPP012 for a declared result a record cannot hold and a replay cannot rebuild.
     /// </summary>
     /// <returns>Whether the operation can be opted in.</returns>
@@ -159,11 +159,11 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         var operationLocation = LocationInfo.CreateFrom(operationType.Locations.First());
         var valid = true;
 
-        // Only a rerun on a concurrency conflict replays the winner of two requests sent with one key; another policy's
-        // [RetryOn] does not, so it does not count.
-        if (!RetriesOnConcurrencyConflict(operationType))
+        // Only a rerun on a concurrency conflict replays the winner of two requests sent with one key. UnitOfWorkModule adds it
+        // for a stored key, so an operation that cannot be rerun cannot store one.
+        if (UnitOfWorkModule.GetConcurrencyRerunRefusal(operationType) is { } rerunRefusal)
         {
-            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.IdempotencyKeyWithoutRetry, operationLocation, [operationType.Name]));
+            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.IdempotencyKeyCannotRerun, operationLocation, [operationType.Name, rerunRefusal]));
             valid = false;
         }
 
@@ -375,17 +375,6 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         }
 
         return null;
-    }
-
-    /// <summary>
-    /// Whether the operation itself declares <c>[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]</c>.
-    /// </summary>
-    private static bool RetriesOnConcurrencyConflict(INamedTypeSymbol operationType)
-    {
-        return operationType.GetAttributes().Any(static attribute =>
-            attribute.AttributeClass is { Name: "RetryOnAttribute" } attributeClass
-            && attributeClass.IsInNamespace("Blueprint", "Retry")
-            && attribute.ConstructorArguments is [{ Value: "db-concurrency-conflict" }]);
     }
 
     private static bool HasAttribute(INamedTypeSymbol operationType, string name, params string[] namespaceParts)

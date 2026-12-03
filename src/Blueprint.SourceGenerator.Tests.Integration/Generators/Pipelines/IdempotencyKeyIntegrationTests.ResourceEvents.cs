@@ -3,7 +3,6 @@ using Blueprint.Http;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.Persistence;
-using Blueprint.Retry;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Testing;
@@ -412,7 +411,6 @@ public partial class GetIdempotentQueriedWidgetQuery : IQuery<IdempotentWidgetAp
 /// <summary>Makes a widget, answering with a resource event that carries it, its metadata and secure data.</summary>
 [RootLink("/idempotency/event-widgets")]
 [HttpPost]
-[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
 public partial class CreateIdempotentEventWidgetCommand : ICommand<ResourceEventResult<IdempotentWidgetApiResource>>, IIdempotentWidgetCommand
 {
     /// <inheritdoc />
@@ -441,7 +439,6 @@ public partial class CreateIdempotentEventWidgetCommand : ICommand<ResourceEvent
 /// <summary>Makes a widget, answering with a deferred resource event its self query loads.</summary>
 [RootLink("/idempotency/deferred-widgets")]
 [HttpPost]
-[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
 public partial class CreateIdempotentDeferredWidgetCommand : ICommand<DeferredResourceEventResult<IdempotentWidgetApiResource>>, IIdempotentWidgetCommand
 {
     /// <inheritdoc />
@@ -469,7 +466,6 @@ public partial class CreateIdempotentDeferredWidgetCommand : ICommand<DeferredRe
 /// <summary>Makes a widget, answering with a legacy resource event its self query loads, as Signature365's commands do.</summary>
 [RootLink("/idempotency/legacy-widgets")]
 [HttpPost]
-[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
 public partial class CreateIdempotentLegacyWidgetCommand : ICommand<ResourceEvent<IdempotentWidgetApiResource>>, IIdempotentWidgetCommand
 {
     /// <inheritdoc />
@@ -497,7 +493,6 @@ public partial class CreateIdempotentLegacyWidgetCommand : ICommand<ResourceEven
 /// <summary>Deletes a widget, answering with its key only.</summary>
 [RootLink("/idempotency/widgets/{Id}/delete")]
 [HttpPost]
-[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
 public partial class DeleteIdempotentWidgetCommand : ICommand<KeyOnlyResourceEventResult>
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>

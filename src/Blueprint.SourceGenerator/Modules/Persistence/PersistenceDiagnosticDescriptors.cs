@@ -23,17 +23,17 @@ internal static class PersistenceDiagnosticDescriptors
         description: "[ConcurrencyConflictError] names, usually with nameof, a static ApiExceptionFactory field or property declared on the operation class itself. The generated pipeline, a class of its own, reads it to answer a unit of work save that meets a concurrency conflict, so it cannot be private or have a private getter, and must be public when the operation comes from a referenced assembly.");
 
     /// <summary>
-    /// BPP009: an <c>[IdempotencyKey]</c> operation without <c>[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]</c>, so a concurrent
-    /// duplicate whose record insert is refused would be answered with the 409 rather than the winner's replay.
+    /// BPP009: an <c>[IdempotencyKey]</c> operation that cannot be rerun on a refused save, so a concurrent duplicate whose
+    /// record insert is refused could not be answered with the winner's replay.
     /// </summary>
-    public static readonly DiagnosticDescriptor IdempotencyKeyWithoutRetry = new(
+    public static readonly DiagnosticDescriptor IdempotencyKeyCannotRerun = new(
         id: "BPP009",
-        title: "[IdempotencyKey] needs [RetryOn(RetryOnAttribute.DbConcurrencyConflict)]",
-        messageFormat: "'{0}' has an [IdempotencyKey] but no [RetryOn(RetryOnAttribute.DbConcurrencyConflict)]: a concurrent duplicate's record would be refused and answered with a conflict instead of the first request's result. Add [RetryOn(RetryOnAttribute.DbConcurrencyConflict)] to '{0}' itself: it is not inherited from a base class.",
+        title: "An [IdempotencyKey] operation must be one Blueprint can rerun",
+        messageFormat: "'{0}' has an [IdempotencyKey], which reruns it when a concurrent duplicate's save is refused so that the duplicate gets the first request's result, but {1}. Remove what stops the rerun, or the [IdempotencyKey]; to only pass a key on to another service, mark it [IdempotencyKey(Forwarded = true)].",
         category: Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Two requests with one key can both find no record and both try to add it; the unit of work save refuses the second. [RetryOn(RetryOnAttribute.DbConcurrencyConflict)] reruns it, and the rerun finds the first's record and replays it. Without it the second caller is told of a conflict.");
+        description: "Two requests with one key can both find no record and both try to add it; the unit of work save refuses the second. A stored key makes the pipeline rerun the operation on that refusal, as [RetryOn(RetryOnAttribute.DbConcurrencyConflict)] does, and the rerun finds the first's record and replays it. An operation with [DoNotSaveChanges] or [NoRebusTransaction], a background task, or one that reads a Stream cannot be rerun.");
 
     /// <summary>
     /// BPP010: an <c>[IdempotencyKey]</c> operation that is <c>[AllowAnonymous]</c>, whose key has no caller to be scoped to.

@@ -92,6 +92,14 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
             context.RetryOn(retryPolicy.Policy, retryPolicy.Times);
         }
 
+        // A key the operation stores brings the rerun that answers a concurrent duplicate with the first request's result
+        // (ADR 0003), after the operation's own policies. One it names itself keeps its Times; one that cannot be rerun is
+        // BPP009, which IdempotencyKeyModule reports.
+        if (ImpliesConcurrencyConflictRetry(operationType))
+        {
+            context.RetryOn(DbConcurrencyConflictPolicy, PolicyTimes);
+        }
+
         if (!SavesUnitOfWork(operationType))
         {
             return;
@@ -348,6 +356,51 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     internal static bool SavesUnitOfWork(INamedTypeSymbol operationType)
     {
         return !HasDoNotSaveChangesAttribute(operationType);
+    }
+
+    /// <summary>
+    /// Why the operation cannot be rerun on a refused save, the clause BPP009 quotes, or <see langword="null"/> when it can:
+    /// the conditions <c>[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]</c> is held to (BPRT001, BPRT002, BPRT004, BPRT005).
+    /// </summary>
+    /// <param name="operationType">The operation type.</param>
+    /// <returns>The reason, or <see langword="null"/>.</returns>
+    internal static string? GetConcurrencyRerunRefusal(INamedTypeSymbol operationType)
+    {
+        if (!SavesUnitOfWork(operationType))
+        {
+            return "it has [DoNotSaveChanges], so there is no save to write the record with or to refuse a duplicate's";
+        }
+
+        if (RebusTransactionModule.HasNoRebusTransactionAttribute(operationType))
+        {
+            return "it has [NoRebusTransaction], so a message a refused attempt sends would not be discarded with it";
+        }
+
+        if (IsBackgroundTask(operationType))
+        {
+            return "it is a background task, which is never rerun";
+        }
+
+        if (FindStreamProperty(operationType) is { } stream)
+        {
+            return $"it reads the Stream property '{stream.Name}', which a rerun would find already read";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Whether the pipeline adds the <c>db-concurrency-conflict</c> rerun for the key the operation stores: it has one, does
+    /// not name the policy itself, and can be rerun.
+    /// </summary>
+    private static bool ImpliesConcurrencyConflictRetry(INamedTypeSymbol operationType)
+    {
+        return IdempotencyKeyModule.FindIdempotencyKeyProperty(operationType) is not null
+            && !operationType.GetAttributes().Any(static attribute =>
+                attribute.AttributeClass is { Name: "RetryOnAttribute" } attributeClass
+                && attributeClass.IsInNamespace("Blueprint", "Retry")
+                && attribute.ConstructorArguments is [{ Value: DbConcurrencyConflictPolicy }])
+            && GetConcurrencyRerunRefusal(operationType) is null;
     }
 
     /// <summary>

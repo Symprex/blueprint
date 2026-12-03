@@ -844,7 +844,7 @@ public class ExposeGeneratorTests
     {
         // D15 of the idempotency store (#203): the copied [IdempotencyKey] property forwards the header to the inner
         // operation, which holds the store. The forwarder itself gets no flag, no replay or record step, and none of the
-        // BPP009 to BPP012 refusals, though it has no [RetryOn] and the key is the only thing that marks it.
+        // BPP009 to BPP012 refusals and no rerun, though the key is the only thing that marks it.
         var inner = InnerSource.Replace(
             "[FromHeader(\"X-Region\")]",
             "[FromHeader(\"Idempotency-Key\")]\n        [Blueprint.Persistence.IdempotencyKey]",
@@ -860,7 +860,7 @@ public class ExposeGeneratorTests
         var properties = run.Source("Gateway.GetGatewayWidgetQuery_ExposedProperties.g.cs");
 
         // Copied as Forwarded: a gateway compiled into an assembly of its own is read back from metadata, where the copy is a
-        // declared member, so a plain [IdempotencyKey] there would opt the gateway in (BPP009) when a host builds over it.
+        // declared member, so a plain [IdempotencyKey] there would opt the gateway in, store and rerun included, when a host builds over it.
         properties.Should().Contain("[global::Blueprint.Persistence.IdempotencyKeyAttribute(Forwarded = true)]")
             .And.Contain("[global::Blueprint.Model.Attributes.FromHeaderAttribute(\"Idempotency-Key\")]");
         run.Source("Gateway.GetGatewayWidgetQuery_Descriptor.g.cs").Should().NotContain("IdempotencyStoreRequired");

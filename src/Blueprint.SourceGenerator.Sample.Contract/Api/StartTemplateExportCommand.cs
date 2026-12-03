@@ -2,7 +2,6 @@ using System.ComponentModel;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.Persistence;
-using Blueprint.Retry;
 
 namespace Blueprint.SourceGenerator.Sample.Contract.Api;
 
@@ -16,7 +15,6 @@ namespace Blueprint.SourceGenerator.Sample.Contract.Api;
 [RootLink("/templates/export-jobs")]
 [HttpPost]
 [MustBeAuthenticated]
-[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
 [Description("Start an export job for templates, safe to repeat with the same Idempotency-Key.")]
 public partial class StartTemplateExportCommand : ICommand<ExportJobApiResource>
 {

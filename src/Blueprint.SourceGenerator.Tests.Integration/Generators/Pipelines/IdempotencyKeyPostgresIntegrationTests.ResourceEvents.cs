@@ -4,7 +4,6 @@ using Blueprint.Marten.Tests.Postgres;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.Persistence;
-using Blueprint.Retry;
 using FluentAssertions;
 using Marten;
 
@@ -13,7 +12,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// <summary>
 /// Issue #213, against a real PostgreSQL: a command answering with a self-queried resource event has its record inserted in
 /// the Marten session before its self query's save, so the record commits with the change in that save, and a concurrent
-/// duplicate's save is refused with its change, rerun by <c>[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]</c>, and
+/// duplicate's save is refused with its change, rerun by the key's own <c>db-concurrency-conflict</c> rerun, and
 /// replays the winner's event, its data loaded again by the self query.
 /// </summary>
 public partial class IdempotencyKeyPostgresIntegrationTests
@@ -107,7 +106,6 @@ public partial class GetPostgresIdempotentWidgetQuery : IQuery<IdempotentWidgetA
 /// <summary>Makes a widget, saving it in the scope's Marten session, and answers with a legacy event its self query loads.</summary>
 [RootLink("/idempotency/postgres-event-widgets")]
 [HttpPost]
-[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
 public partial class CreatePostgresIdempotentEventWidgetCommand : ICommand<ResourceEvent<IdempotentWidgetApiResource>>
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
