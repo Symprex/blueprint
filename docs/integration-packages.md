@@ -356,7 +356,6 @@ request, committed in the same unit of work save as the operation's change. The 
 ```csharp
 [HttpPost]
 [MustBeAuthenticated]
-[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
 public partial class StartTemplateExportCommand : ICommand<ExportJobApiResource>
 {
     [IdempotencyKey]
@@ -365,15 +364,17 @@ public partial class StartTemplateExportCommand : ICommand<ExportJobApiResource>
 }
 ```
 
-One `string` property marked `[IdempotencyKey]`, bound from the `Idempotency-Key` header, and
-`[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]` (see [Rerunning an operation whose save is refused](#rerunning-an-operation-whose-save-is-refused)),
-which is how a concurrent duplicate ends up replaying the winner. The sample app's `StartTemplateExportCommand` is a worked example.
+One `string` property marked `[IdempotencyKey]`, bound from the `Idempotency-Key` header. The key brings the
+`db-concurrency-conflict` rerun with it (see [Rerunning an operation whose save is refused](#rerunning-an-operation-whose-save-is-refused)),
+which is how a concurrent duplicate ends up replaying the winner, so no `[RetryOn]` is needed; one the operation declares
+anyway keeps its `Times`, and policies it names for anything else run first. The sample app's `StartTemplateExportCommand`
+is a worked example.
 
 #### The key is optional unless you force it
 
 Opting an operation in does **not** make clients send a key, as a public API, or the Import API, cannot make its older
 clients upgrade. A request **with** a key gets the store: a repeat is replayed, and a changed request is a 422. A request
-**without** one runs as it would without the store: nothing is looked up or recorded, and a rerun by `[RetryOn]` simply
+**without** one runs as it would without the store: nothing is looked up or recorded, and a rerun simply
 runs it again. An empty key counts as none, as a property that defaults to `""` cannot tell an absent header from an
 empty one.
 
@@ -433,7 +434,7 @@ After authorisation and validation, before the unit of work begins, the generate
 The request hash is SHA-256 of the bound operation serialised with the app's JSON context, without the key property,
 properties bound from the caller's auth context, and system properties such as a `CancellationToken`.
 
-A **concurrent duplicate** finds no record, runs, and clashes on the insert: a refused save, which `[RetryOn]` reruns in a
+A **concurrent duplicate** finds no record, runs, and clashes on the insert: a refused save, which the key's rerun repeats in a
 fresh scope, where the lookup finds the winner's record and replays it. That guarantee holds under READ COMMITTED (Marten's
 and PostgreSQL's default); under REPEATABLE READ or SERIALIZABLE the second writer is refused with SQLSTATE 40001
 instead. A nested execution ignores the key: its root owns the save.
@@ -494,7 +495,7 @@ sequenceDiagram
                 P-->>G: Answer
             else Insert refused (a concurrent request with the key won)
                 DB-->>P: Concurrency conflict, rolled back
-                Note over P: RetryOn(DbConcurrencyConflict) reruns in a fresh scope
+                Note over P: The key's db-concurrency-conflict rerun, in a fresh scope
                 P->>S: Find the winner's record
                 S-->>P: Winner's record
                 P-->>G: Winner's answer, Idempotent-Replayed true
@@ -521,12 +522,12 @@ result with expandable properties is refused (BPP012). Resource-event results ar
 
 | ID | Refuses |
 | --- | --- |
-| [BPP009](diagnostic-reference.md) | `[IdempotencyKey]` without `[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]` |
+| [BPP009](diagnostic-reference.md) | `[IdempotencyKey]` on an operation its rerun cannot run: `[DoNotSaveChanges]`, `[NoRebusTransaction]`, a `Stream` property or a background task |
 | [BPP010](diagnostic-reference.md) | `[IdempotencyKey]` on an `[AllowAnonymous]` operation |
 | [BPP011](diagnostic-reference.md) | More than one `[IdempotencyKey]` property, one that is not a `string`, or a `RetainForHours` outside 1 to 87600 |
 | [BPP012](diagnostic-reference.md) | A result that cannot be stored and replayed: a file, stream, proxy, plain-text or resource-event result, content with `Expandable<T>` properties, or a `Results<>` union of more than one content type |
 
-The `[RetryOn]` refusals (BPRT001 to BPRT006) apply as well.
+The `[RetryOn]` refusals (BPRT001 to BPRT006) apply as well to any `[RetryOn]` the operation declares.
 
 #### Retention and clean-up
 
@@ -556,7 +557,7 @@ as a singleton or as a scoped decorator over one (as Signature365 does), with sc
   operation forces it (the copy keeps `Required`), or as its own app does with `RequireIdempotencyKeys()`, and lists the
   400 and 422, which the gateway passes back from the inner operation.
 - **A hand-written forward** that binds the key itself and sends it on marks it `[IdempotencyKey(Forwarded = true)]`
-  with `[FromHeader("Idempotency-Key")]`. The key is then only forwarded: no store, no `[RetryOn]`, none of BPP009 to
+  with `[FromHeader("Idempotency-Key")]`. The key is then only forwarded: no store, no rerun, none of BPP009 to
   BPP012, no lookup or record, and the startup check does not ask for a store. The OpenAPI document describes it as an
   `[Expose]` gateway's: the 400 and 422 listed, and the header required where it is forced, with
   `[IdempotencyKey(Forwarded = true, Required = true)]` or the app's `RequireIdempotencyKeys()`. The forward must send

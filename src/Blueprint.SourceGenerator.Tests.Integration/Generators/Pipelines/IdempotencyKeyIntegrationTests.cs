@@ -990,10 +990,12 @@ public partial class GetIdempotentWidgetQuery : IQuery<IdempotentWidgetApiResour
     }
 }
 
-/// <summary>Makes a widget, answering with it and a header.</summary>
+/// <summary>
+/// Makes a widget, answering with it and a header. It declares no <c>[RetryOn]</c>: the key brings the rerun that answers a
+/// concurrent duplicate with the winner's result.
+/// </summary>
 [RootLink("/idempotency/widgets")]
 [HttpPost]
-[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
 public partial class CreateIdempotentWidgetCommand : ICommand<OkResult<IdempotentWidgetApiResource>>
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>

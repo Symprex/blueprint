@@ -29,12 +29,14 @@ An operation opts in by declaring **one string property marked `[IdempotencyKey]
 gateways and typed clients like any other header-bound property. The key is stored **where the work commits**: an
 `[Expose]` forwarder carries the property and forwards the header, but is not itself opted in and needs no store.
 
-The generator marks the operation's descriptor as idempotent, as it marks `AnonymousAccessAllowed`, and refuses at
-compile time:
+The generator marks the operation's descriptor as idempotent, as it marks `AnonymousAccessAllowed`. A stored key
+**brings the `db-concurrency-conflict` rerun with it** (ADR 0001): a concurrent duplicate needs the rerun to replay the
+winner, so the pipeline adds it after any policies the operation's own `[RetryOn]` names, and one the operation names
+itself keeps its `Times` (decided 2026-12-03, on review of #216). A key the operation only forwards (`Forwarded = true`)
+stores nothing and brings no rerun. The generator refuses at compile time:
 
-- `[IdempotencyKey]` without `[RetryOn("db-concurrency-conflict")]` — a concurrent duplicate needs the rerun to replay the
-  winner. Requiring it keeps the rerun the author's explicit statement (ADR 0001), and brings ADR 0001's own refusals
-  with it (`[DoNotSaveChanges]`, streams, background tasks);
+- `[IdempotencyKey]` on an operation that cannot be rerun (BPP009): ADR 0001's own refusals of the rerun
+  (`[DoNotSaveChanges]`, `[NoRebusTransaction]`, streams, background tasks);
 - `[IdempotencyKey]` on an `[AllowAnonymous]` operation — with no caller, the scope cannot keep one client from
   replaying another's result;
 - more than one `[IdempotencyKey]` property, or one that is not a string;
@@ -47,8 +49,7 @@ compile time:
   idempotency is never a fallback.
 - **The key is optional unless forced** (decided 2026-12-03, #213). A public API, or the Import API, cannot make its older
   clients upgrade, so opting an operation in must not break a client that sends no key. A request without a key (null or
-  empty) runs as it would without the store: nothing is looked up or recorded, and a `[RetryOn]` rerun simply runs it
-  again. Forcing is a separate, explicit choice, per operation with `[IdempotencyKey(Required = true)]` or per app with
+  empty) runs as it would without the store: nothing is looked up or recorded, and a rerun simply runs it again. Forcing is a separate, explicit choice, per operation with `[IdempotencyKey(Required = true)]` or per app with
   `RequireIdempotencyKeys()`, both of which set `ApiOperationDescriptor.IdempotencyKeyForced`; a forced key that is missing
   is a **400**, and its OpenAPI header is `required`. A key of only whitespace, or over 255 characters, is a **400** either way,
   so the 400 is listed for every operation with a key.
@@ -101,8 +102,8 @@ properties, as it does on a `Results<>` union of different content types, whose 
 type.
 
 An expired record is treated as absent. A **concurrent duplicate** finds no record, runs, and clashes on the insert: a
-refused save, which `[RetryOn("db-concurrency-conflict")]` reruns in a fresh scope, and the rerun finds the winner's record and
-replays it. A **nested** execution ignores the key, as it ignores `[RetryOn]`: its root owns the save.
+refused save, which the key's `db-concurrency-conflict` rerun repeats in a fresh scope, and the rerun finds the winner's
+record and replays it. A **nested** execution ignores the key, as it ignores `[RetryOn]`: its root owns the save.
 
 ## Consequences
 
@@ -158,8 +159,11 @@ replays it. A **nested** execution ignores the key, as it ignores `[RetryOn]`: i
 - **Hash the raw request body.** Rejected: Blueprint does not keep it once bound, and a non-HTTP caller has none.
 - **Store the response bytes and replay them raw.** Simpler, but links and `Location` would point at the first
   request's base URI, and there is no raw-replay path in the result executor.
-- **Let `[IdempotencyKey]` turn on one rerun by itself.** Friendlier, but a rerun also answers other refused saves,
-  which is the author's statement to make (ADR 0001).
+- **Require `[RetryOn("db-concurrency-conflict")]` beside a stored key**, as BPP009 did until review of #216. Rejected on
+  2026-12-03: this ADR first chose it so the rerun, which also answers the operation's other refused saves, stayed the
+  author's statement (ADR 0001). But no stored key could go without it, so requiring it changed no behaviour; it only
+  made every author write it and made the attribute read as a separate choice, which reviewers took it for. ADR 0001's
+  refusals of the rerun still apply, as BPP009.
 - **Scope a key by key alone, or allow anonymous operations.** Rejected: one caller could replay another's result.
 - **Find opted-in operations by reflection at startup.** Rejected: the generated descriptor already carries such
   flags and works trimmed.
