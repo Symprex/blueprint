@@ -677,7 +677,9 @@ public sealed partial record OpenApiOperationRenderingContext(
                     // way: one of only whitespace or over 255 characters is a 400. A key the operation only forwards, and one an
                     // [Expose] gateway carries from its inner operation, is described the same: the downstream operation answers
                     // it, and the forward passes the 400 back. Its lengths lie within both the key's own declared ones, which
-                    // validation enforces too, and the store's.
+                    // validation enforces too, and the store's. A key that is not forced may be left out whatever its
+                    // nullability, so the non-nullable rule does not make it required; a [Required] it declares does, as
+                    // validation then enforces it.
                     var isIdempotencyKey = clrProperty?.GetCustomAttribute<Blueprint.Persistence.IdempotencyKeyAttribute>() is not null;
                     var boundsIdempotencyKey = isIdempotencyKey && naming != OpenApiSchemaNaming.Legacy;
                     var forcesIdempotencyKey = isIdempotencyKey && descriptor.IdempotencyKeyForced;
@@ -685,7 +687,7 @@ public sealed partial record OpenApiOperationRenderingContext(
                     parameters.Add(new OpenApiParameterModel(
                         entry.BindingName ?? entry.PropertyName,
                         "header",
-                        Required: isRequired || forcesIdempotencyKey,
+                        Required: isIdempotencyKey ? constraints.IsRequired || forcesIdempotencyKey : isRequired,
                         schemaType,
                         parameterFormat)
                     {

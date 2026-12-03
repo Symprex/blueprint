@@ -952,7 +952,7 @@ public sealed record OpenApiOutputRenderingContext(
     /// </summary>
     /// <remarks>
     /// Legacy itself wrote JSON <c>null</c> once two of a status's responses disagreed (Signature365 8b40ecc961,
-    /// <c>Blueprint.OpenApi/OpenApiDocumentBuilder.cs:196-201</c>), and this did the same until Signature365 #8054. OpenAPI 3
+    /// <c>Blueprint.OpenApi/OpenApiDocumentBuilder.cs:196-201</c>), and this did the same until #216. OpenAPI 3
     /// requires a response's description to be a string, so it is never null.
     /// </remarks>
     private static string DescribeLegacyProblemResponse(OpenApiResponseObjectModel response)

@@ -372,7 +372,7 @@ is a worked example.
 
 #### The key is optional unless you force it
 
-Opting an operation in does **not** make clients send a key, as a public API, or the Import API, cannot make its older
+Opting an operation in does **not** make clients send a key, as a public API cannot make its older
 clients upgrade. A request **with** a key gets the store: a repeat is replayed, and a changed request is a 422. A request
 **without** one runs as it would without the store: nothing is looked up or recorded, and a rerun simply
 runs it again. An empty key counts as none, as a property that defaults to `""` cannot tell an absent header from an
@@ -383,7 +383,7 @@ Force the key where you control the clients too:
 | Scope | How |
 | --- | --- |
 | One operation | `[IdempotencyKey(Required = true)]`, for example a billing operation |
-| Every operation of an app | `RequireIdempotencyKeys()` in `AddBlueprintApi`, for example AdminPortal: `services.AddBlueprintApi<AdminPortalApp, AdminPortalAppExecutor>(b => b.RequireIdempotencyKeys())`. Only the app that call registers is forced: another `AddBlueprintApi` in the same host keeps its keys optional |
+| Every operation of an app | `RequireIdempotencyKeys()` in `AddBlueprintApi`, for example an internal app whose clients you control: `services.AddBlueprintApi<InternalApp, InternalAppExecutor>(b => b.RequireIdempotencyKeys())`. Only the app that call registers is forced: another `AddBlueprintApi` in the same host keeps its keys optional |
 
 Either sets `ApiOperationDescriptor.IdempotencyKeyForced`, which the pipeline and the OpenAPI document both read. A forced
 key's missing or empty value is a 400, and its header is `required`. An `[Expose]` gateway, and a `Forwarded` key, follow the
@@ -469,7 +469,7 @@ type, and an event whose resource has `Expandable<T>` properties, which a replay
 A save made before it, by a nested command or by the handler itself, has already committed by then. A duplicate that
 clashes on the record, or a root that then fails, leaves that earlier change in place, and a duplicate sent at the same
 time makes it twice. Give an opted-in operation one save, the pipeline's, and move outside writes into outbox messages
-("Our State First", ADR 0003).
+(ADR 0003).
 
 On a replay a Blueprint pipeline logs the key at Information level (`IdempotentReplay`), so a key that is sensitive in your
 system is logged.
@@ -577,7 +577,7 @@ It runs on the **default database only**: a database-per-tenant store's tenant d
 expired records another way.
 
 It resolves `IDocumentStore` in a scope of its own for each pass and for its start check, so an app may register the store
-as a singleton or as a scoped decorator over one (as Signature365 does), with scope validation on.
+as a singleton or as a scoped decorator over one, with scope validation on.
 
 #### Other things to know
 
@@ -749,8 +749,8 @@ cookie, under the bound name verbatim (Symprex/blueprint#120). The generator imp
 - **An operation from a contract assembly built before this** does not implement the interface, so is sent as it was,
   without them; rebuild the contract with the current generator.
 
-A hook that only existed to send such a property, as Signature365's `PortalApi` `ModifyOptionsFor` hooks set
-`Idempotency-Key` for `SignupTenantCommand` and `SignupTenantForOrganisationCommand`, can be deleted.
+A hook that only existed to send such a property, such as a per-request hook that set
+`Idempotency-Key` on particular operations, can be deleted.
 
 Steps 3 and 4 are generated onto each routed operation as a public nested class, `Op.Http` (`BuildUrl`, and
 `AppendQueryString` for a GET), unless the operation already uses the name `Http`. A class deriving from an operation
