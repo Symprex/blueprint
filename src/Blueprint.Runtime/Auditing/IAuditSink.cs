@@ -13,9 +13,12 @@ namespace Blueprint.Auditing;
 /// require transactional audit guarantees should manage their own persistence boundary.
 /// <para>
 /// Where it falls relative to a root operation's Rebus transaction: the records of operations executed nested under it
-/// are written at the root's Order 950 step, inside the root's transaction and before its background tasks are flushed,
-/// while the root's own record is written once the pipeline has returned, after the flush and the transaction, outside it.
-/// A sink that sends messages therefore joins the transaction for a nested operation's record and not for the root's.
+/// by the time of the root's Order 950 step (those its handler executes) are written there, inside the root's transaction
+/// and before its background tasks are flushed. The records of nested operations executed later, by an
+/// <c>IResourceExpander</c> or a later step, are written by the pipeline's last step, after the transaction has
+/// completed, outside it. The root's own record is written once the pipeline has returned, after the flush and the
+/// transaction, outside it. Only a sink that sends messages for the record of a nested operation its handler executed
+/// joins the transaction.
 /// </para>
 /// </remarks>
 public interface IAuditSink

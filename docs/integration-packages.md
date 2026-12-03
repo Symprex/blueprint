@@ -136,8 +136,9 @@ Blueprint provides the two seams an outbox needs, and nothing else:
   drains nothing.
 
 The save does not close the transaction to new messages. A generated pipeline commits `IMessageOutbox`, writes the audit
-records of nested operations and flushes background tasks after the save and before it completes the Rebus scope (the root's
-own audit record is written after it completes, outside it); a plain handler's background
+records of nested operations its handler executed and flushes background tasks after the save and before it completes the
+Rebus scope (the root's own audit record, and those of nested queries an `IResourceExpander` executes, are written after it
+completes, outside it); a plain handler's background
 tasks are released straight after its save, in the same commit callback; and a received message's later commit
 callbacks run after both. A message sent from any of those joins the transaction after the drain has
 run, so it is not in the saved session. The outbox must refuse it, or send it without the outbox; queued into the saved
