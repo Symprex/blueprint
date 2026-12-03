@@ -50,6 +50,10 @@ public class Startup
             blueprint.AddBackgroundTaskScheduleProvider<SampleHangfireTaskProvider>();
             blueprint.AddBackgroundTaskContextProvider<SampleTenantContextProvider>();
             blueprint.AddUnitOfWork<SampleMartenUnitOfWork>();
+
+            // Every eligible command takes the app-wide idempotency key (ADR 0003, #242): a request that sends an
+            // Idempotency-Key header gets the first answer again when it repeats, with no key property on the command.
+            blueprint.UseIdempotencyKeys();
             blueprint.AddMessageOutbox<SampleRebusMessageOutbox>();
 
             // User context: converts ClaimsIdentity → IUserAuthorisationContext,

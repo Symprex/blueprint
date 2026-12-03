@@ -186,6 +186,43 @@ public sealed class GatewayBindingTests(SampleSystemFixture system)
         partnerNote.Should().Equal("text");
     }
 
+    [Fact]
+    public async Task An_exposed_command_with_no_key_property_sends_the_callers_idempotency_key_on_to_the_inner_apps_app_wide_key()
+    {
+        // #242: neither AddGatewayTenantNoteCommand nor AddTenantNoteCommand declares a key. The gateway's forward sends the
+        // caller's Idempotency-Key header on, and the inner app, which opts in with UseIdempotencyKeys(), records the first
+        // answer under it and replays it for the repeat.
+        using var caller = system.Gateway.CreateClient(this.CreateToken(tenantId: "tenant-idem", accountId: "tenant-idem"));
+        var key = Guid.NewGuid().ToString("N");
+        var records = system.Inner.Services.GetRequiredService<Blueprint.Testing.InMemoryIdempotencyRecords>();
+
+        var first = await PostNoteAsync(caller, "gateway/tenant-notes", new { text = "Hello" }, key);
+        var repeat = await PostNoteAsync(caller, "gateway/tenant-notes", new { text = "Hello" }, key);
+
+        repeat.GetRawText().Should().Be(first.GetRawText());
+        records.Committed.Should().ContainSingle(record => record.Id.StartsWith("AddTenantNote/", StringComparison.Ordinal) && record.Id.EndsWith("/" + key, StringComparison.Ordinal));
+
+        var changed = await caller.SendAsync(new HttpRequestMessage(HttpMethod.Post, "gateway/tenant-notes")
+        {
+            Content = JsonContent.Create(new { text = "Changed" }),
+            Headers = { { "Idempotency-Key", key } },
+        });
+        changed.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity, "the inner app refuses the key reused for a different request, and the gateway passes it back");
+    }
+
+    private static async Task<JsonElement> PostNoteAsync(System.Net.Http.HttpClient caller, string path, object body, string key)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body) };
+        request.Headers.Add("Idempotency-Key", key);
+
+        using var response = await caller.SendAsync(request);
+        var text = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, text);
+
+        using var document = JsonDocument.Parse(text);
+        return document.RootElement.Clone();
+    }
+
     private static async Task<JsonElement> PostNoteAsync(System.Net.Http.HttpClient caller, string path, object body)
     {
         var response = await caller.PostAsJsonAsync(path, body);

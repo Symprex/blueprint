@@ -561,7 +561,7 @@ public class BlueprintHttpClient
 
         try
         {
-            return await this.ForwardCoreAsync<TInner, TResult>(inner, options, credential, cancellationToken).ConfigureAwait(false);
+            return await this.ForwardCoreAsync<TInner, TResult>(inner, options, WithIdempotencyKey(context, credential), cancellationToken).ConfigureAwait(false);
         }
         catch (BlueprintApiException e) when (policy.FindTranslation(e.Type) is { } factory)
         {
@@ -595,6 +595,23 @@ public class BlueprintHttpClient
             { } uri => uri.OriginalString,
             null => "the requested resource",
         };
+    }
+
+    /// <summary>
+    /// The credential of a forward from <paramref name="context"/>, which also sends on the idempotency key its caller sent
+    /// (#242): the context's own, else its request's <c>Idempotency-Key</c> header. It is added as the request's
+    /// <c>Idempotency-Key</c> with the credential, after the call's <see cref="CallOptions.ModifyRequest"/> and the inner
+    /// operation's own headers, unless either already set one. So a gateway carries the key an inner app's app-wide
+    /// idempotency reads with no property to copy it through, and an inner operation that does not read it is unaffected.
+    /// </summary>
+    /// <param name="context">The operation being served.</param>
+    /// <param name="credential">The forward's credential.</param>
+    /// <returns><paramref name="credential"/> itself when the caller sent no key.</returns>
+    private static IUpstreamCredential WithIdempotencyKey(ApiOperationContext context, IUpstreamCredential credential)
+    {
+        return PipelineHelpers.GetRequestIdempotencyKey(context) is { Length: > 0 } key
+            ? new ForwardedIdempotencyKeyCredential(credential, key)
+            : credential;
     }
 
     /// <summary>
@@ -1162,3 +1179,4 @@ public class BlueprintHttpClient
         public Dictionary<string, JsonElement>? Extensions { get; set; }
     }
 }
+
