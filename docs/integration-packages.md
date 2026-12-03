@@ -382,7 +382,7 @@ Force the key where you control the clients too:
 | Scope | How |
 | --- | --- |
 | One operation | `[IdempotencyKey(Required = true)]`, for example a billing operation |
-| Every operation of an app | `RequireIdempotencyKeys()` in `AddBlueprintApi`, for example AdminPortal: `services.AddBlueprintApi<AdminPortalApp, AdminPortalAppExecutor>(b => b.RequireIdempotencyKeys())` |
+| Every operation of an app | `RequireIdempotencyKeys()` in `AddBlueprintApi`, for example AdminPortal: `services.AddBlueprintApi<AdminPortalApp, AdminPortalAppExecutor>(b => b.RequireIdempotencyKeys())`. Only the app that call registers is forced: another `AddBlueprintApi` in the same host keeps its keys optional |
 
 Either sets `ApiOperationDescriptor.IdempotencyKeyForced`, which the pipeline and the OpenAPI document both read. A forced
 key's missing or empty value is a 400, and its header is `required`. An `[Expose]` gateway, and a `Forwarded` key, follow the
