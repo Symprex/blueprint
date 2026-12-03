@@ -194,6 +194,25 @@ public sealed partial record OpenApiOperationRenderingContext(
         var bodyTypes = new RequestBodyTypeResolver(schemaProjection, requestBodyNamesByType, warnings);
         var (parameters, requestBody) = ProjectInputMetadata(operation.Operation, naming, schemaProjection.SchemaNamesByType, queryParameterNaming, schemaProjection.RequiredProperties, bodyTypes);
 
+        // App-wide keys (ADR 0003, #242): the command has no key property to describe, so its header is described here as a
+        // declared key's is, optional unless the app requires keys, and then required and never null.
+        if (operation.Operation.AppWideIdempotencyKey)
+        {
+            var bounded = naming != OpenApiSchemaNaming.Legacy;
+
+            parameters = parameters.Add(new OpenApiParameterModel(
+                Blueprint.Runtime.Exec.PipelineHelpers.IdempotencyKeyHeader,
+                "header",
+                Required: operation.Operation.IdempotencyKeyForced,
+                "string",
+                null)
+            {
+                Description = "A key that makes a repeat of this request get the first request's answer again.",
+                MinLength = bounded ? 1 : null,
+                MaxLength = bounded ? Blueprint.Runtime.Exec.PipelineHelpers.MaxIdempotencyKeyLength : null,
+            });
+        }
+
         if (requestBody is not null && requestBodyNaming == OpenApiRequestBodyNaming.OperationType)
         {
             requestBody = requestBody with { SchemaName = OpenApiSchemaNames.Format(operation.Operation.OperationType, naming) };

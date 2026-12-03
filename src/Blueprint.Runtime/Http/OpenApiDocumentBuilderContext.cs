@@ -60,6 +60,17 @@ public sealed record OpenApiDocumentBuilderContext(
         var responses = operation.TryGetFeatureData<OperationHttpResponseMetadataFeatureData>(out var responseMetadata)
             ? responseMetadata.Responses
             : ImmutableArray<OperationHttpResponseMetadata>.Empty;
+
+        // App-wide keys (ADR 0003, #242): the command declares no key, so its generated metadata has no idempotency 400 or
+        // 422; the app's UseIdempotencyKeys() covers it at run time, and the pipeline then answers a bad key and a key reused
+        // for a different request with these, as it does a declared key.
+        if (operation.AppWideIdempotencyKey)
+        {
+            responses = responses.AddRange(
+                CreateIdempotencyProblemResponse(400, Runtime.Exec.PipelineHelpers.IdempotencyKeyInvalid),
+                CreateIdempotencyProblemResponse(422, Runtime.Exec.PipelineHelpers.IdempotencyKeyReused));
+        }
+
         var requiredBodyTypeNames = operation.TryGetFeatureData<OperationSerializerContextCoverageFeatureData>(out var serializerCoverage)
             ? serializerCoverage.BodyTypeNames
             : ImmutableArray<string>.Empty;
@@ -73,6 +84,16 @@ public sealed record OpenApiDocumentBuilderContext(
             requiredBodyTypeNames,
             missingBodyTypeNames,
             missingBodyTypeNames.IsEmpty);
+    }
+
+    private static OperationHttpResponseMetadata CreateIdempotencyProblemResponse(int statusCode, ApiExceptionFactory factory)
+    {
+        return new OperationHttpResponseMetadata(
+            statusCode,
+            true,
+            ["Blueprint.ApiException"],
+            ["Microsoft.AspNetCore.Mvc.ProblemDetails"],
+            [new OperationProblemExample(factory.Title, factory.Type)]);
     }
 }
 

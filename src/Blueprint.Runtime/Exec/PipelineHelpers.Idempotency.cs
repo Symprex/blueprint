@@ -25,7 +25,7 @@ public static partial class PipelineHelpers
     /// <summary>
     /// The header a request sends its idempotency key in, draft-ietf-httpapi-idempotency-key-header's.
     /// </summary>
-    private const string IdempotencyKeyHeader = "Idempotency-Key";
+    internal const string IdempotencyKeyHeader = "Idempotency-Key";
 
     /// <summary>
     /// The longest idempotency key a request may send.
