@@ -177,8 +177,8 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
 
     /// <summary>
     /// Gets the audit sink cached at pipeline construction time, or <see langword="null"/> when
-    /// auditing is not configured. Generated auditing module code reads this in the PostExecution
-    /// stage to record audit events for successful operations.
+    /// auditing is not configured. Generated pipelines no longer read it: the sink is called by the completion
+    /// observer <c>AddAuditSink</c> registers. It remains for hand-written pipelines.
     /// </summary>
     protected IAuditSink? AuditSink { get; }
 
@@ -475,8 +475,13 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
         // The wall clock is read once, for the start; the duration is the monotonic clock's, which no adjustment moves
         var startedAt = this._timeProvider.GetUtcNow();
         var started = Stopwatch.GetTimestamp();
+        var hostActivity = Activity.Current;
 
         var result = await this.ExecuteAndTranslateAsync(context).ConfigureAwait(false);
+
+        // The pipeline's span started in this method's execution context and, when it was awaited, ended in another, so here it
+        // is still current though it has ended: observers run in the span that was current when the operation was entered
+        Activity.Current = hostActivity;
 
         var completion = new OperationCompletion(context, result, startedAt, Stopwatch.GetElapsedTime(started));
 

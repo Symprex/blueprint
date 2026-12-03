@@ -16,8 +16,9 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 
 /// <summary>
 /// Pins where a generated pipeline's unit of work save falls in its Rebus transaction: after the handler, and before the
-/// <see cref="IMessageOutbox"/> commit, the audit sink and the background-task flush, all of which run inside the
-/// transaction before it is completed. A message any of those three sends reaches the transaction after the save, so an
+/// <see cref="IMessageOutbox"/> commit, the audit records of nested operations and the background-task flush, all of which
+/// run inside the transaction before it is completed (the root's own audit record is written after it, by a completion
+/// observer). A message any of those three sends reaches the transaction after the save, so an
 /// outbox that writes the transaction's messages into the unit of work during the save does not see it.
 /// </summary>
 /// <remarks>
@@ -70,7 +71,8 @@ public class RebusTransactionSaveBoundaryIntegrationTests
         services.AddScoped<IBackgroundTaskScheduler, LoggingBackgroundTaskScheduler>();
 
         // A root singleton, as the pipeline shell resolves it from the root provider; it logs to the operation's scope.
-        new BlueprintServiceBuilder(services).AddAuditSink<LoggingAuditSink>();
+        services.AddSingleton<IAuditSink, LoggingAuditSink>();
+        Blueprint.Auditing.AuditSinkCompletionObserver.Register(services);
 
         return services.BuildServiceProvider();
     }

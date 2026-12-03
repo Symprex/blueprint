@@ -6,7 +6,7 @@ namespace Blueprint.SourceGenerator.Modules;
 
 /// <summary>
 /// Contributes the last PostExecution step of every pipeline, which commits, writes and flushes what operations executed
-/// nested left a root that has succeeded after the root's own outbox commit, audit and task flush had run
+/// nested left a root that has succeeded after the root's own outbox commit, nested-audit write and task flush had run
 /// (<c>PipelineHelpers.CompleteDeferredNestedEffectsAsync</c>).
 /// </summary>
 /// <remarks>

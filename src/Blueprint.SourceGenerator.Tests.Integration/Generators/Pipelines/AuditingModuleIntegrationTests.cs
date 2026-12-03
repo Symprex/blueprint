@@ -70,6 +70,40 @@ public class AuditingModuleIntegrationTests
     }
 
     [Fact]
+    public async Task When_AddAuditSink_is_called_twice_then_each_success_is_audited_once()
+    {
+        var log = new AuditLog();
+        await using var provider = BuildProvider(log, static b => b.AddAuditSink<TestAuditSink>().AddAuditSink<TestAuditSink>());
+        var (pipeline, context) = CreateContext(provider, new AuditableQuery());
+
+        await pipeline.ExecuteAsync(context);
+
+        log.RecordCallCount.Should().Be(1, "the sink is one service, however often it is registered, and is told once");
+    }
+
+    [Fact]
+    public async Task When_the_sink_is_registered_directly_then_a_success_is_audited()
+    {
+        var log = new AuditLog();
+        await using var provider = BuildProvider(log, static b => b.Services.AddSingleton<IAuditSink, TestAuditSink>());
+        var (pipeline, context) = CreateContext(provider, new AuditableQuery());
+
+        await pipeline.ExecuteAsync(context);
+
+        log.RecordCallCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task When_no_audit_sink_is_registered_then_the_audit_observer_applies_to_no_operation()
+    {
+        await using var provider = BuildProvider(new AuditLog(), static _ => { });
+        var observer = provider.GetServices<IOperationCompletionObserver>().Should().ContainSingle().Subject;
+        var app = provider.GetRequiredService<IntegrationTestBlueprintApp>();
+
+        observer.AppliesTo(app.FindOperation(typeof(AuditableQuery))!).Should().BeFalse("there is no sink to call, so no completion is timed");
+    }
+
+    [Fact]
     public async Task When_audit_sink_throws_then_pipeline_still_returns_success()
     {
         await using var provider = BuildProvider(new AuditLog(), static b => b.AddAuditSink<ThrowingAuditSink>());

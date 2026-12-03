@@ -135,8 +135,9 @@ Blueprint provides the two seams an outbox needs, and nothing else:
   `options.Listeners` directly, before `AddBlueprintMarten()`'s `ConfigureMarten` callback runs, puts it first and it
   drains nothing.
 
-The save does not close the transaction to new messages. A generated pipeline commits `IMessageOutbox`, runs the audit
-sink and flushes background tasks after the save and before it completes the Rebus scope; a plain handler's background
+The save does not close the transaction to new messages. A generated pipeline commits `IMessageOutbox`, writes the audit
+records of nested operations and flushes background tasks after the save and before it completes the Rebus scope (the root's
+own audit record is written after it completes, outside it); a plain handler's background
 tasks are released straight after its save, in the same commit callback; and a received message's later commit
 callbacks run after both. A message sent from any of those joins the transaction after the drain has
 run, so it is not in the saved session. The outbox must refuse it, or send it without the outbox; queued into the saved
@@ -254,7 +255,7 @@ answers a repeated key with a changed body with a 422. Better, send the call as 
 handler of its own, where the refused attempt's message is thrown away with it.
 
 A nested operation commits nothing it shares with its root: its `IMessageOutbox` messages, background tasks and Rebus
-sends go once, after the root's save, and its audit record is written after the root's. A root that fails drops them, even
+sends go once, after the root's save, and its audit record is written, ahead of the root's own, when the root has saved. A root that fails drops them, even
 where the nested command's own part-way save stays. A query root commits the outbox only when a nested command left it
 messages. One case is left: an outbox drain (`AddBlueprintOutboxListener`) also runs on a nested command's part-way
 save, and writes the messages sent so far in the root's transaction into that save, which stays.
@@ -308,7 +309,7 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(blueprint => blueprint
   rerun after an earlier save succeeded (a refusal the handler catches frees no later failure to rerun), so a refused save (`db-concurrency-conflict`) and a transient failure of the save (`transient-db`) rerun as
   before, and what was saved part-way stays the rerun's to tolerate (the table above). A handler's own `SaveChangesAsync`, and
   a save in a scope of its own, are not counted. Nor is anything rerun once the attempt has begun to
-  publish (its `IMessageOutbox` commit, its Rebus transaction's completion, an audit record or its background-task flush), though nothing
+  publish (its `IMessageOutbox` commit, its Rebus transaction's completion or its background-task flush), though nothing
   was saved (`[DoNotSaveChanges]`, or no unit of work), a save's own failure included: its messages would be published, or
   its tasks queued, again.
 - **An unknown name fails at startup.** Every operation's `[RetryOn]`, in every app registered (each `AddBlueprintApi` call

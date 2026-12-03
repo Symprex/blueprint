@@ -1653,7 +1653,7 @@ public static class PipelineHelpers
 
     /// <summary>
     /// Commits, writes and flushes what operations executed nested under a root that has succeeded left it after its own
-    /// outbox commit, audit and task flush had run: those an <c>IResourceExpander</c> or a later step executes. The last
+    /// outbox commit, nested-audit write and task flush had run: those an <c>IResourceExpander</c> or a later step executes. The last
     /// PostExecution step of every generated pipeline; it does nothing for a nested context, a root that failed, or a root
     /// that has nothing left.
     /// </summary>

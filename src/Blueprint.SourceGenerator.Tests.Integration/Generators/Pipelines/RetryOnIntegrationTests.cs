@@ -577,7 +577,8 @@ public class RetryOnIntegrationTests
         services.AddScoped<IBackgroundTaskScheduler, ProbeBackgroundTaskScheduler>();
 
         // A root singleton, as the pipeline shell resolves it from the root provider.
-        new BlueprintServiceBuilder(services).AddAuditSink<ProbeAuditSink>();
+        services.AddSingleton<IAuditSink, ProbeAuditSink>();
+        Blueprint.Auditing.AuditSinkCompletionObserver.Register(services);
         services.AddSingleton<IResourceEventAuditSink, ProbeResourceEventAuditSink>();
         services.AddScoped<Blueprint.Http.IResourceEventAuditRepository, ProbeResourceEventAuditRepository>();
         services.AddSingleton<Blueprint.Runtime.Expansion.IResourceExpander, NestedQueryLeadExpander>();

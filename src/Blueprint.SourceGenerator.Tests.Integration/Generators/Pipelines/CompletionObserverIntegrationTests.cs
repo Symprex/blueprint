@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Blueprint.Auditing;
+using Blueprint.Diagnostics;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
@@ -168,6 +169,28 @@ public class CompletionObserverIntegrationTests
         tags["exception.message"].Should().Be("The observer failed");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_observer_runs_in_the_host_activity_not_the_ended_pipeline_one_whether_the_operation_yields_or_not(bool yields)
+    {
+        // Without a listener the pipeline starts no activity, and there would be nothing for Activity.Current to be left on
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = static source => source.Name == BlueprintActivitySource.ActivitySource.Name,
+            Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+        };
+        ActivitySource.AddActivityListener(listener);
+        using var host = new Activity("host-request").Start();
+        var observer = new TargetedObserver(appliesTo: null);
+        await using var provider = BuildProvider(services => services.AddSingleton<IOperationCompletionObserver>(observer));
+        var (executor, context) = CreateContext(provider, new CompletionObserverQuery { Yield = yields }, inRequest: true);
+
+        await executor.ExecuteAsync(context);
+
+        observer.ActivitiesAtCompletion.Should().ContainSingle().Which.Should().BeSameAs(host);
+    }
+
     [Fact]
     public async Task A_nested_execution_is_observed_as_nested_and_before_the_root_that_executed_it()
     {
@@ -320,6 +343,8 @@ public class CompletionObserverIntegrationTests
 
         public List<OperationCompletion> Completions { get; } = [];
 
+        public List<Activity?> ActivitiesAtCompletion { get; } = [];
+
         public bool AppliesTo(ApiOperationDescriptor descriptor)
         {
             this.AskedAbout.Add(descriptor.OperationType);
@@ -330,6 +355,7 @@ public class CompletionObserverIntegrationTests
         public ValueTask OnCompletedAsync(OperationCompletion completion)
         {
             this.Completions.Add(completion);
+            this.ActivitiesAtCompletion.Add(Activity.Current);
             return default;
         }
     }

@@ -141,8 +141,8 @@ The auditing module contributes compile-time and runtime observability hooks:
 
 ### AuditingModule (pipeline contributor) and the audit sink observer
 
-The operation's own `IAuditSink` record is no longer generated into the pipeline. `AddAuditSink<T>()` registers `T` and an
-`AuditSinkCompletionObserver` (`srcBlueprint.RuntimeAuditingAuditSinkCompletionObserver.cs`), an `IOperationCompletionObserver`
+The operation's own `IAuditSink` record is no longer generated into the pipeline. `AddAuditSink<T>()` registers `T`, and `AddBlueprintApi` registers, once, an
+`AuditSinkCompletionObserver` (`src/Blueprint.Runtime/Auditing/AuditSinkCompletionObserver.cs`), an `IOperationCompletionObserver`
 the executor shell tells once the result is final, after the pipeline (background-task flush included) has run:
 
 - Applies only to operations without `[DoNotAudit]`, decided once per pipeline from the descriptor's `TypeAttributes`
@@ -154,10 +154,10 @@ the executor shell tells once the result is final, after the pipeline (backgroun
 
 Key files:
 
-- `src\Blueprint.Runtime\Auditing\IAuditSink.cs`
-- `srcBlueprint.RuntimeAuditingDoNotAuditAttribute.cs`
-- `srcBlueprint.RuntimeAuditingAuditSinkCompletionObserver.cs`
-- `srcBlueprint.SourceGeneratorModulesAuditingAuditingModule.cs`
+- `src/Blueprint.Runtime/Auditing/IAuditSink.cs`
+- `src/Blueprint.Runtime/Auditing/DoNotAuditAttribute.cs`
+- `src/Blueprint.Runtime/Auditing/AuditSinkCompletionObserver.cs`
+- `src/Blueprint.SourceGenerator/Modules/Auditing/AuditingModule.cs`
 
 ### SensitivePropertyMetadataModule (descriptor contributor)
 

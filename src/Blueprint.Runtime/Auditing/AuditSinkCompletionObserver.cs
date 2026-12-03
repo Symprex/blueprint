@@ -1,11 +1,13 @@
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Blueprint.Auditing;
 
 /// <summary>
-/// The <see cref="IOperationCompletionObserver"/> <c>AddAuditSink</c> registers for an <see cref="IAuditSink"/>: it records
-/// the successful executions of every operation not marked <see cref="DoNotAuditAttribute"/>.
+/// The <see cref="IOperationCompletionObserver"/> <c>AddBlueprintApi</c> registers, once, for whatever <see cref="IAuditSink"/>
+/// the container holds: it records the successful executions of every operation not marked <see cref="DoNotAuditAttribute"/>.
+/// With no sink registered it applies to no operation, so none is timed.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -19,12 +21,28 @@ namespace Blueprint.Auditing;
 /// successful and is never recorded. The record is written after the pipeline's background tasks are flushed, not before.
 /// </para>
 /// </remarks>
-/// <param name="auditSink">The sink to write the records to.</param>
-internal sealed class AuditSinkCompletionObserver(IAuditSink auditSink) : IOperationCompletionObserver
+/// <param name="auditSink">The sink to write the records to, or <see langword="null"/> when none is registered.</param>
+internal sealed class AuditSinkCompletionObserver(IAuditSink? auditSink) : IOperationCompletionObserver
 {
+    /// <summary>Registers the observer once, however often this is called.</summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The same collection, for chaining.</returns>
+    internal static IServiceCollection Register(IServiceCollection services)
+    {
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IOperationCompletionObserver, AuditSinkCompletionObserver>(
+            static sp => new AuditSinkCompletionObserver(sp.GetService<IAuditSink>())));
+
+        return services;
+    }
+
     /// <inheritdoc />
     public bool AppliesTo(ApiOperationDescriptor descriptor)
     {
+        if (auditSink is null)
+        {
+            return false;
+        }
+
         foreach (var attribute in descriptor.TypeAttributes)
         {
             if (attribute is DoNotAuditAttribute)
@@ -45,7 +63,7 @@ internal sealed class AuditSinkCompletionObserver(IAuditSink auditSink) : IOpera
         }
 
         return new ValueTask(PipelineHelpers.ExecuteAuditSinkAsync(
-            auditSink,
+            auditSink!,
             completion.Context,
             completion.Result,
             completion.Context.Descriptor.OperationType.Name));
