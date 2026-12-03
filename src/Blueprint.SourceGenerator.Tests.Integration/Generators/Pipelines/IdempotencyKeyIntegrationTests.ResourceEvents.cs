@@ -463,7 +463,7 @@ public partial class CreateIdempotentDeferredWidgetCommand : ICommand<DeferredRe
     }
 }
 
-/// <summary>Makes a widget, answering with a legacy resource event its self query loads, as Signature365's commands do.</summary>
+/// <summary>Makes a widget, answering with a legacy resource event its self query loads, as most commands of an app built on it do.</summary>
 [RootLink("/idempotency/legacy-widgets")]
 [HttpPost]
 public partial class CreateIdempotentLegacyWidgetCommand : ICommand<ResourceEvent<IdempotentWidgetApiResource>>, IIdempotentWidgetCommand

@@ -111,7 +111,7 @@ session is also discarded with its scope. A **nested** execution ignores the key
 
 ### Resource events (#213, decided 2026-12-03)
 
-Most Signature365 commands answer with a resource event, so the store first refused them (BPP012) and now replays them.
+Most commands of a typical app answer with a resource event, so the store first refused them (BPP012) and now replays them.
 
 - **The record is added before the self query's save.** A self-queried event (a legacy `ResourceEvent` with a self query,
   or a `DeferredResourceEventResult<T>`) saves the unit of work before its self query runs, so the query can read the
@@ -130,8 +130,8 @@ Most Signature365 commands answer with a resource event, so the store first refu
   data has no declared type, and a resource with `Expandable<T>` properties, which a replay would leave unexpanded.
 
 Considered and rejected: storing the data with a second write after the self query (above); keeping the refusal and
-asking each command to move to a stored-content result (it would block every Signature365 adoption on a rewrite of 289
-commands).
+asking each command to move to a stored-content result (it would block adopting the store in an app until most of its
+commands were rewritten).
 
 ## Consequences
 

@@ -443,7 +443,7 @@ instead. A nested execution ignores the key: its root owns the save.
 
 An operation that answers with a resource event is replayed too (#213): `ResourceEventResult<T>`,
 `DeferredResourceEventResult<T>`, `KeyOnlyResourceEventResult`, and the legacy `ResourceEvent<T>` family
-(`ResourceCreated<T>`, `ResourceUpdated<T>`, `ResourceDeleted<T>`) that most Signature365 commands return.
+(`ResourceCreated<T>`, `ResourceUpdated<T>`, `ResourceDeleted<T>`) that most commands of an app built on it return.
 
 | | |
 | --- | --- |
