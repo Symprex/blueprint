@@ -24,6 +24,12 @@ namespace Blueprint.Runtime.Exec;
 /// observer that does slow work delays every operation it applies to; hand such work off rather than await it.
 /// </para>
 /// <para>
+/// Though the pipeline has returned, observers are told as it left the operation: under the tenant its tenant resolution
+/// made current in the <c>ITenantAccessor</c> (the caller's own, when it resolved none), and, for a <c>[RetryOn]</c>
+/// operation executed outside an HTTP request, with the context's <see cref="ApiOperationContext.ServiceProvider"/> still
+/// the scope of the attempt whose result it is, which is disposed once every observer has been told.
+/// </para>
+/// <para>
 /// An observer never changes the outcome. One that throws, from <see cref="AppliesTo"/> or
 /// <see cref="OnCompletedAsync"/>, is recorded as a <c>blueprint.observer.failed</c> event on the operation's
 /// <see cref="ApiOperationContext.Activity"/>, and the next observer is still told; one whose <see cref="AppliesTo"/>

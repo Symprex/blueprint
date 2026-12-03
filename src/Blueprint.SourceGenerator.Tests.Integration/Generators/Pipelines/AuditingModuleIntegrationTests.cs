@@ -3,6 +3,7 @@ using Blueprint.Auditing;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
+using Blueprint.Tenancy;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -146,6 +147,21 @@ public class AuditingModuleIntegrationTests
     }
 
     [Fact]
+    public async Task When_tenancy_is_registered_then_the_sink_records_under_the_tenant_the_operation_ran_under()
+    {
+        // Before #241 the sink ran inside the pipeline, after its tenant resolution; it runs after the pipeline now, whose
+        // ambient tenant does not flow back
+        var log = new AuditLog();
+        await using var provider = BuildProvider(log, static b => b.AddTenancy<AsyncLocalTenantAccessor, TenantClaimResolver>().AddAuditSink<TenantRecordingAuditSink>());
+        var (pipeline, context) = CreateContext(provider, new AuditableQuery());
+        context.UserPrincipal = TenantClaimResolver.PrincipalOf("tenant-7");
+
+        await pipeline.ExecuteAsync(context);
+
+        log.Tenants.Should().Equal("tenant-7");
+    }
+
+    [Fact]
     public async Task When_handler_succeeds_with_activity_then_audit_events_include_operation_type_and_trace_context()
     {
         using var activity = new Activity("audit-correlation-test");
@@ -276,6 +292,24 @@ public sealed class AuditLog
 
     /// <summary>Gets the operation type and nesting of each call, in order.</summary>
     public List<(Type OperationType, bool IsNested)> Records { get; } = [];
+
+    /// <summary>Gets the ambient tenant of each call a <see cref="TenantRecordingAuditSink"/> was given, in order.</summary>
+    public List<string?> Tenants { get; } = [];
+}
+
+/// <summary>
+/// Test audit sink that records the ambient tenant it is called under.
+/// </summary>
+/// <param name="tenantAccessor">The ambient tenant.</param>
+/// <param name="log">Where the calls are recorded.</param>
+public sealed class TenantRecordingAuditSink(ITenantAccessor tenantAccessor, AuditLog log) : IAuditSink
+{
+    /// <inheritdoc />
+    public Task RecordAsync(ApiOperationContext context, OperationResult result, CancellationToken cancellationToken)
+    {
+        log.Tenants.Add(tenantAccessor.Current);
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>

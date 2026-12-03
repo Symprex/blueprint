@@ -1,9 +1,11 @@
 using System.Diagnostics;
+using System.Security.Claims;
 using Blueprint.Auditing;
 using Blueprint.Diagnostics;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
+using Blueprint.Tenancy;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -189,6 +191,47 @@ public class CompletionObserverIntegrationTests
         await executor.ExecuteAsync(context);
 
         observer.ActivitiesAtCompletion.Should().ContainSingle().Which.Should().BeSameAs(host);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_observer_is_told_under_the_tenant_the_pipeline_resolved_and_the_caller_keeps_its_own(bool yields)
+    {
+        // The pipeline sets the tenant in its own execution context, which does not flow back to the shell, whether or not
+        // the pipeline completes synchronously
+        await using var provider = BuildProvider(
+            static _ => { },
+            static b => b.AddTenancy<AsyncLocalTenantAccessor, TenantClaimResolver>().AddOperationCompletionObserver<TenantRecordingObserver>());
+        var accessor = provider.GetRequiredService<ITenantAccessor>();
+        var observer = provider.GetServices<IOperationCompletionObserver>().OfType<TenantRecordingObserver>().Single();
+        var (executor, context) = CreateContext(provider, new CompletionObserverQuery { Yield = yields }, inRequest: true);
+        context.UserPrincipal = TenantClaimResolver.PrincipalOf("tenant-7");
+        accessor.Current = "host-tenant";
+
+        await executor.ExecuteAsync(context);
+
+        observer.Tenants.Should().Equal("tenant-7");
+        accessor.Current.Should().Be("host-tenant", "the operation's tenant is the observers', not left to the caller");
+    }
+
+    [Fact]
+    public async Task An_observer_of_an_execution_that_resolved_no_tenant_is_told_under_the_callers()
+    {
+        await using var provider = BuildProvider(
+            static _ => { },
+            static b => b.AddTenancy<AsyncLocalTenantAccessor, TenantClaimResolver>().AddOperationCompletionObserver<TenantRecordingObserver>());
+        var accessor = provider.GetRequiredService<ITenantAccessor>();
+        var observer = provider.GetServices<IOperationCompletionObserver>().OfType<TenantRecordingObserver>().Single();
+        var pipeline = new ThrowingBeforeReturningPipeline(new PipelineServices(provider));
+        var (_, context) = CreateContext(provider, new CompletionObserverQuery(), inRequest: true);
+        context.UserPrincipal = TenantClaimResolver.PrincipalOf("tenant-7");
+        accessor.Current = "host-tenant";
+
+        await pipeline.ExecuteAsync(context);
+
+        observer.Tenants.Should().Equal(["host-tenant"], "a pipeline that never resolved a tenant set none to carry to its observers");
+        accessor.Current.Should().Be("host-tenant");
     }
 
     [Fact]
@@ -385,6 +428,23 @@ public class CompletionObserverIntegrationTests
         }
     }
 
+    /// <summary>Records the ambient tenant each time it is told of a completion.</summary>
+    private sealed class TenantRecordingObserver(ITenantAccessor tenantAccessor) : IOperationCompletionObserver
+    {
+        public List<string?> Tenants { get; } = [];
+
+        public bool AppliesTo(ApiOperationDescriptor descriptor)
+        {
+            return true;
+        }
+
+        public ValueTask OnCompletedAsync(OperationCompletion completion)
+        {
+            this.Tenants.Add(tenantAccessor.Current);
+            return default;
+        }
+    }
+
     private sealed class CountingTimeProvider : TimeProvider
     {
         private int _reads;
@@ -436,6 +496,24 @@ public partial class NestingCompletionObserverQuery : IQuery<string>
         var nested = await executor.ExecuteAsync(context.CreateNested(new CompletionObserverQuery(), skipAuthorisation: true));
 
         return "nested " + ((OkResult<string>)nested).Content;
+    }
+}
+
+/// <summary>Resolves a caller's tenant from its <c>tenant</c> claim.</summary>
+public sealed class TenantClaimResolver : ITenantResolver
+{
+    /// <summary>Makes an authenticated caller of <paramref name="tenantId"/>.</summary>
+    /// <param name="tenantId">The caller's tenant.</param>
+    /// <returns>The caller.</returns>
+    public static ClaimsPrincipal PrincipalOf(string tenantId)
+    {
+        return new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant", tenantId)], "test"));
+    }
+
+    /// <inheritdoc />
+    public string? ResolveTenantId(ClaimsPrincipal principal)
+    {
+        return principal.FindFirst("tenant")?.Value;
     }
 }
 

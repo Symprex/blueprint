@@ -470,12 +470,22 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
     /// Executes the operation as <see cref="ExecuteAndTranslateAsync"/> does, timed, and once its result is final tells
     /// each observer in turn. An observer that throws is recorded and passed over; the result is returned as it was.
     /// </summary>
+    /// <remarks>
+    /// Observers are told as the pipeline left the operation, though they run after it: under the tenant its tenant
+    /// resolution made current, and, for a <c>[RetryOn]</c> operation outside an HTTP request, with the context's services
+    /// still those of the attempt whose result it is, whose scope is disposed, and the host's services put back, once they
+    /// have been told. A failure to dispose it becomes the result, as it did when the retry wrapper disposed it, though the
+    /// observers have been told of the result before it.
+    /// </remarks>
     private async ValueTask<OperationResult> ExecuteObservedAsync(ApiOperationContext context, IOperationCompletionObserver[] observers)
     {
         // The wall clock is read once, for the start; the duration is the monotonic clock's, which no adjustment moves
         var startedAt = this._timeProvider.GetUtcNow();
         var started = Stopwatch.GetTimestamp();
         var hostActivity = Activity.Current;
+
+        // So the retry wrapper leaves the last attempt's scope to be disposed below, once the observers have been told
+        context.IsObserved = true;
 
         var result = await this.ExecuteAndTranslateAsync(context).ConfigureAwait(false);
 
@@ -484,6 +494,14 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
         Activity.Current = hostActivity;
 
         var completion = new OperationCompletion(context, result, startedAt, Stopwatch.GetElapsedTime(started));
+
+        // The pipeline made its tenant current in its own execution context, which never flows back here, even when it
+        // completed synchronously. Made current again in this async method's own, it never flows back to the caller either.
+        // A pipeline that resolved none leaves the observers the caller's.
+        if (context.IsTenantResolved && this.TenantAccessor is { } tenantAccessor)
+        {
+            tenantAccessor.Current = context.ResolvedTenantId;
+        }
 
         foreach (var observer in observers)
         {
@@ -494,6 +512,21 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
             catch (Exception e)
             {
                 this.RecordObserverFailure(context.Activity, observer, e);
+            }
+        }
+
+        if (context.ObservedAttemptScope is { } attempt)
+        {
+            context.ObservedAttemptScope = null;
+            context.ServiceProvider = attempt.HostServices;
+
+            try
+            {
+                await attempt.Scope.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                result = this.HandleException(context, e);
             }
         }
 

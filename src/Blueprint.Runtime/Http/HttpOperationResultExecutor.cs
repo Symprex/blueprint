@@ -147,13 +147,14 @@ public class HttpOperationResultExecutor
     /// <remarks>
     /// The executor itself takes its statuses from here, so the two cannot diverge. A <see cref="ValidationFailedResult"/> or
     /// <see cref="UnhandledExceptionResult"/> is given its 422 or its exception's status, as the executor writes them for an
-    /// operation that declares the failure outcome.
+    /// operation that declares the failure outcome. A <see cref="ProxyResult"/> writes itself, but always with the
+    /// downstream response's status, which it holds as its <see cref="HttpResult.StatusCode"/> from the moment it is made.
     /// </remarks>
     /// <param name="result">The semantic result.</param>
     /// <returns>
     /// The status the executor writes, or <see langword="null"/> when the executor writes none of its own: a result that
     /// has already written the response or wrote none, or one that writes itself (an <see cref="HttpResult"/> other than a
-    /// <see cref="PlainTextResult"/>).
+    /// <see cref="PlainTextResult"/> or <see cref="ProxyResult"/>).
     /// </returns>
     public static int? GetStatusCode(OperationResult result)
     {
@@ -181,6 +182,7 @@ public class HttpOperationResultExecutor
             IDeferredResourceEventResult deferredEvent => MapChangeTypeToStatusCode(deferredEvent.ChangeType),
             ResourceEventResult resourceEventResult => MapChangeTypeToStatusCode(resourceEventResult.ChangeType),
             PlainTextResult plainTextResult => (int)plainTextResult.StatusCode,
+            ProxyResult proxyResult => (int)proxyResult.StatusCode,
             FileStreamResult => StatusCodes.Status200OK,
             ResourceEvent => StatusCodes.Status200OK,
             _ => null,

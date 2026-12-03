@@ -1,9 +1,14 @@
 using System.ComponentModel.DataAnnotations;
 using System.Net;
+using Blueprint.Http;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Http;
+using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
+using Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 
@@ -47,6 +52,8 @@ public sealed class HttpStatusMappingTests
         { new ResourceEventResult(ChangeType.Created, "e", "r", new object()), 201 },
         { new ResourceEventResult(ChangeType.Deleted, "e", "r", new object()), 204 },
         { new NotModifiedResult<string>("x"), 304 },
+        { new ProxyResult(new HttpResponseMessage(HttpStatusCode.BadGateway)), 502 },
+        { new ProxyResult(new HttpResponseMessage(HttpStatusCode.PartialContent)), 206 },
         };
     }
 
@@ -55,6 +62,25 @@ public sealed class HttpStatusMappingTests
     public void GetStatusCode_gives_the_status_the_executor_writes(OperationResult result, int expected)
     {
         HttpOperationResultExecutor.GetStatusCode(result).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task A_ProxyResult_is_written_with_the_downstream_status_GetStatusCode_gives_it()
+    {
+        // The executor writes a ProxyResult by executing it, not from its own switch, so this proves the two agree
+        var app = new IntegrationTestBlueprintApp();
+        var httpContext = new DefaultHttpContext();
+        var context = new ApiOperationContext(new ServiceCollection().BuildServiceProvider(), app, app.FindOperation(typeof(AuditableQuery))!, CancellationToken.None)
+        {
+            HttpContext = httpContext,
+        };
+        var result = new ProxyResult(new HttpResponseMessage((HttpStatusCode)418));
+
+        var written = await new HttpOperationResultExecutor().TryExecuteAsync(httpContext, context, result);
+
+        written.Should().BeTrue();
+        httpContext.Response.StatusCode.Should().Be(418);
+        HttpOperationResultExecutor.GetStatusCode(result).Should().Be(418);
     }
 
     [Fact]

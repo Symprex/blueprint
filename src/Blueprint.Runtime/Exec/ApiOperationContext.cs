@@ -208,6 +208,34 @@ public sealed class ApiOperationContext : IHttpOperationContext
     }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the executor shell is to tell completion observers of this execution once
+    /// its pipeline returns. Set by the shell before it runs the pipeline, so that the retry wrapper leaves it the last
+    /// attempt's scope (<see cref="ObservedAttemptScope"/>) rather than dispose it as it returns.
+    /// </summary>
+    internal bool IsObserved { get; set; }
+
+    /// <summary>
+    /// Gets or sets the scope of the last attempt of a <c>[RetryOn]</c> execution outside an HTTP request, still the
+    /// context's services, and the services the host gave the context, which the retry wrapper leaves when the execution
+    /// <see cref="IsObserved"/>. The executor shell puts the host's back and disposes the scope once the observers have
+    /// been told, so they are told with the services the handler had.
+    /// </summary>
+    internal (AsyncServiceScope Scope, IServiceProvider HostServices)? ObservedAttemptScope { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the pipeline's tenant resolution has run for this execution, setting
+    /// <see cref="ResolvedTenantId"/>.
+    /// </summary>
+    internal bool IsTenantResolved { get; set; }
+
+    /// <summary>
+    /// Gets or sets the tenant the pipeline's tenant resolution made current for this execution, <see langword="null"/>
+    /// for a caller with none. The pipeline sets the ambient tenant in its own execution context, which does not flow back
+    /// to the executor shell, so the shell makes this one current again while it tells the completion observers.
+    /// </summary>
+    internal string? ResolvedTenantId { get; set; }
+
+    /// <summary>
     /// Gets or sets the <see cref="ClaimsPrincipal"/> representing the authenticated user for this operation.
     /// Set by the HTTP host from <see cref="Microsoft.AspNetCore.Http.HttpContext.User"/>.
     /// </summary>

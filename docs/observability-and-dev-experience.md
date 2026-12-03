@@ -230,7 +230,14 @@ it, so it sees operations executed over HTTP, from Rebus messages and as Hangfir
   `IsNested`, so telemetry can count root operations only), the `Result`, `StartedAt` (read once from the host's
   `TimeProvider`), `Elapsed` (the monotonic clock's, covering the pipeline but not the HTTP response write), `EndedAt`
   and `HttpStatusCode`. The status is `HttpOperationResultExecutor.GetStatusCode(Result)`, the mapping the HTTP executor
-  itself writes from, or null when the operation was not executed in an HTTP request.
+  itself writes from (a `ProxyResult`'s is the downstream response's), or null when the operation was not executed in an
+  HTTP request.
+- **Ambient state**: observers run after the pipeline has returned, but are told as it left the operation. The tenant
+  its tenant resolution made current is made current again for them (`PipelineHelpers.ResolveTenant(context, ...)`
+  records it on the context, since an `AsyncLocal` set inside the pipeline never flows back to the shell), and the
+  caller keeps its own. For a `[RetryOn]` operation executed outside an HTTP request, the context's `ServiceProvider` is
+  still the scope of the attempt whose result it is: the shell disposes that scope, and puts the host's provider back,
+  once every observer has been told.
 - **Failure**: an observer never changes the result. One that throws, from `AppliesTo` or `OnCompletedAsync`, is
   recorded as a `blueprint.observer.failed` event on the operation's `Activity`, with `blueprint.operation.type`,
   `blueprint.observer.type`, `exception.type`, `exception.message` and `exception.stacktrace` tags, and the next

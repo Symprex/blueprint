@@ -11,6 +11,7 @@ using Blueprint.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Rebus.Bus;
@@ -71,10 +72,16 @@ public class RetryOnIntegrationTests
             "save refused in scope 3");
     }
 
-    [Fact]
-    public async Task Each_attempts_scope_is_disposed_and_the_hosts_provider_restored_when_there_is_no_http_response()
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(2, false)]
+    [InlineData(int.MaxValue, true)]
+    [InlineData(int.MaxValue, false)]
+    public async Task Each_attempts_scope_is_disposed_and_the_hosts_provider_restored_when_there_is_no_http_response(int refusals, bool observed)
     {
-        await using var provider = BuildProvider(refusals: 2);
+        // With an audit sink the audit observer applies, and the shell disposes the last attempt's scope once it has been told;
+        // without one no observer applies, and the retry wrapper disposes it as it returns. The last attempt succeeds, or not.
+        await using var provider = BuildProvider(refusals, configure: observed ? null : static services => services.RemoveAll<IAuditSink>());
         using var hostScope = provider.CreateScope();
         var context = CreateContext<RetryingEnsureCommand>(hostScope.ServiceProvider);
         var log = provider.GetRequiredService<RetryLog>();
@@ -83,6 +90,52 @@ public class RetryOnIntegrationTests
 
         context.ServiceProvider.Should().BeSameAs(hostScope.ServiceProvider);
         log.DisposedScopes.Should().Equal(1, 2, 3);
+    }
+
+    [Fact]
+    public async Task Outside_a_request_the_audit_sink_is_given_the_services_of_the_attempt_that_succeeded_before_they_are_disposed()
+    {
+        // Before #241 the sink ran inside the attempt; once it ran after the pipeline returned, it was given the host's
+        // services, the attempt's having been disposed and the host's put back before the observers were told
+        await using var provider = BuildProvider(refusals: 1, configure: static services => services.AddSingleton<IAuditSink, ScopeReadingAuditSink>());
+        using var hostScope = provider.CreateScope();
+        var context = CreateContext<RetryingEnsureCommand>(hostScope.ServiceProvider);
+        var log = provider.GetRequiredService<RetryLog>();
+
+        var result = await ExecuteAsync<RetryingEnsureCommand>(provider, context);
+
+        result.WasSuccessful.Should().BeTrue();
+        log.Entries.Should().Equal(
+            "handler in scope 1",
+            "save refused in scope 1",
+            "handler in scope 2",
+            "save in scope 2",
+            "outbox commit in scope 2",
+            "task flush in scope 2",
+            "rebus commit in scope 2",
+            "audit in scope 2");
+        context.ServiceProvider.Should().BeSameAs(hostScope.ServiceProvider);
+        log.DisposedScopes.Should().Equal(1, 2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Outside_a_request_a_failure_disposing_the_last_attempts_scope_is_the_operations_result(bool observed)
+    {
+        // As it was when the retry wrapper disposed the scope itself, whoever disposes it now
+        var failure = new InvalidOperationException("The scope could not be disposed");
+        await using var provider = BuildProvider(refusals: 0, configure: observed ? null : static services => services.RemoveAll<IAuditSink>());
+        using var hostScope = provider.CreateScope();
+        var context = CreateContext<RetryingEnsureCommand>(hostScope.ServiceProvider);
+        var log = provider.GetRequiredService<RetryLog>();
+        log.DisposeFailure = failure;
+
+        var result = await ExecuteAsync<RetryingEnsureCommand>(provider, context);
+
+        result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeSameAs(failure);
+        context.ServiceProvider.Should().BeSameAs(hostScope.ServiceProvider);
+        log.DisposedScopes.Should().Equal(1);
     }
 
     [Fact]
@@ -553,7 +606,7 @@ public class RetryOnIntegrationTests
         return await executor.GetPipeline(typeof(T)).ExecuteAsync(context);
     }
 
-    private static ServiceProvider BuildProvider(int refusals, Exception? failure = null, bool transactional = false)
+    private static ServiceProvider BuildProvider(int refusals, Exception? failure = null, bool transactional = false, Action<IServiceCollection>? configure = null)
     {
         var services = new ServiceCollection();
 
@@ -586,6 +639,8 @@ public class RetryOnIntegrationTests
 
         // For a handler that executes a nested operation.
         services.AddSingleton<BlueprintAppExecutor>(static sp => new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, new IntegrationTestBlueprintApp(), sp));
+
+        configure?.Invoke(services);
 
         return services.BuildServiceProvider();
     }
@@ -780,6 +835,16 @@ public class RetryOnIntegrationTests
             return Task.CompletedTask;
         }
     }
+
+    /// <summary>Records the audit through the probe of the scope the context's services are, as a sink that resolves scoped state does.</summary>
+    private sealed class ScopeReadingAuditSink : IAuditSink
+    {
+        public Task RecordAsync(ApiOperationContext context, OperationResult result, CancellationToken cancellationToken)
+        {
+            context.ServiceProvider.GetRequiredService<RetryProbe>().Add("audit");
+            return Task.CompletedTask;
+        }
+    }
 }
 
 /// <summary>What the operations under test did, in order, across every scope they ran in.</summary>
@@ -811,6 +876,9 @@ public sealed class RetryLog
     /// <summary>Gets or sets what to do when a scope a unit of work was made in is disposed.</summary>
     public Action? OnScopeDisposed { get; set; }
 
+    /// <summary>Gets or sets a failure every probe throws as its scope disposes it.</summary>
+    public Exception? DisposeFailure { get; set; }
+
     /// <summary>Numbers the next scope.</summary>
     /// <returns>The scope's number, from one.</returns>
     public int NextScope()
@@ -836,6 +904,11 @@ public sealed class RetryProbe(RetryLog log) : IDisposable
     public void Dispose()
     {
         log.DisposedScopes.Add(this.Scope);
+
+        if (log.DisposeFailure is { } failure)
+        {
+            throw failure;
+        }
     }
 }
 

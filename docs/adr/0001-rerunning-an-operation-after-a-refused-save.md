@@ -59,9 +59,10 @@ message's). Blueprint cannot dispose the host's scope, so a first attempt run in
 until the host finished: a unit of work over a relational session, which opens its transaction in `BeginAsync` and
 leaves the rollback to disposal, would hold the refused attempt's locks while the rerun ran and could block it. The
 last attempt's scope stays the context's until the host is done with the result: registered with
-`HttpResponse.RegisterForDisposeAsync` when there is an `HttpContext`, otherwise disposed when the pipeline returns and
-the host's provider restored. A context whose provider has no `IServiceScopeFactory` runs once, in the host's scope,
-and is not rerun.
+`HttpResponse.RegisterForDisposeAsync` when there is an `HttpContext`, otherwise disposed, and the host's provider
+restored, when the pipeline returns or, when completion observers are told of the operation (the audit sink's among
+them), once the executor shell has told them, so they see the services the handler had (#241). A context whose provider
+has no `IServiceScopeFactory` runs once, in the host's scope, and is not rerun.
 
 Only a **root** execution is rerun. A nested execution (`context.IsNested`) lets the refusal through to its root,
 whose scope and unit of work it shares: rerunning just the nested part would rerun it against a session the root
