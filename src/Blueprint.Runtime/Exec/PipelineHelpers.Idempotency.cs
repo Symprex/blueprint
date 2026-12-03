@@ -133,6 +133,7 @@ public static partial class PipelineHelpers
     public static IdempotentRequest? CreateIdempotentRequest(ApiOperationContext context, string? key, string keyPropertyName, int retainForHours = 0)
     {
         var scope = context.Descriptor.Name;
+        key = UnquoteIdempotencyKey(key);
 
         // The key is optional unless the operation or its app forces it (#213): a request without one runs as it would without
         // the store, so an older client keeps working. An empty key is no key, as a property that defaults to "" cannot tell
@@ -178,6 +179,47 @@ public static partial class PipelineHelpers
         }
 
         return new IdempotentRequest(scope, caller, key, HashIdempotentRequest(context, keyPropertyName), GetIdempotencyRetention(context, scope, retainForHours));
+    }
+
+    /// <summary>
+    /// Reads a key sent as draft-ietf-httpapi-idempotency-key-header's Structured Field String (RFC 9651 §3.3.3), quoted
+    /// with <c>\"</c> and <c>\\</c> escapes, as its value, so that it is the same key as that value sent bare. A key that
+    /// is not one quoted string is returned as it was sent.
+    /// </summary>
+    /// <param name="key">The key as it was sent.</param>
+    /// <returns>The key.</returns>
+    internal static string? UnquoteIdempotencyKey(string? key)
+    {
+        if (key is not { Length: >= 2 } || key[0] != '"' || key[^1] != '"')
+        {
+            return key;
+        }
+
+        var value = new System.Text.StringBuilder(key.Length - 2);
+        for (var i = 1; i < key.Length - 1; i++)
+        {
+            var c = key[i];
+            if (c == '\\')
+            {
+                // Only \" and \\ are escapes; anything else, or a closing quote inside the value, is not one string.
+                if (i + 1 >= key.Length - 1 || key[i + 1] is not ('"' or '\\'))
+                {
+                    return key;
+                }
+
+                value.Append(key[++i]);
+            }
+            else if (c == '"')
+            {
+                return key;
+            }
+            else
+            {
+                value.Append(c);
+            }
+        }
+
+        return value.ToString();
     }
 
     /// <summary>

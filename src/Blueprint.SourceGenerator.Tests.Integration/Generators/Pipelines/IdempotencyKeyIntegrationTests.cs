@@ -64,6 +64,25 @@ public partial class IdempotencyKeyIntegrationTests
     }
 
     [Fact]
+    public async Task Over_http_a_key_sent_as_the_IETF_drafts_quoted_string_is_the_same_key_as_its_bare_value()
+    {
+        // draft-ietf-httpapi-idempotency-key-header makes the header a Structured Field String, which is quoted on the wire;
+        // most clients send the bare value. Both are one key.
+        var probe = new IdempotencyProbe();
+
+        await using var host = await StartHostAsync(probe);
+
+        var (firstStatus, _, _) = await PostAsync(host, "api/idempotency/widgets", """{"name":"first"}""", key: "\"key-1\"");
+        var (repeatStatus, _, repeat) = await PostAsync(host, "api/idempotency/widgets", """{"name":"first"}""", key: "key-1");
+
+        host.ServerErrors.Should().BeEmpty();
+        firstStatus.Should().Be(200);
+        repeatStatus.Should().Be(200);
+        probe.Handled.Should().Be(1, "the quoted key and the bare key are the same key");
+        repeat.GetValues("Idempotent-Replayed").Should().Equal("true");
+    }
+
+    [Fact]
     public async Task Over_http_a_created_result_is_replayed_as_a_201_with_its_body()
     {
         var probe = new IdempotencyProbe();
@@ -1007,7 +1026,6 @@ public partial class CreateIdempotentWidgetCommand : ICommand<OkResult<Idempoten
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name.</summary>
@@ -1037,7 +1055,6 @@ public partial class CreateRequiredKeyWidgetCommand : ICommand<OkResult<Idempote
 {
     /// <summary>Gets or sets the client's idempotency key, which a request must send.</summary>
     [IdempotencyKey(Required = true)]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name.</summary>
@@ -1061,7 +1078,6 @@ public partial class CreateIdempotentCreatedWidgetCommand : ICommand<CreatedResu
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name.</summary>
@@ -1086,7 +1102,6 @@ public partial class ArchiveIdempotentWidgetsCommand : ICommand
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     /// <summary>Handles the command.</summary>
@@ -1108,7 +1123,6 @@ public partial class AcceptIdempotentWidgetsCommand : ICommand<StatusCodeResult>
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     /// <summary>Handles the command.</summary>
@@ -1133,7 +1147,6 @@ public partial class CreateIdempotentCancellableWidgetCommand : ICommand<OkResul
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name.</summary>

@@ -217,6 +217,18 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
 
         foreach (var property in keyProperties)
         {
+            if (GetForeignBinding(property) is { } binding)
+            {
+                context.AddDiagnostic(new DiagnosticInfo(
+                    PersistenceDiagnosticDescriptors.IdempotencyKeyPropertyInvalid,
+                    operationLocation,
+                    [operationType.Name, $"'{property.Name}' has {binding}, but a key is always bound from the {PropertyOwnershipModule.IdempotencyKeyHeaderName} header; remove {binding}"]));
+                valid = false;
+            }
+        }
+
+        foreach (var property in keyProperties)
+        {
             var retainForHours = GetRetainForHours(property);
 
             if (retainForHours is <= 0 or > MaxRetainForHours)
@@ -479,6 +491,33 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     {
         return FindKeyAttribute(property) is { } attribute
             && !attribute.NamedArguments.Any(static argument => argument is { Key: "Forwarded", Value.Value: true });
+    }
+
+    /// <summary>
+    /// The binding a key property declares that is not the <c>Idempotency-Key</c> header, as it is written, or
+    /// <see langword="null"/> when it declares none or <c>[FromHeader("Idempotency-Key")]</c>.
+    /// </summary>
+    private static string? GetForeignBinding(IPropertySymbol property)
+    {
+        foreach (var attribute in property.GetAttributes())
+        {
+            if (attribute.AttributeClass is not { Name: "FromRouteAttribute" or "FromQueryAttribute" or "FromBodyAttribute" or "FromHeaderAttribute" or "FromCookieAttribute" or "FromAuthContextAttribute" } attributeClass
+                || !attributeClass.IsInNamespace("Blueprint", "Model", "Attributes"))
+            {
+                continue;
+            }
+
+            if (attributeClass.Name == "FromHeaderAttribute"
+                && attribute.ConstructorArguments is [{ Value: string header }]
+                && string.Equals(header, PropertyOwnershipModule.IdempotencyKeyHeaderName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            return "[" + attributeClass.Name.Substring(0, attributeClass.Name.Length - "Attribute".Length) + "]";
+        }
+
+        return null;
     }
 
     private static AttributeData? FindKeyAttribute(IPropertySymbol property)

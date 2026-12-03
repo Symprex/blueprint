@@ -423,9 +423,10 @@ public sealed class HttpClientRequestBuilderModule : IBlueprintSourceGeneratorMo
             foreach (var member in baseType.GetMembers())
             {
                 if (member is IPropertySymbol { IsStatic: false } property
-                    && property.GetAttributes().Any(static attribute =>
-                        attribute.AttributeClass is { Name: "FromHeaderAttribute" or "FromCookieAttribute" } attributeClass
-                        && attributeClass.IsInNamespace("Blueprint", "Model", "Attributes")))
+                    && (property.GetAttributes().Any(static attribute =>
+                            attribute.AttributeClass is { Name: "FromHeaderAttribute" or "FromCookieAttribute" } attributeClass
+                            && attributeClass.IsInNamespace("Blueprint", "Model", "Attributes"))
+                        || PropertyOwnershipModule.IsImpliedIdempotencyKeyHeader(property)))
                 {
                     return true;
                 }

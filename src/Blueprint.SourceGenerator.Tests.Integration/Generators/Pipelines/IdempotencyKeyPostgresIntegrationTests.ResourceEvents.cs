@@ -110,7 +110,6 @@ public partial class CreatePostgresIdempotentEventWidgetCommand : ICommand<Resou
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name.</summary>

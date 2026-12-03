@@ -431,6 +431,38 @@ public class IdempotencyKeyTests
             .Which.GetMessage().Should().Contain("CreateWidgetCommand").And.Contain("more than one");
     }
 
+    [Theory]
+    [InlineData("[FromHeader(\"X-Request-Key\")]")]
+    [InlineData("[FromQuery]")]
+    [InlineData("[FromBody]")]
+    [InlineData("[FromCookie(\"key\")]")]
+    public void When_an_idempotency_key_is_bound_from_anywhere_but_the_Idempotency_Key_header_then_BPP011(string binding)
+    {
+        // Blueprint picks the header, the IETF draft's Idempotency-Key, so a client of any operation sends it the same way.
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "throw new System.NotImplementedException()",
+            keyAttribute: "[IdempotencyKey]\n" + binding));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP011")
+            .Which.GetMessage().Should().Contain("IdempotencyKey").And.Contain("Idempotency-Key header");
+    }
+
+    [Theory]
+    [InlineData("[IdempotencyKey]")]
+    [InlineData("[IdempotencyKey]\n[FromHeader(\"Idempotency-Key\")]")]
+    [InlineData("[IdempotencyKey(Forwarded = true)]")]
+    public void An_idempotency_key_is_bound_from_the_Idempotency_Key_header_with_or_without_saying_so(string keyAttribute)
+    {
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "Task.FromResult(new WidgetApiResource())",
+            keyAttribute: keyAttribute));
+
+        result.Diagnostics.Should().BeEmpty();
+        PipelineSource(result).Should().Contain("httpContext.Request.Headers[\"Idempotency-Key\"]");
+    }
+
     [Fact]
     public void When_an_idempotency_key_is_not_a_string_then_BPP011()
     {
@@ -680,7 +712,6 @@ public class IdempotencyKeyTests
                 public partial class CreateWidgetCommand : ICommand<{{resultType}}>
                 {
                     {{keyAttribute}}
-                    [FromHeader("Idempotency-Key")]
                     {{keyProperty}}
 
                     public string Name { get; set; } = "";

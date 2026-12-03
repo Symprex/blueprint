@@ -415,7 +415,6 @@ public partial class CreateIdempotentEventWidgetCommand : ICommand<ResourceEvent
 {
     /// <inheritdoc />
     [IdempotencyKey]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     /// <inheritdoc />
@@ -443,7 +442,6 @@ public partial class CreateIdempotentDeferredWidgetCommand : ICommand<DeferredRe
 {
     /// <inheritdoc />
     [IdempotencyKey]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     /// <inheritdoc />
@@ -470,7 +468,6 @@ public partial class CreateIdempotentLegacyWidgetCommand : ICommand<ResourceEven
 {
     /// <inheritdoc />
     [IdempotencyKey]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     /// <inheritdoc />
@@ -497,7 +494,6 @@ public partial class DeleteIdempotentWidgetCommand : ICommand<KeyOnlyResourceEve
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's id.</summary>
