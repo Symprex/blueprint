@@ -32,33 +32,19 @@ public class IdempotencyKeyTests
             .UseDirectory("Snapshots");
     }
 
-    [Fact]
-    public async Task When_a_command_returns_a_self_queried_resource_event_then_its_record_is_added_before_the_self_querys_save()
-    {
-        // #213: the self query saves the unit of work first, so a record added after it would commit apart from the change.
-        var result = Generate(SelfQueryCommand());
-
-        result.Diagnostics.Should().BeEmpty();
-
-        await Verify(PipelineSource(result))
-            .UseDirectory("Snapshots");
-    }
-
     [Theory]
-    [InlineData("Blueprint.Http.ResourceCreated<WidgetApiResource>")]
     [InlineData("Blueprint.Runtime.Exec.DeferredResourceEventResult<WidgetApiResource>")]
-    [InlineData("Blueprint.Model.Results<Blueprint.Http.ResourceCreated<WidgetApiResource>, Blueprint.Runtime.Exec.NotFoundResult<WidgetApiResource>>")]
-    public void A_self_queried_resource_events_record_is_added_once_before_the_self_query(string resultType)
+    [InlineData("Blueprint.Http.ResourceEvent<WidgetApiResource>")]
+    [InlineData("Blueprint.Http.ResourceCreated<WidgetApiResource>")]
+    [InlineData("Blueprint.Model.Results<Blueprint.Http.ResourceUpdated<WidgetApiResource>, Blueprint.Runtime.Exec.NotFoundResult<WidgetApiResource>>")]
+    public void When_the_declared_result_is_a_self_queried_resource_event_then_BPP012(string resultType)
     {
+        // A replay answers with what was stored, never with the resource loaded again. A self-queried event's data is loaded
+        // after the save, so it cannot be stored with the record that save writes.
         var result = Generate(Command(resultType: resultType, body: "throw new System.NotImplementedException()"));
 
-        result.Diagnostics.Should().BeEmpty();
-        var pipeline = PipelineSource(result);
-        var record = pipeline.IndexOf("AddIdempotencyRecord(", StringComparison.Ordinal);
-
-        record.Should().BePositive();
-        pipeline.IndexOf("AddIdempotencyRecord(", record + 1, StringComparison.Ordinal).Should().Be(-1, "the record is added once");
-        pipeline.IndexOf("ResolveResourceEventSelfQueryAsync(", StringComparison.Ordinal).Should().BeGreaterThan(record);
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP012")
+            .Which.GetMessage().Should().Contain("CreateWidgetCommand").And.Contain("self query").And.Contain("ResourceEventResult<T>");
     }
 
     [Fact]
@@ -139,9 +125,6 @@ public class IdempotencyKeyTests
     [InlineData("Blueprint.Runtime.Exec.StatusCodeResult", "object")]
     [InlineData("Blueprint.Runtime.Exec.OkResult", "object")]
     [InlineData("Blueprint.Runtime.Exec.ResourceEventResult<WidgetApiResource>", "global::TestNamespace.WidgetApiResource")]
-    [InlineData("Blueprint.Runtime.Exec.DeferredResourceEventResult<WidgetApiResource>", "global::TestNamespace.WidgetApiResource")]
-    [InlineData("Blueprint.Http.ResourceCreated<WidgetApiResource>", "global::TestNamespace.WidgetApiResource")]
-    [InlineData("Blueprint.Http.ResourceEvent<WidgetApiResource>", "global::TestNamespace.WidgetApiResource")]
     [InlineData("Blueprint.Runtime.Exec.KeyOnlyResourceEventResult", "object")]
     public void A_replay_reads_the_stored_content_back_as_the_declared_results_content(string resultType, string contentType)
     {
@@ -545,10 +528,7 @@ public class IdempotencyKeyTests
     [InlineData("Blueprint.Model.Results<Blueprint.Runtime.Exec.CreatedResult<WidgetApiResource>, Blueprint.Runtime.Exec.NotFoundResult<WidgetApiResource>>")]
     [InlineData("Blueprint.Runtime.Exec.ResourceEventResult<WidgetApiResource>")]
     [InlineData("Blueprint.Runtime.Exec.KeyOnlyResourceEventResult")]
-    [InlineData("Blueprint.Runtime.Exec.DeferredResourceEventResult<WidgetApiResource>")]
-    [InlineData("Blueprint.Http.ResourceEvent<WidgetApiResource>")]
-    [InlineData("Blueprint.Http.ResourceCreated<WidgetApiResource>")]
-    [InlineData("Blueprint.Model.Results<Blueprint.Http.ResourceUpdated<WidgetApiResource>, Blueprint.Runtime.Exec.NotFoundResult<WidgetApiResource>>")]
+    [InlineData("Blueprint.Model.Results<Blueprint.Runtime.Exec.ResourceEventResult<WidgetApiResource>, Blueprint.Runtime.Exec.NotFoundResult<WidgetApiResource>>")]
     public void When_the_declared_result_can_be_stored_then_there_is_no_BPP012(string resultType)
     {
         var result = Generate(Command(resultType: resultType, body: "throw new System.NotImplementedException()"));
@@ -560,7 +540,6 @@ public class IdempotencyKeyTests
     [InlineData("WidgetApiResource")]
     [InlineData("Blueprint.Runtime.Exec.OkResult<WidgetApiResource>")]
     [InlineData("Blueprint.Runtime.Exec.ResourceEventResult<WidgetApiResource>")]
-    [InlineData("Blueprint.Http.ResourceCreated<WidgetApiResource>")]
     public void When_the_declared_results_content_has_an_expandable_property_then_BPP012(string resultType)
     {
         // A replay is not expanded again, so the stored answer would hold the identifiers an expansion once replaced.
@@ -719,54 +698,6 @@ public class IdempotencyKeyTests
                     {{members}}
 
                     public static Task<{{resultType}}> HandleAsync(CreateWidgetCommand operation) => {{body}};
-                }
-            }
-            """;
-    }
-
-    private static string SelfQueryCommand()
-    {
-        return """
-            using Blueprint;
-            using Blueprint.Http;
-            using Blueprint.Model;
-            using Blueprint.Model.Attributes;
-            using Blueprint.Idempotency;
-            using Blueprint.Persistence;
-            using Blueprint.Retry;
-            using System.Threading.Tasks;
-
-            namespace TestNamespace
-            {
-                [BlueprintAppScan]
-                public partial class TestApp : BlueprintApp { }
-
-                public partial class WidgetApiResource : ApiResource
-                {
-                    public string Id { get; set; } = "";
-                }
-
-                [RootLink("/widgets/{Id}")]
-                public partial class GetWidgetQuery : IQuery<WidgetApiResource>
-                {
-                    public string Id { get; set; } = "";
-
-                    public static Task<WidgetApiResource> HandleAsync(GetWidgetQuery operation) => Task.FromResult(new WidgetApiResource { Id = operation.Id });
-                }
-
-                [RootLink("/widgets")]
-                [HttpPost]
-                [RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
-                public partial class CreateWidgetCommand : ICommand<ResourceCreated<WidgetApiResource>>
-                {
-                    [IdempotencyKey]
-                    [FromHeader("Idempotency-Key")]
-                    public string IdempotencyKey { get; set; } = "";
-
-                    public string Name { get; set; } = "";
-
-                    public static Task<ResourceCreated<WidgetApiResource>> HandleAsync(CreateWidgetCommand operation) =>
-                        Task.FromResult(new ResourceCreated<WidgetApiResource>(new GetWidgetQuery { Id = "w1" }));
                 }
             }
             """;

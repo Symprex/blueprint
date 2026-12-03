@@ -960,12 +960,6 @@ public sealed class IdempotencyProbe
     /// <summary>Gets or sets what runs in the middle of a handler run, before it answers.</summary>
     public Action? OnHandle { get; set; }
 
-    /// <summary>Gets or sets what runs when a self query loads a widget.</summary>
-    public Action? OnQuery { get; set; }
-
-    /// <summary>Gets or sets the name a self query loads a widget with.</summary>
-    public string QueriedName { get; set; } = "queried";
-
     /// <summary>Records a unit of work save.</summary>
     public void Save()
     {

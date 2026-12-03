@@ -104,26 +104,13 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         var contentTypeName = GetReplayedContentTypeName(context, operationType);
         var makesLinks = HttpHostExposureHelper.HasHttpHostExposure(operationType);
 
-        // A resource event's self query saves the unit of work before it runs, and so commits the change ahead of the save the
-        // record is otherwise added before: the record is added as the handler returns instead, so that save writes it with
-        // the change, and a concurrent duplicate's insert is refused with it (#213).
-        var recordsBeforeSelfQuery = ResourceEventSelfQueryModule.ResolvesSelfQuery(operationType);
-
         context.RequireAsync();
         context.RequireVariable(
             new VariableKey(HandlerExecutionModule.HandlerResultTypeName, HandlerExecutionModule.HandlerResultPurpose),
-            requiredBy: recordsBeforeSelfQuery ? PipelineStage.Execution : PipelineStage.PostExecution);
+            requiredBy: PipelineStage.PostExecution);
 
         context.AddRenderStep(PipelineStage.Validation, ctx => RenderReplay(ctx, keyPropertyName, retainForHours, contentTypeName, makesLinks));
-
-        if (recordsBeforeSelfQuery)
-        {
-            context.AddRenderStep(PipelineStage.Execution, RenderRecordBeforeSelfQuery);
-        }
-        else
-        {
-            context.AddSuccessGuardedRenderStep(PipelineStage.PostExecution, RenderRecord);
-        }
+        context.AddSuccessGuardedRenderStep(PipelineStage.PostExecution, RenderRecord);
     }
 
     /// <summary>
@@ -304,6 +291,16 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             {
                 return $"has content, '{content.Name}', with Expandable<T> properties, which a replay would answer unexpanded. Remove [IdempotencyKey], or return content with none";
             }
+        }
+
+        // A replay answers with what was stored, never with the resource loaded again: a later change would answer the repeat
+        // with something the first request never returned. A self query loads its data after the save, so the data cannot
+        // be in the record that save writes.
+        if (ResourceEventSelfQueryModule.ResolvesSelfQuery(operationType))
+        {
+            return "is a resource event whose data its self query loads after the save (a DeferredResourceEventResult<T>, or a "
+                + "ResourceEvent), so its data cannot be stored with the record, and a replay would have to load the resource "
+                + "again. Remove [IdempotencyKey], or return a ResourceEventResult<T> with its data";
         }
 
         return null;
@@ -605,16 +602,6 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         }
 
         context.WriteStatement("    return idempotentReplay;");
-        context.WriteStatement("}");
-    }
-
-    private static void RenderRecordBeforeSelfQuery(PipelineRenderContext context)
-    {
-        context.WriteBlankLine();
-        context.WriteStatement("// [IdempotencyKey]: recorded before the self query's save, which writes it with the change");
-        context.WriteStatement("if (idempotentRequest != null && handlerResult.WasSuccessful)");
-        context.WriteStatement("{");
-        context.WriteStatement("    AddIdempotencyRecord(context, idempotentRequest, handlerResult);");
         context.WriteStatement("}");
     }
 
