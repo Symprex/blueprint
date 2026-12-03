@@ -37,6 +37,7 @@ public sealed class IdempotencyKeyOpenApiTests
     private const string GatewayPath = "/idempotency/gateway/template-export-jobs";
     private const string ForwardedPath = "/idempotency/forwarded-widgets";
     private const string RequiredPath = "/idempotency/required-widgets";
+    private const string NonNullablePath = "/idempotency/non-nullable-key-widgets";
 
     public static TheoryData<string, OpenApiSchemaNaming> PathsAndNamings => new()
     {
@@ -61,6 +62,21 @@ public sealed class IdempotencyKeyOpenApiTests
 
         header.GetProperty("in").GetString().Should().Be("header");
         (header.TryGetProperty("required", out var required) && required.GetBoolean()).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(OpenApiSchemaNaming.Default)]
+    [InlineData(OpenApiSchemaNaming.Legacy)]
+    public void Under_the_non_nullable_required_rule_a_key_that_is_not_forced_is_optional_though_its_property_is_not_nullable(OpenApiSchemaNaming naming)
+    {
+        // The rule marks a non-nullable property required, as legacy did. A key declared as a non-nullable string used to be
+        // required by it, so a generated client had to send a key the pipeline lets it leave out.
+        using var document = Render(naming, requiredProperties: OpenApiRequiredProperties.NonNullable);
+
+        var header = Header(document, NonNullablePath);
+
+        (header.TryGetProperty("required", out var required) && required.GetBoolean()).Should().BeFalse();
+        Header(document, RequiredPath).GetProperty("required").GetBoolean().Should().BeTrue("a forced key is still required");
     }
 
     [Theory]
@@ -265,11 +281,14 @@ public sealed class IdempotencyKeyOpenApiTests
             .Distinct();
     }
 
-    private static JsonDocument Render(OpenApiSchemaNaming naming, IntegrationTestBlueprintApp? app = null)
+    private static JsonDocument Render(
+        OpenApiSchemaNaming naming,
+        IntegrationTestBlueprintApp? app = null,
+        OpenApiRequiredProperties requiredProperties = OpenApiRequiredProperties.Declared)
     {
         var (_, rendered) = OpenApiDocumentEndpoint.Create(
             app ?? new IntegrationTestBlueprintApp(),
-            new OpenApiInfoOptions { SchemaNaming = naming });
+            new OpenApiInfoOptions { SchemaNaming = naming, RequiredProperties = requiredProperties });
 
         return JsonDocument.Parse(rendered.Json);
     }
@@ -331,6 +350,25 @@ public partial class ForwardedIdempotentWidgetCommand : ICommand<OkResult<Idempo
     /// <param name="command">The command.</param>
     /// <returns>Never: the document is all this fixture is for.</returns>
     public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(ForwardedIdempotentWidgetCommand command)
+    {
+        throw new NotSupportedException();
+    }
+}
+
+/// <summary>Makes a widget, forwarding a key declared as a non-nullable string, which is empty when no header is sent.</summary>
+[RootLink("/idempotency/non-nullable-key-widgets")]
+[HttpPost]
+public partial class NonNullableKeyIdempotentWidgetCommand : ICommand<OkResult<IdempotentWidgetApiResource>>
+{
+    /// <summary>Gets or sets the client's idempotency key.</summary>
+    [IdempotencyKey(Forwarded = true)]
+    [FromHeader("Idempotency-Key")]
+    public string IdempotencyKey { get; set; } = string.Empty;
+
+    /// <summary>Handles the command.</summary>
+    /// <param name="command">The command.</param>
+    /// <returns>Never: the document is all this fixture is for.</returns>
+    public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(NonNullableKeyIdempotentWidgetCommand command)
     {
         throw new NotSupportedException();
     }
