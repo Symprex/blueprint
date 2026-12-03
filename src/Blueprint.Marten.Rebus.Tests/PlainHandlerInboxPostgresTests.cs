@@ -18,12 +18,12 @@ namespace Blueprint.Marten.Rebus.Tests;
 
 /// <summary>
 /// Issue #206, end to end against a real PostgreSQL: a plain handler that stores a document and sends a message through an
-/// outbox shaped like Signature365's is in the inbox. The message id is inserted into the handler's own session, so the
+/// app's own Marten outbox is in the inbox. The message id is inserted into the handler's own session, so the
 /// document, the outbox row and the id commit together, and a redelivery stores and sends nothing (ADR 0004).
 /// </summary>
 /// <remarks>
 /// <para>
-/// The outbox is the one <see cref="OutboxDrainPostgresTests"/> stands in for Signature365's: a transport decorator that
+/// The outbox is the one <see cref="OutboxDrainPostgresTests"/> uses to stand in for an app's own: a transport decorator that
 /// holds a send in an enlisted transaction, an enlistment that records the transaction, and a drain listener that writes
 /// the held messages as outbox rows during the save. A message the outbox later sends keeps its <c>rbs2-msg-id</c>, so a
 /// receiver's inbox drops it if the outbox sends it twice.

@@ -634,8 +634,7 @@ save, so a redelivery after the save is dropped.
 
 The inbox records a delivery only when it commits. An outside call made before a crash or a failed save was made, but
 nothing records it, so the retry makes it again; so does the loser of two concurrent deliveries. Outside steps still
-send a key derived from the message id, the same on every attempt (Signature365's `ChargebeeIdempotencyKeys.ForMessage`),
-or look up before they create.
+send a key derived from the message id, the same on every attempt, or look up before they create.
 
 Replaying a message from the error queue that had **not** committed runs it; one that had is dropped. Send it with a new
 id to run it again.

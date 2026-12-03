@@ -7,14 +7,14 @@
 
 ## Context
 
-Rebus delivers at least once. A message is redelivered when its handler or save fails (Signature365 makes 3 attempts,
-then sends it to the error queue), when a worker dies before it acknowledges, when a transport's lease runs out, when an
-outbox sends a message twice after a crash, and when someone replays the error queue. Nothing de-duplicated a received
-message, so each redelivery ran its handler again.
+Rebus delivers at least once. A message is redelivered when its handler or save fails (an app typically allows a few
+attempts, then sends it to the error queue), when a worker dies before it acknowledges, when a transport's lease runs out,
+when an outbox sends a message twice after a crash, and when someone replays the error queue. Nothing de-duplicated a
+received message, so each redelivery ran its handler again.
 
-Under "Our State First" (agreed 2026-12-01) an API handler records intent as our own documents and makes no third-party
-writes; those happen in Rebus message handlers, sent through the outbox in the same commit. So the handlers that call
-Chargebee, Microsoft Graph and the like are exactly the ones that run again on a redelivery.
+An app can keep its API handlers to its own state: they record intent as documents and make no third-party writes, which
+happen instead in Rebus message handlers, sent through the outbox in the same commit. Then the handlers that make the
+outside calls are exactly the ones that run again on a redelivery.
 
 ADR 0003 added an optional `IIdempotencyStore` whose record commits atomically with the operation's unit of work save,
 and shaped its record for an inbox: no content, keyed by message id.
@@ -43,8 +43,8 @@ Before the handler runs, the id is looked up; a live record means the delivery i
 handler work. Otherwise a record is **inserted** into the handler's own unit of work and commits with its change, or not
 at all. So a delivery whose handler or save fails records nothing, and its retry runs.
 
-Eager, as Wolverine's `IdempotencyStyle.Eager`, because the duplicate must never reach the handler: under "Our State
-First" the handler is where the outside call is. Insert-clash alone would run the handler and only then refuse the save,
+Eager, as Wolverine's `IdempotencyStyle.Eager`, because the duplicate must never reach the handler: a
+message handler is where the outside call is. Insert-clash alone would run the handler and only then refuse the save,
 which repeats the outside call and fails the delivery rather than acknowledging it. The insert stays as the guard for the
 race the lookup cannot see: two deliveries of one message at once both find nothing and both run, and the second's save
 clashes with the first's record, a `ConcurrencyConflictException`. `[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]`
@@ -105,8 +105,8 @@ absent, and the store replaces it.
 
 The inbox records a delivery only when it commits. An outside call made before a crash, or before a save that failed,
 was made, but nothing records it, so the retry makes it again. So does the losing handler in the race above. Outside steps
-therefore still send a key derived from the message id, the same on every attempt (Signature365's
-`ChargebeeIdempotencyKeys.ForMessage`), and look up before they create where the API has no keys.
+therefore still send a key derived from the message id, the same on every attempt, and look up before they create where
+the API has no keys.
 
 ## Consequences
 
@@ -129,7 +129,7 @@ therefore still send a key derived from the message id, the same on every attemp
 - **A separate inbox table and store.** Rejected: it would duplicate the store's transaction, tenancy, expiry and clean-up
   for one more document shape.
 - **Rebus's idempotent sagas** (`EnableIdempotentSagas`). Only for sagas, and they keep outgoing messages in saga data.
-- **Opt in per handler.** Rejected: every handler in "Our State First" needs it, so forgetting one is the likely mistake;
+- **Opt in per handler.** Rejected: every handler that makes an outside call needs it, so forgetting one is the likely mistake;
   the opt-out is the deliberate statement.
 - **Leave `[NoRebusTransaction]` out of the inbox.** Rejected: its save still commits, so the inbox still drops what that
   save covers, and leaving it out gains nothing.
