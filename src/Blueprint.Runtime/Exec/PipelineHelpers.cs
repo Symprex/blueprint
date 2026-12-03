@@ -2903,8 +2903,7 @@ public static partial class PipelineHelpers
         ResourceEvent resourceEvent,
         ILogger logger,
         string operationTypeName,
-        ApiExceptionFactory concurrencyConflict,
-        bool saveFirst = true)
+        ApiExceptionFactory concurrencyConflict)
     {
         // Recursion guard: prevent infinite loops when nested queries also return ResourceEvent+SelfQuery
         var depth = 0;
@@ -2942,11 +2941,7 @@ public static partial class PipelineHelpers
         // Flush pending persistence so the nested query can read the just-written data. Outside the self query's
         // best-effort catch: the save is the operation's own, and fails it however it fails, refused or transient, as the
         // pipeline's own save would, rather than leave its success to a later save and its failure unseen by [RetryOn].
-        // A replay (#213) began no unit of work, and has nothing to save.
-        if (saveFirst)
-        {
-            await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled, concurrencyConflict).ConfigureAwait(false);
-        }
+        await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled, concurrencyConflict).ConfigureAwait(false);
 
         try
         {
@@ -3003,8 +2998,7 @@ public static partial class PipelineHelpers
         IDeferredResourceEventResult deferred,
         ILogger logger,
         string operationTypeName,
-        ApiExceptionFactory concurrencyConflict,
-        bool saveFirst = true)
+        ApiExceptionFactory concurrencyConflict)
     {
         // Recursion guard
         var depth = 0;
@@ -3033,11 +3027,7 @@ public static partial class PipelineHelpers
 
         // Flush pending persistence so the nested query can read just-written data, outside the best-effort catch, as
         // ResolveResourceEventSelfQueryCoreAsync does: the save is the operation's own, and its failure fails it.
-        // A replay (#213) began no unit of work, and has nothing to save.
-        if (saveFirst)
-        {
-            await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled, concurrencyConflict).ConfigureAwait(false);
-        }
+        await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled, concurrencyConflict).ConfigureAwait(false);
 
         try
         {

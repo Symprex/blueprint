@@ -199,7 +199,7 @@ public class AppWideIdempotencyKeyIntegrationTests
     }
 
     [Fact]
-    public async Task An_opted_in_app_replays_a_self_queried_resource_event_by_running_its_self_query_again()
+    public async Task An_opted_in_app_replays_a_resource_event_with_its_data_from_the_record()
     {
         await using var provider = BuildProvider();
         var app = App(static builder => builder.UseIdempotencyKeys());
@@ -208,10 +208,22 @@ public class AppWideIdempotencyKeyIntegrationTests
         var first = await SendAsync(provider, app, new CreateAppWideResourceWidgetCommand { Name = "first" }, key: "key-1");
         var repeat = await SendAsync(provider, app, new CreateAppWideResourceWidgetCommand { Name = "first" }, key: "key-1");
 
-        first.Result.Should().BeAssignableTo<ResourceEvent>().Which.Data.Should().BeOfType<IdempotentWidgetApiResource>().Which.Id.Should().Be("widget-1");
-        repeat.Result.Should().BeAssignableTo<ResourceEvent>().Which.Data.Should().BeOfType<IdempotentWidgetApiResource>().Which.Id.Should().Be("widget-1", "the replay runs the self query again for the first request's resource");
+        first.Result.Should().BeOfType<ResourceEventResult<IdempotentWidgetApiResource>>();
+        var replayed = repeat.Result.Should().BeOfType<ResourceEventResult<IdempotentWidgetApiResource>>().Subject;
+        replayed.ResourceId.Should().Be("widget-1");
+        replayed.Content.Name.Should().Be("first");
         repeat.Context.HttpContext!.Response.Headers["Idempotent-Replayed"].ToString().Should().Be("true");
         probe.Handled.Should().Be(1);
+    }
+
+    [Fact]
+    public void A_command_whose_resource_event_is_self_queried_is_skipped_by_an_opted_in_app()
+    {
+        // Its data is loaded after the save, so a record could not hold it: a declared key is refused (BPP012), and the
+        // app-wide key leaves it out.
+        var app = App(static builder => builder.UseIdempotencyKeys());
+
+        app.FindOperation(typeof(CreateAppWideSelfQueriedWidgetCommand)).AppWideIdempotencyKey.Should().BeFalse();
     }
 
     [Fact]
@@ -457,10 +469,10 @@ public partial class CreateAppWideUnsavedWidgetCommand : ICommand<OkResult<Idemp
     }
 }
 
-/// <summary>Makes a widget and answers with a self-queried created event, declaring no idempotency key.</summary>
+/// <summary>Makes a widget and answers with a created event carrying it, declaring no idempotency key.</summary>
 [RootLink("/app-wide-idempotency/resource-widgets")]
 [HttpPost]
-public partial class CreateAppWideResourceWidgetCommand : ICommand<ResourceCreated<IdempotentWidgetApiResource>>
+public partial class CreateAppWideResourceWidgetCommand : ICommand<ResourceEventResult<IdempotentWidgetApiResource>>
 {
     /// <summary>Gets or sets the widget's name.</summary>
     public string Name { get; set; } = string.Empty;
@@ -469,7 +481,27 @@ public partial class CreateAppWideResourceWidgetCommand : ICommand<ResourceCreat
     /// <param name="command">The command.</param>
     /// <param name="probe">The probe.</param>
     /// <returns>The created event.</returns>
-    public static Task<ResourceCreated<IdempotentWidgetApiResource>> HandleAsync(CreateAppWideResourceWidgetCommand command, IdempotencyProbe probe)
+    public static Task<ResourceEventResult<IdempotentWidgetApiResource>> HandleAsync(CreateAppWideResourceWidgetCommand command, IdempotencyProbe probe)
+    {
+        var id = "widget-" + probe.Handle();
+
+        return Task.FromResult(new ResourceEventResult<IdempotentWidgetApiResource>(ChangeType.Created, "appWideWidget.created", id, new IdempotentWidgetApiResource { Id = id, Name = command.Name }));
+    }
+}
+
+/// <summary>Makes a widget and answers with a self-queried created event, which a record cannot hold.</summary>
+[RootLink("/app-wide-idempotency/self-queried-widgets")]
+[HttpPost]
+public partial class CreateAppWideSelfQueriedWidgetCommand : ICommand<ResourceCreated<IdempotentWidgetApiResource>>
+{
+    /// <summary>Gets or sets the widget's name.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Handles the command.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="probe">The probe.</param>
+    /// <returns>The created event.</returns>
+    public static Task<ResourceCreated<IdempotentWidgetApiResource>> HandleAsync(CreateAppWideSelfQueriedWidgetCommand command, IdempotencyProbe probe)
     {
         _ = command;
 

@@ -275,6 +275,17 @@ public partial class IdempotencyKeyPostgresIntegrationTests
             return (result, httpContext.Response.Headers.ContainsKey("Idempotent-Replayed"));
         }
 
+        /// <summary>Renames a committed widget, as a later request would.</summary>
+        public async Task RenameWidgetAsync(string id, string name)
+        {
+            await using var session = this._provider.GetRequiredService<IDocumentStore>().LightweightSession();
+
+            var widget = await session.LoadAsync<IdempotentWidgetDocument>(id) ?? throw new InvalidOperationException($"No widget {id}.");
+            widget.Name = name;
+            session.Update(widget);
+            await session.SaveChangesAsync();
+        }
+
         /// <summary>Gets the ids of the committed widgets, in order.</summary>
         public async Task<IReadOnlyList<string>> WidgetIdsAsync()
         {

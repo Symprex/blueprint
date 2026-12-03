@@ -63,10 +63,10 @@ public class AppWideIdempotencyKeyTests
     }
 
     [Fact]
-    public void An_eligible_command_returning_a_self_queried_resource_event_records_before_the_self_querys_save()
+    public void An_eligible_command_returning_a_resource_event_with_its_data_records_it_before_the_save()
     {
         var result = Generate(Command(
-            resultType: "Blueprint.Http.ResourceCreated<WidgetApiResource>",
+            resultType: "Blueprint.Runtime.Exec.ResourceEventResult<WidgetApiResource>",
             body: "throw new System.NotImplementedException()"));
 
         result.Diagnostics.Should().BeEmpty();
@@ -74,7 +74,7 @@ public class AppWideIdempotencyKeyTests
         var record = pipeline.IndexOf("AddIdempotencyRecord(", StringComparison.Ordinal);
 
         record.Should().BePositive();
-        pipeline.IndexOf("ResolveResourceEventSelfQueryAsync(", StringComparison.Ordinal).Should().BeGreaterThan(record);
+        pipeline.IndexOf("SaveUnitOfWorkAsync(", StringComparison.Ordinal).Should().BeGreaterThan(record);
     }
 
     [Theory]
@@ -84,6 +84,8 @@ public class AppWideIdempotencyKeyTests
     [InlineData("", "Blueprint.Runtime.Exec.PlainTextResult", "", "ICommand")]
     [InlineData("", "Blueprint.Http.ResourceEvent", "", "ICommand")]
     [InlineData("", "Blueprint.Runtime.Exec.ResourceEventResult", "", "ICommand")]
+    [InlineData("", "Blueprint.Http.ResourceCreated<WidgetApiResource>", "", "ICommand")]
+    [InlineData("", "Blueprint.Runtime.Exec.DeferredResourceEventResult<WidgetApiResource>", "", "ICommand")]
     [InlineData("", "WidgetApiResource", "public System.IO.Stream? Content { get; set; }", "ICommand")]
     [InlineData("", "WidgetApiResource", "[IdempotencyKey] public string IdempotencyKey { get; set; } = \"\";", "ICommand")]
     [InlineData("", "WidgetApiResource", "[IdempotencyKey(Forwarded = true)] public string IdempotencyKey { get; set; } = \"\";", "ICommand")]
