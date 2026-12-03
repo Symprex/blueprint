@@ -159,8 +159,7 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   in-process execution, a test), else the request's `Idempotency-Key` header, its first value, read as a declared key is,
   its quoted Structured Field String form included. A nested execution ignores it, as it ignores a declared key.
 - **The steps are generated for every eligible command, and dormant** unless its descriptor says the app opted in. The
-  lookup, the replay, the 422 and the record are a declared key's, with the same placement for a self-queried resource
-  event; the request hash leaves out no key property, as there is none, and the retention is the store-wide one.
+  lookup, the replay, the 422 and the record are a declared key's; the request hash leaves out no key property, as there is none, and the retention is the store-wide one.
 - **The concurrency rerun applies only when the app opted in and a key was sent.** A declared key brings the
   `db-concurrency-conflict` rerun always. An app-wide one cannot: it would rerun every eligible command of every app, opted in
   or not, on a refused save that today is answered once. So the generated pipeline picks its policies per request: the
@@ -178,7 +177,9 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   A forward that does not pass its context sets the header itself, with `CallOptions.ModifyRequest`.
 - **OpenAPI** documents, for every opted-in eligible command, the `Idempotency-Key` header (optional unless forced, 1 to
   255 characters) and the 400 and 422, as it does a declared key's. A command the app did not cover gets neither.
-- **Resource events** are recorded and replayed as for a declared key (#213), self query included.
+- **Resource events** are recorded and replayed as for a declared key (#213). A command whose event loads its data
+  with a self query after the save (a `DeferredResourceEventResult<T>`, a legacy `ResourceEvent`) is skipped, as BPP012
+  refuses a declared key on it: the record that save writes cannot hold the data.
 - **The Rebus inbox** (#239) is unaffected: it keys a delivered message by its message id under its own scope
   (`rebus-inbox`), and a delivered command has no request header, so its app-wide key is dormant.
 
