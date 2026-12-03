@@ -11,7 +11,7 @@ namespace Blueprint.Rebus;
 /// </para>
 /// <para>
 /// Only for a handler that is safe, and meant, to run again for the same message, such as one that recomputes state from
-/// scratch. Every other handler of an app that registers an <see cref="Persistence.IIdempotencyStore"/> is in the inbox.
+/// scratch. Every other handler of an app that registers an <see cref="Idempotency.IIdempotencyStore"/> is in the inbox.
 /// </para>
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]

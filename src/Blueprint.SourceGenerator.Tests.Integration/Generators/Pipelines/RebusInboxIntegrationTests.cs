@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Blueprint.Idempotency;
 using Blueprint.Model;
 using Blueprint.Persistence;
 using Blueprint.Rebus;

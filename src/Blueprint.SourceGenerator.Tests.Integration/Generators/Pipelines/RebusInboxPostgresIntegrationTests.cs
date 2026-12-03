@@ -1,10 +1,10 @@
 using Blueprint.Http;
+using Blueprint.Idempotency;
 using Blueprint.Marten;
 using Blueprint.Marten.Idempotency;
 using Blueprint.Marten.Tests.Postgres;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
-using Blueprint.Persistence;
 using Blueprint.Rebus;
 using Blueprint.Retry;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;

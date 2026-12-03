@@ -1,7 +1,7 @@
+using Blueprint.Idempotency;
 using Blueprint.Marten.Idempotency;
 using Blueprint.Marten.Tests.Postgres;
 using Blueprint.Model;
-using Blueprint.Persistence;
 using Blueprint.Rebus;
 using FluentAssertions;
 using Marten;

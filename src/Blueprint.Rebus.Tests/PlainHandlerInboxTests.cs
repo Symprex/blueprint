@@ -1,3 +1,4 @@
+using Blueprint.Idempotency;
 using Blueprint.Model;
 using Blueprint.Persistence;
 using Blueprint.Testing;
