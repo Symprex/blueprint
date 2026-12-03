@@ -265,17 +265,21 @@ public class OperationDescriptorSourceGenerator : IIncrementalGenerator, ITracke
     /// in another file or assembly: the gate itself, the links of the operation it cannot vouch for, with whether the inner
     /// operation is unexposed, and why an <c>[UpstreamLinks&lt;TInner&gt;]</c> cannot gate it.
     /// </summary>
-    private static string GetUpstreamLinkGateKey(INamedTypeSymbol type, Compilation compilation)
+    /// <param name="type">The operation.</param>
+    /// <param name="compilation">The compilation the clients are found in.</param>
+    /// <returns>The key.</returns>
+    internal static string GetUpstreamLinkGateKey(INamedTypeSymbol type, Compilation compilation)
     {
         IReadOnlyDictionary<string, List<string>> ClientIndex() => GatewayForward.GetClientIndex(compilation);
 
         var gate = UpstreamLinkGate.Resolve(type, ClientIndex)?.Fingerprint() ?? string.Empty;
         var unvouched = UpstreamLinkGate.FindUnvouchedLinks(type, ClientIndex);
-        var misuse = UpstreamLinkGate.FindMisuse(type, ClientIndex) is { } found ? "|" + found.Cause : string.Empty;
+        var misuse = UpstreamLinkGate.FindMisuse(type, ClientIndex)?.Cause;
 
-        return (unvouched.Count == 0
-            ? gate
-            : gate + "|" + string.Join(";", unvouched.Select(static u => u.Resource.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + (u.InnerUnexposed ? "!" : "?")))) + misuse;
+        return Fingerprint.Join(
+            gate,
+            Fingerprint.Join([.. unvouched.Select(static u => Fingerprint.Join(u.Resource.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), u.InnerUnexposed ? "!" : "?"))]),
+            misuse);
     }
 
     /// <summary>

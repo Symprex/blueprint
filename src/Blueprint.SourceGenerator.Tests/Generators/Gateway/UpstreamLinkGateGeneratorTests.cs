@@ -160,6 +160,8 @@ public class UpstreamLinkGateGeneratorTests
             [AllowAnonymous]
             [HttpGet]
             [RootLink("/gateway/widgets/{Id}")]
+            [SelfLink(typeof(Inner.WidgetResult), "/gateway/widgets/{Id}")]
+            [Link(typeof(Inner.OtherResult), "/gateway/others/{Id}/touch", Rel = "touch")]
             public partial class GetGatewayWidgetQuery : IQuery<Inner.WidgetResult>
             {
                 public string Id { get; set; } = "";
@@ -573,6 +575,154 @@ public class UpstreamLinkGateGeneratorTests
         run.GeneratorDiagnostics.Should().NotContain(static d => d.Id == "BPGW037" || d.Id == "BPGW036");
         run.EmitErrors.Should().BeEmpty();
         run.Source("Gateway.ArchiveHandWrittenWidgetCommand_Descriptor.g.cs").Should().NotContain("UpstreamLinkGate");
+    }
+
+    [Fact]
+    public void A_resource_type_only_the_inner_operation_links_is_not_named_by_the_gate_even_when_it_is_inaccessible()
+    {
+        // The gate used to name every type the inner operation links, so an internal one in the referenced contract
+        // rendered as typeof(...) in the gateway, which cannot name it (CS0122).
+        const string InternalInner = """
+            namespace Inner
+            {
+                using Blueprint;
+                using Blueprint.Model;
+                using Blueprint.Model.Attributes;
+
+                public class WidgetResult : ApiResource
+                {
+                    public string Id { get; set; } = "";
+                }
+
+                internal class InternalResource : ApiResource
+                {
+                    public string Id { get; set; } = "";
+                }
+
+                [Link(typeof(WidgetResult), "/widgets/{Id}/archive", Rel = "archive")]
+                [Link(typeof(InternalResource), "/internal/{Id}/touch", Rel = "touch")]
+                [HttpPost]
+                public partial class ArchiveWidgetCommand : ICommand<WidgetResult>
+                {
+                    public string Id { get; set; } = "";
+                }
+            }
+            """;
+
+        var contract = TestHelpers.CreateReferenceFromSource<OperationDescriptorSourceGenerator>(InternalInner, "InnerContract");
+        var gateway = """
+            namespace Gateway
+            {
+                using Blueprint.Model;
+                using Blueprint.Model.Attributes;
+
+                [Expose<Inner.ArchiveWidgetCommand>]
+                [AllowAnonymous]
+                [Link(typeof(Inner.WidgetResult), "/gateway/widgets/{Id}/archive", Rel = "archive")]
+                [HttpPost]
+                public partial class ArchiveGatewayWidgetCommand : ICommand<Inner.WidgetResult>;
+            }
+            """;
+
+        const string Client = """
+            namespace Gateway
+            {
+                using Blueprint.HttpClient;
+
+                [BlueprintClient]
+                [BlueprintClientInclude(typeof(Inner.ArchiveWidgetCommand))]
+                public partial class WidgetApi;
+            }
+            """;
+
+        var run = ExposeGeneratorTests.RunAllGenerators([Client, gateway, AppSource], contract);
+
+        run.EmitErrors.Should().BeEmpty();
+        Gate(run, "ArchiveGatewayWidgetCommand").Should().Contain("[typeof(global::Inner.WidgetResult)]")
+            .And.NotContain("InternalResource");
+    }
+
+    [Fact]
+    public void The_cache_key_tells_apart_rels_that_a_comma_would_join_alike()
+    {
+        // ["archive", "restore"] and ["archive,restore"] used to join to the same comma-separated fingerprint.
+        var apart = GateKey(WithInnerLinks("""
+            [Link(typeof(WidgetResult), "/widgets/{Id}/a", Rel = "archive")]
+            [Link(typeof(WidgetResult), "/widgets/{Id}/b", Rel = "restore")]
+            """));
+        var joined = GateKey(WithInnerLinks("""
+            [Link(typeof(WidgetResult), "/widgets/{Id}/a", Rel = "archive,restore")]
+            """));
+
+        apart.Should().NotBeEmpty();
+        joined.Should().NotBeEmpty();
+        joined.Should().NotBe(apart);
+    }
+
+    private static string WithInnerLinks(string links)
+    {
+        return $$"""
+            namespace Inner
+            {
+                using Blueprint;
+                using Blueprint.Model;
+                using Blueprint.Model.Attributes;
+
+                public class WidgetResult : ApiResource
+                {
+                    public string Id { get; set; } = "";
+                }
+
+                public class OtherResult : ApiResource
+                {
+                    public string Id { get; set; } = "";
+                }
+
+                {{links}}
+                [HttpPost]
+                public partial class ArchiveWidgetCommand : ICommand<WidgetResult>
+                {
+                    public string Id { get; set; } = "";
+                }
+            }
+            """;
+    }
+
+    /// <summary>
+    /// The incremental key of the gateway operation's gate, against an inner contract as given.
+    /// </summary>
+    private static string GateKey(string innerSource)
+    {
+        const string Gateway = """
+            namespace Gateway
+            {
+                using Blueprint.Model;
+                using Blueprint.Model.Attributes;
+
+                [Expose<Inner.ArchiveWidgetCommand>]
+                [AllowAnonymous]
+                [Link(typeof(Inner.WidgetResult), "/gateway/widgets/{Id}/archive", Rel = "archive")]
+                [Link(typeof(Inner.OtherResult), "/gateway/others/{Id}/archive", Rel = "archive-other")]
+                [HttpPost]
+                public partial class ArchiveGatewayWidgetCommand : ICommand<Inner.WidgetResult>;
+            }
+            """;
+
+        const string KeyClient = """
+            namespace Gateway
+            {
+                using Blueprint.HttpClient;
+
+                [BlueprintClient]
+                [BlueprintClientInclude(typeof(Inner.ArchiveWidgetCommand))]
+                public partial class WidgetApi;
+            }
+            """;
+
+        var contract = TestHelpers.CreateReferenceFromSource<OperationDescriptorSourceGenerator>(innerSource, "InnerContract");
+        var run = ExposeGeneratorTests.RunAllGenerators([KeyClient, Gateway, AppSource], contract);
+
+        return OperationDescriptorSourceGenerator.GetUpstreamLinkGateKey(run.Output.GetTypeByMetadataName("Gateway.ArchiveGatewayWidgetCommand")!, run.Output);
     }
 
     /// <summary>

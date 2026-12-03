@@ -73,9 +73,17 @@ internal sealed class UpstreamLinkGate
         }
         else
         {
+            // Only a type the operation itself links is looked up at run time, and an inner type it does not link may be
+            // inaccessible to it, so that naming it in the descriptor would not compile.
+            var linked = operationType.GetAttributes()
+                .Select(static a => TryGetLinkedResource(a, out _, out var type) ? type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) : null)
+                .OfType<string>()
+                .ToHashSet(StringComparer.Ordinal);
+
             foreach (var attribute in innerType.GetAttributes())
             {
-                if (TryGetLink(attribute, innerType, out var resourceType, out var rel))
+                if (TryGetLink(attribute, innerType, out var resourceType, out var rel)
+                    && linked.Contains(resourceType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)))
                 {
                     Add(resourceType, rel);
                 }
@@ -157,7 +165,9 @@ internal sealed class UpstreamLinkGate
     /// <returns>The gate's client, resource types and rels.</returns>
     public string Fingerprint()
     {
-        return this.Client + ";" + string.Join(";", this.Rels.Select(static r => r.ResourceType + "=" + string.Join(",", r.Rels)));
+        return Helpers.Fingerprint.Join(
+            this.Client,
+            Helpers.Fingerprint.Join([.. this.Rels.Select(static r => Helpers.Fingerprint.Join(r.ResourceType, Helpers.Fingerprint.Join([.. r.Rels])))]));
     }
 
     /// <summary>
