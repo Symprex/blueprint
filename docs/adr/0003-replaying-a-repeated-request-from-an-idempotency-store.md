@@ -78,6 +78,7 @@ One Blueprint-owned document, `IdempotencyRecord`:
 | `RequestHash` | SHA-256 of the bound operation, serialised with the app's JSON context, leaving out the `[IdempotencyKey]` property, properties bound from the caller's auth context, and system properties such as a `CancellationToken`. The raw body is not kept by Blueprint; the bound operation is, and survives reruns. |
 | `StatusCode`, `Headers` | What the result set. |
 | `Content` | The result's content as JSON, read back as the operation's declared result type. Absent for a record that only says "processed" (the inbox's shape). |
+| `ResourceEvent` | For a resource event's result (#213): its kind, event id, change type, resource id, the metadata and changed values its handler gave it, its correlation id, and its self query (as JSON with its operation type's full name) when its data was not given. Never its `SecureData`. Absent for any other result, and for the inbox. |
 | `CreatedAt`, `ExpiresAt` | `ExpiresAt` is indexed, for the clean-up. 24 hours by default, settable per operation. |
 
 ### The pipeline
@@ -104,6 +105,30 @@ An expired record is treated as absent. A **concurrent duplicate** finds no reco
 refused save, which `[RetryOn("db-concurrency-conflict")]` reruns in a fresh scope, and the rerun finds the winner's record and
 replays it. A **nested** execution ignores the key, as it ignores `[RetryOn]`: its root owns the save.
 
+### Resource events (#213, decided 2026-12-03)
+
+Most Signature365 commands answer with a resource event, so the store first refused them (BPP012) and now replays them.
+
+- **The record is added before the self query's save.** A self-queried event (a legacy `ResourceEvent` with a self query,
+  or a `DeferredResourceEventResult<T>`) saves the unit of work before its self query runs, so the query can read the
+  change. A record added at the usual place, after that, would be written by a later save, apart from the change: a
+  concurrent duplicate's change would commit before its record clashed. For such an operation the generator adds the record
+  as the handler returns, so the self query's save writes the record and the change together, and refuses both.
+- **A self-queried event's data is not stored; a replay runs the self query again.** The data does not exist when the
+  record must be written. Storing it would take a second write after the self query, which could fail on its own and
+  leave records without data anyway. And the self query means the resource as it is now, which is what a `GET` of the
+  event's `Location` answers. A replay runs it as the first answer did (the app's executor, authorisation skipped, best
+  effort) with nothing to save first. An event whose handler gave its data has that data stored as the record's content.
+- **`SecureData` is never stored.** It is the event's bag for what must not be kept; a replay answers without it.
+- **A replay rebuilds the event**, regenerating its links, `href` and a created event's `Location`. A legacy event is
+  stamped again with the replaying request's caller and request metadata, and nothing is audited.
+- **BPP012 refuses only what a replay cannot read back:** a non-generic `ResourceEventResult` or `ResourceEvent`, whose
+  data has no declared type, and a resource with `Expandable<T>` properties, which a replay would leave unexpanded.
+
+Considered and rejected: storing the data with a second write after the self query (above); keeping the refusal and
+asking each command to move to a stored-content result (it would block every Signature365 adoption on a rewrite of 289
+commands).
+
 ## Consequences
 
 - A client that sends a key can retry a create freely: it gets the first answer, and the change happens once.
@@ -113,7 +138,8 @@ replays it. A **nested** execution ignores the key, as it ignores `[RetryOn]`: i
   `AddMartenIdempotencyStore()` and its schema migrates with theirs.
 - A request that succeeded but whose response was lost is replayed for 24 hours; after that the key is free and a
   retry does the work again.
-- A replay is not byte-identical: links are regenerated against the current request's base URI.
+- A replay is not byte-identical: links are regenerated against the current request's base URI. A self-queried
+  resource event's data is loaded again, so it is the resource as it is now, and its `SecureData` is not answered.
 - Only the pipeline's own save is held to the key. A save the handler or a nested command makes before it commits on
   its own, so two requests at once with one key both make it, and a root that then fails leaves it. An opted-in
   operation is written with one save, the pipeline's, as "Our State First" already asks.

@@ -104,13 +104,26 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         var contentTypeName = GetReplayedContentTypeName(context, operationType);
         var makesLinks = HttpHostExposureHelper.HasHttpHostExposure(operationType);
 
+        // A resource event's self query saves the unit of work before it runs, and so commits the change ahead of the save the
+        // record is otherwise added before: the record is added as the handler returns instead, so that save writes it with
+        // the change, and a concurrent duplicate's insert is refused with it (#213).
+        var recordsBeforeSelfQuery = ResourceEventSelfQueryModule.ResolvesSelfQuery(operationType);
+
         context.RequireAsync();
         context.RequireVariable(
             new VariableKey(HandlerExecutionModule.HandlerResultTypeName, HandlerExecutionModule.HandlerResultPurpose),
-            requiredBy: PipelineStage.PostExecution);
+            requiredBy: recordsBeforeSelfQuery ? PipelineStage.Execution : PipelineStage.PostExecution);
 
         context.AddRenderStep(PipelineStage.Validation, ctx => RenderReplay(ctx, keyPropertyName, retainForHours, contentTypeName, makesLinks));
-        context.AddSuccessGuardedRenderStep(PipelineStage.PostExecution, RenderRecord);
+
+        if (recordsBeforeSelfQuery)
+        {
+            context.AddRenderStep(PipelineStage.Execution, RenderRecordBeforeSelfQuery);
+        }
+        else
+        {
+            context.AddSuccessGuardedRenderStep(PipelineStage.PostExecution, RenderRecord);
+        }
     }
 
     /// <summary>
@@ -286,12 +299,19 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
 
     /// <summary>
     /// What a result of this type is, when its answer cannot be stored: a file or stream, plain text, a proxied response, or a
-    /// resource event (whose replay is follow-up Symprex/blueprint#213; the runtime refuses one as a backstop).
+    /// resource event with no declared resource type, whose data a replay could not read back as one (#213). A resource event
+    /// of a declared resource type is stored: its event, without its <c>SecureData</c>, and its data or its self query.
     /// </summary>
     private static string? GetUnstorableKind(ITypeSymbol resultType)
     {
         for (var current = resultType as INamedTypeSymbol; current is not null; current = current.BaseType)
         {
+            // A resource event of a declared resource type is replayable, its data read back as that type.
+            if (IsTypedResourceEvent(current))
+            {
+                return null;
+            }
+
             if (current.IsInNamespace("Blueprint", "Runtime", "Exec"))
             {
                 switch (current.Name)
@@ -300,8 +320,8 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
                         return "a file or stream, which has no content to store";
                     case "PlainTextResult":
                         return "plain text, which has no JSON content to store";
-                    case "ResourceEventResult" or "KeyOnlyResourceEventResult" or "DeferredResourceEventResult":
-                        return "a resource event, which a replay cannot rebuild yet";
+                    case "ResourceEventResult":
+                        return "a resource event with no declared resource type, whose data a replay cannot read back. Declare ResourceEventResult<T>";
                 }
             }
             else if (current.IsInNamespace("Blueprint", "Http"))
@@ -311,12 +331,23 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
                     case "ProxyResult":
                         return "a proxied downstream response, which has no content to store";
                     case "ResourceEvent":
-                        return "a resource event, which a replay cannot rebuild yet";
+                        return "a resource event with no declared resource type, whose data a replay cannot read back. Declare ResourceEvent<T>, or one of ResourceCreated<T>, ResourceUpdated<T> and ResourceDeleted<T>";
                 }
             }
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Whether the type is a resource event of a declared resource type: <c>ResourceEventResult&lt;T&gt;</c>,
+    /// <c>DeferredResourceEventResult&lt;T&gt;</c> or <c>ResourceEvent&lt;T&gt;</c>, whose <c>T</c> a replay reads its data back as.
+    /// </summary>
+    private static bool IsTypedResourceEvent(INamedTypeSymbol type)
+    {
+        return type is { IsGenericType: true, TypeArguments.Length: 1 }
+            && ((type.Name is "ResourceEventResult" or "DeferredResourceEventResult" && type.IsInNamespace("Blueprint", "Runtime", "Exec"))
+                || (type.Name == "ResourceEvent" && type.IsInNamespace("Blueprint", "Http")));
     }
 
     private static bool IsCollection(ITypeSymbol type)
@@ -521,8 +552,9 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
 
         for (var current = resultType as INamedTypeSymbol; current is not null; current = current.BaseType)
         {
-            if (current is { IsGenericType: true, TypeArguments.Length: 1, Name: "OkResult" or "CreatedResult" or "AcceptedResult" }
-                && current.IsInNamespace("Blueprint", "Runtime", "Exec"))
+            if ((current is { IsGenericType: true, TypeArguments.Length: 1, Name: "OkResult" or "CreatedResult" or "AcceptedResult" }
+                    && current.IsInNamespace("Blueprint", "Runtime", "Exec"))
+                || IsTypedResourceEvent(current))
             {
                 return current.TypeArguments[0];
             }
@@ -545,6 +577,16 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         }
 
         context.WriteStatement("    return idempotentReplay;");
+        context.WriteStatement("}");
+    }
+
+    private static void RenderRecordBeforeSelfQuery(PipelineRenderContext context)
+    {
+        context.WriteBlankLine();
+        context.WriteStatement("// [IdempotencyKey]: recorded before the self query's save, which writes it with the change");
+        context.WriteStatement("if (idempotentRequest != null && handlerResult.WasSuccessful)");
+        context.WriteStatement("{");
+        context.WriteStatement("    AddIdempotencyRecord(context, idempotentRequest, handlerResult);");
         context.WriteStatement("}");
     }
 

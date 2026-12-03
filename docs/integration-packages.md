@@ -438,6 +438,32 @@ fresh scope, where the lookup finds the winner's record and replays it. That gua
 and PostgreSQL's default); under REPEATABLE READ or SERIALIZABLE the second writer is refused with SQLSTATE 40001
 instead. A nested execution ignores the key: its root owns the save.
 
+#### Resource events
+
+An operation that answers with a resource event is replayed too (#213): `ResourceEventResult<T>`,
+`DeferredResourceEventResult<T>`, `KeyOnlyResourceEventResult`, and the legacy `ResourceEvent<T>` family
+(`ResourceCreated<T>`, `ResourceUpdated<T>`, `ResourceDeleted<T>`) that most Signature365 commands return.
+
+| | |
+| --- | --- |
+| **What is recorded** | `IdempotencyRecord.ResourceEvent`: the event's kind, id, change type and resource id, the metadata and changed values the handler gave it, its correlation id, and either its data (`IdempotencyRecord.Content`, when the handler gave it) or its self query (the query as JSON, and its operation type's full name). **Never its `SecureData`**, which no part of the record holds |
+| **When** | As for any result, before the save. A self-queried event's pipeline saves the unit of work before its self query runs, so its record is added **as the handler returns, before that save**: the record and the change commit together, and a concurrent duplicate's change is refused with its record |
+| **The replay** | Rebuilds the event the handler answered with. A self-queried event's self query is **run again**, as the first answer's was (through the app's executor, authorisation skipped, best effort), but with nothing to save first. Its links, `href` and, for a created `ResourceEventResult<T>` or `DeferredResourceEventResult<T>`, the 201's `Location` are made again for the current request. A legacy event is answered as the 200 it was, stamped again with the replaying request's caller and request metadata |
+| **Status** | `ResourceEventResult<T>`, `DeferredResourceEventResult<T>` and `KeyOnlyResourceEventResult` answer 201 (created), 200 (updated) or 204 (deleted); a legacy `ResourceEvent` answers 200 |
+
+Why the self query is run again rather than its data stored: the record has to commit in the save the self query needs, so
+the data does not exist yet when the record is written. Storing it would take a second write that could fail on its own,
+and the self query's meaning is the resource as it is now, which a `GET` of the event's `Location` answers too. So a
+replay's data can differ from the first answer's when the resource has changed since; a self query that fails or finds
+nothing leaves the replayed event without data, as it would have the first time.
+
+A replay of a resource event does not repeat what the first answer did after its save: its audit, outbox commit and
+background tasks. A replay answers without the event's `SecureData`, which the first answer's envelope carried. A legacy
+event's JSON may list its properties in another order, as it is replayed as a `ResourceEvent` of its resource type.
+
+BPP012 still refuses a non-generic `ResourceEventResult` or `ResourceEvent`, whose data a replay cannot read back as one
+type, and an event whose resource has `Expandable<T>` properties, which a replay would answer unexpanded.
+
 **Only the pipeline's save is held to the key.** The record commits with the save the pipeline makes after the handler.
 A save made before it, by a nested command or by the handler itself, has already committed by then. A duplicate that
 clashes on the record, or a root that then fails, leaves that earlier change in place, and a duplicate sent at the same
@@ -476,8 +502,11 @@ sequenceDiagram
     else Key present
         P->>S: Find a record for operation, caller and key (tenant-scoped)
         alt Record found with the same request hash
-            S-->>P: Stored status, headers and content
-            P->>P: Rebuild the result and regenerate its links
+            S-->>P: Stored status, headers and content, or resource event
+            opt A self-queried resource event
+                P->>DB: Run the self query again (nothing saved)
+            end
+            P->>P: Rebuild the result and regenerate its links (and a 201's Location)
             P-->>G: First answer, Idempotent-Replayed true
         else Record found for a different request
             P-->>G: 422 idempotency_key_reused
@@ -486,9 +515,9 @@ sequenceDiagram
             P->>H: Run the handler
             H-->>P: Result
             opt Status below 400
-                P->>S: Add the record (Insert into the same session)
+                P->>S: Add the record, without SecureData (Insert into the same session)
             end
-            P->>DB: Save the change and the record together
+            P->>DB: Save the change and the record together (a self-queried event's save comes before its self query)
             alt Save commits
                 DB-->>P: Committed
                 P-->>G: Answer
@@ -514,8 +543,8 @@ pipeline with no caller id is refused when it runs, as the scope could not keep 
 
 A replay returns before the steps after the save, so it does **not** run the outbox commit, the audit, the background
 task flush or resource expansion again: those happened for the first request. For the same reason an `[IdempotencyKey]`
-result with expandable properties is refused (BPP012). Resource-event results are not supported yet
-([Symprex/blueprint#213](https://github.com/Symprex/blueprint/issues/213)).
+result with expandable properties is refused (BPP012). A resource event's self query is the exception: a replay runs it
+again ([Resource events](#resource-events)).
 
 #### Compile errors
 
@@ -524,7 +553,7 @@ result with expandable properties is refused (BPP012). Resource-event results ar
 | [BPP009](diagnostic-reference.md) | `[IdempotencyKey]` without `[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]` |
 | [BPP010](diagnostic-reference.md) | `[IdempotencyKey]` on an `[AllowAnonymous]` operation |
 | [BPP011](diagnostic-reference.md) | More than one `[IdempotencyKey]` property, one that is not a `string`, or a `RetainForHours` outside 1 to 87600 |
-| [BPP012](diagnostic-reference.md) | A result that cannot be stored and replayed: a file, stream, proxy, plain-text or resource-event result, content with `Expandable<T>` properties, or a `Results<>` union of more than one content type |
+| [BPP012](diagnostic-reference.md) | A result that cannot be stored and replayed: a file, stream, proxy or plain-text result, a resource event with no declared resource type (non-generic `ResourceEventResult` or `ResourceEvent`), content with `Expandable<T>` properties, content that is an abstract class or an interface, or a `Results<>` union of more than one content type |
 
 The `[RetryOn]` refusals (BPRT001 to BPRT006) apply as well.
 

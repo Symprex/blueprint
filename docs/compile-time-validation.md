@@ -237,7 +237,9 @@ Retry IDs:
   authenticated and is not reported. The `[IdempotencyKey]` property itself may be declared on a base class.
 - `BPP011` (error) reports an operation with more than one `[IdempotencyKey]` property, one that is not a `string`, or a `RetainForHours` that is not between 1 and 87600 (ten years). It also reports a key property that a derived type hides with a member of the same name, or one that is an explicit interface implementation: the pipeline reads `operation.<Name>`, which would not be the key.
 - `BPP012` (error) reports an `[IdempotencyKey]` operation whose declared result cannot be stored and replayed: a file, stream,
-  proxied or plain text result; a resource event (replay is follow-up #213); content with `Expandable<T>` properties;
+  proxied or plain text result; a resource event with no declared resource type (a non-generic `ResourceEventResult` or
+  `ResourceEvent`, whose data a replay cannot read back as one type); content with `Expandable<T>` properties, a resource
+  event's resource included;
   content that is an abstract class or an interface other than a collection, which a replay cannot read back; or a
   `Results<>` union of more than one content type. An `[Expose]` forwarder is not opted in, so none of these apply to one.
 
