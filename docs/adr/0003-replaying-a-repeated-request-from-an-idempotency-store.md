@@ -204,8 +204,10 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   `CallOptions.ModifyRequest`, already set one. It does so whether or not either app opted in: the gateway cannot know
   whether the inner app did, a header the inner operation does not read changes nothing, and the gateway stores nothing.
   An inner app scopes a key to the operation, so a second forward to the same operation from one context would be taken
-  for a repeat of the first. Every forward sends a key of its own instead: the SHA-256 hex of the operation's full name,
-  the caller's id (a forward may authenticate as the gateway, so the inner app could scope every caller to one identity)
+  for a repeat of the first. Every forward sends a key of its own instead: the SHA-256 hex of the full names of the
+  operation forwarding (a key is scoped to the operation it was sent to, so a caller may send one key to two) and of the
+  operation forwarded to, the caller's id (a forward may authenticate as the gateway, so the inner app could scope every
+  caller to one identity; with no authenticated caller it is empty, and callers are told apart only by their keys)
   and the caller's key (each length-prefixed, the key unquoted) and the forward's ordinal among its context's forwards to that operation under that key.
   The encoding is unambiguous, so no forward's key is another's, one a caller could send, or one a forward a hop on
   derives, and a retry of the caller's request that forwards in the same order sends the same keys. Forwards run in

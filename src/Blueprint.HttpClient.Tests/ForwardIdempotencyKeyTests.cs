@@ -170,6 +170,23 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Different_gateway_operations_sending_the_same_key_forward_different_keys()
+    {
+        // A key is scoped to the operation it was sent to, so a caller may send one key to two gateway operations. The
+        // derived key used to leave out the operation forwarding, so both forwarded one key on to the same command, and the
+        // second was replayed or refused with a 422.
+        var fromNotes = this._contexts.For<AddGatewayTenantNoteCommand>();
+        fromNotes.IdempotencyKey = "key-1";
+        var fromExports = this._contexts.For<StartGatewayTemplateExportCommand>();
+        fromExports.IdempotencyKey = "key-1";
+
+        var sent = await this.ForwardKeysAsync(fromNotes, "first");
+        sent.AddRange(await this.ForwardKeysAsync(fromExports, "first"));
+
+        sent.Should().HaveCount(2).And.OnlyHaveUniqueItems();
+    }
+
+    [Fact]
     public async Task A_forwarded_key_is_never_over_255_characters()
     {
         var sent = await this.ForwardKeysAsync(this.WithHeader(new string('k', 255)), "first", "second");
