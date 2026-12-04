@@ -45,7 +45,7 @@ public sealed class HeaderAndCookiePropertyTests : IClassFixture<SampleAppFixtur
     {
         string? body = null;
         var sent = await this.CaptureAppAsync(
-            client => client.SendAsync<JsonElement>(new StartTemplateExportCommand { IdempotencyKey = "key-1", NameFilter = "x" }),
+            client => client.SendAsync<JsonElement>(new StartTemplateExportCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), NameFilter = "x" }),
             request => body = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
 
         HeaderValues(sent, "Idempotency-Key").Should().Equal("key-1");
@@ -69,7 +69,7 @@ public sealed class HeaderAndCookiePropertyTests : IClassFixture<SampleAppFixtur
     {
         // Signature365's PortalApi hooks Headers.Add the key themselves; the client adding its own as well would send two.
         var sent = await this.CaptureAppAsync(client => client.SendAsync<JsonElement>(
-            new StartTemplateExportCommand { IdempotencyKey = "from-operation" },
+            new StartTemplateExportCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("from-operation") },
             new CallOptions { ModifyRequest = static request => request.Headers.Add("Idempotency-Key", "from-hook") }));
 
         HeaderValues(sent, "Idempotency-Key").Should().Equal("from-hook");
@@ -164,7 +164,7 @@ public sealed class HeaderAndCookiePropertyTests : IClassFixture<SampleAppFixtur
         HttpRequestMessage? sent = null;
         var client = CreateTransport(request => sent = request);
 
-        await client.ForwardAsync<StartTemplateExportCommand, ExportJobApiResource>(new StartTemplateExportCommand { IdempotencyKey = "forwarded-1" });
+        await client.ForwardAsync<StartTemplateExportCommand, ExportJobApiResource>(new StartTemplateExportCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("forwarded-1") });
 
         HeaderValues(sent!, "Idempotency-Key").Should().Equal("forwarded-1");
     }
@@ -174,7 +174,7 @@ public sealed class HeaderAndCookiePropertyTests : IClassFixture<SampleAppFixtur
     {
         var client = CreateTransport(static _ => { });
 
-        using var request = client.CreateRequest(HttpMethod.Post, "/templates/export-jobs", new StartTemplateExportCommand { IdempotencyKey = "raw-1" });
+        using var request = client.CreateRequest(HttpMethod.Post, "/templates/export-jobs", new StartTemplateExportCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("raw-1") });
 
         HeaderValues(request, "Idempotency-Key").Should().Equal("raw-1");
     }

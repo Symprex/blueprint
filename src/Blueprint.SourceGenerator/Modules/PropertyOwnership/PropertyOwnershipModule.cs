@@ -2082,7 +2082,23 @@ public sealed class PropertyOwnershipModule : IBlueprintSourceGeneratorModule, I
     {
         var headerName = entry.BindingName!;
 
-        if (IsStringType(entry.TypeSymbol))
+        // An IdempotencyKey (#250) is read by the key's own check, which answers a header that is not a key with the
+        // idempotency 400 (idempotency_key_invalid) a string key gets, not a binding failure. An empty header is no key.
+        if (IdempotencyKeyModule.IsIdempotencyKeyType(entry.TypeSymbol))
+        {
+            var keyVar = $"_hv_{entry.PropertyName}";
+            var isNullable = entry.TypeSymbol.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
+            context.WriteStatement($"var {keyVar} = httpContext.Request.Headers[\"{headerName}\"];");
+
+            context.If($"{keyVar}.Count > 0", ifCtx =>
+            {
+                ifCtx.WriteStatement(FormatPropertyAssignment(
+                    operationExpr,
+                    entry,
+                    isNullable ? $"BindIdempotencyKeyHeader({keyVar}[0])" : $"BindIdempotencyKeyHeader({keyVar}[0]) ?? default"));
+            });
+        }
+        else if (IsStringType(entry.TypeSymbol))
         {
             var headerVar = $"_hv_{entry.PropertyName}";
             context.WriteStatement($"var {headerVar} = httpContext.Request.Headers[\"{headerName}\"];");

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-12-01)
 - **Date:** 2026-12-01
-- **Issues:** Symprex/blueprint#203 and #213 (resource events), part of #199. Builds on #200 / #202 (ADR 0001).
+- **Issues:** Symprex/blueprint#203, #213 (resource events) and #250 (the `IdempotencyKey` type), part of #199. Builds on #200 / #202 (ADR 0001).
 
 ## Context
 
@@ -24,7 +24,8 @@ because another request wrote first.
 
 ### Opting in
 
-An operation opts in by declaring **one string property marked `[IdempotencyKey]`**, in `Blueprint.Idempotency`
+An operation opts in by declaring **one property marked `[IdempotencyKey]`**, a `string` or an `IdempotencyKey?` (see
+[The `IdempotencyKey` type](#the-idempotencykey-type-250)), in `Blueprint.Idempotency`
 (idempotency uses the unit of work, but is not persistence). Blueprint owns the header: the attribute alone binds the
 property from `Idempotency-Key`, so the operation does not name it (decided 2026-12-03). A
 `[FromHeader("Idempotency-Key")]` beside it is accepted but redundant, and any other binding is refused (BPP011). Being a
@@ -41,7 +42,7 @@ stores nothing and brings no rerun. The generator refuses at compile time:
   (`[DoNotSaveChanges]`, `[NoRebusTransaction]`, streams, background tasks);
 - `[IdempotencyKey]` on an `[AllowAnonymous]` operation — with no caller, the scope cannot keep one client from
   replaying another's result;
-- more than one `[IdempotencyKey]` property, one that is not a string, or one bound from anything but the
+- more than one `[IdempotencyKey]` property, one that is neither a `string` nor an `IdempotencyKey?`, or one bound from anything but the
   `Idempotency-Key` header (BPP011);
 - an operation whose result cannot be stored and replayed (BPP012): a file, stream, proxy or plain-text result, a
   resource event with no declared resource type, a self-queried resource event, content with `Expandable<T>`
@@ -134,6 +135,34 @@ any other result, with these differences.
 - **BPP012 also refuses what a replay cannot read back:** a non-generic `ResourceEventResult` or `ResourceEvent`, whose
   data has no declared type, and a resource with `Expandable<T>` properties, which a replay would leave unexpanded
   (#243 explores replaying those).
+
+### The `IdempotencyKey` type (#250)
+
+A key can also be declared as an `IdempotencyKey?`, a `readonly struct` that is only ever a valid key (decided
+2026-12-04, on review). It is made only by `Parse` and `TryParse`, which unquote a quoted key and check that its value
+is 1 to 255 characters of visible ASCII and space (`%x20-7E`, the characters of the draft's Structured Field String)
+and not only spaces. So a key that breaks the rules cannot exist as one, and every place that carries it (a command, a
+forward, a typed client, the OpenAPI document) carries the rules with it.
+
+- **One check, two types.** `IdempotencyKey` holds the check, and the `string` path calls the same check. A `string` key
+  keeps its 3.4.0 rules exactly: the same lengths and refusal of a key of only whitespace, but any characters, as the
+  character rule is new and would refuse keys an existing client may send in process.
+- **Binding.** The generated binding reads the header through the key's check, not a value type's ordinary parse, so a
+  header that is not a key is the same `idempotency_key_invalid` 400 a `string` key gets, never a binding failure. It
+  is answered when the request is bound, before authorisation, as every header that cannot be bound is; a `string`
+  key's 400 still comes after authorisation, from the replay step. An empty header is no key.
+- **Serialisation.** JSON writes it as a plain string, and a read checks it, failing with a `JsonException`. A client and
+  an `[Expose]` gateway send it as the header bare, or quoted when its value itself starts and ends with a quote, so the
+  host reads back the same key. A gateway's copy keeps the type, so it refuses an invalid key before forwarding.
+- **OpenAPI.** Its header schema is a string with `minLength: 1`, `maxLength: 255` and `IdempotencyKey.Pattern` under every
+  schema naming. Legacy naming writes no keywords for a `string` key's header, as legacy's own document had none; the type
+  is newer than that document, so nothing it would break relies on their absence.
+- **Nullable only.** A non-nullable `IdempotencyKey` key is BPP011: a request without a key would leave it
+  `default(IdempotencyKey)`, which has no value.
+- **No diagnostic for a `string` key.** Any diagnostic would fire on every key declared since 3.4.0; an informational
+  one would not fail a `TreatWarningsAsErrors` build, but would add noise to every such app for a change that gains it
+  only the character rule and the Legacy bounds. The docs prefer the type for new keys instead. A diagnostic can follow if
+  a `string` key is ever deprecated.
 
 ### Alignment with the IETF draft
 
