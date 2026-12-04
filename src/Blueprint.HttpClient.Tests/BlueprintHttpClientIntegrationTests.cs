@@ -364,7 +364,7 @@ public sealed class BlueprintHttpClientTests : IClassFixture<SampleAppFixture>
     [Theory]
     [InlineData("""{"type":"template_rejected","title":"Rejected","status":422,"errors":{"Name":["Name is required."]}}""", 1)]
     [InlineData("""{"type":"https://tools.ietf.org/html/rfc4918#section-11.2","title":"One or more validation errors occurred.","status":422}""", 0)]
-    [InlineData("""{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.22","title":"One or more validation errors occurred.","status":422}""", 0)]
+    [InlineData("""{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.21","title":"One or more validation errors occurred.","status":422}""", 0)]
     public async Task SendAsync_422_with_errors_or_a_validation_type_is_still_a_validation_exception(string body, int errorCount)
     {
         var client = this._fixture.CreateClient(new FakeHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)

@@ -46,12 +46,12 @@ public class BlueprintHttpClient
 
     /// <summary>
     /// The <c>type</c>s of a validation problem with no <c>errors</c>, which is still read as a validation failure: the one
-    /// a Blueprint host writes, and ASP.NET Core's default for a 422.
+    /// a Blueprint host and ASP.NET Core write (RFC 4918's 422), and RFC 9110's section for 422 Unprocessable Content.
     /// </summary>
     private static readonly HashSet<string> _validationProblemTypes = new(StringComparer.Ordinal)
     {
         "https://tools.ietf.org/html/rfc4918#section-11.2",
-        "https://tools.ietf.org/html/rfc9110#section-15.5.22",
+        "https://tools.ietf.org/html/rfc9110#section-15.5.21",
     };
 
     /// <summary>

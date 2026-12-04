@@ -722,7 +722,7 @@ public class MyHandler
 4. For GET: remaining properties → query string
 5. For every other method (POST/PUT/PATCH/DELETE): operation serialized as JSON body, as legacy Blueprint's client sent it
 6. `[FromHeader]` and `[FromCookie]` properties → request headers and cookies (see below)
-7. Response: 2xx → deserialize, a 422 validation problem → `ValidationException`, other → `BlueprintApiException`. A 422 is a validation problem when it has an `errors` member, or names no `type`, or names a validation type (`https://tools.ietf.org/html/rfc4918#section-11.2`, the host's, or ASP.NET Core's `https://tools.ietf.org/html/rfc9110#section-15.5.22`). A 422 problem of its own, such as an operation's `ApiExceptionFactory` with status 422, is a `BlueprintApiException` carrying its `type`, `title`, `detail` and extensions (#235)
+7. Response: 2xx → deserialize, a 422 validation problem → `ValidationException`, other → `BlueprintApiException`. A 422 is a validation problem when it has an `errors` member, or names no `type`, or names a validation type (`https://tools.ietf.org/html/rfc4918#section-11.2`, which the host and ASP.NET Core write, or RFC 9110's `https://tools.ietf.org/html/rfc9110#section-15.5.21`). A 422 problem of its own, such as an operation's `ApiExceptionFactory` with status 422, is a `BlueprintApiException` carrying its `type`, `title`, `detail` and extensions (#235)
 
 #### Header and cookie properties
 
