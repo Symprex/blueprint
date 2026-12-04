@@ -208,7 +208,8 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   operation forwarding (a key is scoped to the operation it was sent to, so a caller may send one key to two) and of the
   operation forwarded to, the caller's id (a forward may authenticate as the gateway, so the inner app could scope every
   caller to one identity; it is the user context's id, else the name identifier or `sub` claim of the context's
-  principal, which the host copies the request's user into)
+  principal, which the host copies the request's user into, with the claim's issuer, as two trusted issuers may name one
+  subject)
   and the caller's key (each length-prefixed, the key unquoted) and the forward's ordinal among its context's forwards to that operation under that key.
   The encoding is unambiguous, so no forward's key is another's, one a caller could send, or one a forward a hop on
   derives, and a retry of the caller's request that forwards in the same order sends the same keys. Forwards run in

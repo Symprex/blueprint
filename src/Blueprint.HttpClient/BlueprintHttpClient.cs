@@ -627,7 +627,7 @@ public class BlueprintHttpClient
     /// the full names of the operation forwarding (a key is scoped to the operation it was sent to, so a caller may send one
     /// key to two) and of the operation forwarded to, the caller's id (a forward may authenticate as the gateway, so the
     /// inner app could scope every caller's key to one identity; it is the user context's id, else the name identifier or
-    /// <c>sub</c> claim of the context's principal) and the caller's key, each length-prefixed (the key unquoted), and the forward's ordinal among
+    /// <c>sub</c> claim of the context's principal, with its issuer) and the caller's key, each length-prefixed (the key unquoted), and the forward's ordinal among
     /// this context's forwards to the operation under that key. No two of those encodings are alike, so a forward's key is
     /// never another forward's, whatever operation either is to, nor one a forward one hop on derives, and it is 64
     /// characters whatever the caller's length. A retry of the caller's request that forwards in the same order sends the
@@ -670,6 +670,7 @@ public class BlueprintHttpClient
     // Who the forward is for: the user context's id, else the id of the context's principal (the HTTP request's user, which the
     // host copies in, so a forward running in parallel with others never reads the HTTP context), as a gateway or an
     // in-process caller may be authenticated without a user context, else empty, when callers are told apart only by their keys.
+    // A subject is scoped by its claim's issuer, as a host trusting more than one issuer may be given one subject by two.
     // Never the credential itself, which can change between a request and its retry.
     private static string GetForwardingCaller(ApiOperationContext context)
     {
@@ -679,8 +680,8 @@ public class BlueprintHttpClient
         }
 
         return context.UserPrincipal is { Identity.IsAuthenticated: true } principal
-            && (principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier) ?? principal.FindFirst("sub")) is { Value: { Length: > 0 } subject }
-            ? "principal:" + subject
+            && (principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier) ?? principal.FindFirst("sub")) is { Value: { Length: > 0 } subject } claim
+            ? $"principal:{claim.Issuer.Length}:{claim.Issuer}:{subject}"
             : string.Empty;
     }
 

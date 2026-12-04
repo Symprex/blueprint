@@ -293,6 +293,19 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Callers_one_subject_names_at_two_issuers_forward_different_keys()
+    {
+        // A host may trust more than one issuer, and each names its own subjects. Only the subject used to be read, so a
+        // subject one issuer named and the same subject another named forwarded one key.
+        var fromFirst = await this.ForwardKeysAsync(this.FromIssuer("issuer-a"), "first");
+        var fromSecond = await this.ForwardKeysAsync(this.FromIssuer("issuer-b"), "first");
+        var fromFirstAgain = await this.ForwardKeysAsync(this.FromIssuer("issuer-a"), "first");
+
+        fromFirst.Should().NotEqual(fromSecond);
+        fromFirstAgain.Should().Equal(fromFirst, "a retry by the same caller sends the same key");
+    }
+
+    [Fact]
     public async Task A_forwarded_key_is_never_over_255_characters()
     {
         var sent = await this.ForwardKeysAsync(this.WithHeader(new string('k', 255)), "first", "second");
@@ -421,6 +434,16 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
         context.HttpContext = null;
         context.UserPrincipal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
             [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, id)],
+            authenticationType: "Bearer"));
+
+        return context;
+    }
+
+    private Blueprint.Runtime.Exec.ApiOperationContext FromIssuer(string issuer)
+    {
+        var context = this.WithContextKey("key-1");
+        context.UserPrincipal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+            [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, "user-1", System.Security.Claims.ClaimValueTypes.String, issuer)],
             authenticationType: "Bearer"));
 
         return context;
