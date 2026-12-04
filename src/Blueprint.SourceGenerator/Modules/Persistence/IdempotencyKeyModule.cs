@@ -106,9 +106,9 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             // pipeline runs as it would without these steps.
             // A property the command binds the header to itself holds the key as sent, quoted or not, so is left out of the
             // request hash as a declared key's property is: otherwise the same key sent quoted then bare would be a 422.
-            requestExpression = FindIdempotencyKeyHeaderProperty(operationType) is { } headerProperty
-                ? $"CreateAppWideIdempotentRequest(context, \"{headerProperty.Name}\")"
-                : "CreateAppWideIdempotentRequest(context)";
+            requestExpression = "CreateAppWideIdempotentRequest(context"
+                + string.Concat(FindIdempotencyKeyHeaderProperties(operationType).Select(static property => $", \"{property.Name}\""))
+                + ")";
             comment = "// App-wide idempotency key (UseIdempotencyKeys()): a repeat of a request already answered is answered again, without running its handler";
         }
         else
@@ -570,19 +570,20 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     }
 
     /// <summary>
-    /// The property an operation binds the <c>Idempotency-Key</c> header to with <c>[FromHeader]</c>, without
-    /// <c>[IdempotencyKey]</c>, or <see langword="null"/> when it binds none. Read from the operation's effective
-    /// properties, so a base's header-bound property that a derived one hides with <c>new</c> is not taken for the derived one.
+    /// The properties an operation binds the <c>Idempotency-Key</c> header to with <c>[FromHeader]</c>, without
+    /// <c>[IdempotencyKey]</c>, empty when it binds none. Read from the operation's effective properties, so a base's
+    /// header-bound property that a derived one hides with <c>new</c> is not taken for the derived one.
     /// </summary>
-    private static IPropertySymbol? FindIdempotencyKeyHeaderProperty(INamedTypeSymbol operationType)
+    private static IPropertySymbol[] FindIdempotencyKeyHeaderProperties(INamedTypeSymbol operationType)
     {
         return OperationPropertyModelBuilder.GetProperties(operationType)
             .Select(static property => property.Member)
-            .FirstOrDefault(static property => property.GetAttributes().Any(static attribute =>
+            .Where(static property => property.GetAttributes().Any(static attribute =>
                 attribute.AttributeClass is { Name: "FromHeaderAttribute" } attributeClass
                 && attributeClass.IsInNamespace("Blueprint", "Model", "Attributes")
                 && attribute.ConstructorArguments is [{ Value: string header }]
-                && string.Equals(header, PropertyOwnershipModule.IdempotencyKeyHeaderName, StringComparison.OrdinalIgnoreCase)));
+                && string.Equals(header, PropertyOwnershipModule.IdempotencyKeyHeaderName, StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
     }
 
     private static AttributeData? FindKeyAttribute(IPropertySymbol property)

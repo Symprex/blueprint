@@ -142,21 +142,22 @@ public static partial class PipelineHelpers
     /// execution, for an operation its app did not opt in, and for one allowed anonymous access, such as a delivered message.
     /// </summary>
     /// <param name="context">The operation's context.</param>
-    /// <param name="headerPropertyName">
-    /// The property the operation binds the <c>Idempotency-Key</c> header to itself, if any, which is left out of the request
-    /// hash: it holds the key as sent, quoted or bare, so would make the same key sent both ways two different requests.
+    /// <param name="headerPropertyNames">
+    /// The properties the operation binds the <c>Idempotency-Key</c> header to itself, if any, which are left out of the
+    /// request hash: each holds the key as sent, quoted or bare, so would make the same key sent both ways two different requests.
     /// </param>
     /// <returns>The request, or <see langword="null"/>.</returns>
     /// <exception cref="ApiException">
     /// The key is only whitespace or over 255 characters, or it is missing or empty where it is forced: a 400.
     /// </exception>
-    public static IdempotentRequest? CreateAppWideIdempotentRequest(ApiOperationContext context, string? headerPropertyName = null)
+    public static IdempotentRequest? CreateAppWideIdempotentRequest(ApiOperationContext context, params string[] headerPropertyNames)
     {
         ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(headerPropertyNames);
 
         return !CoversAppWideIdempotencyKey(context)
             ? null
-            : CreateIdempotentRequest(context, GetRequestIdempotencyKey(context), keyPropertyName: headerPropertyName);
+            : CreateIdempotentRequestExcluding(context, GetRequestIdempotencyKey(context), headerPropertyNames, retainForHours: 0);
     }
 
     // A root execution of an operation its app's UseIdempotencyKeys() covers. Not one allowed anonymous access: a command
@@ -209,6 +210,12 @@ public static partial class PipelineHelpers
     /// </exception>
     public static IdempotentRequest? CreateIdempotentRequest(ApiOperationContext context, string? key, string? keyPropertyName, int retainForHours = 0)
     {
+        return CreateIdempotentRequestExcluding(context, key, keyPropertyName is null ? [] : [keyPropertyName], retainForHours);
+    }
+
+    // The unhashed property names are constant per operation, as the hash metadata is cached by its descriptor.
+    private static IdempotentRequest? CreateIdempotentRequestExcluding(ApiOperationContext context, string? key, IReadOnlyCollection<string> keyPropertyNames, int retainForHours)
+    {
         var name = context.Descriptor.Name;
         key = UnquoteIdempotencyKey(key);
 
@@ -255,7 +262,7 @@ public static partial class PipelineHelpers
             throw IdempotencyKeyInvalid.Create($"The idempotency key is {key.Length} characters long, and may be at most {MaxIdempotencyKeyLength}.");
         }
 
-        return new IdempotentRequest(GetIdempotencyScope(context.Descriptor), caller, key, HashIdempotentRequest(context, keyPropertyName), GetIdempotencyRetention(context, name, retainForHours));
+        return new IdempotentRequest(GetIdempotencyScope(context.Descriptor), caller, key, HashIdempotentRequest(context, keyPropertyNames), GetIdempotencyRetention(context, name, retainForHours));
     }
 
     /// <summary>
@@ -644,12 +651,12 @@ public static partial class PipelineHelpers
         }
     }
 
-    private static string HashIdempotentRequest(ApiOperationContext context, string? keyPropertyName)
+    private static string HashIdempotentRequest(ApiOperationContext context, IReadOnlyCollection<string> keyPropertyNames)
     {
         var operation = context.Operation;
         var typeInfo = _idempotencyHashTypeInfos.GetValue(
             context.Descriptor,
-            _ => CreateHashTypeInfo(context, operation.GetType(), keyPropertyName));
+            _ => CreateHashTypeInfo(context, operation.GetType(), keyPropertyNames));
 
         return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(operation, typeInfo)));
     }
@@ -659,10 +666,10 @@ public static partial class PipelineHelpers
     /// <see cref="GetUnhashedJsonNames"/> names, which are left out of the serialisation rather than filtered from it, as a
     /// property the runtime fills (a <see cref="CancellationToken"/>) is one the serializer cannot write.
     /// </summary>
-    private static JsonTypeInfo CreateHashTypeInfo(ApiOperationContext context, Type operationType, string? keyPropertyName)
+    private static JsonTypeInfo CreateHashTypeInfo(ApiOperationContext context, Type operationType, IReadOnlyCollection<string> keyPropertyNames)
     {
         var appInfo = GetIdempotencyTypeInfo(context, operationType);
-        var unhashed = GetUnhashedJsonNames(context.Descriptor, appInfo, keyPropertyName);
+        var unhashed = GetUnhashedJsonNames(context.Descriptor, appInfo, keyPropertyNames);
         var resolver = appInfo.Options.TypeInfoResolver
             ?? throw new InvalidOperationException($"The serializer options of {context.Descriptor.Name} have no type info resolver to hash its request with.");
 
@@ -690,18 +697,13 @@ public static partial class PipelineHelpers
     }
 
     /// <summary>
-    /// The JSON names of the operation's key property and of the properties its binding fills from the caller's auth
+    /// The JSON names of the operation's key properties and of the properties its binding fills from the caller's auth
     /// context or the runtime (as <see cref="OperationPropertyOwnershipFeatureData"/> records them, a route value winning over the auth
     /// context), none of which is hashed.
     /// </summary>
-    private static HashSet<string> GetUnhashedJsonNames(ApiOperationDescriptor descriptor, JsonTypeInfo typeInfo, string? keyPropertyName)
+    private static HashSet<string> GetUnhashedJsonNames(ApiOperationDescriptor descriptor, JsonTypeInfo typeInfo, IReadOnlyCollection<string> keyPropertyNames)
     {
-        var unhashed = new HashSet<string>(StringComparer.Ordinal);
-
-        if (keyPropertyName is not null)
-        {
-            unhashed.Add(keyPropertyName);
-        }
+        var unhashed = new HashSet<string>(keyPropertyNames, StringComparer.Ordinal);
 
         if (descriptor.TryGetFeatureData<OperationPropertyOwnershipFeatureData>(out var ownership))
         {

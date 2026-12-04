@@ -311,6 +311,25 @@ public class AppWideIdempotencyKeyIntegrationTests
     }
 
     [Fact]
+    public async Task Over_http_a_command_that_binds_the_key_header_to_two_properties_replays_a_repeat_sent_quoted_then_bare()
+    {
+        // Only the first property bound to the header used to be left out of the request hash, so the second, holding the
+        // key as sent, made the same key sent bare after quoted a different request, refused with a 422.
+        var probe = new IdempotencyProbe();
+
+        await using var host = await StartHostAsync(probe, static builder => builder.UseIdempotencyKeys());
+
+        var (_, firstBody, _) = await PostAsync(host, "api/app-wide-idempotency/twice-header-bound-widgets", """{"name":"first"}""", key: "\"key-1\"");
+        var (repeatStatus, repeatBody, repeat) = await PostAsync(host, "api/app-wide-idempotency/twice-header-bound-widgets", """{"name":"first"}""", key: "key-1");
+
+        host.ServerErrors.Should().BeEmpty();
+        repeatStatus.Should().Be(200);
+        repeat.GetValues("Idempotent-Replayed").Should().Equal("true");
+        repeatBody.Should().Be(firstBody);
+        probe.Handled.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Over_http_an_opted_in_app_replays_a_repeat_by_its_Idempotency_Key_header_quoted_or_bare()
     {
         var probe = new IdempotencyProbe();
@@ -593,6 +612,32 @@ public partial class CreateAppWideRenamedHeaderBoundWidgetCommand : ICommand<OkR
     /// <param name="probe">The probe.</param>
     /// <returns>The widget.</returns>
     public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(CreateAppWideRenamedHeaderBoundWidgetCommand command, IdempotencyProbe probe)
+    {
+        return Task.FromResult(OkResult.For(new IdempotentWidgetApiResource { Id = "widget-" + probe.Handle(), Name = command.Name }));
+    }
+}
+
+/// <summary>Makes a widget, binding the <c>Idempotency-Key</c> header to two properties of its own.</summary>
+[RootLink("/app-wide-idempotency/twice-header-bound-widgets")]
+[HttpPost]
+public partial class CreateAppWideTwiceHeaderBoundWidgetCommand : ICommand<OkResult<IdempotentWidgetApiResource>>
+{
+    /// <summary>Gets or sets the header, which the handler reads for its own purposes.</summary>
+    [FromHeader("Idempotency-Key")]
+    public string? RequestKey { get; set; }
+
+    /// <summary>Gets or sets the header again, under another name.</summary>
+    [FromHeader("idempotency-key")]
+    public string? SentKey { get; set; }
+
+    /// <summary>Gets or sets the widget's name.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Handles the command.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="probe">The probe.</param>
+    /// <returns>The widget.</returns>
+    public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(CreateAppWideTwiceHeaderBoundWidgetCommand command, IdempotencyProbe probe)
     {
         return Task.FromResult(OkResult.For(new IdempotentWidgetApiResource { Id = "widget-" + probe.Handle(), Name = command.Name }));
     }
