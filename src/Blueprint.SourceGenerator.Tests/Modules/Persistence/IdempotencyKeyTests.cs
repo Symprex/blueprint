@@ -55,8 +55,7 @@ public class IdempotencyKeyTests
         // A query's pipeline runs no self query, and a replay never records such an event, so without the refusal its key
         // would be accepted and every repeat run again.
         var source = Command(resultType: resultType, body: "throw new System.NotImplementedException()")
-            .Replace($"ICommand<{resultType}>", $"IQuery<{resultType}>", StringComparison.Ordinal)
-            .Replace("[HttpPost]", "[HttpGet]", StringComparison.Ordinal);
+            .Replace($"ICommand<{resultType}>", $"IQuery<{resultType}>", StringComparison.Ordinal);
 
         var result = Generate(source);
 

@@ -542,7 +542,9 @@ sequenceDiagram
 #### Scope
 
 A key is scoped to the **operation, the caller (`IUserAuthorisationContext.Id`) and the tenant**, so one caller never
-gets another's result. An `[AllowAnonymous]` operation is refused at compile time (BPP010), and a request that reaches the
+gets another's result. The operation is its type's full name, not its descriptor name, so two apps sharing a store, or a
+gateway and the operation it exposes, never answer each other's keys; moving or renaming the type starts its keys
+afresh. An `[AllowAnonymous]` operation is refused at compile time (BPP010), and a request that reaches the
 pipeline with no caller id is refused when it runs, as the scope could not keep one client from replaying another's.
 
 #### What a replay does not repeat
@@ -627,7 +629,7 @@ or Rebus retries it, and the rerun is dropped.
 
 | Record part | Value |
 | --- | --- |
-| scope | `rebus-inbox`, which no operation name can be, so a message id never clashes with an idempotency key |
+| scope | `rebus-inbox`, which no operation type's full name (an idempotency key's scope) can be, as a C# type name has no hyphen, so a message id never clashes with a key |
 | caller | the receiving queue's address, so one id published to several queues is handled once by each |
 | key | the `rbs2-msg-id` header, which redelivery, deferral, forwarding and an outbox all keep; a deferred copy adds its `rbs2-defer-count`, so it is handled when it comes back |
 

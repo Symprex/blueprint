@@ -74,7 +74,7 @@ public sealed class IdempotencyRecord
     /// slash (Marten's <c>users/1</c>), so joined as they are the key <c>1/k</c> of caller <c>users</c> would be the key
     /// <c>k</c> of caller <c>users/1</c>, and one caller would be answered with the other's result.
     /// </remarks>
-    /// <param name="scope">The operation's name, or <c>rebus-inbox</c> for the Rebus inbox (ADR 0004).</param>
+    /// <param name="scope">The operation type's full name, or <c>rebus-inbox</c> for the Rebus inbox (ADR 0004).</param>
     /// <param name="caller">The caller's id.</param>
     /// <param name="key">The key the caller sent.</param>
     /// <returns>The id.</returns>

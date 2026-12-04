@@ -78,7 +78,7 @@ One Blueprint-owned document, `IdempotencyRecord`:
 
 | Field | |
 | --- | --- |
-| `Id` | `{scope}/{caller}/{key}`, with `%` and `/` escaped in each part so no two parts can run together. The scope is the operation's name; a later Rebus inbox uses the handler's name and the message id as the key. |
+| `Id` | `{scope}/{caller}/{key}`, with `%` and `/` escaped in each part so no two parts can run together. The scope is the operation type's full name, not its descriptor name: that is unique only within one app (BP009), and two apps can share a store, as a gateway can with the operation it exposes under that operation's name. Moving or renaming the type changes the scope, so a repeat across that deploy runs again. A later Rebus inbox uses the handler's name and the message id as the key. |
 | tenant | From the session's conjoined tenancy, not the id. So the key is scoped to **operation + caller + tenant**. |
 | `RequestHash` | SHA-256 of the bound operation, serialised with the app's JSON context, leaving out the `[IdempotencyKey]` property, properties bound from the caller's auth context, and system properties such as a `CancellationToken`. The raw body is not kept by Blueprint; the bound operation is, and survives reruns. |
 | `StatusCode`, `Headers` | What the result set. |

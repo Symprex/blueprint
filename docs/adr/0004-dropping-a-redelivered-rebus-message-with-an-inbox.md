@@ -28,7 +28,7 @@ The inbox uses the app's `IIdempotencyStore` (`AddMartenIdempotencyStore()`), an
 
 | Part | Value | Why |
 | --- | --- | --- |
-| scope | `rebus-inbox` (`RebusInbox.Scope`) | Not a valid C# type name, so never an operation's name: a message id cannot clash with an idempotency key. |
+| scope | `rebus-inbox` (`RebusInbox.Scope`) | A C# type name has no hyphen, so this is never an operation type's full name, which scopes an idempotency key (ADR 0003): a message id cannot clash with a key. |
 | caller | the receiving queue's address | One id delivered to several queues, as a published event is to each subscriber, is handled once by **each** (Wolverine's `MessageIdentity.IdAndDestination`). `AddBlueprintRebus` reads it from the transport. |
 | key | the `rbs2-msg-id` header, plus `#defer-{n}` when `rbs2-defer-count` is set | Rebus keeps the id when it redelivers, defers or forwards a message, and an outbox keeps it when it sends. A deferral is the handler asking to be run again, so a deferred copy is a new key. |
 | content | none, status 0 | It says only that the message was handled. |

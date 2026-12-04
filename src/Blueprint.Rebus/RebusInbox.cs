@@ -22,7 +22,7 @@ namespace Blueprint.Rebus;
 /// So a delivery whose handler or save fails records nothing, and its retry runs again.
 /// </para>
 /// <para>
-/// A record is scoped <c>rebus-inbox</c>, which no operation name can be, so a message id never clashes with an
+/// A record is scoped <c>rebus-inbox</c>, which no operation type's full name can be, so a message id never clashes with an
 /// idempotency key. Its caller is the receiving queue's address, so one id delivered to several queues, as a published
 /// event is, is handled once by each. Its key is the <c>rbs2-msg-id</c> header, which Rebus keeps when a message is
 /// redelivered, deferred or forwarded, and which an outbox keeps when it sends; a deferred copy's key adds its
@@ -38,7 +38,8 @@ namespace Blueprint.Rebus;
 public static class RebusInbox
 {
     /// <summary>
-    /// The scope of every inbox record. Not a valid operation name, so a message id never clashes with an idempotency key.
+    /// The scope of every inbox record. A C# type name has no hyphen, so no operation type's full name, the scope of an
+    /// idempotency key, can be this: a message id never clashes with a key.
     /// </summary>
     public const string Scope = "rebus-inbox";
 
