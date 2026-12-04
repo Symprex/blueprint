@@ -197,6 +197,10 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   `Idempotency-Key` header) as the outgoing request's `Idempotency-Key`, unless the inner operation's own key property, or
   `CallOptions.ModifyRequest`, already set one. It does so whether or not either app opted in: the gateway cannot know
   whether the inner app did, a header the inner operation does not read changes nothing, and the gateway stores nothing.
+  An inner app scopes a key to the operation, so a second forward to the same operation from one context would be taken
+  for a repeat of the first: it sends `{key}:2` instead (then `:3`, and so on, hashed if over 255 characters), and a retry
+  of the caller's request that forwards in the same order sends the same keys. Forwards run in parallel may number
+  differently on a retry, which the inner app then refuses with a 422 rather than answering wrongly.
   A forward that does not pass its context sets the header itself, with `CallOptions.ModifyRequest`.
 - **OpenAPI** documents, for every opted-in eligible command, the `Idempotency-Key` header (optional unless forced, 1 to
   255 characters) and the 400 and 422, as it does a declared key's. A command the app did not cover gets neither.

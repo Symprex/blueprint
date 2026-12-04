@@ -79,6 +79,30 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_second_forward_of_the_same_inner_operation_sends_a_key_of_its_own()
+    {
+        // Both forwards used to send the caller's key, so the inner app took the second for a repeat of the first: replayed
+        // when the two were alike, refused with a 422 when not. The first still sends the caller's key as it came, and a retry
+        // of the caller's request, forwarding in the same order, sends the same keys again.
+        var sent = new List<HttpRequestMessage>();
+        var client = CreateClient(request =>
+        {
+            sent.Add(request);
+
+            return Json(request.RequestUri!.AbsolutePath.Contains("note", StringComparison.OrdinalIgnoreCase) ? NoteJson : """{"jobId":"job-1"}""");
+        });
+        var context = this._contexts.For<AddGatewayTenantNoteCommand>();
+        context.HttpContext!.Request.Headers["Idempotency-Key"] = "\"key-1\"";
+
+        await client.ForwardAsync<AddTenantNoteCommand, TenantNoteApiResource>(context, new AddTenantNoteCommand { TenantId = "tenant-1", Text = "first" });
+        await client.ForwardAsync<AddTenantNoteCommand, TenantNoteApiResource>(context, new AddTenantNoteCommand { TenantId = "tenant-1", Text = "second" });
+        await client.ForwardAsync<StartTemplateExportCommand, ExportJobApiResource>(context, new StartTemplateExportCommand { NameFilter = "x" });
+
+        sent.Select(static request => request.Headers.GetValues("Idempotency-Key").Single())
+            .Should().Equal("\"key-1\"", "key-1:2", "\"key-1\"");
+    }
+
+    [Fact]
     public async Task A_key_ModifyRequest_set_is_kept_over_the_callers()
     {
         var sent = await this.ForwardNoteAsync(

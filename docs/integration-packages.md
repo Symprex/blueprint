@@ -424,7 +424,7 @@ the same host is left as it is.
 | **Rerun** | The `db-concurrency-conflict` rerun that replays a concurrent duplicate applies only to a request that sent a key to an opted-in app. Any other request runs with the command's own `[RetryOn]` policies, as before |
 | **A declared key** | Wins: a command with its own `[IdempotencyKey]` keeps its property, `Required` and `RetainForHours` |
 | **Forcing** | `RequireIdempotencyKeys()` forces the app-wide key too: a request without one is a 400 |
-| **Forwards** | `BlueprintHttpClient.ForwardAsync(context, …)`, which every `[Expose]` gateway calls, sends the caller's key on as the upstream `Idempotency-Key`, unless the inner operation's own key property or `CallOptions.ModifyRequest` set one. A forward that does not pass its context sets the header with `CallOptions.ModifyRequest` |
+| **Forwards** | `BlueprintHttpClient.ForwardAsync(context, …)`, which every `[Expose]` gateway calls, sends the caller's key on as the upstream `Idempotency-Key`, unless the inner operation's own key property or `CallOptions.ModifyRequest` set one. A second forward to the same operation from one context sends `{key}:2` (then `:3`, and so on; hashed if over 255 characters), so the inner app does not take it for a repeat of the first, and a retry forwarding in the same order sends the same keys. A forward that does not pass its context sets the header with `CallOptions.ModifyRequest` |
 | **OpenAPI** | A covered command documents the header (optional unless forced, 1 to 255 characters) and the 400 and 422, as a declared key does |
 | **Store** | Required as for a declared key: the host does not start without one, and the error lists the covered commands |
 

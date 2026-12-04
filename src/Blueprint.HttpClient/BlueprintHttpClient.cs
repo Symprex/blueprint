@@ -45,6 +45,11 @@ public class BlueprintHttpClient
     private const string InstanceMemberName = "instance";
 
     /// <summary>
+    /// The <see cref="ApiOperationContext.Data"/> key under which a context counts its forwards to each operation (#242).
+    /// </summary>
+    private const string ForwardCountsKey = "Blueprint.HttpClient.ForwardIdempotencyKeyCounts";
+
+    /// <summary>
     /// The options derived from each options instance for each context, so that a transient typed client resolved many times
     /// copies its options once. Keyed weakly, so neither the options nor their derivations outlive their users.
     /// </summary>
@@ -561,7 +566,7 @@ public class BlueprintHttpClient
 
         try
         {
-            return await this.ForwardCoreAsync<TInner, TResult>(inner, options, WithIdempotencyKey(context, credential), cancellationToken).ConfigureAwait(false);
+            return await this.ForwardCoreAsync<TInner, TResult>(inner, options, WithIdempotencyKey(context, typeof(TInner), credential), cancellationToken).ConfigureAwait(false);
         }
         catch (BlueprintApiException e) when (policy.FindTranslation(e.Type) is { } factory)
         {
@@ -604,14 +609,56 @@ public class BlueprintHttpClient
     /// operation's own headers, unless either already set one. So a gateway carries the key an inner app's app-wide
     /// idempotency reads with no property to copy it through, and an inner operation that does not read it is unaffected.
     /// </summary>
+    /// <remarks>
+    /// An inner app scopes a key to the operation, so forwards to different operations share the caller's key. A second
+    /// forward to the same operation from one context would be taken for a repeat of the first, so the nth (from the second)
+    /// sends <c>{key}:{n}</c> instead, or the SHA-256 hex of that where it would be over 255 characters. A retry of the caller's
+    /// request that forwards in the same order sends the same keys again.
+    /// </remarks>
     /// <param name="context">The operation being served.</param>
+    /// <param name="innerType">The type of the operation being forwarded.</param>
     /// <param name="credential">The forward's credential.</param>
     /// <returns><paramref name="credential"/> itself when the caller sent no key.</returns>
-    private static IUpstreamCredential WithIdempotencyKey(ApiOperationContext context, IUpstreamCredential credential)
+    private static IUpstreamCredential WithIdempotencyKey(ApiOperationContext context, Type innerType, IUpstreamCredential credential)
     {
-        return PipelineHelpers.GetRequestIdempotencyKey(context) is { Length: > 0 } key
-            ? new ForwardedIdempotencyKeyCredential(credential, key)
-            : credential;
+        if (PipelineHelpers.GetRequestIdempotencyKey(context) is not { Length: > 0 } key)
+        {
+            return credential;
+        }
+
+        var forward = CountForward(context, innerType);
+
+        if (forward > 1)
+        {
+            key = $"{PipelineHelpers.UnquoteIdempotencyKey(key)}:{forward}";
+
+            if (key.Length > PipelineHelpers.MaxIdempotencyKeyLength)
+            {
+                key = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)));
+            }
+        }
+
+        return new ForwardedIdempotencyKeyCredential(credential, key);
+    }
+
+    // How many forwards to the operation the context has made, this one included. Forwards may run in parallel.
+    private static int CountForward(ApiOperationContext context, Type innerType)
+    {
+        Dictionary<Type, int> counts;
+
+        lock (context)
+        {
+            if (!context.Data.TryGetValue(ForwardCountsKey, out var existing))
+            {
+                existing = new Dictionary<Type, int>();
+                context.Data[ForwardCountsKey] = existing;
+            }
+
+            counts = (Dictionary<Type, int>)existing;
+            counts[innerType] = counts.GetValueOrDefault(innerType) + 1;
+
+            return counts[innerType];
+        }
     }
 
     /// <summary>
