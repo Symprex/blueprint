@@ -45,6 +45,16 @@ public class BlueprintHttpClient
     private const string InstanceMemberName = "instance";
 
     /// <summary>
+    /// The <see cref="ApiOperationContext.Data"/> key under which a context counts its forwards to each operation (#242).
+    /// </summary>
+    private const string ForwardCountsKey = "Blueprint.HttpClient.ForwardIdempotencyKeyCounts";
+
+    /// <summary>
+    /// Guards every context's forward counts, which nested contexts share with their root.
+    /// </summary>
+    private static readonly Lock _forwardCountsGate = new();
+
+    /// <summary>
     /// The options derived from each options instance for each context, so that a transient typed client resolved many times
     /// copies its options once. Keyed weakly, so neither the options nor their derivations outlive their users.
     /// </summary>
@@ -561,7 +571,14 @@ public class BlueprintHttpClient
 
         try
         {
-            return await this.ForwardCoreAsync<TInner, TResult>(inner, options, credential, cancellationToken).ConfigureAwait(false);
+            // A caller with no identity is told apart from another by nothing but its key, so it forwards none: the key its
+            // request sent and the one the inner operation's own key property carries are both left off, and only one the
+            // call's ModifyRequest sets is sent, as a declared key refuses a request with no caller id.
+            var caller = GetForwardingCaller(context);
+
+            return caller.Length == 0
+                ? await this.ForwardCoreAsync<TInner, TResult>(inner, ForwardedIdempotencyKeyCredential.MarkKeySet(options), new ForwardedIdempotencyKeyCredential(credential, key: null, callerHasIdentity: false), cancellationToken).ConfigureAwait(false)
+                : await this.ForwardCoreAsync<TInner, TResult>(inner, options, new ForwardedIdempotencyKeyCredential(credential, GetForwardedIdempotencyKey(context, typeof(TInner)), callerHasIdentity: true), cancellationToken).ConfigureAwait(false);
         }
         catch (BlueprintApiException e) when (policy.FindTranslation(e.Type) is { } factory)
         {
@@ -595,6 +612,99 @@ public class BlueprintHttpClient
             { } uri => uri.OriginalString,
             null => "the requested resource",
         };
+    }
+
+    /// <summary>
+    /// The credential of a forward from <paramref name="context"/>, which also sends on the idempotency key its caller sent
+    /// (#242): the context's own, else its request's <c>Idempotency-Key</c> header. It is added as the request's
+    /// <c>Idempotency-Key</c> with the credential, after the call's <see cref="CallOptions.ModifyRequest"/> and the inner
+    /// operation's own headers, unless either already set one. So a gateway carries the key an inner app's app-wide
+    /// idempotency reads with no property to copy it through, and an inner operation that does not read it is unaffected.
+    /// </summary>
+    /// <remarks>
+    /// An inner app scopes a key to the operation and the caller, so a second forward to the same operation from one context
+    /// would be taken for a repeat of the first. Every forward therefore sends a key of its own: the lowercase SHA-256 hex of
+    /// the full names of the operation forwarding (a key is scoped to the operation it was sent to, so a caller may send one
+    /// key to two) and of the operation forwarded to, the caller's id (a forward may authenticate as the gateway, so the
+    /// inner app could scope every caller's key to one identity; it is the user context's id, else the name identifier or
+    /// <c>sub</c> claim of the context's principal, with its issuer) and the caller's key, each length-prefixed (the key unquoted), and the forward's ordinal among
+    /// this context's forwards to the operation under that key. No two of those encodings are alike, so a forward's key is
+    /// never another forward's, whatever operation either is to, nor one a forward one hop on derives, and it is 64
+    /// characters whatever the caller's length. A retry of the caller's request that forwards in the same order sends the
+    /// same keys again. A key the inner app would refuse, only whitespace or over 255 characters, is sent on as it came, for
+    /// the inner app to refuse with its 400. A caller with no identity is given no key, as callers told apart by nothing but
+    /// their keys could be given each other's responses. Nested contexts share their root's data, where the forwards are counted, so the
+    /// count is taken under one lock.
+    /// </remarks>
+    /// <param name="context">The operation being served.</param>
+    /// <param name="innerType">The type of the operation being forwarded.</param>
+    /// <returns>The key to send, or <see langword="null"/> when the caller sent none or has no identity.</returns>
+    internal static string? GetForwardedIdempotencyKey(ApiOperationContext context, Type innerType)
+    {
+        var sent = PipelineHelpers.GetRequestIdempotencyKey(context);
+        var caller = GetForwardingCaller(context);
+
+        if (caller.Length == 0 || PipelineHelpers.UnquoteIdempotencyKey(sent) is not { Length: > 0 } key)
+        {
+            return null;
+        }
+
+        // A key the inner app would refuse is sent on as it came, for it to refuse with its 400, not made a valid one.
+        if (string.IsNullOrWhiteSpace(key) || key.Length > PipelineHelpers.MaxIdempotencyKeyLength)
+        {
+            return sent;
+        }
+
+        var source = context.Descriptor.OperationType.FullName ?? context.Descriptor.OperationType.Name;
+        var operation = innerType.FullName ?? innerType.Name;
+
+        // Everything the key is derived from but the ordinal, which counts the forwards that share all of it.
+        var identity = $"{source.Length}:{source}:{operation.Length}:{operation}:{caller.Length}:{caller}:{key.Length}:{key}";
+        var forward = CountForward(context, identity);
+        var derived = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes($"blueprint-forward:{identity}:{forward}")));
+
+        return derived;
+    }
+
+    // Who the forward is for: the user context's id, else the id of the context's principal (the HTTP request's user, which the
+    // host copies in, so a forward running in parallel with others never reads the HTTP context), as a gateway or an
+    // in-process caller may be authenticated without a user context, else empty, when callers are told apart only by their keys.
+    // A subject is scoped by its claim's issuer, as a host trusting more than one issuer may be given one subject by two.
+    // Never the credential itself, which can change between a request and its retry.
+    private static string GetForwardingCaller(ApiOperationContext context)
+    {
+        if (context.UserAuthorisationContext is { IsAnonymous: false, Id: { Length: > 0 } id })
+        {
+            return "user:" + id;
+        }
+
+        return context.UserPrincipal is { Identity.IsAuthenticated: true } principal
+            && (principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier) ?? principal.FindFirst("sub")) is { Value: { Length: > 0 } subject } claim
+            ? $"principal:{claim.Issuer.Length}:{claim.Issuer}:{subject}"
+            : string.Empty;
+    }
+
+    // How many forwards sharing the identity, everything their key is derived from but the ordinal, the context has made,
+    // this one included. Counting by all of it, the forwarding operation included, keeps one sibling's forwards from
+    // numbering another's, so a retry running siblings in another order sends the same keys. Forwards may run in parallel,
+    // from the root or from nested contexts sharing its data, so every count is taken under the one lock.
+    private static int CountForward(ApiOperationContext context, string identity)
+    {
+        lock (_forwardCountsGate)
+        {
+            if (!context.Data.TryGetValue(ForwardCountsKey, out var existing))
+            {
+                existing = new Dictionary<string, int>(StringComparer.Ordinal);
+                context.Data[ForwardCountsKey] = existing;
+            }
+
+            var counts = (Dictionary<string, int>)existing;
+            var count = counts.GetValueOrDefault(identity) + 1;
+            counts[identity] = count;
+
+            return count;
+        }
     }
 
     /// <summary>
@@ -1200,3 +1310,4 @@ public class BlueprintHttpClient
         public Dictionary<string, JsonElement>? Extensions { get; set; }
     }
 }
+

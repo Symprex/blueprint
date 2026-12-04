@@ -23,6 +23,17 @@ internal static class PipelineCodeGenerator
     private const string RetryPoliciesField = "_retryPolicies";
 
     /// <summary>
+    /// The static field holding the retry policies a request that sent an app-wide idempotency key runs with (#242): the
+    /// operation's own, then the ones the key brings.
+    /// </summary>
+    private const string AppWideKeyRetryPolicyUsesField = "_appWideIdempotencyKeyRetryPolicyUses";
+
+    /// <summary>
+    /// The field holding those policies once the constructor has resolved them.
+    /// </summary>
+    private const string AppWideKeyRetryPoliciesField = "_appWideIdempotencyKeyRetryPolicies";
+
+    /// <summary>
     /// Generates the complete pipeline class for an operation handler.
     /// </summary>
     /// <param name="handler">The discovered handler model that drives generated type and method names.</param>
@@ -62,8 +73,9 @@ internal static class PipelineCodeGenerator
             .AddParameter("Blueprint.Runtime.Exec.PipelineServices", "pipelineServices");
 
         var hasRetryPolicies = plan.RetryPolicies.Count > 0;
+        var hasAppWideKeyRetryPolicies = plan.AppWideIdempotencyKeyRetryPolicies.Count > 0;
 
-        if (plan.CachedServices.Count > 0 || hasRetryPolicies)
+        if (plan.CachedServices.Count > 0 || hasRetryPolicies || hasAppWideKeyRetryPolicies)
         {
             // Emit private readonly fields for each cached service
             foreach (var cached in plan.CachedServices.Values)
@@ -76,7 +88,13 @@ internal static class PipelineCodeGenerator
 
             if (hasRetryPolicies)
             {
-                AddRetryPolicyFields(pipelineClass, plan);
+                AddRetryPolicyFields(pipelineClass, RetryPolicyUsesField, RetryPoliciesField, plan.RetryPolicies);
+            }
+
+            // #242: an app-wide key's policies are the operation's own and then the ones the key brings.
+            if (hasAppWideKeyRetryPolicies)
+            {
+                AddRetryPolicyFields(pipelineClass, AppWideKeyRetryPolicyUsesField, AppWideKeyRetryPoliciesField, [.. plan.RetryPolicies, .. plan.AppWideIdempotencyKeyRetryPolicies]);
             }
 
             ctor.WithBaseCallArguments(baseCallArgs)
@@ -95,6 +113,11 @@ internal static class PipelineCodeGenerator
                     {
                         writer.AppendLine($"this.{RetryPoliciesField} = ResolveRetryPolicies(serviceProvider, \"{handler.OperationTypeName}\", {RetryPolicyUsesField});");
                     }
+
+                    if (hasAppWideKeyRetryPolicies)
+                    {
+                        writer.AppendLine($"this.{AppWideKeyRetryPoliciesField} = ResolveRetryPolicies(serviceProvider, \"{handler.OperationTypeName}\", {AppWideKeyRetryPolicyUsesField});");
+                    }
                 });
         }
         else
@@ -104,14 +127,13 @@ internal static class PipelineCodeGenerator
     }
 
     /// <summary>
-    /// Adds the static array of the retry policies the operation's <c>[RetryOn]</c> names, in the order it names them, and
-    /// the field the constructor resolves them into.
+    /// Adds the static array of retry policies, in the order given, and the field the constructor resolves them into.
     /// </summary>
-    private static void AddRetryPolicyFields(ClassBuilder pipelineClass, PipelinePlan plan)
+    private static void AddRetryPolicyFields(ClassBuilder pipelineClass, string usesField, string policiesField, IReadOnlyList<RetryPolicyUse> policies)
     {
         var uses = new System.Text.StringBuilder();
 
-        foreach (var use in plan.RetryPolicies)
+        foreach (var use in policies)
         {
             if (uses.Length > 0)
             {
@@ -126,12 +148,12 @@ internal static class PipelineCodeGenerator
                 .Append(')');
         }
 
-        pipelineClass.AddProperty(RetryPolicyUsesField)
+        pipelineClass.AddProperty(usesField)
             .SetType("Blueprint.Retry.RetryPolicyUse[]")
             .MakeStatic()
             .WithReadonlyValue($"[{uses}]");
 
-        pipelineClass.AddProperty(RetryPoliciesField)
+        pipelineClass.AddProperty(policiesField)
             .SetType("Blueprint.Retry.RetryPolicy[]")
             .WithReadonlyValue();
     }
@@ -148,12 +170,27 @@ internal static class PipelineCodeGenerator
             .AddParameter("Blueprint.Runtime.Exec.ApiOperationContext", "context");
 
         // [RetryOn]: the body is one attempt, which the runtime reruns in a fresh scope after a failure one of the operation's
-        // retry policies covers (ADR 0001). The wrapper is not async: it hands back the helper's task.
-        if (plan.RetryPolicies.Count > 0)
+        // retry policies covers (ADR 0001). The wrapper is not async: it hands back the helper's task. #242: a request that sent
+        // an app-wide idempotency key to an app that opted in is run with the policies the key brings as well; any other runs
+        // as it would without them.
+        if (plan.RetryPolicies.Count > 0 || plan.AppWideIdempotencyKeyRetryPolicies.Count > 0)
         {
             executeMethod.WithBody(
-                writer => writer.AppendLine(
-                    $"return ExecuteRetryingAsync(this, context, this.{RetryPoliciesField}, static (pipeline, attemptContext) => pipeline.ExecuteAttemptAsync(attemptContext), this.Logger);"));
+                writer =>
+                {
+                    if (plan.AppWideIdempotencyKeyRetryPolicies.Count > 0)
+                    {
+                        writer.AppendLine("if (UsesAppWideIdempotencyKey(context))");
+                        writer.AppendLine("{");
+                        writer.AppendLine($"    return ExecuteRetryingAsync(this, context, this.{AppWideKeyRetryPoliciesField}, static (pipeline, attemptContext) => pipeline.ExecuteAttemptAsync(attemptContext), this.Logger);");
+                        writer.AppendLine("}");
+                        writer.NewLine();
+                    }
+
+                    writer.AppendLine(plan.RetryPolicies.Count > 0
+                        ? $"return ExecuteRetryingAsync(this, context, this.{RetryPoliciesField}, static (pipeline, attemptContext) => pipeline.ExecuteAttemptAsync(attemptContext), this.Logger);"
+                        : "return this.ExecuteAttemptAsync(context);");
+                });
 
             executeMethod = pipelineClass.AddMethod("ExecuteAttemptAsync")
                 .MakePrivateMethod()

@@ -57,12 +57,19 @@ public class RetryOnTests
     }
 
     [Fact]
-    public void When_operation_does_not_retry_on_a_refused_save_then_its_pipeline_has_no_attempt_method()
+    public void When_operation_does_not_retry_on_a_refused_save_then_only_a_request_with_an_app_wide_key_is_rerun()
     {
-        var result = Generate(Command(attributes: string.Empty));
+        // #242: the command is eligible for the app-wide key, whose rerun is the only one; any other request runs its attempt
+        // once, as it would with no [RetryOn].
+        var result = Generate(Command(attributes: string.Empty)
+            .Replace("EnsureReferenceCommand : ICommand", "EnsureReferenceCommand : ICommand<Blueprint.Runtime.Exec.NoResultOperationResult>", StringComparison.Ordinal)
+            .Replace("public static Task HandleAsync(EnsureReferenceCommand operation) => Task.CompletedTask;", "public static Task<Blueprint.Runtime.Exec.NoResultOperationResult> HandleAsync(EnsureReferenceCommand operation) => Task.FromResult(Blueprint.Runtime.Exec.NoResultOperationResult.Instance);", StringComparison.Ordinal));
 
         result.Diagnostics.Should().BeEmpty();
-        PipelineSource(result).Should().NotContain("ExecuteAttemptAsync").And.NotContain("ExecuteRetryingAsync");
+        var pipeline = PipelineSource(result);
+        pipeline.Should().NotContain("_retryPolicyUses").And.Contain("return this.ExecuteAttemptAsync(context);");
+        pipeline.Split("ExecuteRetryingAsync(").Should().HaveCount(2, "only the app-wide key's branch reruns")
+            .And.Subject.Last().Should().StartWith("this, context, this._appWideIdempotencyKeyRetryPolicies, ");
     }
 
     [Fact]

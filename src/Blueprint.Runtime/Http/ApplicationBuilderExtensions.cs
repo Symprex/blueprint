@@ -638,6 +638,11 @@ public static class EndpointRouteBuilderExtensions
                 BaseUri = this.GetBaseUri(httpRequest),
             };
 
+            if (this._httpOptions.ExposeOperationContext)
+            {
+                httpContext.Features.Set(apiContext);
+            }
+
             // Pipeline.ExecuteAsync never throws in generated code — it wraps all exceptions in
             // OperationResult internally. However, guard defensively in case a custom or hand-rolled
             // pipeline violates this contract (e.g., constructor validation throws synchronously).

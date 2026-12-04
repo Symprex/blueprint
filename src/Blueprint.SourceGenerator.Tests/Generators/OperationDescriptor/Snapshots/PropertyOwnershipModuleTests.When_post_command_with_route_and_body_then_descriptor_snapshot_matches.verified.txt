@@ -60,6 +60,7 @@ namespace TestNamespace
                 this.SetFeatureData(new global::Blueprint.Model.OperationDiscoveryFeatureData("command", "TestNamespace", "UpdateUserCommand"));
                 this.SetFeatureData(global::Blueprint.Model.WellKnownFeatureData.HttpHostExposure);
                 this.SetFeatureData(new global::Blueprint.Model.OperationGroupMetadataFeatureData("TestNamespace"));
+                this.AppWideIdempotencyKeyEligible = true;
                 this.InstanceFactory = static () => new UpdateUserCommand();
             }
         }

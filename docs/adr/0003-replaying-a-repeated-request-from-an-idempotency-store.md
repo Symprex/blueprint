@@ -47,6 +47,12 @@ stores nothing and brings no rerun. The generator refuses at compile time:
   resource event with no declared resource type, a self-queried resource event, content with `Expandable<T>`
   properties, or a `Results<>` union of more than one content type.
 
+
+A `RedirectResult`, or an `HttpResult` other than a plain text or proxied one, is a BPP013 **warning** instead (decided
+2026-12-04, on review of #242): it writes its own response, which a record does not store, so nothing is recorded and a
+repeat with the same key runs again. That is safe but makes the key do nothing, and the key accepted such a result when
+it shipped, so refusing it would break an existing app's build in a minor release. The app-wide key skips such a command.
+
 ### Failing hard
 
 - An opted-in operation and **no `IIdempotencyStore` registered**: the host fails at startup, listing the operations,
@@ -154,6 +160,97 @@ The header follows draft-ietf-httpapi-idempotency-key-header (-09 when this was 
 
 Owning one known header also lets #242 (app-wide idempotency with no declared property) read and forward it.
 
+### App-wide keys (#242)
+
+Amended 2026-12-03. A declared `[IdempotencyKey]` property is a change to every operation that wants a key, and a typical
+app's commands implement `ICommand` directly, with no shared base where one declaration could go. So an app can opt every
+eligible command in at once, with no change to any of them:
+
+```csharp
+services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
+```
+
+- **Scoped to that registration's app**, as `RequireIdempotencyKeys()` is: another `AddBlueprintApi` in the host is left
+  as it is.
+- **Eligible commands.** The generator marks a command eligible (`ApiOperationDescriptor.AppWideIdempotencyKeyEligible`)
+  when a declared key would be accepted on it: it implements `ICommand`, can be rerun on a refused save (none of BPP009's
+  refusals: `[DoNotSaveChanges]`, `[NoRebusTransaction]`, a `Stream` property, a background task), is not
+  `[AllowAnonymous]`, and declares a result a record can hold (BPP012's rules, and none BPP013 warns of: an `ICommand<T>`, as a
+  non-generic `ICommand`'s result is known only at run time). It also declares no `[IdempotencyKey]` of its
+  own, stored or `Forwarded`, and is not an `[Expose]` gateway or a declared forward, which carry the key on rather than
+  store it, and has no `IFormFile` property, whose bytes the request hash does not cover. **An ineligible command is
+  skipped, not refused**: an opted-in app builds with all of its existing commands, and one that cannot be replayed runs
+  as before. `UseIdempotencyKeys()` sets `AppWideIdempotencyKey` and
+  `IdempotencyStoreRequired` on the app's eligible commands as the app is made, so the startup check lists them when no
+  store is registered.
+- **The key is read from the request, not a property**: `ApiOperationContext.IdempotencyKey` when the caller set it (an
+  in-process execution, a test), else the request's `Idempotency-Key` header, its first value, read as a declared key is,
+  its quoted Structured Field String form included. A nested execution ignores it, as it ignores a declared key.
+- **The steps are generated for every eligible command, and dormant** unless its descriptor says the app opted in. The
+  lookup, the replay, the 422 and the record are a declared key's; the request hash leaves out no key property, as there
+  is none, and the retention is the store-wide one.
+- **The concurrency rerun applies only when the app opted in and a key was sent.** A declared key brings the
+  `db-concurrency-conflict` rerun always. An app-wide one cannot: it would rerun every eligible command of every app, opted in
+  or not, on a refused save that today is answered once. So the generated pipeline picks its policies per request: the
+  operation's own `[RetryOn]` policies, plus `db-concurrency-conflict` only for a request that sent a key to an opted-in app.
+  A request without one is run exactly as before, rerun or not as the operation itself says.
+- **A declared key wins.** An operation with an `[IdempotencyKey]` property is not eligible, so its property, `Required`
+  and `RetainForHours` apply as before. That stays the way to force a key, or set its retention, for one operation.
+- **`RequireIdempotencyKeys()`** forces the key of every operation that has one, declared or app-wide: a request without
+  one to an opted-in eligible command is a 400.
+- **Forwards send the key on.** `BlueprintHttpClient.ForwardAsync(context, …)`, which every `[Expose]` gateway's generated
+  forward and a hand-written forward that passes its context call, sends the incoming key (the context's, else its
+  `Idempotency-Key` header) as the outgoing request's `Idempotency-Key`, unless the inner operation's own key property, or
+  `CallOptions.ModifyRequest`, already set one. It does so whether or not either app opted in: the gateway cannot know
+  whether the inner app did, a header the inner operation does not read changes nothing, and the gateway stores nothing.
+  An inner app scopes a key to the operation, so a second forward to the same operation from one context would be taken
+  for a repeat of the first. Every forward sends a key of its own instead: the SHA-256 hex of the full names of the
+  operation forwarding (a key is scoped to the operation it was sent to, so a caller may send one key to two) and of the
+  operation forwarded to, the caller's id (a forward may authenticate as the gateway, so the inner app could scope every
+  caller to one identity; it is the user context's id, else the name identifier or `sub` claim of the context's
+  principal, which the host copies the request's user into, with the claim's issuer, as two trusted issuers may name one
+  subject)
+  and the caller's key (each length-prefixed, the key unquoted) and the forward's ordinal among its context's forwards to that operation under that key.
+  The encoding is unambiguous, so no forward's key is another's, one a caller could send, or one a forward a hop on
+  derives, and a retry of the caller's request that forwards in the same order sends the same keys. Forwards run in
+  parallel may number differently on a retry, which the inner app then refuses with a 422 rather than answering wrongly.
+  A key the inner app would refuse (only whitespace, or over 255 characters) is sent on as it came, for it to refuse.
+- **A caller with no identity forwards no key.** With no user context id and no authenticated principal carrying either
+  claim, callers are told apart by nothing but their keys, so two who picked one key would be given each other's
+  responses. A forward from such a context sends none: neither the key its request sent nor one the inner operation's own
+  key property carries, where an `[Expose]` gateway or an `[IdempotencyKey(Forwarded = true)]` property copies the
+  caller's; only one `CallOptions.ModifyRequest` sets is sent. This matches a declared key, which refuses a request with
+  no caller id. An inner operation that forces its key (`Required = true`) therefore answers a caller-less forward with
+  its 400 for a missing key.
+- **Calls not handed the context (#251).** A Blueprint client registered with `ForwardIdempotencyKey()`
+  (`services.AddBlueprintClient<IApi, Api>(…).ForwardIdempotencyKey()`) sends the request's key on every call it makes
+  without one, such as a typed client's, derived by the same code as a forward's key, never the raw key. The opt-in is
+  per client registration, so an app chooses which upstreams receive keys; `ForwardAsync(context, …)` stays on for every
+  client, as a call that passes its context forwards explicitly. Opting in turns on
+  `BlueprintHttpOptions.ExposeOperationContext`, under which the host sets each HTTP request's root `ApiOperationContext`
+  in the request's features; the client's handler finds it through `IHttpContextAccessor` and the operation called from
+  `BlueprintRequestOptions.Operation`. Only an HTTP request a Blueprint operation serves counts: background work and
+  message handlers (Rebus's among them) run with none and send nothing, nor does a call for a caller with no identity or
+  a request that sent no key. A key the call already has wins: one `ModifyRequest` set, the operation's own key property
+  (so `[IdempotencyKey(Forwarded = true)]` and `[Expose]` gateways are unchanged), or a forward's. A forward that passes its context
+  decides its key itself, so the client adds none to it: one from a nested execution, which ignores the root's key,
+  stays without one. The context found is the root's, so a call from an operation executed in-process
+  derives its key from the root operation, and work started from a request that runs beside it (a `Task.Run`) still
+  sees that request and its key.
+- **OpenAPI** documents, for every opted-in eligible command, the `Idempotency-Key` header (optional unless forced, 1 to
+  255 characters) and the 400 and 422, as it does a declared key's. A command the app did not cover gets neither.
+- **Resource events** are recorded and replayed as for a declared key (#213). A command whose event loads its data
+  with a self query after the save (a `DeferredResourceEventResult<T>`, a legacy `ResourceEvent`) is skipped, as BPP012
+  refuses a declared key on it: the record that save writes cannot hold the data.
+- **The Rebus inbox** (#239) is unaffected: it keys a delivered message by its message id under its own scope
+  (`rebus-inbox`). Blueprint.Rebus marks a subscribed command anonymous, and an anonymous operation never takes the app-wide
+  key, so a delivery runs as before even where `RequireIdempotencyKeys()` forces keys.
+
+This answers the two objections that first rejected reading the raw header (see Alternatives): a gateway no longer drops
+the key, as the forward sends it on with no property to copy, and an in-process caller or a test sets it on the context with
+no HTTP request. A typed client sends it as any header, with `CallOptions.ModifyRequest`, or, registered with
+`ForwardIdempotencyKey()`, sends the request's key on derived (#251).
+
 ## Consequences
 
 - A client that sends a key can retry a create freely: it gets the first answer, and the change happens once.
@@ -201,12 +298,23 @@ Owning one known header also lets #242 (app-wide idempotency with no declared pr
 - **Derive ids and downstream keys from the request key**, so a handler's outside calls repeat safely (the first
   #203). Rejected with that direction (see Context): outside writes leave the API handler, so nothing in it needs a
   stable outside key.
-- **Read the raw header in a module** instead of a property. Rejected: a gateway would drop it, and it could not be
-  set by a typed client or a test without an HTTP request. #242 explores an opt-in that needs no declared property.
+- **Read the raw header in a module** instead of a property. Rejected at first: a gateway would drop it, and it could not
+  be set by a typed client or a test without an HTTP request. Revisited by #242 for app-wide keys (see App-wide keys),
+  which answers both: the context's forward sends the key on, and an in-process caller sets it on the context. A declared
+  property stays, for an operation that forces its key or sets its own retention.
 - **Have the operation name the header**, with `[FromHeader("Idempotency-Key")]` beside `[IdempotencyKey]`, as this ADR
   first decided. Rejected on 2026-12-03: every operation wrote the same header name, and a key bound from another
   header, the query or the body would be a different contract from the draft's. Blueprint binds the header itself and
   refuses any other binding (BPP011).
+- **Opt in to sending keys from calls not handed the context per app** (#251), with
+  `AddBlueprintApi(b => b.ForwardIdempotencyKeys())`, so every client called while the app serves a request sends one.
+  Rejected for the per-client registration: an app chooses which upstreams receive keys, and a client that never sends
+  one is not given the handler.
+- **Opt app-wide keys in at compile time**, with an attribute on the app, so only an opted-in app's pipelines carry the
+  steps. Rejected: Blueprint's other app-wide switches (`RequireIdempotencyKeys()`, the unit of work, the audit sink) are
+  made on the registration and read by dormant generated code, and the dormant steps cost one flag check per request.
+- **Bring the rerun with an app-wide key always**, as a declared key does. Rejected: it would rerun every eligible command
+  of every app on a refused save, changing behaviour for an app that never opted in.
 - **Refuse every resource event, and ask each command to return a result with stored content.** Rejected: most commands
   of a typical app return a resource event, so adopting the store would wait on rewriting them. Only a self-queried
   event is refused, as its data is not there to store.
