@@ -113,6 +113,29 @@ public sealed class RebusInboxIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task A_records_retention_is_counted_from_when_the_handler_succeeded_not_from_the_lookup()
+    {
+        // A handler that takes longer than the retention would otherwise write a record that had already expired, and an
+        // immediate redelivery would run it again.
+        this.StartBus(static services => services.Configure<RebusInboxOptions>(static o => o.Retention = TimeSpan.FromHours(1)));
+        this._probe.OnHandled = () => this._time.Advance(TimeSpan.FromHours(2));
+        var messageId = Guid.NewGuid().ToString();
+
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
+        await this.WaitForAsync(() => this._probe.Committed >= 1);
+        this._probe.OnHandled = null;
+
+        var record = this.Records.Committed.Should().ContainSingle().Subject;
+        record.CreatedAt.Should().Be(_start.AddHours(2));
+        record.ExpiresAt.Should().Be(_start.AddHours(3));
+
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
+        await this.SendMarkerAndWaitAsync();
+
+        this._probe.Handled.Should().Be(1, "the redelivery straight after the slow handler is dropped");
+    }
+
+    [Fact]
     public async Task A_redelivery_after_the_configured_retention_is_handled_again()
     {
         this.StartBus(static services => services.Configure<RebusInboxOptions>(static o => o.Retention = TimeSpan.FromHours(1)));
@@ -467,6 +490,9 @@ public sealed class RebusInboxProbe
     private int _sent;
     private int _failNextSend;
 
+    /// <summary>Gets or sets what a handler runs as it records its run.</summary>
+    public Action? OnHandled { get; set; }
+
     /// <summary>Gets how many times a handler ran.</summary>
     public int Handled => Volatile.Read(ref this._handled);
 
@@ -485,6 +511,7 @@ public sealed class RebusInboxProbe
     /// <summary>Records a handler run, throwing when it is one of those set to fail.</summary>
     public void RecordHandled()
     {
+        this.OnHandled?.Invoke();
         Interlocked.Increment(ref this._handled);
 
         if (Interlocked.Decrement(ref this._failNext) >= 0)

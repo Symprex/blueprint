@@ -192,9 +192,9 @@ public static class RebusInbox
 
         var caller = string.IsNullOrEmpty(inputQueueAddress) ? "unknown" : inputQueueAddress;
         var key = CreateKey(messageId, headers.TryGetValue(Headers.DeferCount, out var deferCount) ? deferCount : null);
-        var now = (services.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
+        var clock = services.GetService<TimeProvider>() ?? TimeProvider.System;
 
-        if (await store.FindAsync(Scope, caller, key, cancellationToken).ConfigureAwait(false) is { } record && record.ExpiresAt > now)
+        if (await store.FindAsync(Scope, caller, key, cancellationToken).ConfigureAwait(false) is { } record && record.ExpiresAt > clock.GetUtcNow())
         {
             if (services.GetService<ILoggerFactory>() is { } loggerFactory)
             {
@@ -204,14 +204,7 @@ public static class RebusInbox
             return new Lookup(IsDuplicate: true, Pending: null);
         }
 
-        return new Lookup(
-            IsDuplicate: false,
-            Pending: new PendingRecord(store, new IdempotencyRecord
-            {
-                Id = IdempotencyRecord.CreateId(Scope, caller, key),
-                CreatedAt = now,
-                ExpiresAt = now + retention,
-            }));
+        return new Lookup(IsDuplicate: false, Pending: new PendingRecord(store, IdempotencyRecord.CreateId(Scope, caller, key), retention, clock));
     }
 
     /// <summary>
@@ -240,15 +233,26 @@ public static class RebusInbox
     /// A record found absent, to add to the store of the scope it was looked up in once the handler has succeeded.
     /// </summary>
     /// <param name="store">The scope's store.</param>
-    /// <param name="record">The record.</param>
-    internal sealed class PendingRecord(IIdempotencyStore store, IdempotencyRecord record)
+    /// <param name="id">The record's id.</param>
+    /// <param name="retention">How long the record is kept.</param>
+    /// <param name="clock">The clock its expiry is judged by.</param>
+    internal sealed class PendingRecord(IIdempotencyStore store, string id, TimeSpan retention, TimeProvider clock)
     {
         /// <summary>
-        /// Adds the record to the store, for the scope's next save to write.
+        /// Adds the record to the store, for the scope's next save to write. Its retention counts from now, when the handler
+        /// has succeeded, not from the lookup before it: a handler slower than the retention would otherwise write a record
+        /// that had already expired.
         /// </summary>
         public void Add()
         {
-            store.Add(record);
+            var now = clock.GetUtcNow();
+
+            store.Add(new IdempotencyRecord
+            {
+                Id = id,
+                CreatedAt = now,
+                ExpiresAt = now + retention,
+            });
         }
     }
 }
