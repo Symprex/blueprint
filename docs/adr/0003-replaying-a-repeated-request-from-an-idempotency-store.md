@@ -43,7 +43,7 @@ stores nothing and brings no rerun. The generator refuses at compile time:
   replaying another's result;
 - more than one `[IdempotencyKey]` property, one that is not a string, or one bound from anything but the
   `Idempotency-Key` header (BPP011);
-- an operation whose result cannot be stored and replayed (BPP012): a file, stream, proxy or plain-text result, a
+- an operation whose result cannot be stored and replayed (BPP012): a file, stream, proxy or plain-text result, any other `HttpResult` or a `RedirectResult`, a
   resource event with no declared resource type, a self-queried resource event, content with `Expandable<T>`
   properties, or a `Results<>` union of more than one content type.
 

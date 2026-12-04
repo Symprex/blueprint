@@ -529,6 +529,8 @@ public class IdempotencyKeyTests
     [InlineData("Blueprint.Runtime.Exec.FileStreamResult", "file or stream")]
     [InlineData("Blueprint.Runtime.Exec.PlainTextResult", "plain text")]
     [InlineData("Blueprint.Http.ProxyResult", "proxied")]
+    [InlineData("Blueprint.Runtime.Http.RedirectResult", "redirect")]
+    [InlineData("Blueprint.Http.HttpResult", "HTTP result")]
     [InlineData("Blueprint.Runtime.Exec.ResourceEventResult", "no declared resource type")]
     [InlineData("Blueprint.Http.ResourceEvent", "no declared resource type")]
     [InlineData("Blueprint.Model.Results<Blueprint.Runtime.Exec.CreatedResult<WidgetApiResource>, Blueprint.Runtime.Exec.FileStreamResult>", "file or stream")]
@@ -546,6 +548,8 @@ public class IdempotencyKeyTests
     [InlineData("Blueprint.Model.Results<Blueprint.Runtime.Exec.CreatedResult<WidgetApiResource>, Blueprint.Runtime.Exec.NotFoundResult<WidgetApiResource>>")]
     [InlineData("Blueprint.Runtime.Exec.ResourceEventResult<WidgetApiResource>")]
     [InlineData("Blueprint.Runtime.Exec.KeyOnlyResourceEventResult")]
+    [InlineData("Blueprint.Runtime.Http.HttpNoContentResult")]
+    [InlineData("Blueprint.Runtime.Http.HttpAcceptedResult")]
     [InlineData("Blueprint.Model.Results<Blueprint.Runtime.Exec.ResourceEventResult<WidgetApiResource>, Blueprint.Runtime.Exec.NotFoundResult<WidgetApiResource>>")]
     public void When_the_declared_result_can_be_stored_then_there_is_no_BPP012(string resultType)
     {

@@ -596,7 +596,7 @@ answer by loading the resource again ([Resource events](#resource-events)).
 | [BPP009](diagnostic-reference.md) | `[IdempotencyKey]` on an operation its rerun cannot run: `[DoNotSaveChanges]`, `[NoRebusTransaction]`, a `Stream` property or a background task |
 | [BPP010](diagnostic-reference.md) | `[IdempotencyKey]` on an `[AllowAnonymous]` operation |
 | [BPP011](diagnostic-reference.md) | More than one `[IdempotencyKey]` property, one that is not a `string`, one bound from anything but the `Idempotency-Key` header, or a `RetainForHours` outside 1 to 87600 |
-| [BPP012](diagnostic-reference.md) | A result that cannot be stored and replayed: a file, stream, proxy or plain-text result, a resource event with no declared resource type (non-generic `ResourceEventResult` or `ResourceEvent`), a self-queried resource event (`DeferredResourceEventResult<T>`, a legacy `ResourceEvent`), content with `Expandable<T>` properties, content that is an abstract class or an interface, or a `Results<>` union of more than one content type |
+| [BPP012](diagnostic-reference.md) | A result that cannot be stored and replayed: a file, stream, proxy or plain-text result, any other `HttpResult` or a `RedirectResult`, a resource event with no declared resource type (non-generic `ResourceEventResult` or `ResourceEvent`), a self-queried resource event (`DeferredResourceEventResult<T>`, a legacy `ResourceEvent`), content with `Expandable<T>` properties, content that is an abstract class or an interface, or a `Results<>` union of more than one content type |
 
 The `[RetryOn]` refusals (BPRT001 to BPRT006) apply as well to any `[RetryOn]` the operation declares.
 

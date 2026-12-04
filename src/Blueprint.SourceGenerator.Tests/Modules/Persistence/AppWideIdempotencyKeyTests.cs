@@ -93,6 +93,8 @@ public class AppWideIdempotencyKeyTests
     [InlineData("", "WidgetApiResource", "[IdempotencyKey] public string IdempotencyKey { get; set; } = \"\";", "ICommand")]
     [InlineData("", "WidgetApiResource", "[IdempotencyKey(Forwarded = true)] public string IdempotencyKey { get; set; } = \"\";", "ICommand")]
     [InlineData("", "WidgetApiResource", "public Microsoft.AspNetCore.Http.IFormFile? File { get; set; }", "ICommand")]
+    [InlineData("", "Blueprint.Runtime.Http.RedirectResult", "", "ICommand")]
+    [InlineData("", "Blueprint.Http.HttpResult", "", "ICommand")]
     [InlineData("", "WidgetApiResource", "", "IQuery")]
     public void A_command_that_could_not_take_a_key_builds_as_before_with_no_app_wide_key(string operationAttributes, string resultType, string members, string kind)
     {

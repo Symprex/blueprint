@@ -393,7 +393,15 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
                         return "a proxied downstream response, which has no content to store";
                     case "ResourceEvent":
                         return "a resource event with no declared resource type, whose data a replay cannot read back. Declare ResourceEvent<T>, or one of ResourceCreated<T>, ResourceUpdated<T> and ResourceDeleted<T>";
+
+                    // Its status, headers and body are its own to write, and a record holds none of them.
+                    case "HttpResult":
+                        return "an HTTP result, which writes its own response, so has nothing a record can store";
                 }
+            }
+            else if (current.IsInNamespace("Blueprint", "Runtime", "Http") && current.Name == "RedirectResult")
+            {
+                return "a redirect, whose location a record does not store, so a replay could not redirect";
             }
         }
 
