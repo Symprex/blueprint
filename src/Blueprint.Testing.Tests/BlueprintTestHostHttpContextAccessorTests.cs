@@ -35,6 +35,7 @@ public sealed class BlueprintTestHostHttpContextAccessorTests : IDisposable
                 services.AddSingleton<TemplateStore>();
                 services.AddSingleton<AccessorRecords>();
                 services.AddScoped<IUnitOfWork, AccessorRecordingUnitOfWork>();
+                services.AddInMemoryIdempotencyStore();
             })
             .Build();
     }

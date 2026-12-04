@@ -928,14 +928,7 @@ public sealed record OpenApiOutputRenderingContext(
             ? DescribeLegacyProblemResponse(response)
             : omitLegacyExtras ? MapLegacyStatusDescription(response.StatusCode) : MapStatusDescription(response.StatusCode);
 
-        if (description is null)
-        {
-            writer.WriteNull("description");
-        }
-        else
-        {
-            writer.WriteString("description", description);
-        }
+        writer.WriteString("description", description);
 
         if (!response.Headers.IsDefault && !response.Headers.IsEmpty)
         {
@@ -952,22 +945,29 @@ public sealed record OpenApiOutputRenderingContext(
 
     /// <summary>
     /// Legacy's description of a response carrying <c>ApiExceptionFactory</c> fields: the factory's title when it is the
-    /// only description the status had, else <see langword="null"/>. Legacy nulled a status's description once two of its
-    /// responses disagreed (Signature365 8b40ecc961, <c>Blueprint.OpenApi/OpenApiDocumentBuilder.cs:196-201</c>), and
-    /// its documents carry that as JSON <c>null</c> (93 responses, none an empty string). Every operation also had
-    /// legacy's "Unexpected error" 500 and a validating one its "Validation failure" 422, so a factory at a status
-    /// another result type shares is described as <see langword="null"/>. The responses the pipeline itself adds
-    /// (<see cref="SyntheticPipelineResultTypeNames"/>) are not counted: legacy never documented them, and described 89
-    /// single-factory 400s, 10 403s and 2 401s by their title.
+    /// status's only problem, the titles joined when the status has only factories, and otherwise the status's own legacy
+    /// description ("Validation failure" for a 422, "Unexpected error" for a 500), since its examples list the factories.
+    /// The responses the pipeline itself adds (<see cref="SyntheticPipelineResultTypeNames"/>) are not counted: legacy never
+    /// documented them, and described 89 single-factory 400s, 10 403s and 2 401s by their title.
     /// </summary>
-    private static string? DescribeLegacyProblemResponse(OpenApiResponseObjectModel response)
+    /// <remarks>
+    /// Legacy itself wrote JSON <c>null</c> once two of a status's responses disagreed (Signature365 8b40ecc961,
+    /// <c>Blueprint.OpenApi/OpenApiDocumentBuilder.cs:196-201</c>), and this did the same until #216. OpenAPI 3
+    /// requires a response's description to be a string, so it is never null.
+    /// </remarks>
+    private static string DescribeLegacyProblemResponse(OpenApiResponseObjectModel response)
     {
         var onlyFactories = response.ResultTypeNames
             .Where(static name => !SyntheticPipelineResultTypeNames.Contains(name))
             .All(static name => name == ApiExceptionResultTypeName);
         var titles = response.ProblemExamples.Select(static example => example.Title).Distinct(StringComparer.Ordinal).ToArray();
 
-        return onlyFactories && titles.Length == 1 ? titles[0] : null;
+        if (!onlyFactories)
+        {
+            return MapLegacyStatusDescription(response.StatusCode);
+        }
+
+        return titles.Length == 1 ? titles[0] : string.Join("; ", titles.Select(static title => title.TrimEnd('.')));
     }
 
     private static void WriteResponseHeaders(Utf8JsonWriter writer, ImmutableArray<OpenApiResponseHeaderModel> headers)

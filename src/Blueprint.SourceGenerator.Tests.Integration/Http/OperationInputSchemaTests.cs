@@ -519,7 +519,7 @@ public sealed class OperationInputSchemaTests
             .AddLogging()
             .AddSingleton<Blueprint.Authorization.IResourceAuthorizationProvider, PermitAllResourceAuthorizationProvider>();
 
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>();
+        services.AddIntegrationTestBlueprintApi();
 
         return services.BuildServiceProvider();
     }

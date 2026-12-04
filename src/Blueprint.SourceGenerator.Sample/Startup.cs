@@ -1,4 +1,5 @@
 using Blueprint.SourceGenerator.Sample.Api;
+using Blueprint.Testing;
 
 namespace Blueprint.SourceGenerator.Sample;
 
@@ -111,6 +112,12 @@ public class Startup
                 };
             });
         });
+
+        // Idempotency: StartTemplateExportCommand has an [IdempotencyKey], so the host will not start without a store. The
+        // sample's unit of work is a logging stand-in with no database, so the in-memory store from Blueprint.Testing keeps
+        // the records and commits them with that unit of work's save. A real app registers AddMartenIdempotencyStore()
+        // (Blueprint.Marten) with its Marten unit of work instead.
+        services.AddInMemoryIdempotencyStore();
     }
 
     /// <summary>

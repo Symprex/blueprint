@@ -88,7 +88,7 @@ public sealed class ScopePairProviderPipelineWireTests
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Logging.ClearProviders();
 
-            builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(blueprint =>
+            builder.Services.AddIntegrationTestBlueprintApi(blueprint =>
                 blueprint.AddResourceAuthorizationProvider(
                     new ScopePairClaimAuthorizationProvider(
                         scopeClaimType: "scope",

@@ -1,7 +1,10 @@
+using Blueprint.Idempotency;
 using Blueprint.Tenancy;
 using JetBrains.Annotations;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 
 namespace Blueprint.Marten;
 
@@ -182,5 +185,81 @@ public static class MartenServiceCollectionExtensions
         MartenRetryPolicies.AddTransientDb(services);
 
         return services;
+    }
+
+    /// <summary>
+    /// Registers <see cref="Idempotency.MartenIdempotencyStore"/> as the <see cref="IIdempotencyStore"/> that
+    /// answers a repeat of a request to an operation with an <see cref="IdempotencyKeyAttribute"/> property
+    /// from its record (ADR 0003), and configures the <see cref="IdempotencyRecord"/> document with
+    /// <see cref="AddBlueprintIdempotencyRecords"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The records are inserted into the scope's <see cref="IDocumentSession"/>, so they live in the app's own database and
+    /// are committed by the unit of work save that commits the operation's change: register the
+    /// <see cref="Persistence.IUnitOfWork"/> that saves that session too, with <see cref="AddBlueprintMarten"/> or
+    /// <see cref="AddBlueprintMartenWithTenancy"/>. Each record belongs to the session's tenant.
+    /// </para>
+    /// <para>
+    /// The document is configured through <c>ConfigureMarten</c>, which only a store configured by <c>AddMarten()</c>
+    /// applies. A consumer that builds <see cref="StoreOptions"/> itself must call <see cref="AddBlueprintIdempotencyRecords"/>
+    /// on them as well; until it does, the store refuses to find or add a record.
+    /// </para>
+    /// <para>
+    /// Expiry is judged by the <see cref="TimeProvider"/> registered, or the system clock, as the pipeline judges it.
+    /// </para>
+    /// <para>
+    /// It also registers <see cref="Idempotency.ExpiredIdempotencyRecordCleanupService"/>, which deletes the records that have
+    /// expired, in every tenant, hourly. Configure it, or turn it off, with
+    /// <see cref="Idempotency.ExpiredIdempotencyRecordCleanupOptions"/>; how long a record lasts is
+    /// <see cref="IdempotencyOptions.Retention"/>, or an operation's <c>RetainForHours</c>.
+    /// </para>
+    /// </remarks>
+    /// <param name="services">The service collection to configure.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection AddMartenIdempotencyStore(this IServiceCollection services)
+    {
+        services.AddScoped<IIdempotencyStore>(static sp => new Idempotency.MartenIdempotencyStore(
+            sp.GetRequiredService<IDocumentSession>(),
+            sp.GetService<TimeProvider>() ?? TimeProvider.System));
+
+        services.ConfigureMarten(static options => options.AddBlueprintIdempotencyRecords());
+
+        services.AddOptions<IdempotencyOptions>();
+        services.AddOptions<Idempotency.ExpiredIdempotencyRecordCleanupOptions>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, Idempotency.ExpiredIdempotencyRecordCleanupService>());
+
+        return services;
+    }
+
+    /// <summary>
+    /// Configures the <see cref="IdempotencyRecord"/> document in <paramref name="options"/>: conjoined, so each
+    /// tenant's records are its own, with its <see cref="IdempotencyRecord.ExpiresAt"/> duplicated into an
+    /// indexed <c>expires_at</c> column, which expired records are found by.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// This is how a consumer that builds its own <see cref="StoreOptions"/> gets the document <see cref="AddMartenIdempotencyStore"/>
+    /// would otherwise configure, since the <c>ConfigureMarten</c> callback that registers is never applied to options
+    /// Marten did not build. Registering the document here is also what puts its table in the schema Marten creates or
+    /// migrates.
+    /// </para>
+    /// <para>
+    /// Conjoined whatever the options' document policies say: Marten configures a document this way after running them,
+    /// whichever was added first, so a policy that makes every document single-tenanted does not make these records shared
+    /// between tenants. An app with no tenants keeps its records in Marten's default tenant. It is idempotent.
+    /// </para>
+    /// </remarks>
+    /// <param name="options">The store options to configure the document in.</param>
+    /// <returns>The same <paramref name="options"/>, for chaining.</returns>
+    public static StoreOptions AddBlueprintIdempotencyRecords(this StoreOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        options.Schema.For<IdempotencyRecord>()
+            .MultiTenanted()
+            .Duplicate(static record => record.ExpiresAt);
+
+        return options;
     }
 }

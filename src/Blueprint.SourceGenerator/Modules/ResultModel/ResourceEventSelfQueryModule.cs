@@ -82,6 +82,17 @@ public sealed class ResourceEventSelfQueryModule : IBlueprintSourceGeneratorModu
         context.AddRenderStep(PipelineStage.PostExecution, ctx => RenderSelfQueryResolution(ctx, operationTypeName, concurrencyConflictArgument));
     }
 
+    /// <summary>
+    /// Whether the operation's pipeline resolves a resource event's self query, saving its unit of work first: a command
+    /// whose declared result is, or a union of which has, a <c>ResourceEvent</c> or a <c>DeferredResourceEventResult&lt;T&gt;</c>.
+    /// </summary>
+    /// <param name="operationType">The operation type.</param>
+    /// <returns>Whether it does.</returns>
+    internal static bool ResolvesSelfQuery(INamedTypeSymbol operationType)
+    {
+        return HasSelfQueryResult(operationType) && IsCommand(operationType);
+    }
+
     private static void RenderSelfQueryResolution(PipelineRenderContext context, string operationTypeName, string concurrencyConflictArgument)
     {
         context.WriteBlankLine();
@@ -115,7 +126,9 @@ public sealed class ResourceEventSelfQueryModule : IBlueprintSourceGeneratorModu
     /// resolved the self query of the event its command returned, whatever the command declared (Signature365
     /// <c>8b40ecc961</c>, <c>ResourceEventHandler.cs:26-30</c>, <c>:49-52</c>).
     /// </summary>
-    private static bool HasSelfQueryResult(INamedTypeSymbol operationType)
+    /// <param name="operationType">The operation whose declared result is read.</param>
+    /// <returns><see langword="true"/> when the declared result is, or has a member that is, a self-queried resource event.</returns>
+    internal static bool HasSelfQueryResult(INamedTypeSymbol operationType)
     {
         var declaredResultType = OperationResultContractHelper.GetDeclaredOperationResultType(operationType);
         if (declaredResultType is null)
