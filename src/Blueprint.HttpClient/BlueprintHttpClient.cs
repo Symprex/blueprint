@@ -571,7 +571,14 @@ public class BlueprintHttpClient
 
         try
         {
-            return await this.ForwardCoreAsync<TInner, TResult>(inner, options, WithIdempotencyKey(context, typeof(TInner), credential), cancellationToken).ConfigureAwait(false);
+            // A caller with no identity is told apart from another by nothing but its key, so it forwards none: the key its
+            // request sent and the one the inner operation's own key property carries are both left off, and only one the
+            // call's ModifyRequest sets is sent, as a declared key refuses a request with no caller id.
+            var caller = GetForwardingCaller(context);
+
+            return caller.Length == 0
+                ? await this.ForwardCoreAsync<TInner, TResult>(inner, ForwardedIdempotencyKeyCredential.MarkKeySet(options), new ForwardedIdempotencyKeyCredential(credential, key: null), cancellationToken).ConfigureAwait(false)
+                : await this.ForwardCoreAsync<TInner, TResult>(inner, options, WithIdempotencyKey(context, typeof(TInner), caller, credential), cancellationToken).ConfigureAwait(false);
         }
         catch (BlueprintApiException e) when (policy.FindTranslation(e.Type) is { } factory)
         {
@@ -631,9 +638,10 @@ public class BlueprintHttpClient
     /// </remarks>
     /// <param name="context">The operation being served.</param>
     /// <param name="innerType">The type of the operation being forwarded.</param>
+    /// <param name="caller">The forward's caller, never empty: a caller with no identity forwards no key.</param>
     /// <param name="credential">The forward's credential.</param>
     /// <returns><paramref name="credential"/> itself when the caller sent no key.</returns>
-    private static IUpstreamCredential WithIdempotencyKey(ApiOperationContext context, Type innerType, IUpstreamCredential credential)
+    private static IUpstreamCredential WithIdempotencyKey(ApiOperationContext context, Type innerType, string caller, IUpstreamCredential credential)
     {
         var sent = PipelineHelpers.GetRequestIdempotencyKey(context);
 
@@ -650,7 +658,6 @@ public class BlueprintHttpClient
 
         var source = context.Descriptor.OperationType.FullName ?? context.Descriptor.OperationType.Name;
         var operation = innerType.FullName ?? innerType.Name;
-        var caller = GetForwardingCaller(context);
 
         // Everything the key is derived from but the ordinal, which counts the forwards that share all of it.
         var identity = $"{source.Length}:{source}:{operation.Length}:{operation}:{caller.Length}:{caller}:{key.Length}:{key}";

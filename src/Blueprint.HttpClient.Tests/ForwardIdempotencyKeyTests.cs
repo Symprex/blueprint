@@ -175,9 +175,9 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
         // A key is scoped to the operation it was sent to, so a caller may send one key to two gateway operations. The
         // derived key used to leave out the operation forwarding, so both forwarded one key on to the same command, and the
         // second was replayed or refused with a 422.
-        var fromNotes = this._contexts.For<AddGatewayTenantNoteCommand>();
+        var fromNotes = this.ContextFor<AddGatewayTenantNoteCommand>();
         fromNotes.IdempotencyKey = "key-1";
-        var fromExports = this._contexts.For<StartGatewayTemplateExportCommand>();
+        var fromExports = this.ContextFor<StartGatewayTemplateExportCommand>();
         fromExports.IdempotencyKey = "key-1";
 
         var sent = await this.ForwardKeysAsync(fromNotes, "first");
@@ -194,7 +194,7 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
         // them in the other order sent both new keys, and the inner app ran both again.
         async Task<(string Notes, string Exports)> ForwardAsync(bool notesFirst)
         {
-            var root = this._contexts.For<AddGatewayTenantNoteCommand>();
+            var root = this.ContextFor<AddGatewayTenantNoteCommand>();
             var notes = root.CreateNested(new AddGatewayTenantNoteCommand());
             notes.IdempotencyKey = "shared";
             var exports = root.CreateNested(new StartGatewayTemplateExportCommand());
@@ -248,6 +248,51 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_caller_with_no_identity_sends_no_key()
+    {
+        // Callers with no identity are told apart by nothing but their keys, so two who picked the same key would be given
+        // one another's responses; a key is never forwarded for them, as a declared key refuses a request with no caller id.
+        var sent = await this.ForwardNoteAsync(static context =>
+        {
+            context.UserPrincipal = null;
+            context.HttpContext!.Request.Headers["Idempotency-Key"] = "key-1";
+        });
+
+        sent.Headers.Contains("Idempotency-Key").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task The_inner_operations_own_key_property_is_not_sent_for_a_caller_with_no_identity()
+    {
+        // An exposed or Forwarded key is the caller's, copied into the inner operation's key property.
+        HttpRequestMessage? sent = null;
+        var client = CreateClient(request =>
+        {
+            sent = request;
+
+            return Json("""{"jobId":"job-1"}""");
+        });
+        var context = this.ContextFor<StartGatewayTemplateExportCommand>();
+        context.UserPrincipal = null;
+
+        await client.ForwardAsync<StartTemplateExportCommand, ExportJobApiResource>(
+            context,
+            new StartTemplateExportCommand { IdempotencyKey = "from-caller", NameFilter = "x" });
+
+        sent!.Headers.Contains("Idempotency-Key").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_key_ModifyRequest_set_is_sent_for_a_caller_with_no_identity()
+    {
+        var sent = await this.ForwardNoteAsync(
+            static context => context.UserPrincipal = null,
+            new CallOptions { ModifyRequest = static request => request.Headers.Add("Idempotency-Key", "from-options") });
+
+        sent.Headers.GetValues("Idempotency-Key").Should().Equal("from-options");
+    }
+
+    [Fact]
     public async Task A_forwarded_key_is_never_over_255_characters()
     {
         var sent = await this.ForwardKeysAsync(this.WithHeader(new string('k', 255)), "first", "second");
@@ -267,7 +312,7 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
 
             return Json(NoteJson);
         });
-        var root = this._contexts.For<AddGatewayTenantNoteCommand>();
+        var root = this.ContextFor<AddGatewayTenantNoteCommand>();
 
         // A test DefaultHttpContext creates its request headers on first read, which is not safe across threads; a host's
         // server has them in place before the request runs.
@@ -308,7 +353,7 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
 
             return Json("""{"jobId":"job-1"}""");
         });
-        var context = this._contexts.For<StartGatewayTemplateExportCommand>();
+        var context = this.ContextFor<StartGatewayTemplateExportCommand>();
         context.HttpContext!.Request.Headers["Idempotency-Key"] = "from-caller";
 
         await client.ForwardAsync<StartTemplateExportCommand, ExportJobApiResource>(
@@ -351,9 +396,20 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
         return context;
     }
 
+    // A context whose caller the host authenticated, as every forward that sends a key has.
+    private Blueprint.Runtime.Exec.ApiOperationContext ContextFor<TOperation>()
+    {
+        var context = this._contexts.For<TOperation>();
+        context.UserPrincipal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+            [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, "caller-1")],
+            authenticationType: "Bearer"));
+
+        return context;
+    }
+
     private Blueprint.Runtime.Exec.ApiOperationContext WithHeader(string key)
     {
-        var context = this._contexts.For<AddGatewayTenantNoteCommand>();
+        var context = this.ContextFor<AddGatewayTenantNoteCommand>();
         context.HttpContext!.Request.Headers["Idempotency-Key"] = key;
 
         return context;
@@ -372,7 +428,7 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
 
     private Blueprint.Runtime.Exec.ApiOperationContext WithContextKey(string key)
     {
-        var context = this._contexts.For<AddGatewayTenantNoteCommand>();
+        var context = this.ContextFor<AddGatewayTenantNoteCommand>();
         context.IdempotencyKey = key;
 
         return context;
@@ -410,7 +466,7 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
 
             return Json(NoteJson);
         });
-        var context = this._contexts.For<AddGatewayTenantNoteCommand>();
+        var context = this.ContextFor<AddGatewayTenantNoteCommand>();
         configure(context);
 
         if (nested)
