@@ -257,6 +257,36 @@ public sealed class GatewayExposeTests(SampleSystemFixture system)
             : [];
     }
 
+    [Fact]
+    public async Task An_exposed_command_passes_the_callers_idempotency_key_on_so_a_repeat_gets_the_first_answer()
+    {
+        // Symprex/blueprint#120: the gateway binds Idempotency-Key from its caller's header onto the inner command's
+        // [FromHeader] property, and the client used to send that property nowhere, so the inner service refused the
+        // forward as having no key.
+        using var caller = system.Gateway.CreateClient(system.CreateCallerToken());
+        var key = Guid.NewGuid().ToString("N");
+
+        var first = await PostExportAsync(caller, key);
+        var repeat = await PostExportAsync(caller, key);
+        var other = await PostExportAsync(caller, Guid.NewGuid().ToString("N"));
+
+        repeat.Should().Be(first, "a repeat of the same key is answered from the inner service's idempotency record");
+        other.Should().NotBe(first, "another key starts another job");
+
+        static async Task<string> PostExportAsync(System.Net.Http.HttpClient caller, string key)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "gateway/templates/export-jobs") { Content = JsonContent.Create(new { nameFilter = "x" }) };
+            request.Headers.Add("Idempotency-Key", key);
+
+            using var response = await caller.SendAsync(request);
+            var text = await response.Content.ReadAsStringAsync();
+            response.StatusCode.Should().Be(HttpStatusCode.OK, text);
+
+            using var body = JsonDocument.Parse(text);
+            return body.RootElement.GetProperty("jobId").GetString()!;
+        }
+    }
+
     /// <summary>
     /// Creates a template directly in the inner app, over its own socket, and returns its id.
     /// </summary>

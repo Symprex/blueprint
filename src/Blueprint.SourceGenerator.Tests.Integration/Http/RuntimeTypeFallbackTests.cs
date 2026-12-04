@@ -235,7 +235,7 @@ public sealed class RuntimeTypeFallbackTests
 
         var hostServices = new ServiceCollection()
             .AddLogging()
-            .AddBlueprintApi<Generators.OperationDescriptors.IntegrationTestBlueprintApp, Generators.OperationDescriptors.IntegrationTestBlueprintAppExecutor>()
+            .AddIntegrationTestBlueprintApi()
             .BuildServiceProvider();
         var descriptor = hostServices.GetRequiredService<Generators.OperationDescriptors.IntegrationTestBlueprintApp>()
             .FindOperation(typeof(GetLinkWireWidgetQuery));

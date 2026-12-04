@@ -1096,6 +1096,264 @@ public class HttpClientRequestBuilderModuleTests
         source.Should().NotContain("EscapeDataString(typed.FolderPath");
     }
 
+    [Fact]
+    public void When_operation_has_header_and_cookie_properties_then_it_adds_them_to_the_request_under_their_bound_names()
+    {
+        var result = CompileDescriptor(
+            """
+            [global::Blueprint.Model.Attributes.RootLink("/widgets/{Id}")]
+            public partial class GetWidgetQuery : IQuery<string>
+            {
+                public string Id { get; set; }
+
+                [FromHeader("X-Correlation-Id")]
+                public string CorrelationId { get; set; }
+
+                [FromHeader("X-Attempts")]
+                public int? Attempts { get; set; }
+
+                [FromCookie("pref-locale")]
+                public string Locale { get; set; }
+
+                public string Filter { get; set; }
+
+                public static Task<string> HandleAsync(GetWidgetQuery operation)
+                {
+                    return Task.FromResult("ok");
+                }
+            }
+            """);
+
+        result.Diagnostics.Should().BeEmpty();
+
+        var source = string.Join("\n", result.Output.Select(static t => t.ToString()));
+        source.Should().Contain("global::Blueprint.Model.IHttpRequestHeadersBuilder.AddRequestHeaders(global::System.Net.Http.HttpRequestMessage request)");
+        source.Should().Contain("global::Blueprint.Model.HttpRequestHeaderValues.AddHeader(request, \"X-Correlation-Id\", this.CorrelationId);");
+        source.Should().Contain("global::Blueprint.Model.HttpRequestHeaderValues.AddHeader(request, \"X-Attempts\", this.Attempts);");
+        source.Should().Contain("global::Blueprint.Model.HttpRequestHeaderValues.AddCookie(request, \"pref-locale\", this.Locale);");
+        source.Should().NotContain(", this.Filter);", "a query-owned property is not a header");
+    }
+
+    [Fact]
+    public void When_operation_has_no_header_or_cookie_property_then_it_adds_nothing_to_the_request()
+    {
+        var result = CompileDescriptor(
+            """
+            [global::Blueprint.Model.Attributes.HttpPost]
+            [global::Blueprint.Model.Attributes.RootLink("/widgets")]
+            public partial class CreateWidgetCommand : ICommand<string>
+            {
+                public string Name { get; set; }
+
+                public static Task<string> HandleAsync(CreateWidgetCommand operation)
+                {
+                    return Task.FromResult("ok");
+                }
+            }
+            """);
+
+        result.Diagnostics.Should().BeEmpty();
+
+        string.Join("\n", result.Output.Select(static t => t.ToString())).Should().NotContain("IHttpRequestHeadersBuilder");
+    }
+
+    [Fact]
+    public void When_a_header_or_cookie_property_is_obsolete_then_reading_it_raises_no_warning()
+    {
+        // The host still binds an obsolete property, so the client still sends it. Reading it used to raise CS0612 or CS0618
+        // in the generated builder, which fails a build that treats warnings as errors.
+        var result = CompileDescriptor(
+            """
+            [global::Blueprint.Model.Attributes.HttpPost]
+            [global::Blueprint.Model.Attributes.RootLink("/widgets")]
+            public partial class CreateWidgetCommand : ICommand<string>
+            {
+                [System.Obsolete("Use the body's trace")]
+                [FromHeader("X-Trace")]
+                public string Trace { get; set; }
+
+                [System.Obsolete]
+                [FromCookie("legacy")]
+                public string Legacy { get; set; }
+
+                public static Task<string> HandleAsync(CreateWidgetCommand operation)
+                {
+                    return Task.FromResult("ok");
+                }
+            }
+            """);
+
+        result.Diagnostics.Should().BeEmpty();
+
+        var source = string.Join("\n", result.Output.Select(static t => t.ToString()));
+        source.Should().Contain("AddHeader(request, \"X-Trace\", this.Trace);").And.Contain("AddCookie(request, \"legacy\", this.Legacy);");
+
+        // The harness reports the compiler's diagnostics only when emit fails, so the warnings are read off a compilation of
+        // the generated output itself.
+        var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
+            "ObsoleteHeaderProbe",
+            result.Inputs.Concat(result.Output),
+            TestHelpers.CreateMetadataReferences(),
+            new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+
+        compilation.GetDiagnostics().Should().NotContain(static d => d.Severity == DiagnosticSeverity.Error, "the probe must compile for its warnings to mean anything");
+
+        compilation.GetDiagnostics()
+            .Where(static d => d.Location.SourceTree?.ToString().Contains("IHttpRequestHeadersBuilder", StringComparison.Ordinal) == true)
+            .Should().NotContain(static d => d.Id == "CS0612" || d.Id == "CS0618");
+    }
+
+    [Fact]
+    public void When_an_inherited_header_property_has_a_getter_the_operation_cannot_read_then_it_is_not_sent_and_the_operation_compiles()
+    {
+        // The builder used to read this.Trace, which a private getter on a base class forbids (CS0271). The host can still
+        // bind it through the public setter; a client cannot send what it cannot read.
+        var result = CompileDescriptor(
+            """
+            public abstract class WidgetCommandBase
+            {
+                [FromHeader("X-Trace")]
+                public string Trace { private get; set; }
+
+                [FromHeader("X-Tenant")]
+                public string Tenant { get; set; }
+            }
+
+            [global::Blueprint.Model.Attributes.HttpPost]
+            [global::Blueprint.Model.Attributes.RootLink("/widgets")]
+            public partial class CreateWidgetCommand : WidgetCommandBase, ICommand<string>
+            {
+                public static Task<string> HandleAsync(CreateWidgetCommand operation)
+                {
+                    return Task.FromResult("ok");
+                }
+            }
+            """);
+
+        result.Diagnostics.Should().BeEmpty();
+
+        var source = string.Join("\n", result.Output.Select(static t => t.ToString()));
+        source.Should().Contain("AddHeader(request, \"X-Tenant\", this.Tenant);").And.NotContain("this.Trace");
+    }
+
+    [Fact]
+    public void When_a_header_or_cookie_property_is_named_by_a_keyword_then_its_access_is_escaped()
+    {
+        // Roslyn gives the property's name without the @, so the builder used to read this.event, which does not compile.
+        var result = CompileDescriptor(
+            """
+            [global::Blueprint.Model.Attributes.HttpPost]
+            [global::Blueprint.Model.Attributes.RootLink("/widgets")]
+            public partial class CreateWidgetCommand : ICommand<string>
+            {
+                [FromHeader("X-Event")]
+                public string @event { get; set; }
+
+                [FromCookie("class")]
+                public string @class { get; set; }
+
+                public static Task<string> HandleAsync(CreateWidgetCommand operation)
+                {
+                    return Task.FromResult("ok");
+                }
+            }
+            """);
+
+        result.Diagnostics.Should().BeEmpty();
+
+        var source = string.Join("\n", result.Output.Select(static t => t.ToString()));
+        source.Should().Contain("AddHeader(request, \"X-Event\", this.@event);")
+            .And.Contain("AddCookie(request, \"class\", this.@class);");
+    }
+
+    [Fact]
+    public void When_a_derived_operation_hides_a_referenced_base_operations_header_property_then_it_adds_nothing_in_its_place()
+    {
+        // The base, compiled into another assembly, implements IHttpRequestHeadersBuilder for its header property. The derived
+        // operation hides that property with a body-owned one, so it has no header to send, and used to emit no builder of
+        // its own: the base's was inherited, and sent the hidden property's header.
+        var contract = TestHelpers.CreateReferenceFromSource<OperationDescriptorSourceGenerator>(
+            """
+            using Blueprint.Model;
+            using Blueprint.Model.Attributes;
+
+            namespace Contract;
+
+            [HttpPost]
+            [RootLink("/base-widgets")]
+            public partial class CreateBaseWidgetCommand : ICommand<string>
+            {
+                [FromHeader("X-Trace")]
+                public string Trace { get; set; }
+            }
+            """,
+            "HeaderBuilderContract");
+
+        var run = TestHelpers.CompileWithTrackedGenerators(
+            [TestHelpers.CreateTrackedGenerator<OperationDescriptorSourceGenerator>()],
+            [
+                Preamble + """
+                [global::Blueprint.Model.Attributes.HttpPost]
+                [global::Blueprint.Model.Attributes.RootLink("/widgets")]
+                public partial class CreateDerivedWidgetCommand : global::Contract.CreateBaseWidgetCommand
+                {
+                    public new string Trace { get; set; }
+
+                    public static Task<string> HandleAsync(CreateDerivedWidgetCommand operation)
+                    {
+                        return Task.FromResult("ok");
+                    }
+                }
+                """,
+            ],
+            ["CreateDerivedWidgetCommand.cs"],
+            [contract]);
+
+        run.Diagnostics.Should().BeEmpty();
+
+        var derived = string.Join("\n", run.GetGeneratedSources(nameof(OperationDescriptorSourceGenerator)).Select(static s => s.SourceText));
+        derived.Should().Contain("global::Blueprint.Model.IHttpRequestHeadersBuilder.AddRequestHeaders(global::System.Net.Http.HttpRequestMessage request)")
+            .And.NotContain("\"X-Trace\"");
+    }
+
+    [Fact]
+    public void When_a_derived_operation_hides_a_base_operations_header_property_in_the_same_compilation_then_it_adds_nothing_in_its_place()
+    {
+        var result = CompileDescriptor(
+            """
+            [global::Blueprint.Model.Attributes.HttpPost]
+            [global::Blueprint.Model.Attributes.RootLink("/base-widgets")]
+            public partial class CreateBaseWidgetCommand : ICommand<string>
+            {
+                [FromCookie("trace")]
+                public string Trace { get; set; }
+
+                public static Task<string> HandleAsync(CreateBaseWidgetCommand operation)
+                {
+                    return Task.FromResult("ok");
+                }
+            }
+
+            [global::Blueprint.Model.Attributes.HttpPost]
+            [global::Blueprint.Model.Attributes.RootLink("/widgets")]
+            public partial class CreateDerivedWidgetCommand : CreateBaseWidgetCommand
+            {
+                public new string Trace { get; set; }
+
+                public static Task<string> HandleAsync(CreateDerivedWidgetCommand operation)
+                {
+                    return Task.FromResult("ok");
+                }
+            }
+            """);
+
+        result.Diagnostics.Should().BeEmpty();
+
+        var derived = string.Join("\n", result.Output.Select(static t => t.ToString()).Where(static s => s.Contains("partial class CreateDerivedWidgetCommand", StringComparison.Ordinal)));
+        derived.Should().Contain("global::Blueprint.Model.IHttpRequestHeadersBuilder.AddRequestHeaders(global::System.Net.Http.HttpRequestMessage request)")
+            .And.NotContain("AddCookie");
+    }
+
     private static GenerationResult CompileDescriptor(string source)
     {
         return TestHelpers.Compile<OperationDescriptorSourceGenerator>(Preamble + source);

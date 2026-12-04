@@ -166,6 +166,7 @@ public partial class OperationExecutorPipelineSourceGenerator : IIncrementalGene
             new ApiAuthoriserModule(),
             new ValidationModule(),
             new HandlerExecutionModule(),
+            new IdempotencyKeyModule(),
             new UnitOfWorkModule(),
             new MessageOutboxModule(),
             new AuditingModule(),

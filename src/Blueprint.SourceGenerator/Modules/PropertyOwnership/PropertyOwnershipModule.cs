@@ -616,6 +616,13 @@ public sealed class PropertyOwnershipModule : IBlueprintSourceGeneratorModule, I
             // TenantModule fills it from the caller's tenant only when the request left it unset, as legacy did
             // (TenantModule's remarks). [FromAuthContext] is how an operation keeps its TenantId out of the request.
 
+            // An [IdempotencyKey] with no binding of its own is the Idempotency-Key header, so an operation does not name it.
+            if (httpBindingCount == 0 && fromAuthContext == null && IsImpliedIdempotencyKeyHeader(member))
+            {
+                entries.Add(new PropertyOwnershipEntry(member.Name, member.Type, PropertyOwnershipSource.Header, IdempotencyKeyHeaderName, isInitOnly));
+                continue;
+            }
+
             // Step 4 — exactly one explicit HTTP binding attribute: validate and add entry
             if (httpBindingCount == 1)
             {
@@ -1032,6 +1039,40 @@ public sealed class PropertyOwnershipModule : IBlueprintSourceGeneratorModule, I
         }
 
         entries.Add(new PropertyOwnershipEntry(member.Name, member.Type, PropertyOwnershipSource.Cookie, cookieName, isInitOnly));
+    }
+
+    /// <summary>
+    /// The header an <c>[IdempotencyKey]</c> property is bound from when it declares no binding of its own: the
+    /// <c>Idempotency-Key</c> of the IETF draft (draft-ietf-httpapi-idempotency-key-header).
+    /// </summary>
+    internal const string IdempotencyKeyHeaderName = "Idempotency-Key";
+
+    /// <summary>
+    /// Whether the property is an <c>[IdempotencyKey]</c> with no <c>[FromX]</c> or <c>[FromAuthContext]</c> of its own, so
+    /// is bound from the <see cref="IdempotencyKeyHeaderName"/> header as a <c>[FromHeader]</c> property would be.
+    /// </summary>
+    /// <param name="property">The property.</param>
+    /// <returns>Whether the property is bound from the <c>Idempotency-Key</c> header without saying so.</returns>
+    internal static bool IsImpliedIdempotencyKeyHeader(IPropertySymbol property)
+    {
+        var isKey = false;
+        foreach (var attribute in property.GetAttributes())
+        {
+            if (attribute.AttributeClass is not { } attributeClass)
+            {
+                continue;
+            }
+
+            if (attributeClass is { Name: "FromRouteAttribute" or "FromQueryAttribute" or "FromBodyAttribute" or "FromHeaderAttribute" or "FromCookieAttribute" or "FromAuthContextAttribute" }
+                && attributeClass.IsInNamespace("Blueprint", "Model", "Attributes"))
+            {
+                return false;
+            }
+
+            isKey |= attributeClass is { Name: "IdempotencyKeyAttribute" } && attributeClass.IsInNamespace("Blueprint", "Idempotency");
+        }
+
+        return isKey;
     }
 
     /// <summary>

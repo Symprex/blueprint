@@ -99,7 +99,7 @@ public sealed class ResourceEventHrefTests
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
-        builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(static blueprint =>
+        builder.Services.AddIntegrationTestBlueprintApi(static blueprint =>
             blueprint.AddResourceAuthorizationProvider<PermitAllResourceAuthorizationProvider>().ConfigureHttp(static options => options.PublicHost = "api.example.test"));
 
         await using var app = builder.Build();

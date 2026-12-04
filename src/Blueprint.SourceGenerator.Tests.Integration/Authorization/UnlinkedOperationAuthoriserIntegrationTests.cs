@@ -431,7 +431,7 @@ public sealed class UnlinkedOperationAuthoriserIntegrationTests
     {
         var services = new ServiceCollection().AddLogging();
         configureServices(services);
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>();
+        services.AddIntegrationTestBlueprintApi();
 
         return services.BuildServiceProvider();
     }
@@ -475,11 +475,11 @@ public sealed class UnlinkedOperationAuthoriserIntegrationTests
         if (consumerRegisteredFirst)
         {
             AddConsumer();
-            services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>();
+            services.AddIntegrationTestBlueprintApi();
         }
         else
         {
-            services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>();
+            services.AddIntegrationTestBlueprintApi();
             AddConsumer();
         }
 

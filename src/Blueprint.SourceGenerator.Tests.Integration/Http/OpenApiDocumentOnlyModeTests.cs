@@ -142,7 +142,7 @@ public sealed class OpenApiDocumentOnlyModeTests : IDisposable
         // run the app as usual until the build target's timeout ended it.
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(DeclareApi);
+        services.AddIntegrationTestBlueprintApi(DeclareApi);
         BlueprintOpenApiDocumentMode.Enable<IntegrationTestBlueprintApp>(services, this.OutputPath, this.CompletionPath, Abort);
         await using var provider = services.BuildServiceProvider();
 
@@ -186,7 +186,7 @@ public sealed class OpenApiDocumentOnlyModeTests : IDisposable
     private static string ServedDocument()
     {
         var builder = WebApplication.CreateSlimBuilder();
-        builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(DeclareApi);
+        builder.Services.AddIntegrationTestBlueprintApi(DeclareApi);
         using var app = builder.Build();
         app.MapBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>();
 
@@ -207,7 +207,7 @@ public sealed class OpenApiDocumentOnlyModeTests : IDisposable
     private Action CreateBuild(Action<BlueprintServiceBuilder>? declare = null, Action<IServiceCollection>? configureAfter = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
-        builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(declare ?? DeclareApi);
+        builder.Services.AddIntegrationTestBlueprintApi(declare ?? DeclareApi);
         BlueprintOpenApiDocumentMode.Enable<IntegrationTestBlueprintApp>(builder.Services, this.OutputPath, this.CompletionPath, Abort);
         configureAfter?.Invoke(builder.Services);
 
@@ -241,7 +241,7 @@ public sealed class OpenApiDocumentOnlyModeTests : IDisposable
     {
         public void ConfigureServices(IServiceCollection services)
         {
-            services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(DeclareApi);
+            services.AddIntegrationTestBlueprintApi(DeclareApi);
             BlueprintOpenApiDocumentMode.Enable<IntegrationTestBlueprintApp>(services, outputPath, completionPath, Abort);
         }
 

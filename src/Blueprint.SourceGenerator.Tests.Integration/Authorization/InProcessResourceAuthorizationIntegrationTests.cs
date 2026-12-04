@@ -342,7 +342,7 @@ public sealed class InProcessResourceAuthorizationIntegrationTests
     {
         var services = new ServiceCollection().AddLogging();
         configureServices(services);
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>();
+        services.AddIntegrationTestBlueprintApi();
 
         return services.BuildServiceProvider();
     }
@@ -358,7 +358,7 @@ public sealed class InProcessResourceAuthorizationIntegrationTests
                 c.Subscribe<PermissionedMessage>();
             }
         });
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>();
+        services.AddIntegrationTestBlueprintApi();
 
         return services.BuildServiceProvider();
     }

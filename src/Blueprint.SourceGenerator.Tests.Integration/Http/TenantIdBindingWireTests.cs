@@ -501,7 +501,7 @@ public sealed class TenantIdBindingWireTests
                 builder.Services.AddSingleton<IOperationAuthoriser, DenyingOtherTenantAuthoriser>();
             }
 
-            builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(
+            builder.Services.AddIntegrationTestBlueprintApi(
                 blueprint => blueprint.AddTenancy<AsyncLocalTenantAccessor, ClaimTenantResolver>());
 
             var app = builder.Build();

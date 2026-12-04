@@ -220,6 +220,20 @@ public sealed class HttpClientRequestBuilderModule : IBlueprintSourceGeneratorMo
             context.AddOperationMemberStep(static operationClass => AddRequestBodyBuilderInterface(operationClass, ["return null;"]));
         }
 
+        // A [FromHeader] or [FromCookie] property is sent as the header or cookie the host binds it from (#120), by every
+        // client, through the operation itself.
+        if (bindingEntries is not null && BuildRequestHeaderLines(bindingEntries, operationSymbol) is { Count: > 0 } requestHeaderLines)
+        {
+            context.AddOperationMemberStep(operationClass => AddRequestHeadersBuilderInterface(operationClass, requestHeaderLines));
+        }
+        else if (InheritsRequestHeadersBuilder(operationSymbol))
+        {
+            // An operation with no header or cookie of its own, derived from one that has, as when it hides the base's last one
+            // with a body or query property, inherits the base's builder; implementing it again to add none sends no header
+            // or cookie the host would not bind from this operation.
+            context.AddOperationMemberStep(static operationClass => AddRequestHeadersBuilderInterface(operationClass, []));
+        }
+
         context.AddRenderStep(codeWriter =>
         {
             RenderCompiledHttpRequestFeatureData(codeWriter, operationFqn, urlBuilderBody, queryStringBody, emitHttpClass);
@@ -294,10 +308,134 @@ public sealed class HttpClientRequestBuilderModule : IBlueprintSourceGeneratorMo
     }
 
     /// <summary>
+    /// Builds the body of the operation's <c>IHttpRequestHeadersBuilder.AddRequestHeaders</c>: each header-owned property
+    /// added as the header, and each cookie-owned property as the cookie, the host binds it from, by its bound name verbatim.
+    /// </summary>
+    /// <remarks>
+    /// The host binds one value of a header or cookie, so a collection property has no single value to send, and is left out.
+    /// </remarks>
+    private static List<string> BuildRequestHeaderLines(PropertyBindingEntriesMetadata bindingEntries, INamedTypeSymbol operationSymbol)
+    {
+        const string Helpers = "global::Blueprint.Model.HttpRequestHeaderValues";
+        var propertiesByName = new Dictionary<string, IPropertySymbol>(StringComparer.Ordinal);
+
+        foreach (var property in Planning.OperationPropertyModelBuilder.GetMembersWithContributed(operationSymbol).OfType<IPropertySymbol>())
+        {
+            // The derived type's members come first: keep the first of each name, the one ownership analysis bound.
+            if (!property.IsStatic && !propertiesByName.ContainsKey(property.Name))
+            {
+                propertiesByName[property.Name] = property;
+            }
+        }
+
+        var lines = new List<string>();
+
+        foreach (var entry in bindingEntries.Entries)
+        {
+            var helper = entry.Source switch
+            {
+                PropertyOwnershipModule.PropertyOwnershipSource.Header => "AddHeader",
+                PropertyOwnershipModule.PropertyOwnershipSource.Cookie => "AddCookie",
+                _ => null,
+            };
+
+            if (helper is null
+                || entry.BindingName is not { Length: > 0 } bindingName
+                || !propertiesByName.TryGetValue(entry.PropertyName, out var property)
+                || !CanReadFrom(property, operationSymbol)
+                || IsEnumerableType(property.Type, out _))
+            {
+                continue;
+            }
+
+            lines.Add($"{Helpers}.{helper}(request, {SymbolDisplay.FormatLiteral(bindingName, quote: true)}, this.{Generators.Clients.OperationClientShape.EscapeIdentifier(entry.PropertyName)});");
+        }
+
+        return lines;
+    }
+
+    /// <summary>
+    /// Whether the operation's generated partial can read the property as <c>this.Name</c>: it has a getter, and the getter is
+    /// not private to a base type, nor internal to another assembly. A property it cannot read is not sent; the host still
+    /// binds it through its setter.
+    /// </summary>
+    private static bool CanReadFrom(IPropertySymbol property, INamedTypeSymbol operationSymbol)
+    {
+        if (property.GetMethod is not { } getter)
+        {
+            return false;
+        }
+
+        var sameType = SymbolEqualityComparer.Default.Equals(getter.ContainingType, operationSymbol);
+        var sameAssembly = SymbolEqualityComparer.Default.Equals(getter.ContainingAssembly, operationSymbol.ContainingAssembly);
+
+        return getter.DeclaredAccessibility switch
+        {
+            Accessibility.Private => sameType,
+            Accessibility.Internal or Accessibility.ProtectedAndInternal => sameAssembly,
+            _ => true,
+        };
+    }
+
+    /// <summary>
+    /// Implements <c>IHttpRequestHeadersBuilder</c> on the operation's generated partial, explicitly, so it adds no member name
+    /// to the operation's own, and <c>BlueprintHttpClient</c> sends its header and cookie properties.
+    /// </summary>
+    private static void AddRequestHeadersBuilderInterface(ClassBuilder operationClass, List<string> requestHeaderLines)
+    {
+        const string BuilderInterface = "global::Blueprint.Model.IHttpRequestHeadersBuilder";
+
+        operationClass.AddInterface(BuilderInterface);
+
+        // The host still binds an obsolete header or cookie property, so it is still sent, without the warning reading it raises.
+        operationClass.AddMethod(BuilderInterface + ".AddRequestHeaders")
+            .DisableWarning("CS0612")
+            .DisableWarning("CS0618")
+            .AddParameter("global::System.Net.Http.HttpRequestMessage", "request")
+            .WithBody(codeWriter =>
+            {
+                foreach (var line in requestHeaderLines)
+                {
+                    codeWriter.AppendLine(line);
+                }
+            });
+    }
+
+    /// <summary>
     /// Whether a base type of the operation declares a <c>Stream</c> or <c>IFormFile</c> property, so may implement
     /// <c>IHttpRequestBodyBuilder</c> for a body this operation, whose own body is JSON, does not have. The base's generated
     /// implementation cannot be seen from its own compilation, so the property is what is looked for.
     /// </summary>
+    /// <summary>
+    /// Whether a base type of the operation may implement <c>IHttpRequestHeadersBuilder</c>: one compiled into another assembly
+    /// that does, or one that declares a <c>[FromHeader]</c> or <c>[FromCookie]</c> property, whose generated builder this
+    /// generator cannot see when the base is in the same compilation.
+    /// </summary>
+    private static bool InheritsRequestHeadersBuilder(INamedTypeSymbol operationSymbol)
+    {
+        for (var baseType = operationSymbol.BaseType; baseType is not null; baseType = baseType.BaseType)
+        {
+            if (baseType.Interfaces.Any(static i => i.Name == "IHttpRequestHeadersBuilder" && i.IsInNamespace("Blueprint", "Model")))
+            {
+                return true;
+            }
+
+            foreach (var member in baseType.GetMembers())
+            {
+                if (member is IPropertySymbol { IsStatic: false } property
+                    && (property.GetAttributes().Any(static attribute =>
+                            attribute.AttributeClass is { Name: "FromHeaderAttribute" or "FromCookieAttribute" } attributeClass
+                            && attributeClass.IsInNamespace("Blueprint", "Model", "Attributes"))
+                        || PropertyOwnershipModule.IsImpliedIdempotencyKeyHeader(property)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private static bool InheritsStreamingBodyProperty(INamedTypeSymbol operationSymbol)
     {
         for (var baseType = operationSymbol.BaseType; baseType is not null; baseType = baseType.BaseType)

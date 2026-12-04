@@ -574,7 +574,7 @@ public sealed class HttpResultWriterWireTests
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Logging.ClearProviders();
             builder.Services.AddSingleton<IApiAuthoriser, AuthorisationDenialWireTests.OutcomeApiAuthoriser>();
-            builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, TExec>(blueprint =>
+            builder.Services.AddIntegrationTestBlueprintApi<TExec>(blueprint =>
             {
                 blueprint.AddResourceAuthorizationProvider<PermitAllResourceAuthorizationProvider>();
                 configure(blueprint);

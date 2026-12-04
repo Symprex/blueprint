@@ -25,6 +25,7 @@ public class BlueprintHttpTestHostTests : IAsyncLifetime
                 services.AddSingleton<TemplateStore>();
                 services.AddScoped<InMemoryUnitOfWork>();
                 services.AddSingleton<Blueprint.Authorization.IResourceAuthorizationProvider, PermitAllResourceAuthorizationProvider>();
+                services.AddInMemoryIdempotencyStore();
             })
             .WithBasePath("/api")
             .BuildAsync();
@@ -126,6 +127,10 @@ public class BlueprintHttpTestHostAuthenticatedTests : IAsyncLifetime
                 services.AddSingleton<TemplateStore>();
                 services.AddScoped<InMemoryUnitOfWork>();
                 services.AddSingleton<Blueprint.Authorization.IResourceAuthorizationProvider, PermitAllResourceAuthorizationProvider>();
+                services.AddInMemoryIdempotencyStore();
+
+                // The caller an idempotency key is scoped to, made from the test identity's "sub" as the sample app makes it.
+                services.AddSingleton<Blueprint.Authorization.IUserAuthorisationContextFactory, SampleUserAuthorisationContextFactory>();
             })
             .WithTestAuthentication(claims =>
             {
@@ -165,5 +170,55 @@ public class BlueprintHttpTestHostAuthenticatedTests : IAsyncLifetime
 
         // With auth in place, we should get validation failure (422), not unauthorized (401)
         response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+    }
+
+    [Fact]
+    public void The_sample_app_writes_with_its_serializer_context_alone()
+    {
+        // The premise of the idempotency round trips below: no reflection fallback behind the app's JsonSerializerContext.
+        this._host!.App.AppOwnedSerializerContext.Should().BeOfType<SampleBlueprintAppJsonContext>();
+        this._host.App.AllowRuntimeTypeFallback.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_repeat_of_an_idempotent_request_under_a_strict_serializer_context_replays_the_stored_result()
+    {
+        // Signature365 #8054: the request hash and the stored result are written with the app's JsonSerializerContext.
+        var key = Guid.NewGuid().ToString("N");
+
+        using var first = await this.PostExportJobAsync(key, "invoices");
+        using var repeat = await this.PostExportJobAsync(key, "invoices");
+
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+        repeat.StatusCode.Should().Be(HttpStatusCode.OK);
+        first.Headers.Contains("Idempotent-Replayed").Should().BeFalse();
+        repeat.Headers.GetValues("Idempotent-Replayed").Should().Equal("true");
+
+        var firstJob = await first.Content.ReadFromJsonAsync<JsonElement>();
+        var repeatJob = await repeat.Content.ReadFromJsonAsync<JsonElement>();
+        repeatJob.GetProperty("jobId").GetString().Should().NotBeNullOrEmpty().And.Be(firstJob.GetProperty("jobId").GetString());
+    }
+
+    [Fact]
+    public async Task A_changed_request_with_a_used_key_under_a_strict_serializer_context_is_422()
+    {
+        var key = Guid.NewGuid().ToString("N");
+
+        using var first = await this.PostExportJobAsync(key, "invoices");
+        using var changed = await this.PostExportJobAsync(key, "receipts");
+
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+        changed.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+    }
+
+    private Task<HttpResponseMessage> PostExportJobAsync(string key, string nameFilter)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/templates/export-jobs")
+        {
+            Content = JsonContent.Create(new { nameFilter }),
+        };
+        request.Headers.Add("Idempotency-Key", key);
+
+        return this._host!.Client.SendAsync(request);
     }
 }

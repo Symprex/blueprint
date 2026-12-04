@@ -121,7 +121,7 @@ public sealed class ResourceProviderLinkWireTests
             builder.Logging.ClearProviders();
 
             builder.Services.AddSingleton<IResourceAuthorizationProvider>(new GrantingProvider(requests));
-            builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>();
+            builder.Services.AddIntegrationTestBlueprintApi();
 
             var app = builder.Build();
 

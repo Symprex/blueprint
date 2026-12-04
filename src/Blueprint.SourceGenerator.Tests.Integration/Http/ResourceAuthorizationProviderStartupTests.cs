@@ -52,7 +52,7 @@ public sealed class ResourceAuthorizationProviderStartupTests
         var builder = WebApplication.CreateSlimBuilder();
 
         builder.Logging.ClearProviders();
-        builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(configure);
+        builder.Services.AddIntegrationTestBlueprintApi(configure);
 
         return builder.Build();
     }
