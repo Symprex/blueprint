@@ -143,7 +143,7 @@ public class BlueprintHttpClient
     /// <paramref name="requestModifier"/>, then <paramref name="credential"/> is applied, so the credential wins over anything
     /// either set, before it is sent.
     /// A request that cannot be sent, or answers late, fails as a <see cref="BlueprintApiException"/>, as does any response
-    /// that is not a success; a 422 fails as a <see cref="ValidationException"/>. A reader only ever reads a success.
+    /// that is not a success; a 422 validation problem fails as a <see cref="ValidationException"/>. A reader only ever reads a success.
     /// </para>
     /// <para>
     /// An <see cref="System.Net.Http.HttpClient"/> that answers at the headers
@@ -178,7 +178,7 @@ public class BlueprintHttpClient
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The response, as <paramref name="reader"/> read it.</returns>
     /// <exception cref="BlueprintApiException">The request could not be sent or timed out, or the response was not a success.</exception>
-    /// <exception cref="ValidationException">The response was a 422 Unprocessable Entity.</exception>
+    /// <exception cref="ValidationException">The response was a 422 Unprocessable Entity validation problem.</exception>
     /// <exception cref="InvalidOperationException"><paramref name="url"/> is <see langword="null"/>, or the response could not be read as the declared result.</exception>
     /// <exception cref="ArgumentException">A header property's value has a carriage return, a line feed or a NUL.</exception>
     public async Task<TResult> SendAsync<TOperation, TResult>(
@@ -393,7 +393,7 @@ public class BlueprintHttpClient
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The success response, which the caller owns and must dispose.</returns>
     /// <exception cref="BlueprintApiException">The request could not be sent or timed out, or the response was not a success.</exception>
-    /// <exception cref="ValidationException">The response was a 422 Unprocessable Entity.</exception>
+    /// <exception cref="ValidationException">The response was a 422 Unprocessable Entity validation problem.</exception>
     public async Task<HttpResponseMessage> SendRawAsync(HttpRequestMessage request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -492,7 +492,7 @@ public class BlueprintHttpClient
     /// <returns>The upstream outcome, as <typeparamref name="TResult"/>.</returns>
     /// <exception cref="ArgumentException"><paramref name="inner"/> is an instance of a type derived from <typeparamref name="TInner"/>.</exception>
     /// <exception cref="BlueprintApiException">The request could not be sent or timed out, or the response was a failure no declared member claims.</exception>
-    /// <exception cref="ValidationException">The response was a 422 Unprocessable Entity.</exception>
+    /// <exception cref="ValidationException">The response was a 422 Unprocessable Entity validation problem.</exception>
     /// <exception cref="InvalidOperationException">A route placeholder has no value, or the response could not be read as <typeparamref name="TResult"/>.</exception>
     public Task<TResult> ForwardAsync<TInner, TResult>(TInner inner, CallOptions? options = null, CancellationToken cancellationToken = default)
         where TInner : class, IOperation, IHttpRequestBuilder<TInner>
@@ -542,7 +542,7 @@ public class BlueprintHttpClient
     /// <exception cref="ArgumentException"><paramref name="inner"/> is an instance of a type derived from <typeparamref name="TInner"/>.</exception>
     /// <exception cref="ApiException">The upstream failed with a problem type the gateway operation or its app translates.</exception>
     /// <exception cref="BlueprintApiException">The request could not be sent or timed out, or the response was a failure no declared member claims and nothing translates.</exception>
-    /// <exception cref="ValidationException">The response was a 422 Unprocessable Entity.</exception>
+    /// <exception cref="ValidationException">The response was a 422 Unprocessable Entity validation problem.</exception>
     /// <exception cref="InvalidOperationException">
     /// The gateway operation's credential strategy is not registered, or its attributes are invalid; a route placeholder has
     /// no value; or the response could not be read as <typeparamref name="TResult"/>.
@@ -840,8 +840,8 @@ public class BlueprintHttpClient
 
         var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
-        // 422 Unprocessable Entity → ValidationException with field errors
-        if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
+        // 422 Unprocessable Entity → ValidationException with field errors, unless it is a problem of its own
+        if (response.StatusCode == HttpStatusCode.UnprocessableEntity && !this.IsPlainProblem(body))
         {
             throw this.ParseValidationException(response, body);
         }
@@ -1044,6 +1044,50 @@ public class BlueprintHttpClient
     }
 
     /// <summary>
+    /// Whether a 422's body is a problem of its own rather than a validation failure (Symprex/blueprint#235): a JSON object
+    /// with no member named exactly <c>errors</c> that names a <c>type</c>, such as an
+    /// operation's <c>ApiExceptionFactory</c> with status 422. Such a problem is raised as the <see cref="BlueprintApiException"/>
+    /// it is, keeping its type, title, detail and extensions, so that a gateway forward passes it back as it was. Every other
+    /// 422 is read as legacy read one (<see cref="ParseValidationException"/>), so a body with <c>errors</c> is a validation
+    /// failure whatever its type, as is one that names no type. There is no list of validation types: every validation
+    /// problem a host writes has <c>errors</c>, and a body without them that names one keeps it like any other.
+    /// </summary>
+    /// <param name="body">The 422's body.</param>
+    /// <returns><see langword="true"/> when the body is a problem of its own.</returns>
+    private bool IsPlainProblem(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body, this.CreateDocumentOptions());
+            var root = document.RootElement;
+
+            return root.ValueKind == JsonValueKind.Object
+                   && !root.TryGetProperty("errors", out _)
+                   && root.TryGetProperty("type", out var type)
+                   && type.ValueKind == JsonValueKind.String
+                   && type.GetString() is { Length: > 0 };
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Gets the options a failure's body is parsed with: the client's own reading options, as <see cref="ReadProblemDetails"/>
+    /// applies them.
+    /// </summary>
+    private JsonDocumentOptions CreateDocumentOptions()
+    {
+        return new JsonDocumentOptions
+        {
+            AllowTrailingCommas = this._jsonOptions.AllowTrailingCommas,
+            CommentHandling = this._jsonOptions.ReadCommentHandling == JsonCommentHandling.Disallow ? JsonCommentHandling.Disallow : JsonCommentHandling.Skip,
+            MaxDepth = this._jsonOptions.MaxDepth,
+        };
+    }
+
+    /// <summary>
     /// Reads a 422 as legacy's client read one, as a <c>ValidationProblemDetails</c> (Signature365 <c>8b40ecc961</c>,
     /// <c>Common.Core/Api/BlueprintHttpClient.cs:125-135</c>): the errors are the member named exactly <c>errors</c>, the
     /// name the host writes (<c>Blueprint.Http/ValidationProblemDetailsJsonConverter.cs:13</c>, <c>:30</c>), read into a
@@ -1057,13 +1101,7 @@ public class BlueprintHttpClient
     {
         try
         {
-            // The client's own reading options apply, as ReadProblemDetails applies them.
-            using var document = JsonDocument.Parse(body, new JsonDocumentOptions
-            {
-                AllowTrailingCommas = this._jsonOptions.AllowTrailingCommas,
-                CommentHandling = this._jsonOptions.ReadCommentHandling == JsonCommentHandling.Disallow ? JsonCommentHandling.Disallow : JsonCommentHandling.Skip,
-                MaxDepth = this._jsonOptions.MaxDepth,
-            });
+            using var document = JsonDocument.Parse(body, this.CreateDocumentOptions());
             var root = document.RootElement;
 
             if (root.ValueKind == JsonValueKind.Null)

@@ -287,6 +287,34 @@ public sealed class GatewayExposeTests(SampleSystemFixture system)
         }
     }
 
+    [Fact]
+    public async Task A_key_reused_for_a_different_request_reaches_the_gateways_caller_as_the_reused_key_problem()
+    {
+        // Symprex/blueprint#235: the inner service answers 422 idempotency_key_reused, which the client used to read as a
+        // validation failure, so the gateway's caller got an empty validation problem instead.
+        using var caller = system.Gateway.CreateClient(system.CreateCallerToken());
+        var key = Guid.NewGuid().ToString("N");
+
+        using var first = await PostExportAsync(caller, key, "first");
+        first.StatusCode.Should().Be(HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
+
+        using var reused = await PostExportAsync(caller, key, "changed");
+
+        var text = await reused.Content.ReadAsStringAsync();
+        reused.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity, text);
+        using var problem = JsonDocument.Parse(text);
+        problem.RootElement.GetProperty("type").GetString().Should().Be("idempotency_key_reused");
+        problem.RootElement.TryGetProperty("errors", out _).Should().BeFalse(text);
+
+        static Task<HttpResponseMessage> PostExportAsync(System.Net.Http.HttpClient caller, string key, string nameFilter)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, "gateway/templates/export-jobs") { Content = JsonContent.Create(new { nameFilter }) };
+            request.Headers.Add("Idempotency-Key", key);
+
+            return caller.SendAsync(request);
+        }
+    }
+
     /// <summary>
     /// Creates a template directly in the inner app, over its own socket, and returns its id.
     /// </summary>

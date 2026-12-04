@@ -186,7 +186,7 @@
     - 200: hasBody=True types=[Blueprint.SourceGenerator.Sample.Contract.Api.TemplateApiResource]
     - 401: hasBody=True types=[Microsoft.AspNetCore.Mvc.ProblemDetails]
     - 403: hasBody=True types=[Microsoft.AspNetCore.Mvc.ProblemDetails]
-    - 422: hasBody=True types=[Microsoft.AspNetCore.Mvc.ValidationProblemDetails]
+    - 422: hasBody=True types=[Microsoft.AspNetCore.Mvc.ValidationProblemDetails, Microsoft.AspNetCore.Mvc.ProblemDetails]
     - 500: hasBody=True types=[Microsoft.AspNetCore.Mvc.ProblemDetails]
   Links:
     - rel=discard url=/templates/{Id}/discard resource=TemplateApiResource

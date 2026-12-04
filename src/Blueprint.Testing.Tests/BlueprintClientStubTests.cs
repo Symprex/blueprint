@@ -226,6 +226,26 @@ public sealed class BlueprintClientStubTests
     }
 
     [Fact]
+    public async Task A_thrown_api_exception_with_status_422_is_the_problem_it_is_not_a_validation_failure()
+    {
+        // Symprex/blueprint#235: the stub writes it as the host does, as its own problem, and the client keeps its type.
+        await using var provider = BuildProvider(out var upstream);
+        upstream.Respond<GetTemplateQuery>(static _ => throw new ApiException(
+            "Template locked",
+            "template_locked",
+            "The template is locked.",
+            422));
+
+        var act = () => provider.GetRequiredService<IStubbedTemplatesApi>().GetTemplateAsync(new GetTemplateQuery { Id = "t-1" });
+
+        var thrown = (await act.Should().ThrowAsync<BlueprintApiException>()).Which;
+        thrown.StatusCode.Should().Be(System.Net.HttpStatusCode.UnprocessableEntity);
+        thrown.Type.Should().Be("template_locked");
+        thrown.Title.Should().Be("Template locked");
+        thrown.Detail.Should().Be("The template is locked.");
+    }
+
+    [Fact]
     public async Task Extension_keys_a_policy_names_alike_keep_the_hosts_precedence()
     {
         // The host keeps the key already so named, whatever the dictionary's order: here the later one would otherwise win.
