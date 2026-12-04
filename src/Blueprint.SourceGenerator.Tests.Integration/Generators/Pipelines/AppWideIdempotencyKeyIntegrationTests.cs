@@ -58,6 +58,23 @@ public class AppWideIdempotencyKeyIntegrationTests
         provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Without_a_store_the_startup_check_names_the_commands_an_opted_in_app_covers(bool optedIn)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<BlueprintApp>(App(optedIn ? static builder => builder.UseIdempotencyKeys() : null));
+        using var provider = services.BuildServiceProvider();
+
+        var verify = () => Blueprint.Runtime.Idempotency.IdempotencyStoreStartupCheck.Verify(provider);
+
+        // The app's declared keys fail the check either way; the covered command is named only when the app opts in.
+        var message = verify.Should().Throw<InvalidOperationException>().Which.Message;
+        message.Contains("CreateAppWideWidget", StringComparison.Ordinal).Should().Be(optedIn);
+        message.Should().NotContain("CreateAppWideUnsavedWidget", "a command the app's key does not cover stores nothing");
+    }
+
     [Fact]
     public async Task An_opted_in_app_runs_a_request_without_a_key_as_before()
     {
