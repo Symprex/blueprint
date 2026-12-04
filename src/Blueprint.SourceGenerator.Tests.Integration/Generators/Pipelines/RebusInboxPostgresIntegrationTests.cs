@@ -118,15 +118,17 @@ public class RebusInboxPostgresIntegrationTests
     [PostgresFact]
     public async Task An_operation_answering_with_a_resource_event_commits_its_id_in_the_self_querys_save_and_a_redelivery_is_dropped()
     {
-        // #213 (through #216): the self query saves before it loads, so the inbox record, added before the handler, must be
-        // committed by that save with the change, and a redelivery must run neither the handler nor the self query again.
+        // #213 (through #216): the self query saves before it loads, so the inbox record, added once the handler has
+        // succeeded, must be committed by that save with the change, and a redelivery must run neither the handler nor the
+        // self query again.
         await using var database = await InboxDatabase.CreateAsync();
         var messageId = Guid.NewGuid().ToString();
         int? recordsAtSelfQuery = null;
         database.Probe.OnQuery = async () => recordsAtSelfQuery = (await database.RecordsAsync()).Count;
 
         await database.SendAsync(new ResourceEventPostgresInboxRebusCommand { Name = "first" }, messageId);
-        await database.WaitForAsync(() => database.Probe.Committed >= 1 && database.Probe.Queries >= 1);
+        (await database.WaitForAsync(() => database.Probe.Committed >= 1 && database.Probe.Queries >= 1))
+            .Should().BeTrue("the first delivery must have committed and run its self query");
         database.Probe.OnQuery = null;
         await database.SendAsync(new ResourceEventPostgresInboxRebusCommand { Name = "second" }, messageId);
         await database.SendMarkerAndWaitAsync();
@@ -236,6 +238,15 @@ public class RebusInboxPostgresIntegrationTests
 
             // Created before any message, so concurrent deliveries do not race to create them.
             await provider.GetRequiredService<IDocumentStore>().Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+
+            // Marten generates and compiles a document type's storage code the first time a store uses it, and each test has a
+            // store of its own. Under a full-solution run that took 17 to 44 seconds, which a delivery that was first to use the
+            // types spent inside the tests' 30-second waits. Paid here instead, before anything is timed.
+            await using (var warm = provider.GetRequiredService<IDocumentStore>().LightweightSession())
+            {
+                await warm.LoadAsync<InboxWidgetDocument>("warm-up");
+                await warm.LoadAsync<IdempotencyRecord>("warm-up");
+            }
 
             provider.GetRequiredService<IntegrationTestBlueprintAppExecutor>();
             provider.StartRebus();
