@@ -151,14 +151,16 @@ forward, a typed client, the OpenAPI document) carries the rules with it.
   header that is not a key is the same `idempotency_key_invalid` 400 a `string` key gets, never a binding failure. It
   is answered when the request is bound, before authorisation, as every header that cannot be bound is; a `string`
   key's 400 still comes after authorisation, from the replay step. An empty header is no key.
-- **Serialisation.** JSON writes it as a plain string, and a read checks it, failing with a `JsonException`. A client and
-  an `[Expose]` gateway send it as the header bare, or quoted when its value itself starts and ends with a quote, so the
-  host reads back the same key. A gateway's copy keeps the type, so it refuses an invalid key before forwarding.
+- **Serialisation.** JSON writes it as a plain string, its value, and a read checks that value without unquoting it,
+  failing with a `JsonException`, so a value with its own quotes reads back unchanged. A client and an `[Expose]` gateway
+  send it as the header bare, or quoted when its value itself starts and ends with a quote, or starts or ends with a
+  space, which HTTP drops from a header value, so the host reads back the same key. A gateway's copy keeps the type, so
+  it refuses an invalid key before forwarding.
 - **OpenAPI.** Its header schema is a string with `minLength: 1`, `maxLength: 255` and `IdempotencyKey.Pattern` under every
   schema naming. Legacy naming writes no keywords for a `string` key's header, as legacy's own document had none; the type
   is newer than that document, so nothing it would break relies on their absence.
-- **Nullable only.** A non-nullable `IdempotencyKey` key is BPP011: a request without a key would leave it
-  `default(IdempotencyKey)`, which has no value.
+- **Nullable only.** A non-nullable `IdempotencyKey` key is BPP011, a forwarded one included: a request without a key
+  would leave it `default(IdempotencyKey)`, which has no value.
 - **No diagnostic for a `string` key.** Any diagnostic would fire on every key declared since 3.4.0; an informational
   one would not fail a `TreatWarningsAsErrors` build, but would add noise to every such app for a change that gains it
   only the character rule and the Legacy bounds. The docs prefer the type for new keys instead. A diagnostic can follow if

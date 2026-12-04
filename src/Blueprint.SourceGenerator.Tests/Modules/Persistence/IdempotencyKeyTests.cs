@@ -728,6 +728,24 @@ public class IdempotencyKeyTests
             .Which.GetMessage().Should().Contain("IdempotencyKey?");
     }
 
+    [Theory]
+    [InlineData("[IdempotencyKey(Forwarded = true)]")]
+    [InlineData("[IdempotencyKey(Forwarded = true, Required = true)]")]
+    public void When_a_forwarded_IdempotencyKey_is_not_nullable_then_BPP011_asks_for_IdempotencyKey_nullable(string keyAttribute)
+    {
+        // A forwarded key is neither looked up nor recorded, but a request without one would still reach the handler as
+        // default(IdempotencyKey), with no value, unchecked even when Required.
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "throw new System.NotImplementedException()",
+            keyAttribute: keyAttribute,
+            keyProperty: "public IdempotencyKey IdempotencyKey { get; set; }",
+            retryAttribute: string.Empty));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP011")
+            .Which.GetMessage().Should().Contain("IdempotencyKey?");
+    }
+
     [Fact]
     public void A_string_key_is_still_bound_as_a_string_header()
     {

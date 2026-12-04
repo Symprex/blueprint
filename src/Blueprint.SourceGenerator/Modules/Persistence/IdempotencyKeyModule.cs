@@ -85,6 +85,16 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         {
             // A key the operation only forwards, its own or one an [Expose] gateway is given: nothing is stored, but a
             // missing forced key, or an invalid one, is refused before anything is forwarded.
+            if (FindNonNullableForwardedKey(operationType) is { } nonNullable)
+            {
+                // A request without the key would reach the handler as default(IdempotencyKey), with no value, unchecked.
+                context.AddDiagnostic(new DiagnosticInfo(
+                    PersistenceDiagnosticDescriptors.IdempotencyKeyPropertyInvalid,
+                    LocationInfo.CreateFrom(operationType.Locations.First()),
+                    [operationType.Name, $"'{nonNullable.Name}' is an IdempotencyKey, which a request without a key would leave as default(IdempotencyKey), with no value; declare it IdempotencyKey?"]));
+                return;
+            }
+
             if (FindForwardedKeyName(operationType) is { } forwardedKeyName)
             {
                 var access = Generators.Clients.OperationClientShape.EscapeIdentifier(forwardedKeyName);
@@ -473,6 +483,21 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
                 && property.GetMethod is not null
                 && IsKeyType(property.Type)
                 && FindKeyAttribute(property) is not null)?.Name;
+    }
+
+    /// <summary>
+    /// The operation's forwarded key property declared as a non-nullable <c>IdempotencyKey</c>, which BPP011 refuses as it
+    /// refuses a stored one, or <see langword="null"/> when it has none.
+    /// </summary>
+    private static IPropertySymbol? FindNonNullableForwardedKey(INamedTypeSymbol operationType)
+    {
+        return OperationPropertyModelBuilder.GetMembersWithContributed(operationType)
+            .OfType<IPropertySymbol>()
+            .FirstOrDefault(static property => !property.IsStatic
+                && property.Type is { TypeKind: TypeKind.Struct } type
+                && type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T
+                && IsIdempotencyKeyType(type)
+                && FindKeyAttribute(property) is not null);
     }
 
     /// <summary>

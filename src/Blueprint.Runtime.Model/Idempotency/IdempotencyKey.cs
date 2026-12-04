@@ -25,8 +25,8 @@ namespace Blueprint.Idempotency;
 /// reads as the same key.
 /// </para>
 /// <para>
-/// It is written to JSON as its value, a plain string, and a string read from JSON is checked as a header is: one that is
-/// not a key fails the read. <c>default(IdempotencyKey)</c> is the one value not made by a parse; it has no
+/// It is written to JSON as its value, a plain string, and a string read from JSON is that value, checked as a header is
+/// but not unquoted: one that is not a key fails the read. <c>default(IdempotencyKey)</c> is the one value not made by a parse; it has no
 /// <see cref="Value"/>, and an operation declares its key nullable so that a request with none is <see langword="null"/>.
 /// </para>
 /// <para>
@@ -132,15 +132,16 @@ public readonly struct IdempotencyKey : IEquatable<IdempotencyKey>, IParsable<Id
 
     /// <summary>
     /// Writes the key as an <c>Idempotency-Key</c> header value that <see cref="Parse(string)"/> reads back as this key:
-    /// its value bare, unless the value itself starts and ends with a quote, when it would be read as a quoted key, and is
-    /// written quoted instead.
+    /// its value bare, unless the value itself starts and ends with a quote, when it would be read as a quoted key, or
+    /// starts or ends with a space, which HTTP drops from a header value; either is written quoted instead.
     /// </summary>
     /// <returns>The header value.</returns>
     public string ToHeaderValue()
     {
         var value = this.Value;
 
-        if (value.Length < 2 || value[0] != '"' || value[^1] != '"')
+        var readAsQuoted = value.Length >= 2 && value[0] == '"' && value[^1] == '"';
+        if (!readAsQuoted && value[0] != ' ' && value[^1] != ' ')
         {
             return value;
         }
@@ -234,6 +235,25 @@ public readonly struct IdempotencyKey : IEquatable<IdempotencyKey>, IParsable<Id
     }
 
     /// <summary>
+    /// Makes a key from its value as it is, not unquoted, as JSON holds it, returning what is wrong with it instead of
+    /// throwing.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <param name="result">The key, or <c>default(IdempotencyKey)</c> when it is not one.</param>
+    /// <returns>The fault, or <see langword="null"/> when <paramref name="value"/> is a key.</returns>
+    internal static IdempotencyKeyFault? FromValue(string? value, out IdempotencyKey result)
+    {
+        if (Check(value) is { } fault)
+        {
+            result = default;
+            return fault;
+        }
+
+        result = new IdempotencyKey(value!);
+        return null;
+    }
+
+    /// <summary>
     /// Says what is wrong with a key's value, for a refusal's message.
     /// </summary>
     /// <param name="fault">What <see cref="Check"/> found.</param>
@@ -311,8 +331,9 @@ internal enum IdempotencyKeyFault
 }
 
 /// <summary>
-/// Writes an <see cref="IdempotencyKey"/> to JSON as its value, a plain string, and reads one back through
-/// <see cref="IdempotencyKey.TryParse(string?, out IdempotencyKey)"/>, so a string that is not a key fails the read.
+/// Writes an <see cref="IdempotencyKey"/> to JSON as its value, a plain string, and reads one back as that value, checked
+/// as <see cref="IdempotencyKey.TryParse(string?, out IdempotencyKey)"/> checks one but not unquoted, so a string that is
+/// not a key fails the read and a value with its own quotes reads back unchanged.
 /// </summary>
 /// <remarks>
 /// Public so that the serializer contexts the source generator writes for an app can name it, as they name any converter
@@ -329,7 +350,10 @@ public sealed class IdempotencyKeyJsonConverter : JsonConverter<IdempotencyKey>
             throw new JsonException($"An idempotency key is a JSON string, not a {reader.TokenType}.");
         }
 
-        return IdempotencyKey.Parse(reader.GetString(), out var key, out var value) is { } fault
+        // JSON holds the value itself, as Write writes it, so it is checked as it is and not unquoted as a header is.
+        var value = reader.GetString();
+
+        return IdempotencyKey.FromValue(value, out var key) is { } fault
             ? throw new JsonException(IdempotencyKey.Describe(fault, value))
             : key;
     }

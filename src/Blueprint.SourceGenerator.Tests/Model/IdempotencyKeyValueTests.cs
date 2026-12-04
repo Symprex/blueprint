@@ -87,6 +87,9 @@ public class IdempotencyKeyValueTests
     [InlineData("key-1", "key-1")]
     [InlineData("\"key-1\"", "key-1")]
     [InlineData("\"\\\"quoted\\\"\"", "\"\\\"quoted\\\"\"")]
+    [InlineData("\" key \"", "\" key \"")]
+    [InlineData("\" key\"", "\" key\"")]
+    [InlineData("\"key \"", "\"key \"")]
     public void A_key_is_written_as_a_header_its_parse_reads_back(string sent, string header)
     {
         var key = IdempotencyKey.Parse(sent);
@@ -105,6 +108,20 @@ public class IdempotencyKeyValueTests
         json.Should().Be("""{"Key":"key-1"}""");
         JsonSerializer.Deserialize<KeyHolder>(json)!.Key.Should().Be(holder.Key);
         JsonSerializer.Deserialize<KeyHolder>("""{"Key":null}""")!.Key.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("\"\\\"quoted\\\"\"", "\"quoted\"")]
+    [InlineData("\"\\\"\\\"\"", "\"\"")]
+    [InlineData("\"\\\" \\\"\"", "\" \"")]
+    public void A_key_whose_value_is_quoted_round_trips_through_json_unchanged(string header, string value)
+    {
+        // JSON holds the value itself, so a value with its own quotes is read as it was written, not unquoted again.
+        var holder = new KeyHolder { Key = IdempotencyKey.Parse(header) };
+
+        var read = JsonSerializer.Deserialize<KeyHolder>(JsonSerializer.Serialize(holder))!;
+
+        read.Key!.Value.Value.Should().Be(value);
     }
 
     [Theory]

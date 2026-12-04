@@ -76,6 +76,25 @@ public partial class IdempotencyKeyIntegrationTests
     }
 
     [Fact]
+    public async Task Over_http_a_key_with_spaces_at_its_ends_written_by_ToHeaderValue_stays_a_different_key_from_the_one_without()
+    {
+        // HTTP drops spaces at either end of a header value, so a key written bare with them would arrive as the key
+        // without them, and be answered with that key's record.
+        var probe = new IdempotencyProbe();
+
+        await using var host = await StartHostAsync(probe);
+
+        var (firstStatus, _, _) = await PostAsync(host, "api/idempotency/keyed-widgets", """{"name":"first"}""", key: IdempotencyKey.Parse("key").ToHeaderValue());
+        var (spacedStatus, _, spaced) = await PostAsync(host, "api/idempotency/keyed-widgets", """{"name":"first"}""", key: IdempotencyKey.Parse("\" key \"").ToHeaderValue());
+
+        host.ServerErrors.Should().BeEmpty();
+        firstStatus.Should().Be(200);
+        spacedStatus.Should().Be(200);
+        spaced.Contains("Idempotent-Replayed").Should().BeFalse();
+        probe.Handled.Should().Be(2, "' key ' and 'key' are two keys");
+    }
+
+    [Fact]
     public async Task Over_http_a_request_with_no_IdempotencyKey_runs_as_it_would_without_the_store()
     {
         var probe = new IdempotencyProbe();

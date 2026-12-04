@@ -394,15 +394,17 @@ characters) and not only spaces. `Value` is the unquoted value, and keys compare
 - **Binding.** The `Idempotency-Key` header is read by the key's own check, so a header that is not a key is the
   `idempotency_key_invalid` 400, with a detail saying why, not a binding failure. An empty header is no key (`null`).
   The 400 is answered when the request is bound, before authorisation, as any other header that cannot be bound is.
-- **JSON.** Written as a plain string; a string read from JSON that is not a key fails the read with a `JsonException`.
+- **JSON.** Written as a plain string, its value; a string read from JSON is that value, not unquoted, and one that is
+  not a key fails the read with a `JsonException`.
   A source-generated serializer context picks the converter up from the type.
 - **Clients.** A typed client and an `[Expose]` gateway send it as the header, bare, or quoted when its value itself
-  starts and ends with a quote (`IdempotencyKey.ToHeaderValue()`), so the host reads back the same key. A gateway's copy of
+  starts and ends with a quote or starts or ends with a space, which HTTP drops from a header value
+  (`IdempotencyKey.ToHeaderValue()`), so the host reads back the same key. A gateway's copy of
   the property keeps the type, so the gateway refuses a header that is not a key before it forwards anything.
 - **OpenAPI.** Its header is a string with `minLength: 1`, `maxLength: 255` and the pattern `^[ -~]*[!-~][ -~]*$`
   (`IdempotencyKey.Pattern`) under every schema naming, Legacy included. A `string` key's header has the bounds under
   Default naming only and no pattern, as before.
-- **Declare it nullable.** A non-nullable `IdempotencyKey` key is refused with BPP011: a request without a key would leave
+- **Declare it nullable.** A non-nullable `IdempotencyKey` key, forwarded or not, is refused with BPP011: a request without a key would leave
   it `default(IdempotencyKey)`, which has no `Value`.
 
 A `string` key keeps working exactly as it did: the same lengths and the 400 for a key of only whitespace, from the same
