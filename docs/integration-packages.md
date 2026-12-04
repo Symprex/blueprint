@@ -419,7 +419,7 @@ the same host is left as it is.
 
 | | |
 | --- | --- |
-| **Eligible** | An `ICommand` that a declared key would be accepted on: none of BPP009's refusals, not `[AllowAnonymous]`, a result BPP012 accepts, no `[IdempotencyKey]` of its own and not an `[Expose]` gateway or a declared forward. `ApiOperationDescriptor.AppWideIdempotencyKeyEligible` says which, and `AppWideIdempotencyKey` which an app covers |
+| **Eligible** | An `ICommand` that a declared key would be accepted on: none of BPP009's refusals, not `[AllowAnonymous]`, a result BPP012 accepts, no `[IdempotencyKey]` of its own, not an `[Expose]` gateway or a declared forward, and no `IFormFile` property, whose bytes the request hash does not cover. `ApiOperationDescriptor.AppWideIdempotencyKeyEligible` says which, and `AppWideIdempotencyKey` which an app covers |
 | **Ineligible** | **Skipped, not refused**: it builds and runs as before, with no key read. A command returning a self-queried resource event (a legacy `ResourceEvent<T>`, a `DeferredResourceEventResult<T>`) is ineligible until it returns a `ResourceEventResult<T>` with its data |
 | **Rerun** | The `db-concurrency-conflict` rerun that replays a concurrent duplicate applies only to a request that sent a key to an opted-in app. Any other request runs with the command's own `[RetryOn]` policies, as before |
 | **A declared key** | Wins: a command with its own `[IdempotencyKey]` keeps its property, `Required` and `RetainForHours` |

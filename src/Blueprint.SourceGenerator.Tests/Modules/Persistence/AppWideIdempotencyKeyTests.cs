@@ -12,6 +12,9 @@ namespace Blueprint.SourceGenerator.Tests.Modules.Persistence;
 /// </summary>
 public class AppWideIdempotencyKeyTests
 {
+    // The test compilation references the assemblies this process has loaded; IFormFile's must be one of them.
+    private static readonly Type _formFileType = typeof(Microsoft.AspNetCore.Http.IFormFile);
+
     [Fact]
     public async Task An_eligible_commands_pipeline_reads_the_request_key_when_its_app_opted_in_and_reruns_only_with_a_key()
     {
@@ -89,6 +92,7 @@ public class AppWideIdempotencyKeyTests
     [InlineData("", "WidgetApiResource", "public System.IO.Stream? Content { get; set; }", "ICommand")]
     [InlineData("", "WidgetApiResource", "[IdempotencyKey] public string IdempotencyKey { get; set; } = \"\";", "ICommand")]
     [InlineData("", "WidgetApiResource", "[IdempotencyKey(Forwarded = true)] public string IdempotencyKey { get; set; } = \"\";", "ICommand")]
+    [InlineData("", "WidgetApiResource", "public Microsoft.AspNetCore.Http.IFormFile? File { get; set; }", "ICommand")]
     [InlineData("", "WidgetApiResource", "", "IQuery")]
     public void A_command_that_could_not_take_a_key_builds_as_before_with_no_app_wide_key(string operationAttributes, string resultType, string members, string kind)
     {

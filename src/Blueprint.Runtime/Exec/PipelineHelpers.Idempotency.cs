@@ -100,8 +100,9 @@ public static partial class PipelineHelpers
 
     /// <summary>
     /// The idempotency key the request sent, for an operation with no key property of its own (#242): the context's
-    /// <see cref="ApiOperationContext.IdempotencyKey"/> when its caller set one, else the first value of the request's
-    /// <c>Idempotency-Key</c> header, as it was sent. <see langword="null"/> when there is neither.
+    /// <see cref="ApiOperationContext.IdempotencyKey"/> when its caller set one, else, for a root execution only, the first
+    /// value of the request's <c>Idempotency-Key</c> header, as it was sent. A nested context shares its root's request, so
+    /// that header is the root's key, not one sent for the nested operation. <see langword="null"/> when there is neither.
     /// </summary>
     /// <param name="context">The operation's context.</param>
     /// <returns>The key, or <see langword="null"/>.</returns>
@@ -114,7 +115,7 @@ public static partial class PipelineHelpers
             return key;
         }
 
-        return context.HttpContext?.Request.Headers.TryGetValue(IdempotencyKeyHeader, out var values) == true && values.Count > 0
+        return !context.IsNested && context.HttpContext?.Request.Headers.TryGetValue(IdempotencyKeyHeader, out var values) == true && values.Count > 0
             ? values[0]
             : null;
     }

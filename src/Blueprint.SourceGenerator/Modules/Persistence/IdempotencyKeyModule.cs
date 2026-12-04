@@ -137,8 +137,9 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     /// would be accepted with an <c>[IdempotencyKey]</c> property, and declares none. It can be rerun on a refused save (none
     /// of BPP009's refusals), is not <c>[AllowAnonymous]</c> (BPP010), and has a result a record can hold (BPP012); and it
     /// declares no key of its own, stored or forwarded, and is not an <c>[Expose]</c> gateway or a declared forward, which
-    /// send the key on rather than store it. Any other operation is skipped, not refused, so an app can opt in with all of
-    /// its existing commands.
+    /// send the key on rather than store it. It has no <c>IFormFile</c> property either, as the request hash does not cover
+    /// an uploaded file's bytes, so two different uploads could be taken for a repeat. Any other operation is skipped, not
+    /// refused, so an app can opt in with all of its existing commands.
     /// </summary>
     /// <param name="operationType">The operation type.</param>
     /// <param name="findType">Finds a type of the compilation by its metadata name.</param>
@@ -151,6 +152,9 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             && Gateway.DeclaredForward.FindForwardedType(operationType, out _) is null
             && UnitOfWorkModule.GetConcurrencyRerunRefusal(operationType) is null
             && !HasAttribute(operationType, "AllowAnonymousAttribute", "Blueprint", "Model", "Attributes")
+            && !OperationPropertyModelBuilder.GetMembersWithContributed(operationType)
+                .OfType<IPropertySymbol>()
+                .Any(static p => !p.IsStatic && PropertyOwnershipModule.IsFormFileType(p.Type))
             && GetResultRefusal(findType, operationType) is null;
     }
 

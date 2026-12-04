@@ -66,9 +66,8 @@ public sealed record OpenApiDocumentBuilderContext(
         // for a different request with these, as it does a declared key.
         if (operation.AppWideIdempotencyKey)
         {
-            responses = responses.AddRange(
-                CreateIdempotencyProblemResponse(400, Runtime.Exec.PipelineHelpers.IdempotencyKeyInvalid),
-                CreateIdempotencyProblemResponse(422, Runtime.Exec.PipelineHelpers.IdempotencyKeyReused));
+            responses = AddIdempotencyProblem(responses, 400, Runtime.Exec.PipelineHelpers.IdempotencyKeyInvalid);
+            responses = AddIdempotencyProblem(responses, 422, Runtime.Exec.PipelineHelpers.IdempotencyKeyReused);
         }
 
         var requiredBodyTypeNames = operation.TryGetFeatureData<OperationSerializerContextCoverageFeatureData>(out var serializerCoverage)
@@ -86,14 +85,35 @@ public sealed record OpenApiDocumentBuilderContext(
             missingBodyTypeNames.IsEmpty);
     }
 
-    private static OperationHttpResponseMetadata CreateIdempotencyProblemResponse(int statusCode, ApiExceptionFactory factory)
+    // The generated metadata has one response per status, with the results, bodies and problems of everything answering at
+    // that status merged into it. An idempotency problem is merged into the response it shares a status with in the same
+    // way, so the document never lists a status twice.
+    private static ImmutableArray<OperationHttpResponseMetadata> AddIdempotencyProblem(
+        ImmutableArray<OperationHttpResponseMetadata> responses,
+        int statusCode,
+        ApiExceptionFactory factory)
     {
-        return new OperationHttpResponseMetadata(
-            statusCode,
-            true,
-            ["Blueprint.ApiException"],
-            ["Microsoft.AspNetCore.Mvc.ProblemDetails"],
-            [new OperationProblemExample(factory.Title, factory.Type)]);
+        const string resultTypeName = "Blueprint.ApiException";
+        const string bodyTypeName = "Microsoft.AspNetCore.Mvc.ProblemDetails";
+        var example = new OperationProblemExample(factory.Title, factory.Type);
+
+        for (var i = 0; i < responses.Length; i++)
+        {
+            var existing = responses[i];
+
+            if (existing.StatusCode == statusCode)
+            {
+                return responses.SetItem(i, existing with
+                {
+                    HasResponseBody = true,
+                    ResultTypeNames = [.. existing.ResultTypeNames.Append(resultTypeName).Distinct(StringComparer.Ordinal)],
+                    BodyTypeNames = [.. existing.BodyTypeNames.Append(bodyTypeName).Distinct(StringComparer.Ordinal)],
+                    ProblemExamples = [.. (existing.ProblemExamples.IsDefault ? [] : existing.ProblemExamples).Append(example).Distinct()],
+                });
+            }
+        }
+
+        return [.. responses.Append(new OperationHttpResponseMetadata(statusCode, true, [resultTypeName], [bodyTypeName], [example])).OrderBy(static r => r.StatusCode)];
     }
 }
 

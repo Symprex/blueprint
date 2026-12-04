@@ -486,6 +486,28 @@ public partial class CreateAppWideUnsavedWidgetCommand : ICommand<OkResult<Idemp
     }
 }
 
+/// <summary>Makes a widget, binding the <c>Idempotency-Key</c> header to a property of its own without <c>[IdempotencyKey]</c>.</summary>
+[RootLink("/app-wide-idempotency/header-bound-widgets")]
+[HttpPost]
+public partial class CreateAppWideHeaderBoundWidgetCommand : ICommand<OkResult<IdempotentWidgetApiResource>>
+{
+    /// <summary>Gets or sets the header, which the handler reads for its own purposes.</summary>
+    [FromHeader("Idempotency-Key")]
+    public string? RequestKey { get; set; }
+
+    /// <summary>Gets or sets the widget's name.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Handles the command.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="probe">The probe.</param>
+    /// <returns>The widget.</returns>
+    public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(CreateAppWideHeaderBoundWidgetCommand command, IdempotencyProbe probe)
+    {
+        return Task.FromResult(OkResult.For(new IdempotentWidgetApiResource { Id = "widget-" + probe.Handle(), Name = command.Name }));
+    }
+}
+
 /// <summary>Makes a widget and answers with a created event carrying it, declaring no idempotency key.</summary>
 [RootLink("/app-wide-idempotency/resource-widgets")]
 [HttpPost]

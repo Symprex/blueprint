@@ -56,6 +56,29 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_nested_forward_does_not_send_the_roots_key_on()
+    {
+        // A nested context shares its root's HttpContext. Its forward used to read the root's header, so a root that forwarded
+        // two nested actions sent one key for both, and the second was replayed or refused with a 422.
+        var sent = await this.ForwardNoteAsync(
+            static context => context.HttpContext!.Request.Headers["Idempotency-Key"] = "root-key",
+            nested: true);
+
+        sent.Headers.Contains("Idempotency-Key").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_key_set_on_a_nested_context_is_sent_on()
+    {
+        var sent = await this.ForwardNoteAsync(
+            static context => context.HttpContext!.Request.Headers["Idempotency-Key"] = "root-key",
+            nested: true,
+            configureNested: static nested => nested.IdempotencyKey = "nested-key");
+
+        sent.Headers.GetValues("Idempotency-Key").Should().Equal("nested-key");
+    }
+
+    [Fact]
     public async Task A_key_ModifyRequest_set_is_kept_over_the_callers()
     {
         var sent = await this.ForwardNoteAsync(
@@ -101,7 +124,11 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
         };
     }
 
-    private async Task<HttpRequestMessage> ForwardNoteAsync(Action<Blueprint.Runtime.Exec.ApiOperationContext> configure, CallOptions? options = null)
+    private async Task<HttpRequestMessage> ForwardNoteAsync(
+        Action<Blueprint.Runtime.Exec.ApiOperationContext> configure,
+        CallOptions? options = null,
+        bool nested = false,
+        Action<Blueprint.Runtime.Exec.ApiOperationContext>? configureNested = null)
     {
         HttpRequestMessage? sent = null;
         var client = CreateClient(request =>
@@ -112,6 +139,12 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
         });
         var context = this._contexts.For<AddGatewayTenantNoteCommand>();
         configure(context);
+
+        if (nested)
+        {
+            context = context.CreateNested(new AddGatewayTenantNoteCommand());
+            configureNested?.Invoke(context);
+        }
 
         await client.ForwardAsync<AddTenantNoteCommand, TenantNoteApiResource>(
             context,

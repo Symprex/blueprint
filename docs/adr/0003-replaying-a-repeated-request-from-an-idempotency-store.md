@@ -171,8 +171,9 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   refusals: `[DoNotSaveChanges]`, `[NoRebusTransaction]`, a `Stream` property, a background task), is not
   `[AllowAnonymous]`, and has a result a record can hold (BPP012's rules). It also declares no `[IdempotencyKey]` of its
   own, stored or `Forwarded`, and is not an `[Expose]` gateway or a declared forward, which carry the key on rather than
-  store it. **An ineligible command is skipped, not refused**: an opted-in app builds with all of its existing commands, and
-  one that cannot be replayed runs as before. `UseIdempotencyKeys()` sets `AppWideIdempotencyKey` and
+  store it, and has no `IFormFile` property, whose bytes the request hash does not cover. **An ineligible command is
+  skipped, not refused**: an opted-in app builds with all of its existing commands, and one that cannot be replayed runs
+  as before. `UseIdempotencyKeys()` sets `AppWideIdempotencyKey` and
   `IdempotencyStoreRequired` on the app's eligible commands as the app is made, so the startup check lists them when no
   store is registered.
 - **The key is read from the request, not a property**: `ApiOperationContext.IdempotencyKey` when the caller set it (an

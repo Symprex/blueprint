@@ -18,6 +18,7 @@ public sealed class AppWideIdempotencyKeyOpenApiTests
 {
     private const string CoveredPath = "/app-wide-idempotency/widgets";
     private const string UncoveredPath = "/app-wide-idempotency/unsaved-widgets";
+    private const string HeaderBoundPath = "/app-wide-idempotency/header-bound-widgets";
 
     [Theory]
     [InlineData(OpenApiSchemaNaming.Default)]
@@ -85,6 +86,35 @@ public sealed class AppWideIdempotencyKeyOpenApiTests
 
         Header(document, CoveredPath).Should().BeNull();
         IdempotencyProblemTitles(document, CoveredPath).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(OpenApiSchemaNaming.Default)]
+    [InlineData(OpenApiSchemaNaming.Legacy)]
+    public void A_covered_commands_responses_are_one_per_status(OpenApiSchemaNaming naming)
+    {
+        // The idempotency 400 and 422 used to be appended beside the 400 and 422 the command already had, so the document had
+        // two properties for each status, and a reader keeping the last lost the validation schema.
+        using var document = Render(naming, static builder => builder.UseIdempotencyKeys());
+
+        var statuses = Operation(document, CoveredPath).GetProperty("responses").EnumerateObject().Select(static r => r.Name).ToList();
+
+        statuses.Should().OnlyHaveUniqueItems();
+    }
+
+    [Theory]
+    [InlineData(OpenApiSchemaNaming.Default)]
+    [InlineData(OpenApiSchemaNaming.Legacy)]
+    public void A_covered_command_that_binds_the_header_itself_documents_it_once(OpenApiSchemaNaming naming)
+    {
+        // The command binds Idempotency-Key to a property of its own, without [IdempotencyKey], so is still covered.
+        using var document = Render(naming, static builder => builder.UseIdempotencyKeys());
+
+        var headers = Operation(document, HeaderBoundPath).GetProperty("parameters").EnumerateArray()
+            .Where(static p => string.Equals(p.GetProperty("name").GetString(), "Idempotency-Key", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        headers.Should().ContainSingle();
     }
 
     private static JsonDocument Render(OpenApiSchemaNaming naming, Action<BlueprintServiceBuilder> configure)
