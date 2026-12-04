@@ -650,28 +650,33 @@ public class BlueprintHttpClient
         var source = context.Descriptor.OperationType.FullName ?? context.Descriptor.OperationType.Name;
         var operation = innerType.FullName ?? innerType.Name;
         var caller = context.UserAuthorisationContext is { IsAnonymous: false, Id: { } id } ? id : string.Empty;
-        var forward = CountForward(context, key, innerType);
+
+        // Everything the key is derived from but the ordinal, which counts the forwards that share all of it.
+        var identity = $"{source.Length}:{source}:{operation.Length}:{operation}:{caller.Length}:{caller}:{key.Length}:{key}";
+        var forward = CountForward(context, identity);
         var derived = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes($"blueprint-forward:{source.Length}:{source}:{operation.Length}:{operation}:{caller.Length}:{caller}:{key.Length}:{key}:{forward}")));
+            System.Text.Encoding.UTF8.GetBytes($"blueprint-forward:{identity}:{forward}")));
 
         return new ForwardedIdempotencyKeyCredential(credential, derived);
     }
 
-    // How many forwards to the operation the context has made under the key, this one included. Forwards may run in
-    // parallel, from the root or from nested contexts sharing its data, so every count is taken under the one lock.
-    private static int CountForward(ApiOperationContext context, string key, Type innerType)
+    // How many forwards sharing the identity, everything their key is derived from but the ordinal, the context has made,
+    // this one included. Counting by all of it, the forwarding operation included, keeps one sibling's forwards from
+    // numbering another's, so a retry running siblings in another order sends the same keys. Forwards may run in parallel,
+    // from the root or from nested contexts sharing its data, so every count is taken under the one lock.
+    private static int CountForward(ApiOperationContext context, string identity)
     {
         lock (_forwardCountsGate)
         {
             if (!context.Data.TryGetValue(ForwardCountsKey, out var existing))
             {
-                existing = new Dictionary<(string Key, Type InnerType), int>();
+                existing = new Dictionary<string, int>(StringComparer.Ordinal);
                 context.Data[ForwardCountsKey] = existing;
             }
 
-            var counts = (Dictionary<(string Key, Type InnerType), int>)existing;
-            var count = counts.GetValueOrDefault((key, innerType)) + 1;
-            counts[(key, innerType)] = count;
+            var counts = (Dictionary<string, int>)existing;
+            var count = counts.GetValueOrDefault(identity) + 1;
+            counts[identity] = count;
 
             return count;
         }

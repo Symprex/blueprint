@@ -187,6 +187,38 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Nested_forwards_from_different_operations_keep_their_keys_whichever_runs_first()
+    {
+        // Nested contexts share their root's data, where forwards are counted, and the count used to leave out the operation
+        // forwarding: two siblings of different operations sharing a key numbered each other's forwards, so a retry that ran
+        // them in the other order sent both new keys, and the inner app ran both again.
+        async Task<(string Notes, string Exports)> ForwardAsync(bool notesFirst)
+        {
+            var root = this._contexts.For<AddGatewayTenantNoteCommand>();
+            var notes = root.CreateNested(new AddGatewayTenantNoteCommand());
+            notes.IdempotencyKey = "shared";
+            var exports = root.CreateNested(new StartGatewayTemplateExportCommand());
+            exports.IdempotencyKey = "shared";
+
+            if (notesFirst)
+            {
+                var fromNotes = (await this.ForwardKeysAsync(notes, "first")).Single();
+
+                return (fromNotes, (await this.ForwardKeysAsync(exports, "first")).Single());
+            }
+
+            var fromExports = (await this.ForwardKeysAsync(exports, "first")).Single();
+
+            return ((await this.ForwardKeysAsync(notes, "first")).Single(), fromExports);
+        }
+
+        var first = await ForwardAsync(notesFirst: true);
+        var retry = await ForwardAsync(notesFirst: false);
+
+        retry.Should().Be(first);
+    }
+
+    [Fact]
     public async Task A_forwarded_key_is_never_over_255_characters()
     {
         var sent = await this.ForwardKeysAsync(this.WithHeader(new string('k', 255)), "first", "second");
