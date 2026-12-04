@@ -238,6 +238,13 @@ public sealed class ApiOperationContext : IHttpOperationContext
     internal string? ResolvedTenantId { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether this execution's result was replayed from an idempotency record rather than
+    /// made by its handler, so the audit-sink observer does not audit it again. The executor shell clears it before an
+    /// execution it observes; unobserved, it is never read.
+    /// </summary>
+    internal bool IsIdempotentReplay { get; set; }
+
+    /// <summary>
     /// Gets or sets the <see cref="ClaimsPrincipal"/> representing the authenticated user for this operation.
     /// Set by the HTTP host from <see cref="Microsoft.AspNetCore.Http.HttpContext.User"/>.
     /// </summary>

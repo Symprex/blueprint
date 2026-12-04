@@ -493,6 +493,7 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
         // observed under the caller's tenant, not its last execution's. Unobserved, the tenant is never read, so it is not reset.
         context.IsTenantResolved = false;
         context.ResolvedTenantId = null;
+        context.IsIdempotentReplay = false;
 
         OperationResult result;
 

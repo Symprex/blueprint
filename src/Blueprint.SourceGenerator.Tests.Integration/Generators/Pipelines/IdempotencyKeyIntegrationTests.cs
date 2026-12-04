@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Blueprint.Auditing;
 using Blueprint.Authorization;
 using Blueprint.Idempotency;
 using Blueprint.Model;
@@ -747,6 +748,28 @@ public partial class IdempotencyKeyIntegrationTests
         retry.Result.Should().BeSameAs(StatusCodeResult.Accepted.Instance);
         probe.Handled.Should().Be(2);
         provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().ContainSingle().Which.StatusCode.Should().Be(202);
+    }
+
+    [Fact]
+    public async Task A_replay_is_not_audited_again_and_the_request_its_answer_came_from_is_audited_once()
+    {
+        // The audit call used to sit after the handler, so a replay, returning before it, was never audited. Once the audit
+        // sink became a completion observer, it was told of every successful result, a replayed one included.
+        var log = new AuditLog();
+        await using var provider = BuildProvider(services =>
+        {
+            services.AddSingleton(log);
+            services.AddSingleton<IAuditSink, TestAuditSink>();
+            AuditSinkCompletionObserver.Register(services);
+        });
+        var app = new IntegrationTestBlueprintApp();
+
+        await SendAsync(provider, app, Widget("key-1"));
+        var replay = await SendAsync(provider, app, Widget("key-1"));
+
+        replay.Context.HttpContext!.Response.Headers["Idempotent-Replayed"].ToString().Should().Be("true");
+        log.RecordCallCount.Should().Be(1, "only the request that ran its handler is audited");
+        log.Records[0].OperationType.Should().Be<CreateIdempotentWidgetCommand>();
     }
 
     private static CreateIdempotentWidgetCommand Widget(string key)

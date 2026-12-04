@@ -18,7 +18,8 @@ namespace Blueprint.Auditing;
 /// </para>
 /// <para>
 /// Observers are told after the executor shell has translated any exception, so a failure arrives as a result that is not
-/// successful and is never recorded. The record is written after the pipeline's background tasks are flushed, not before.
+/// successful and is never recorded. Nor is a result replayed from an idempotency record: the request that ran its handler
+/// was recorded, and a repeat answered with its result is not recorded again. The record is written after the pipeline's background tasks are flushed, not before.
 /// </para>
 /// </remarks>
 /// <param name="auditSink">The sink to write the records to, or <see langword="null"/> when none is registered.</param>
@@ -57,7 +58,8 @@ internal sealed class AuditSinkCompletionObserver(IAuditSink? auditSink) : IOper
     /// <inheritdoc />
     public ValueTask OnCompletedAsync(OperationCompletion completion)
     {
-        if (!completion.Result.WasSuccessful)
+        // A result replayed from an idempotency record was audited when its handler made it.
+        if (!completion.Result.WasSuccessful || completion.Context.IsIdempotentReplay)
         {
             return default;
         }
