@@ -5,7 +5,8 @@ namespace Blueprint.SourceGenerator.Sample.Api;
 
 /// <summary>
 /// Handles <see cref="DiscardTemplateCommand"/> by removing the template and answering with a deletion made from its self
-/// query, which a deletion never runs, so the event carries an href and no data.
+/// query, which a deletion never runs, so the event carries an href and no data. A published template is refused with
+/// <see cref="DiscardTemplateCommand.Published"/>.
 /// </summary>
 public sealed class DiscardTemplateCommandHandler(TemplateStore store)
 {
@@ -16,6 +17,11 @@ public sealed class DiscardTemplateCommandHandler(TemplateStore store)
     /// <returns>The deletion, made from the template's self query.</returns>
     public ResourceEvent<TemplateApiResource> Handle(DiscardTemplateCommand command)
     {
+        if (store.IsPublished(command.Id))
+        {
+            throw DiscardTemplateCommand.Published.Create($"Template '{command.Id}' is published and cannot be discarded.");
+        }
+
         store.Delete(command.Id);
 
         return new ResourceDeleted<TemplateApiResource>(new GetTemplateQuery { Id = command.Id });

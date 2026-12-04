@@ -490,9 +490,9 @@ system is logged.
 #### The flow end to end
 
 A request through an `[Expose]` gateway to the operation that holds the store. The gateway stores nothing: it sends the
-`Idempotency-Key` header on, and passes the answer back. A replay and the 400 come back as they were. The 422 for a
-reused key reaches the gateway as a validation failure, so its own client gets a 422 without the
-`idempotency_key_reused` problem type (#235). A client calling the operation directly skips the gateway's two steps.
+`Idempotency-Key` header on, and passes the answer back. A replay, the 400 and the 422 for a reused key come back as they
+were: the 422 keeps its `idempotency_key_reused` problem type through the gateway (#235). A client calling the
+operation directly skips the gateway's two steps.
 
 ```mermaid
 sequenceDiagram
@@ -541,7 +541,7 @@ sequenceDiagram
             end
         end
     end
-    G-->>C: Answer passed back (a reused key's 422 loses its problem type)
+    G-->>C: Answer passed back as it was
 ```
 
 #### Scope
@@ -728,7 +728,7 @@ public class MyHandler
 4. For GET: remaining properties → query string
 5. For every other method (POST/PUT/PATCH/DELETE): operation serialized as JSON body, as legacy Blueprint's client sent it
 6. `[FromHeader]` and `[FromCookie]` properties → request headers and cookies (see below)
-7. Response: 2xx → deserialize, 422 → `ValidationException`, other → `BlueprintApiException`
+7. Response: 2xx → deserialize, a 422 validation problem → `ValidationException`, other → `BlueprintApiException`. A 422 is a validation problem when it has an `errors` member, which every validation problem a host writes has, or names no `type`. A 422 problem of its own, such as an operation's `ApiExceptionFactory` with status 422, is a `BlueprintApiException` carrying its `type`, `title`, `detail` and extensions (#235)
 
 #### Header and cookie properties
 
@@ -968,7 +968,7 @@ public async Task<Results<OkResult<GatewayTemplateResource>, NotFoundResult<Gate
 - **Header and cookie properties go on as headers and cookies.** A `[FromHeader]` property of the inner operation, or an `[IdempotencyKey]` one, which is bound from the `Idempotency-Key` header without saying so, such as the key an `[Expose<TInner>]` gateway binds from its own caller's header, reaches the inner service as that header (see How It Works).
 - **A fresh instance of the exact type.** A forward sends only `TInner`. An instance of a derived type, such as the gateway's own operation, is refused with an `ArgumentException`, because it would be written with every property of its own.
 - **`TResult` is the type read back**: the inner operation's result, or a `Results<…>` of it, read exactly as a typed client reads it. It is not reshaped; map it in the handler.
-- **An upstream 404 becomes the declared `NotFoundResult<T>`** when `TResult` is a `Results<…>` with one, and the upstream wrote it as that result (its content as JSON). Every other failure, a thrown not-found's problem document included (the content type tells them apart: a forward sends `Accept: application/problem+json`, so even a host with `NegotiateErrorContentType` on writes its problems as `application/problem+json`; it replaces any `Accept` the caller sets through `CallOptions.ModifyRequest`), escapes as the `BlueprintApiException` the transport raises (or `ValidationException` for a 422), so the gateway answers the upstream problem unchanged. A typed client's own calls do not do this: there, a 404 always fails.
+- **An upstream 404 becomes the declared `NotFoundResult<T>`** when `TResult` is a `Results<…>` with one, and the upstream wrote it as that result (its content as JSON). Every other failure, a thrown not-found's problem document included (the content type tells them apart: a forward sends `Accept: application/problem+json`, so even a host with `NegotiateErrorContentType` on writes its problems as `application/problem+json`; it replaces any `Accept` the caller sets through `CallOptions.ModifyRequest`), escapes as the `BlueprintApiException` the transport raises (or `ValidationException` for a 422 validation problem), so the gateway answers the upstream problem unchanged: a 422 problem of its own, such as `idempotency_key_reused`, keeps its `type` and `title` through the gateway (#235). A typed client's own calls do not do this: there, a 404 always fails.
 - **Inner `$links` are never forwarded.** `ApiResource.Links` is get-only and marked `JsonObjectCreationHandling.Replace`, so deserialising a forwarded resource, even with options that populate read-only members, drops the inner service's `$links`, which name the inner host. The gateway generates its own links from its own route attributes.
 
 #### Streaming a forward
@@ -1381,7 +1381,7 @@ upstream.Requests.Single().RequestAuthorization.Should().Be(new AuthenticationHe
   | `ResourceEvent<T>` (`ResourceCreated<T>` and the rest) | The event as a 200 JSON body, whatever its change type, read back as the declared event |
   | `ResourceEventResult<T>` | The host's event envelope at 201 (created, with the content's self link as `Location`) or 200 (updated); a deleted one is an empty 204. The envelope carries no `href`, which the host fills from its own app's links |
   | `KeyOnlyResourceEventResult` | Its change type's status alone: 201, 200 or 204 |
-  | `throw new ApiException(…)` | Its problem document, named as the host names it (an extension the client's serializer context does not register is still written), raised as `BlueprintApiException` (or translated by `[TranslateError]`) |
+  | `throw new ApiException(…)` | Its problem document, named as the host names it (an extension the client's serializer context does not register is still written), raised as `BlueprintApiException` (or translated by `[TranslateError]`). A 422 is one only when it names a `type` and has no `errors` extension, as an `ApiExceptionFactory` with status 422 does; one with no `type` (`new ApiException("Locked", 422)`) or an `errors` extension is read as a 422 validation problem and raised as `ValidationException` |
   | `throw new ValidationException(…)` or `ValidationFailedResult` | A 422 whose keys the host's own naming produces (`form` for a form-level error), raised as `ValidationException` |
 
 - **A missing response fails loudly.** An operation with no `Respond<TOp>` fails the call with an `InvalidOperationException` naming the client and the operation. A request the client did not build from an operation is refused in the same way.
