@@ -87,7 +87,7 @@ public sealed class SelfExecutingResultFaultWireTests
                 options.NegotiateErrorContentType = true;
                 options.ExposeExceptionDetailsInErrorResponses = true;
             });
-            builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, SelfExecutingFaultExecutor>(
+            builder.Services.AddIntegrationTestBlueprintApi<SelfExecutingFaultExecutor>(
                 static blueprint => blueprint.AddResourceAuthorizationProvider<PermitAllResourceAuthorizationProvider>());
 
             var app = builder.Build();

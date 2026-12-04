@@ -155,7 +155,7 @@ public sealed class ProblemExtensionKeyNamingWireTests
                 builder.Logging.AddProvider(new EnabledLoggerProvider());
             }
 
-            builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(blueprint => blueprint
+            builder.Services.AddIntegrationTestBlueprintApi(blueprint => blueprint
                 .AddResourceAuthorizationProvider<PermitAllResourceAuthorizationProvider>()
                 .ConfigureJson(json => configure(json.SerializerOptions)));
 

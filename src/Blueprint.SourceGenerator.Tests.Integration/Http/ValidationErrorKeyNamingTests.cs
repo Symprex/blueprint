@@ -201,7 +201,7 @@ public sealed class ValidationErrorKeyNamingTests
     {
         await using var services = new ServiceCollection()
             .AddLogging()
-            .AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(
+            .AddIntegrationTestBlueprintApi(
                 blueprint => blueprint.ConfigureJson(json => configure(json.SerializerOptions)))
             .BuildServiceProvider();
 

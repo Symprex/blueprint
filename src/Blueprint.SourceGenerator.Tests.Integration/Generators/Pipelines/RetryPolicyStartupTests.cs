@@ -200,7 +200,9 @@ public class RetryPolicyStartupTests
     private static ServiceProvider Build(BlueprintApp[] apps, Action<BlueprintServiceBuilder>? configure = null)
     {
         var services = new ServiceCollection().AddLogging();
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(configure);
+
+        // The integration app holds idempotent fixtures, so it is registered with the stand-in store the idempotency check asks for.
+        services.AddIntegrationTestBlueprintApi(configure);
 
         foreach (var app in apps)
         {

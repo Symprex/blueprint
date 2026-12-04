@@ -25,6 +25,7 @@ public class BlueprintTestHostTests : IDisposable
                 // Register the sample app's handler dependencies so pipelines can resolve
                 services.AddSingleton<TemplateStore>();
                 services.AddScoped<InMemoryUnitOfWork>();
+                services.AddInMemoryIdempotencyStore();
             })
             .Build();
     }

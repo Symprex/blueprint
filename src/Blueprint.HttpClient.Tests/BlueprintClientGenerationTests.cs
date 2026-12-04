@@ -195,7 +195,7 @@ public sealed class BlueprintClientGenerationTests : IClassFixture<SampleAppFixt
             .Should().BeEquivalentTo(SampleCases.Select(static c => ((ClientCase)c[0]).MethodName).Append("AttachTemplateFileAsync").Append("ImportTemplateSourceAsync"));
 
         OperationMethods(typeof(ILocalOperationsApi)).Select(static m => m.Name)
-            .Should().BeEquivalentTo("CopyTemplateAsync", "FindTemplateCopiesAsync");
+            .Should().BeEquivalentTo("CopyTemplateAsync", "FindTemplateCopiesAsync", "ScheduleCallbackAsync");
     }
 
     [Fact]

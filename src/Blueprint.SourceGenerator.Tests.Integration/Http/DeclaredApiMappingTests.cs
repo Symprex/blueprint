@@ -71,7 +71,7 @@ public sealed class DeclaredApiMappingTests
     private static WebApplication CreateApp(Action<BlueprintServiceBuilder> declare)
     {
         var builder = WebApplication.CreateSlimBuilder();
-        builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(blueprint =>
+        builder.Services.AddIntegrationTestBlueprintApi(blueprint =>
         {
             blueprint.AddResourceAuthorizationProvider<PermitAllResourceAuthorizationProvider>();
             declare(blueprint);

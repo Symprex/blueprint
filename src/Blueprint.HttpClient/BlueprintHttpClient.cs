@@ -180,6 +180,7 @@ public class BlueprintHttpClient
     /// <exception cref="BlueprintApiException">The request could not be sent or timed out, or the response was not a success.</exception>
     /// <exception cref="ValidationException">The response was a 422 Unprocessable Entity.</exception>
     /// <exception cref="InvalidOperationException"><paramref name="url"/> is <see langword="null"/>, or the response could not be read as the declared result.</exception>
+    /// <exception cref="ArgumentException">A header property's value has a carriage return, a line feed or a NUL.</exception>
     public async Task<TResult> SendAsync<TOperation, TResult>(
         HttpMethod method,
         string? url,
@@ -198,9 +199,13 @@ public class BlueprintHttpClient
         ArgumentNullException.ThrowIfNull(reader);
         ArgumentNullException.ThrowIfNull(operationName);
 
-        using var request = this.CreateRequest(method, url, operation, operationTypeInfo);
+        using var request = this.CreateRequestWithoutHeaders(method, url, operation, operationTypeInfo);
         options?.ModifyRequest?.Invoke(request);
         requestModifier?.Invoke(request);
+
+        // After the call's own customisation, which keeps any header or cookie it set: a hook that adds the operation's
+        // header itself sends it once, and can override the property's value (#120).
+        AddOperationHeaders(request, operation);
 
         if (credential is not null)
         {
@@ -280,6 +285,12 @@ public class BlueprintHttpClient
     /// A GET carries the operation's other properties in its URL, so it has no body; every other method sends the body an
     /// <see cref="IHttpRequestBodyBuilder"/> operation builds (a stream or a multipart form), or else the operation as its
     /// JSON body, written with this client's JSON options.
+    /// <para>
+    /// It carries the operation's <c>[FromHeader]</c> properties as headers and its <c>[FromCookie]</c> properties in one
+    /// <c>Cookie</c> header (<see cref="IHttpRequestHeadersBuilder"/>). A caller that adjusts the request replaces one with
+    /// <c>Headers.Remove</c> before adding its own; <see cref="SendAsync{TOperation, TResult}"/> instead adds them after its
+    /// customisation, keeping what that set.
+    /// </para>
     /// </remarks>
     /// <typeparam name="TOperation">The operation's type.</typeparam>
     /// <param name="method">The HTTP method.</param>
@@ -294,7 +305,40 @@ public class BlueprintHttpClient
     /// </param>
     /// <returns>The request, which the caller owns.</returns>
     /// <exception cref="InvalidOperationException"><paramref name="url"/> is <see langword="null"/>: a route placeholder had no value.</exception>
+    /// <exception cref="ArgumentException">A header property's value has a carriage return, a line feed or a NUL; the request is disposed.</exception>
     public HttpRequestMessage CreateRequest<TOperation>(HttpMethod method, string? url, TOperation operation, JsonTypeInfo<TOperation>? operationTypeInfo = null)
+        where TOperation : class, IOperation
+    {
+        var request = this.CreateRequestWithoutHeaders(method, url, operation, operationTypeInfo);
+
+        try
+        {
+            AddOperationHeaders(request, operation);
+        }
+        catch
+        {
+            // The caller never receives the request to dispose of, so its content (a stream or form the operation built)
+            // is disposed here.
+            request.Dispose();
+            throw;
+        }
+
+        return request;
+    }
+
+    /// <summary>
+    /// Adds the operation's <c>[FromHeader]</c> and <c>[FromCookie]</c> properties to the request, when its generated partial
+    /// implements <see cref="IHttpRequestHeadersBuilder"/>; a header or cookie the request already has is kept.
+    /// </summary>
+    private static void AddOperationHeaders(HttpRequestMessage request, IOperation operation)
+    {
+        if (operation is IHttpRequestHeadersBuilder headersBuilder)
+        {
+            headersBuilder.AddRequestHeaders(request);
+        }
+    }
+
+    private HttpRequestMessage CreateRequestWithoutHeaders<TOperation>(HttpMethod method, string? url, TOperation operation, JsonTypeInfo<TOperation>? operationTypeInfo)
         where TOperation : class, IOperation
     {
         ArgumentNullException.ThrowIfNull(method);

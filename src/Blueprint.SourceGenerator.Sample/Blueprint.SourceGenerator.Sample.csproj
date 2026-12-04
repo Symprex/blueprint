@@ -18,6 +18,7 @@
     <ProjectReference Include="..\Blueprint.SourceGenerator.CodeFixes\Blueprint.SourceGenerator.CodeFixes.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Blueprint.Runtime\Blueprint.Runtime.csproj" />
     <ProjectReference Include="..\Blueprint.HttpClient\Blueprint.HttpClient.csproj" />
+    <ProjectReference Include="..\Blueprint.Testing\Blueprint.Testing.csproj" />
   </ItemGroup>
 
   <!-- The BlueprintEmitOpenApi target, which a package consumer gets from Blueprint.Runtime's buildTransitive folder. -->

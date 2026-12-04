@@ -91,7 +91,7 @@ public class ReferenceAppInspectionTests
 
         var httpOperations = app.GetOperationsForHost("http");
 
-        httpOperations.Should().HaveCount(31, "all thirty-one sample operations should be exposed on the HTTP host");
+        httpOperations.Should().HaveCount(32, "all thirty-two sample operations should be exposed on the HTTP host");
         httpOperations.Select(static op => op.OperationType).Should().BeEquivalentTo(
         [
             typeof(GetTemplatesQuery),
@@ -112,6 +112,7 @@ public class ReferenceAppInspectionTests
             typeof(ArchiveTemplateCommand),
             typeof(BulkArchiveTemplatesCommand),
             typeof(ExportTemplatesCommand),
+            typeof(StartTemplateExportCommand),
             typeof(ChangePasswordCommand),
             typeof(GetTemplateHistoryQuery),
             typeof(HealthCheckQuery),

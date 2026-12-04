@@ -102,6 +102,7 @@ public sealed record OpenApiResponseObjectRenderingContext(
             .Select(reference => TryCreateContentSchemaComponent(reference, componentsByBodyTypeName))
             .OfType<OpenApiResponseContentSchemaComponent>()
             .ToImmutableArray();
+        schemaComponents = WithoutProblemDetailsBesideValidationProblemDetails(schemaComponents);
         var discriminator = TryCreateResourceEventDiscriminator(operation, response.Response, schemaComponents);
         var isResourceEventEnvelope = discriminator is null
                                       && (IsResourceEventResultResponse(response.Response) || ReturnsResourceEvent(operation, response.Response));
@@ -109,6 +110,31 @@ public sealed record OpenApiResponseObjectRenderingContext(
         return schemaComponents.IsEmpty
             ? TryCreateNonJsonContent(response.Response)
             : [new OpenApiResponseContentModel(SelectMediaType(schemaComponents, usePlainJsonForErrors), schemaComponents, discriminator, InlineSchema: null, isResourceEventEnvelope)];
+    }
+
+    /// <summary>
+    /// A status that answers with a validation problem or a plain one (a 422 with an <c>ApiExceptionFactory</c> of its own, or
+    /// an idempotency key reused) is described by <c>ValidationProblemDetails</c> alone. Its <c>errors</c> is optional, so it
+    /// describes a plain problem too, and the two schemas side by side as <c>oneOf</c> would match every body twice, which
+    /// no body can satisfy.
+    /// </summary>
+    private static ImmutableArray<OpenApiResponseContentSchemaComponent> WithoutProblemDetailsBesideValidationProblemDetails(
+        ImmutableArray<OpenApiResponseContentSchemaComponent> schemaComponents)
+    {
+        if (schemaComponents.Length < 2
+            || !schemaComponents.Any(static component => !component.IsArrayWrapper && IsMvcType(component.BodyTypeName, "ValidationProblemDetails")))
+        {
+            return schemaComponents;
+        }
+
+        return schemaComponents.RemoveAll(static component => !component.IsArrayWrapper && IsMvcType(component.BodyTypeName, "ProblemDetails"));
+
+        // The body type is named in full in a descriptor's metadata, and by its simple name where the projection shortens a
+        // framework type's.
+        static bool IsMvcType(string bodyTypeName, string name)
+        {
+            return bodyTypeName == name || bodyTypeName == "Microsoft.AspNetCore.Mvc." + name;
+        }
     }
 
     /// <summary>

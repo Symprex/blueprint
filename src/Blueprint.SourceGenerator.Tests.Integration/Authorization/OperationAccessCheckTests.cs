@@ -491,7 +491,7 @@ public sealed class OperationAccessCheckTests
 
     private static void RealProviders(IServiceCollection services)
     {
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(static b => b
+        services.AddIntegrationTestBlueprintApi(static b => b
             .AddResourceAuthorizationProvider(new ScopePairClaimAuthorizationProvider())
             .AddResourceKeyAuthorization()
             .AddResourceGrantSource(new ScopePairClaimResourceGrantSource("grant", "::")));
