@@ -17,6 +17,14 @@ public sealed class HttpResponseMetadataModule : IBlueprintSourceGeneratorModule
 {
     private const string ValidationProblemDetailsTypeName = "Microsoft.AspNetCore.Mvc.ValidationProblemDetails";
     private const string ProblemDetailsTypeName = "Microsoft.AspNetCore.Mvc.ProblemDetails";
+
+    // The idempotency problems, as PipelineHelpers.IdempotencyKeyInvalid and IdempotencyKeyReused define them. Written as
+    // literals, as a descriptor may be generated into a contract assembly that references Blueprint.Runtime.Model alone;
+    // IdempotencyKeyOpenApiTests checks that they are still the factories' own.
+    private const string IdempotencyKeyInvalidTitle = "Invalid idempotency key";
+    private const string IdempotencyKeyInvalidType = "idempotency_key_invalid";
+    private const string IdempotencyKeyReusedTitle = "Idempotency key reused for a different request";
+    private const string IdempotencyKeyReusedType = "idempotency_key_reused";
     private const string ProducesContentTypeAttributeTypeName = "Blueprint.Model.Attributes.ProducesContentTypeAttribute";
     private const string FileStreamResultTypeName = "Blueprint.Runtime.Exec.FileStreamResult";
     private const string ProxyResultTypeName = "Blueprint.Http.ProxyResult";
@@ -365,7 +373,28 @@ public sealed class HttpResponseMetadataModule : IBlueprintSourceGeneratorModule
             });
         }
 
+        // [IdempotencyKey] (ADR 0003): the pipeline answers a missing or invalid key with a 400 and a key reused for a
+        // different request with a 422, through PipelineHelpers' own factories, so both are documented as those factories.
+        // A forwarded key and an [Expose] gateway's key pass the downstream operation's 400 and 422 back, so are documented
+        // the same, as the gateway is the front door a client is generated from.
+        if (IdempotencyKeyModule.HasDocumentedIdempotencyKey(context.GetOperationTypeSymbol()))
+        {
+            responses.Add(CreateResponse(400, true, "Blueprint.ApiException", problemDetailsBody) with
+            {
+                ProblemExamples = ImmutableArray.Create(RenderProblemExample(IdempotencyKeyInvalidTitle, IdempotencyKeyInvalidType)),
+            });
+            responses.Add(CreateResponse(422, true, "Blueprint.ApiException", problemDetailsBody) with
+            {
+                ProblemExamples = ImmutableArray.Create(RenderProblemExample(IdempotencyKeyReusedTitle, IdempotencyKeyReusedType)),
+            });
+        }
+
         return responses.ToImmutable();
+
+        static string RenderProblemExample(string title, string type)
+        {
+            return $"new global::Blueprint.Model.OperationProblemExample({CSharpSymbolDisplay.FormatLiteral(title, quote: true)}, {CSharpSymbolDisplay.FormatLiteral(type, quote: true)})";
+        }
     }
 
     private static bool TryGetFailureResponseShape(

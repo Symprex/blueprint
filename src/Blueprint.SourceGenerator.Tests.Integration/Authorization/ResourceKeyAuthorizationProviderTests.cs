@@ -519,7 +519,7 @@ public sealed class ResourceKeyAuthorizationProviderTests
     {
         var services = new ServiceCollection();
 
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(static b => b
+        services.AddIntegrationTestBlueprintApi(static b => b
             .AddResourceKeyAuthorization()
             .AddResourceKeyAuthorization());
 
@@ -535,7 +535,7 @@ public sealed class ResourceKeyAuthorizationProviderTests
         var services = new ServiceCollection();
         services.AddScoped<IResourceAccessChecker, TestAccessChecker>();
 
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(static b => b.AddResourceKeyAuthorization());
+        services.AddIntegrationTestBlueprintApi(static b => b.AddResourceKeyAuthorization());
 
         services.Where(static d => d.ServiceType == typeof(IResourceAccessChecker)).Should().ContainSingle()
             .Which.ImplementationType.Should().Be(typeof(TestAccessChecker));
@@ -548,7 +548,7 @@ public sealed class ResourceKeyAuthorizationProviderTests
         // providers every operation has to satisfy.
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(static b => b
+        services.AddIntegrationTestBlueprintApi(static b => b
             .AddResourceAccessChecker()
             .AddResourceGrantSource(new FixedGrantSource("/T/ten_1/*")));
 
@@ -574,7 +574,7 @@ public sealed class ResourceKeyAuthorizationProviderTests
         var services = new ServiceCollection();
         services.AddScoped<IResourceAccessChecker, TestAccessChecker>();
 
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(static b => b
+        services.AddIntegrationTestBlueprintApi(static b => b
             .AddResourceAccessChecker()
             .AddResourceAccessChecker());
 
@@ -588,7 +588,7 @@ public sealed class ResourceKeyAuthorizationProviderTests
         var services = new ServiceCollection();
         var instance = new FixedGrantSource("/*");
 
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(b => b
+        services.AddIntegrationTestBlueprintApi(b => b
             .AddResourceKeyExpander<TenantOneFolderExpander>()
             .AddResourceKeyExpander<GrantFolderKeyExpander>()
             .AddResourceGrantSource<ClaimlessGrantSource>()
@@ -670,7 +670,7 @@ public sealed class ResourceKeyAuthorizationProviderTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<GrantFolderDirectory>();
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(b =>
+        services.AddIntegrationTestBlueprintApi(b =>
         {
             b.AddResourceKeyAuthorization();
             configure(b);

@@ -21,7 +21,7 @@ namespace Blueprint.Runtime.Exec;
 /// assembly and reference <c>Blueprint.Runtime</c> as a normal dependency. The methods are
 /// designed for the source generator to call — they are not part of the consumer-facing API.
 /// </remarks>
-public static class PipelineHelpers
+public static partial class PipelineHelpers
 {
     /// <summary>
     /// Maximum nested SelfQuery depth before the pipeline aborts resolution to prevent infinite loops.

@@ -140,7 +140,7 @@ public sealed class ProblemExtensionsSerialisationTests
     {
         return new ServiceCollection()
             .AddLogging()
-            .AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>()
+            .AddIntegrationTestBlueprintApi()
             .BuildServiceProvider();
     }
 

@@ -102,6 +102,10 @@ public static class BlueprintLoadTestScenarios
                             http.ExposeExceptionDetailsInErrorResponses = env.IsDevelopment();
                         });
                     });
+
+                    // The sample app has an [IdempotencyKey] operation, so the host refuses to start without a store, as
+                    // the sample's own Startup registers.
+                    Blueprint.Testing.InMemoryIdempotencyStoreServiceCollectionExtensions.AddInMemoryIdempotencyStore(services);
                 });
                 webBuilder.Configure((context, app) =>
                 {

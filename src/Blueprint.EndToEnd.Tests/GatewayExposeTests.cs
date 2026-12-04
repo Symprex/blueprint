@@ -257,6 +257,64 @@ public sealed class GatewayExposeTests(SampleSystemFixture system)
             : [];
     }
 
+    [Fact]
+    public async Task An_exposed_command_passes_the_callers_idempotency_key_on_so_a_repeat_gets_the_first_answer()
+    {
+        // Symprex/blueprint#120: the gateway binds Idempotency-Key from its caller's header onto the inner command's
+        // [FromHeader] property, and the client used to send that property nowhere, so the inner service refused the
+        // forward as having no key.
+        using var caller = system.Gateway.CreateClient(system.CreateCallerToken());
+        var key = Guid.NewGuid().ToString("N");
+
+        var first = await PostExportAsync(caller, key);
+        var repeat = await PostExportAsync(caller, key);
+        var other = await PostExportAsync(caller, Guid.NewGuid().ToString("N"));
+
+        repeat.Should().Be(first, "a repeat of the same key is answered from the inner service's idempotency record");
+        other.Should().NotBe(first, "another key starts another job");
+
+        static async Task<string> PostExportAsync(System.Net.Http.HttpClient caller, string key)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "gateway/templates/export-jobs") { Content = JsonContent.Create(new { nameFilter = "x" }) };
+            request.Headers.Add("Idempotency-Key", key);
+
+            using var response = await caller.SendAsync(request);
+            var text = await response.Content.ReadAsStringAsync();
+            response.StatusCode.Should().Be(HttpStatusCode.OK, text);
+
+            using var body = JsonDocument.Parse(text);
+            return body.RootElement.GetProperty("jobId").GetString()!;
+        }
+    }
+
+    [Fact]
+    public async Task A_key_reused_for_a_different_request_reaches_the_gateways_caller_as_the_reused_key_problem()
+    {
+        // Symprex/blueprint#235: the inner service answers 422 idempotency_key_reused, which the client used to read as a
+        // validation failure, so the gateway's caller got an empty validation problem instead.
+        using var caller = system.Gateway.CreateClient(system.CreateCallerToken());
+        var key = Guid.NewGuid().ToString("N");
+
+        using var first = await PostExportAsync(caller, key, "first");
+        first.StatusCode.Should().Be(HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
+
+        using var reused = await PostExportAsync(caller, key, "changed");
+
+        var text = await reused.Content.ReadAsStringAsync();
+        reused.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity, text);
+        using var problem = JsonDocument.Parse(text);
+        problem.RootElement.GetProperty("type").GetString().Should().Be("idempotency_key_reused");
+        problem.RootElement.TryGetProperty("errors", out _).Should().BeFalse(text);
+
+        static Task<HttpResponseMessage> PostExportAsync(System.Net.Http.HttpClient caller, string key, string nameFilter)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, "gateway/templates/export-jobs") { Content = JsonContent.Create(new { nameFilter }) };
+            request.Headers.Add("Idempotency-Key", key);
+
+            return caller.SendAsync(request);
+        }
+    }
+
     /// <summary>
     /// Creates a template directly in the inner app, over its own socket, and returns its id.
     /// </summary>

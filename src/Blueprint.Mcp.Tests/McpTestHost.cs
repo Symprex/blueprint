@@ -208,6 +208,10 @@ internal sealed class McpTestHost : IAsyncDisposable
         {
             builder.Services.AddBlueprintApi<SampleBlueprintApp, SampleBlueprintAppExecutor>(
                 static blueprint => blueprint.AddResourceAuthorizationProvider<ScopePairClaimAuthorizationProvider>());
+
+            // The sample app has an [IdempotencyKey] operation, so the host refuses to start without a store. These tests
+            // never call it, so a store that refuses to be used is enough.
+            builder.Services.AddScoped<Blueprint.Idempotency.IIdempotencyStore, UnusedIdempotencyStore>();
         }
 
         var app = builder.Build();
@@ -570,6 +574,19 @@ internal sealed class McpTestHost : IAsyncDisposable
             var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, this.Scheme.Name));
 
             return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, this.Scheme.Name)));
+        }
+    }
+
+    private sealed class UnusedIdempotencyStore : Blueprint.Idempotency.IIdempotencyStore
+    {
+        public ValueTask<Blueprint.Idempotency.IdempotencyRecord?> FindAsync(string scope, string caller, string key, CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException("This MCP test host registers no idempotency store.");
+        }
+
+        public void Add(Blueprint.Idempotency.IdempotencyRecord record)
+        {
+            throw new NotSupportedException("This MCP test host registers no idempotency store.");
         }
     }
 }

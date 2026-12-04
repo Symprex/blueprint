@@ -1,0 +1,236 @@
+# ADR 0003: Replaying a repeated request from an idempotency store
+
+- **Status:** Accepted (2026-12-01)
+- **Date:** 2026-12-01
+- **Issues:** Symprex/blueprint#203 and #213 (resource events), part of #199. Builds on #200 / #202 (ADR 0001).
+
+## Context
+
+A client request that starts work can be sent twice: a double submit, or a retry after a network error or a 5xx.
+Without a key each send does the work again. Blueprint's client can already send an `Idempotency-Key` header
+(`CallOptions.ModifyRequest`), but nothing on the server reads it, stores it or replays a result.
+
+The first version of #203 also tried to make a handler's **outside calls** repeatable, with ids and downstream keys
+derived from the request key. That direction was dropped on 2026-12-01 (agreed with barclayadam):
+an API handler makes no third-party writes; it changes our own state, and outside writes go through the outbox to
+message handlers keyed by message id. So this store is about one thing: **a repeated request gets the first request's
+answer, and its change is committed once.**
+
+ADR 0001 already gives the concurrency half: an operation marked `[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]`
+(`[RetryOn("db-concurrency-conflict")]`, named `[RetryOnConflict]` when ADR 0001 was written) is rerun in a fresh scope and unit of work when its save is refused
+because another request wrote first.
+
+## Decision
+
+### Opting in
+
+An operation opts in by declaring **one string property marked `[IdempotencyKey]`**, in `Blueprint.Idempotency`
+(idempotency uses the unit of work, but is not persistence). Blueprint owns the header: the attribute alone binds the
+property from `Idempotency-Key`, so the operation does not name it (decided 2026-12-03). A
+`[FromHeader("Idempotency-Key")]` beside it is accepted but redundant, and any other binding is refused (BPP011). Being a
+property, the key travels through `[Expose]` gateways and typed clients like any other header-bound property. The key is stored **where the work commits**: an
+`[Expose]` forwarder carries the property and forwards the header, but is not itself opted in and needs no store.
+
+The generator marks the operation's descriptor as idempotent, as it marks `AnonymousAccessAllowed`. A stored key
+**brings the `db-concurrency-conflict` rerun with it** (ADR 0001): a concurrent duplicate needs the rerun to replay the
+winner, so the pipeline adds it after any policies the operation's own `[RetryOn]` names, and one the operation names
+itself keeps its `Times` (decided 2026-12-03, on review of #216). A key the operation only forwards (`Forwarded = true`)
+stores nothing and brings no rerun. The generator refuses at compile time:
+
+- `[IdempotencyKey]` on an operation that cannot be rerun (BPP009): ADR 0001's own refusals of the rerun
+  (`[DoNotSaveChanges]`, `[NoRebusTransaction]`, streams, background tasks);
+- `[IdempotencyKey]` on an `[AllowAnonymous]` operation — with no caller, the scope cannot keep one client from
+  replaying another's result;
+- more than one `[IdempotencyKey]` property, one that is not a string, or one bound from anything but the
+  `Idempotency-Key` header (BPP011);
+- an operation whose result cannot be stored and replayed (BPP012): a file, stream, proxy or plain-text result, a
+  resource event with no declared resource type, a self-queried resource event, content with `Expandable<T>`
+  properties, or a `Results<>` union of more than one content type.
+
+### Failing hard
+
+- An opted-in operation and **no `IIdempotencyStore` registered**: the host fails at startup, listing the operations,
+  test hosts included. The first call throws too, for a host that skips hosted services. Running the handler without
+  idempotency is never a fallback.
+- **The key is optional unless forced** (decided 2026-12-03, #213). A public API cannot make its older clients upgrade, so opting an operation in must not break a client that sends no key. A request without a key (null or
+  empty) runs as it would without the store: nothing is looked up or recorded, and a rerun simply runs it again. Forcing is a separate, explicit choice, per operation with `[IdempotencyKey(Required = true)]` or per app with
+  `RequireIdempotencyKeys()`, both of which set `ApiOperationDescriptor.IdempotencyKeyForced`; a forced key that is missing
+  is a **400**, and its OpenAPI header is `required`. A key of only whitespace, or over 255 characters, is a **400** either way,
+  so the 400 is listed for every operation with a key.
+
+### The store
+
+`IIdempotencyStore`, in `Blueprint.Idempotency`, is optional; an app with no idempotent operations registers nothing.
+Its contract:
+
+- **find** a record by scope, caller and key;
+- **add** a record that commits atomically with the operation's `IUnitOfWork` save, where adding a record that already
+  exists makes that save throw `ConcurrencyConflictException` (#198's refused save).
+
+Blueprint ships one implementation, over Marten: `AddMartenIdempotencyStore()`. It `Insert`s the record into the
+operation's own `IDocumentSession` (a `Store` or upsert would not clash), so the record and the change commit in one
+transaction, in the owning app's database (records hold tenant data). It also registers a hosted service that deletes
+expired records; no Hangfire is needed. Other stores (EF Core, a test store) follow the same contract.
+
+### The record
+
+One Blueprint-owned document, `IdempotencyRecord`:
+
+| Field | |
+| --- | --- |
+| `Id` | `{scope}/{caller}/{key}`, with `%` and `/` escaped in each part so no two parts can run together. The scope is the operation type's full name, not its descriptor name: that is unique only within one app (BP009), and two apps can share a store, as a gateway can with the operation it exposes under that operation's name. Moving or renaming the type changes the scope, so a repeat across that deploy runs again. A later Rebus inbox uses the handler's name and the message id as the key. |
+| tenant | From the session's conjoined tenancy, not the id. So the key is scoped to **operation + caller + tenant**. |
+| `RequestHash` | SHA-256 of the bound operation, serialised with the app's JSON context, leaving out the `[IdempotencyKey]` property, properties bound from the caller's auth context, and system properties such as a `CancellationToken`. The raw body is not kept by Blueprint; the bound operation is, and survives reruns. |
+| `StatusCode`, `Headers` | What the result set. |
+| `Content` | The result's content as JSON, read back as the operation's declared result type. Absent for a record that only says "processed" (the inbox's shape). |
+| `ResourceEvent` | For a resource event's result (#213): its kind (`ResourceEventResult<T>` or `KeyOnlyResourceEventResult`), event id, change type, resource id, the metadata and changed values its handler gave it, and its correlation id; its data is the record's `Content`. Never its `SecureData`. Absent for any other result, and for the inbox. |
+| `CreatedAt`, `ExpiresAt` | `ExpiresAt` is indexed, for the clean-up. 24 hours by default, settable per operation. |
+
+### The pipeline
+
+After authorisation (the caller is known) and validation, before the unit of work begins:
+
+1. no key (null or empty) → run as without the store, unless the key is forced → 400; a key of only whitespace or over
+   255 characters → 400;
+2. a live record for scope + caller + key in the tenant:
+   - same `RequestHash` → **replay**: rebuild the result from the record, regenerate its links against the current request's base
+     URI, restore its status code (and, for a 200, the headers the result set), add `Idempotent-Replayed: true`, and return without running
+     the handler or beginning the unit of work;
+   - different `RequestHash` → **422**;
+3. no live record → run the handler; on a successful result with a status below 400, add the record to the store
+   before the save, so the record and the change commit together. Any other result records nothing, so a retry runs
+   the handler again.
+
+A replay returns before the steps after the save, so it does not repeat the outbox commit, the audit or the background
+task flush. It also skips resource expansion, so the generator refuses `[IdempotencyKey]` on a result with expandable
+properties, as it does on a `Results<>` union of different content types, whose content could not be read back as one
+type.
+
+An expired record is treated as absent. A **concurrent duplicate** finds no record, runs, and clashes on the insert: a
+refused save, which the key's `db-concurrency-conflict` rerun repeats in a fresh scope, and the rerun finds the winner's
+record and replays it: the first request wins, and the rerun answers as if its lookup had run after the winner
+committed. The handler does not run again. The rerun is used rather than looking the record up straight after the clash
+because a refused save says only that some write clashed, not which: if it was the key, the rerun's lookup replays the
+winner; if it was another document the operation writes, the rerun does the work again on fresh data. The failed
+session is also discarded with its scope. A **nested** execution ignores the key, as it ignores `[RetryOn]`: its root owns the save.
+
+### Resource events (#213)
+
+Most commands of a typical app answer with a resource event, so the store records and replays resource events as it does
+any other result, with these differences.
+
+- **A replay answers only with what was stored; it never loads the resource again.** Only an event whose handler gave
+  its data is recorded: a `ResourceEventResult<T>`, its data stored as the record's content, or a
+  `KeyOnlyResourceEventResult`, which has none. Its record is added before the pipeline's save, as any other result's is.
+- **A self-queried event is refused (BPP012):** a `DeferredResourceEventResult<T>`, or a legacy `ResourceEvent`,
+  `ResourceEvent<T>`, `ResourceCreated<T>`, `ResourceUpdated<T>` or `ResourceDeleted<T>`. Its data is loaded by the
+  self query after the save, so it cannot be in the record that save writes, and a replay would have to load the
+  resource again. That is not idempotent: a later change would answer the repeat with something the first request
+  never returned. A query runs no self query, but such an event is never recorded either, so it is refused there too.
+  The fix is to return a `ResourceEventResult<T>` with its data.
+- **`SecureData` is never stored.** It is the event's bag for what must not be kept; a replay answers without it.
+- **A replay rebuilds the event**, regenerating its links, `href` and a created event's `Location`, and nothing is
+  audited.
+- **BPP012 also refuses what a replay cannot read back:** a non-generic `ResourceEventResult` or `ResourceEvent`, whose
+  data has no declared type, and a resource with `Expandable<T>` properties, which a replay would leave unexpanded
+  (#243 explores replaying those).
+
+### Alignment with the IETF draft
+
+The header follows draft-ietf-httpapi-idempotency-key-header (-09 when this was decided):
+
+- **Header and value.** The header is the draft's `Idempotency-Key`, and its value a Structured Field String: a key sent
+  quoted (`"abc"`, with `\"` and `\\` escapes) is unquoted, so it is the same key as `abc` sent bare.
+- **Errors.** A missing key the operation requires is a 400, and a key reused for a different request a 422, each with
+  a problem body, as the draft has them.
+- **A concurrent duplicate differs on purpose.** The draft answers a request whose key is still in flight with a 409.
+  Blueprint reruns the loser on its refused save instead, and replays the winner, which the client sees as the first
+  request's success. By the time the loser's save is refused the winner has committed, so a 409 would only make the
+  client retry for an answer the rerun can already give.
+- **Retention is documented.** The draft says a key's expiry SHOULD be documented, and defines no header for it: a
+  record is kept for 24 hours by default, set with `RetainForHours` or `IdempotencyOptions.Retention`.
+- **CORS** is the app's concern, not the draft's: a browser client needs `Idempotency-Key` in the app's
+  `Access-Control-Allow-Headers`.
+
+Owning one known header also lets #242 (app-wide idempotency with no declared property) read and forward it.
+
+## Consequences
+
+- A client that sends a key can retry a create freely: it gets the first answer, and the change happens once.
+- A double submit that races is answered from the winner's record, at the cost of one rerun's front half.
+- A replay costs a key lookup on every opted-in request, one indexed read, before the unit of work.
+- Blueprint owns a Marten document type for the first time; a consumer registers it with
+  `AddMartenIdempotencyStore()` and its schema migrates with theirs.
+- A request that succeeded but whose response was lost is replayed for 24 hours; after that the key is free and a
+  retry does the work again.
+- A replay is not byte-identical: links are regenerated against the current request's base URI, and a resource
+  event's `SecureData` is not answered. Its data is what the first request returned, never the resource as it is now.
+- A command that answers with a self-queried resource event returns a `ResourceEventResult<T>` with its data before it
+  can store a key.
+- Only the pipeline's own save is held to the key. A save the handler or a nested command makes before it commits on
+  its own, so two requests at once with one key both make it, and a root that then fails leaves it. An opted-in
+  operation is written with one save, the pipeline's, with its outside writes in outbox messages (see Context).
+- The store is shaped for a Rebus inbox (a later piece under #199): a record with no content, scoped by handler, keyed
+  by message id.
+
+## Alternatives considered
+
+- **Require the key on every opted-in operation**, as this ADR first decided. Rejected on 2026-12-03 (#213): turning
+  the store on for a public API would break every client that sends no key, and those clients cannot be made to
+  upgrade. Requiring it stays available as an explicit choice, per operation or per app.
+
+- **Keep the key on the document the operation creates, per operation**, as an app can do by hand: store the key as a
+  reference on the new document and look it up first, or in a column with a unique index, treating a refused insert as
+  a repeat of the request that won. That needs no Blueprint change, and it would do for one create that makes one
+  document and makes no outside calls. Rejected as the general answer:
+  - It only fits an operation that creates exactly one document, which can carry the key and be read back as the
+    answer. An update, a command that writes more than one document, or a result that is not the stored document has
+    nowhere to put the key.
+  - Each operation solves the hard parts again by hand, and hand-written copies drift apart:
+    - Without a unique index, two requests at once can both create the document.
+    - A changed request is not told from a repeat: the same key with a different body gets the first result
+      silently, not a 422.
+    - The key is not scoped to the caller.
+    - For a refused insert to publish nothing, it must save outside the pipeline's unit of work, in a session and
+      outbox of its own.
+  - Nothing documents or checks it: no header in OpenAPI, no compile-time refusal of an unsafe use, and no startup check.
+
+  The unique-index pattern is what this store does, made specific to one document. The store does it once, in the
+  pipeline seams app code cannot reach: after authorisation and validation, before the unit of work begins, and in the
+  same save as the change.
+- **Derive ids and downstream keys from the request key**, so a handler's outside calls repeat safely (the first
+  #203). Rejected with that direction (see Context): outside writes leave the API handler, so nothing in it needs a
+  stable outside key.
+- **Read the raw header in a module** instead of a property. Rejected: a gateway would drop it, and it could not be
+  set by a typed client or a test without an HTTP request. #242 explores an opt-in that needs no declared property.
+- **Have the operation name the header**, with `[FromHeader("Idempotency-Key")]` beside `[IdempotencyKey]`, as this ADR
+  first decided. Rejected on 2026-12-03: every operation wrote the same header name, and a key bound from another
+  header, the query or the body would be a different contract from the draft's. Blueprint binds the header itself and
+  refuses any other binding (BPP011).
+- **Refuse every resource event, and ask each command to return a result with stored content.** Rejected: most commands
+  of a typical app return a resource event, so adopting the store would wait on rewriting them. Only a self-queried
+  event is refused, as its data is not there to store.
+- **Store a self-queried event's data with a second write after the self query.** Rejected: that write could fail on
+  its own and leave a record without data.
+- **Run the self query again on replay**, storing the self query in place of the data and adding the record before the
+  self query's save, as #213 first did. Rejected on 2026-12-03, on review: it is not idempotent. A replay could differ
+  from the first answer, returning different data, or fail if the resource had changed or been deleted since. A replay
+  answers only with what was stored, and a self-queried event is refused (BPP012).
+- **Run without idempotency when no store is registered**, with a warning. Rejected: it fails silently on exactly the
+  path the key exists to protect.
+- **Hash the raw request body.** Simpler, but rejected: the body is not the whole request. A route or query value, such
+  as the id in `PUT /widgets/{id}`, is bound into the operation but is not in the body, so two different requests with
+  one key and one body would be taken for a repeat and the second answered with the first's result, not a 422. Blueprint
+  also does not keep the body once bound, and a non-HTTP caller (an in-process execution, a test) has none. The cost of
+  hashing the bound operation is one serialisation per request that sends a key; one that sends none pays nothing.
+- **Store the response bytes and replay them raw.** Simpler, but links and `Location` would point at the first
+  request's base URI, and there is no raw-replay path in the result executor.
+- **Require `[RetryOn("db-concurrency-conflict")]` beside a stored key**, as BPP009 did until review of #216. Rejected on
+  2026-12-03: this ADR first chose it so the rerun, which also answers the operation's other refused saves, stayed the
+  author's statement (ADR 0001). But no stored key could go without it, so requiring it changed no behaviour; it only
+  made every author write it and made the attribute read as a separate choice, which reviewers took it for. ADR 0001's
+  refusals of the rerun still apply, as BPP009.
+- **Scope a key by key alone, or allow anonymous operations.** Rejected: one caller could replay another's result.
+- **Find opted-in operations by reflection at startup.** Rejected: the generated descriptor already carries such
+  flags and works trimmed.
+- **Recurring task (Hangfire) for clean-up.** Rejected: a dependency the Marten store does not otherwise need.

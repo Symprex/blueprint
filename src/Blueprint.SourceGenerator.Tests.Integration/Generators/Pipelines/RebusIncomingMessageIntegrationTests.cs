@@ -275,7 +275,7 @@ public sealed class RebusIncomingMessageIntegrationTests : IDisposable
                 o.SetNumberOfWorkers(1);
                 o.SetMaxParallelism(maxParallelism);
             }));
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>();
+        services.AddIntegrationTestBlueprintApi();
 
         this._services = services.BuildServiceProvider();
 

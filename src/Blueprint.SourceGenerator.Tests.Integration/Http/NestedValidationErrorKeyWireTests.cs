@@ -76,7 +76,7 @@ public sealed class NestedValidationErrorKeyWireTests
 
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Logging.ClearProviders();
-            builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(blueprint => blueprint
+            builder.Services.AddIntegrationTestBlueprintApi(blueprint => blueprint
                 .AddResourceAuthorizationProvider<PermitAllResourceAuthorizationProvider>()
                 .ConfigureJson(json => configure(json.SerializerOptions)));
 

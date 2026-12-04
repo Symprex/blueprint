@@ -11,6 +11,7 @@ namespace Blueprint.HttpClient.Tests;
 [BlueprintClient]
 [BlueprintClientInclude(typeof(CopyTemplateCommand))]
 [BlueprintClientInclude(typeof(FindTemplateCopiesQuery))]
+[BlueprintClientInclude(typeof(ScheduleCallbackCommand))]
 internal partial class LocalOperationsApi
 {
     /// <summary>
