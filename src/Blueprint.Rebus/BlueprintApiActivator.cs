@@ -161,6 +161,7 @@ public sealed class BlueprintApiActivator : IContainerAdapter
         // second-level retry dispatches the failed message again in the same transaction.
         if (handlers.Count > 0
             && MessageContext.Current is { } messageContext
+            && RebusTransactionEnlistment.IsEnlisted(transactionContext)
             && transactionContext.Items.TryAdd(InboxCheckedKey, true)
             && !IsOutOfInbox(typeof(TMessage), handlers))
         {

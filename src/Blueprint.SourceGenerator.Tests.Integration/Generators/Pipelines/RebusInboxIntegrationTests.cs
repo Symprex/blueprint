@@ -13,6 +13,7 @@ using Rebus.Bus;
 using Rebus.Messages;
 using Rebus.Retry.Simple;
 using Rebus.Timeouts;
+using Rebus.Transport;
 using Rebus.Transport.InMem;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
@@ -261,6 +262,24 @@ public sealed class RebusInboxIntegrationTests : IDisposable
         this._probe.Handled.Should().Be(3, "the deferring delivery recorded nothing, so its redelivery is handled");
     }
 
+    [Fact]
+    public async Task Without_an_outbox_a_delivery_whose_send_fails_after_the_save_is_not_dropped_on_its_retry()
+    {
+        // With no outbox enlisted, what the handler sends goes to the transport only after the save has committed. Had the
+        // save committed an inbox record, a send that then failed would leave the retry dropped and the message never sent.
+        this.StartBus(maxDeliveryAttempts: 2, enlistOutbox: false);
+        this._probe.FailNextSend = true;
+        var messageId = Guid.NewGuid().ToString();
+
+        await this.Bus.SendLocal(new SendingInboxRebusCommand(), WithMessageId(messageId));
+        await this.WaitForAsync(() => this._probe.Sent >= 1);
+
+        this.ErrorDetails().Should().BeNull();
+        this._probe.Handled.Should().Be(2, "the retry of the failed send runs the handler again");
+        this._probe.Sent.Should().Be(1, "the message the failed send lost is sent by the retry");
+        this.Records.Committed.Should().BeEmpty("with no outbox enlisted, a delivery's sends are not durable, so it is not recorded");
+    }
+
     private string? ErrorDetails()
     {
         return this._network.GetNextOrNull(ErrorQueue)?.Headers.GetValueOrDefault(Headers.ErrorDetails);
@@ -285,13 +304,18 @@ public sealed class RebusInboxIntegrationTests : IDisposable
         this._probe.Markers.Should().Be(markers + 1, "the marker must have been handled for this to prove anything");
     }
 
-    private void StartBus(Action<IServiceCollection>? configure = null, bool registerStore = true, int maxDeliveryAttempts = 1)
+    private void StartBus(Action<IServiceCollection>? configure = null, bool registerStore = true, int maxDeliveryAttempts = 1, bool enlistOutbox = true)
     {
         var services = new ServiceCollection().AddLogging();
 
         services.AddSingleton(this._probe);
         services.AddSingleton<TimeProvider>(this._time);
         services.AddScoped<IUnitOfWork, ProbeUnitOfWork>();
+
+        if (enlistOutbox)
+        {
+            services.AddScoped<IRebusTransactionEnlistment, StandInOutbox>();
+        }
 
         if (registerStore)
         {
@@ -309,6 +333,7 @@ public sealed class RebusInboxIntegrationTests : IDisposable
                 o.RetryStrategy(maxDeliveryAttempts: maxDeliveryAttempts);
                 o.SetNumberOfWorkers(1);
                 o.SetMaxParallelism(1);
+                o.Decorate<ITransport>(c => new SendFailingTransport(c.Get<ITransport>(), this._probe));
             }));
         services.AddIntegrationTestBlueprintApi();
 
@@ -370,6 +395,38 @@ public sealed class RebusInboxIntegrationTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Fails the first send of <see cref="InboxSentRebusCommand"/> once asked to, as a transport that is down would: when the
+    /// transaction it was sent in commits, after the save, which is when Rebus's own transports send.
+    /// </summary>
+    private sealed class SendFailingTransport(ITransport inner, RebusInboxProbe probe) : ITransport
+    {
+        public string Address => inner.Address;
+
+        public void CreateQueue(string address)
+        {
+            inner.CreateQueue(address);
+        }
+
+        public Task Send(string destinationAddress, TransportMessage message, ITransactionContext context)
+        {
+            if (message.Headers.GetValueOrDefault(Headers.Type, string.Empty).Contains(nameof(InboxSentRebusCommand), StringComparison.Ordinal)
+                && probe.TakeFailNextSend())
+            {
+                context.OnCommit(static _ => Task.FromException(new InvalidOperationException("The transport is down, as the test asked.")));
+
+                return Task.CompletedTask;
+            }
+
+            return inner.Send(destinationAddress, message, context);
+        }
+
+        public Task<TransportMessage> Receive(ITransactionContext context, CancellationToken cancellationToken)
+        {
+            return inner.Receive(context, cancellationToken);
+        }
+    }
+
     /// <summary>A timeout manager that records each deferral and hands it back as due at its next poll.</summary>
     private sealed class RecordingTimeoutManager : ITimeoutManager
     {
@@ -407,6 +464,8 @@ public sealed class RebusInboxProbe
     private int _markers;
     private int _failNext;
     private int _handledInScope;
+    private int _sent;
+    private int _failNextSend;
 
     /// <summary>Gets how many times a handler ran.</summary>
     public int Handled => Volatile.Read(ref this._handled);
@@ -434,6 +493,28 @@ public sealed class RebusInboxProbe
         }
 
         Interlocked.Exchange(ref this._handledInScope, 1);
+    }
+
+    /// <summary>Gets how many <see cref="InboxSentRebusCommand"/>s were received.</summary>
+    public int Sent => Volatile.Read(ref this._sent);
+
+    /// <summary>Sets whether the next send of an <see cref="InboxSentRebusCommand"/> fails.</summary>
+    public bool FailNextSend
+    {
+        set => Volatile.Write(ref this._failNextSend, value ? 1 : 0);
+    }
+
+    /// <summary>Takes whether the next send is to fail.</summary>
+    /// <returns>Whether it is.</returns>
+    public bool TakeFailNextSend()
+    {
+        return Interlocked.Exchange(ref this._failNextSend, 0) == 1;
+    }
+
+    /// <summary>Records an <see cref="InboxSentRebusCommand"/> received.</summary>
+    public void RecordSent()
+    {
+        Interlocked.Increment(ref this._sent);
     }
 
     /// <summary>Records a marker.</summary>
@@ -530,5 +611,39 @@ public partial class SavingInboxRebusCommand : ICommand
         await unitOfWork.SaveChangesAsync(CancellationToken.None);
 
         probe.RecordHandled();
+    }
+}
+
+/// <summary>A message in the inbox whose handler sends another message.</summary>
+public partial class SendingInboxRebusCommand : ICommand
+{
+    public static Task HandleAsync(SendingInboxRebusCommand operation, IBus bus, RebusInboxProbe probe)
+    {
+        probe.RecordHandled();
+
+        return bus.SendLocal(new InboxSentRebusCommand());
+    }
+}
+
+/// <summary>The message <see cref="SendingInboxRebusCommand"/> sends.</summary>
+[NoRebusInbox]
+public partial class InboxSentRebusCommand : ICommand
+{
+    public static void Handle(InboxSentRebusCommand operation, RebusInboxProbe probe)
+    {
+        probe.RecordSent();
+    }
+}
+
+/// <summary>
+/// Stands in for an app's outbox: an enlistment that does nothing, so the transaction counts as one an outbox is enlisted in
+/// and the inbox is on. These tests send nothing that an outbox would hold.
+/// </summary>
+public sealed class StandInOutbox : IRebusTransactionEnlistment
+{
+    /// <inheritdoc />
+    public ValueTask EnlistAsync(ITransactionContext transactionContext, IServiceProvider services, CancellationToken cancellationToken)
+    {
+        return ValueTask.CompletedTask;
     }
 }

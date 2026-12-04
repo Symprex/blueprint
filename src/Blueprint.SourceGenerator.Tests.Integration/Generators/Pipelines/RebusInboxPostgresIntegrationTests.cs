@@ -214,6 +214,7 @@ public class RebusInboxPostgresIntegrationTests
             });
             services.AddBlueprintMartenWithTenancy();
             services.AddMartenIdempotencyStore();
+            services.AddScoped<IRebusTransactionEnlistment, StandInOutbox>();
 
             if (retention is { } configured)
             {

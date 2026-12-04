@@ -215,11 +215,9 @@ public class RebusTransactionModuleTests
         result.Diagnostics.Should().BeEmpty();
         result.Value.Should().NotBeNull();
 
-        // The scope is excluded, so nothing completes it; the one step left is the inbox's, as the record still commits with
-        // the save (ADR 0004).
-        result.Value!.Contributions.Where(static c => c.ContributorId == nameof(RebusTransactionModule)).Should().Equal(
-            [new PipelineContribution(PipelineStage.Validation, nameof(RebusTransactionModule))],
-            "NoRebusTransaction should exclude the scope");
+        result.Value!.Contributions.Should().NotContain(
+            static c => c.ContributorId == nameof(RebusTransactionModule),
+            "NoRebusTransaction should exclude the module");
     }
 
     [Fact]
@@ -297,9 +295,8 @@ public class RebusTransactionModuleTests
         result.Diagnostics.Should().BeEmpty();
         result.Value.Should().NotBeNull();
 
-        // As for a command, only the inbox's step is left (ADR 0004).
-        result.Value!.Contributions.Where(static c => c.ContributorId == nameof(RebusTransactionModule)).Should().Equal(
-            [new PipelineContribution(PipelineStage.Validation, nameof(RebusTransactionModule))],
+        result.Value!.Contributions.Should().NotContain(
+            static c => c.ContributorId == nameof(RebusTransactionModule),
             "NoRebusTransaction should exclude a background task from the scope exactly as it does a command");
     }
 
@@ -669,9 +666,10 @@ public class RebusTransactionModuleTests
     }
 
     [Fact]
-    public void When_command_has_NoRebusTransaction_then_it_opens_no_scope_but_is_still_in_the_inbox()
+    public void When_command_has_NoRebusTransaction_then_it_opens_no_scope_and_is_not_in_the_inbox()
     {
-        // Its sends go out at once, but its record still commits with its save, so a redelivery after the save is dropped.
+        // With no Rebus transaction of its own there is nothing for an outbox to be enlisted in, so its sends are not durable
+        // and a record could outlive them (ADR 0004).
         var lines = GeneratePipelineLines(
             """
             [Blueprint.Rebus.NoRebusTransaction]
@@ -682,12 +680,8 @@ public class RebusTransactionModuleTests
             """,
             includeBlueprintRebus: true);
 
-        var inboxLine = lines.FindIndex(static l => l.Contains("RebusInbox.IsHandledAsync(context)", StringComparison.Ordinal));
-        var handlerLine = lines.FindIndex(static l => l.Contains("FireAndForgetCommand.HandleAsync(operation)", StringComparison.Ordinal));
-
         lines.Should().NotContain(static l => l.Contains("rebusTransactionScope", StringComparison.Ordinal));
-        inboxLine.Should().BeGreaterThan(0);
-        inboxLine.Should().BeLessThan(handlerLine);
+        lines.Should().NotContain(static l => l.Contains("RebusInbox", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -613,8 +613,13 @@ as a singleton or as a scoped decorator over one, with scope validation on.
 ### Rebus inbox
 
 Rebus delivers at least once, so a message can arrive again after it was handled. An app that registers an
-`IIdempotencyStore` (`AddMartenIdempotencyStore()`) and an `IUnitOfWork` drops such a redelivery: it is acknowledged
-without running its handler. Nothing to opt into. Reasoning: [ADR 0004](adr/0004-dropping-a-redelivered-rebus-message-with-an-inbox.md).
+`IIdempotencyStore` (`AddMartenIdempotencyStore()`) and an `IUnitOfWork`, and enlists an outbox in its Rebus transactions
+(an `IRebusTransactionEnlistment`), drops such a redelivery: it is acknowledged without running its handler. Nothing to
+opt into. Reasoning: [ADR 0004](adr/0004-dropping-a-redelivered-rebus-message-with-an-inbox.md).
+
+**The outbox is required.** Without one, a handler's sends, and what is published during the save, go to the transport
+after the save has committed the inbox record; a send that then failed would leave the retry dropped and the message
+lost. So in a transaction with no enlistment the inbox is off, and a redelivery runs the handler again, as before.
 
 #### How it works
 
@@ -671,8 +676,8 @@ only for a handler that is safe, and meant, to run again.
 
 Also out: an operation with `[DoNotSaveChanges]` (no save writes the record), and every message of an app with no store.
 
-An operation with `[NoRebusTransaction]` **is** in the inbox. Its sends go out at once, but its record commits with its
-save, so a redelivery after the save is dropped.
+An operation with `[NoRebusTransaction]` is not in the inbox: it opens no Rebus transaction of its own for an outbox to be
+enlisted in.
 
 #### What it cannot cover
 

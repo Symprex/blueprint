@@ -82,8 +82,13 @@ dropped. Both handlers ran in that race, so their outside calls still need keys 
 
 ### On by default, with an opt-out
 
-The inbox is on for every message of an app that registers an `IIdempotencyStore` and an `IUnitOfWork`. An app with no
-store has no inbox and behaves as before. `[NoRebusInbox]`, named after `[NoRebusTransaction]`, takes out:
+The inbox is on for every message of an app that registers an `IIdempotencyStore` and an `IUnitOfWork`, in a transaction
+an outbox is enlisted in: an `IRebusTransactionEnlistment` ran for it, which is that seam's purpose. There what the handler
+sends, and what is published during the save, is written with the save. Without one, sends go to the transport only after
+the save has committed the record, and a send that then failed would leave the retry dropped and the message lost, so
+the inbox is off and a redelivery runs as before. This is the shape the inbox is for: API handlers change our own state,
+and the outside calls happen in message handlers, sent through the outbox in the same commit. An app with no store has no
+inbox either. `[NoRebusInbox]`, named after `[NoRebusTransaction]`, takes out:
 
 - an operation, at compile time;
 - a plain handler, or a message type: a delivery is out when its message type or **any** of the handlers resolved for it
@@ -115,9 +120,8 @@ absent, and the store replaces it.
 - **#211 (ADR 0002):** a nested execution's commits are deferred to its root, and the root's save writes the root's
   record with them, so a nested operation needs and gets no record of its own. A nested command's own save of the shared
   unit of work comes before the root's record is added, so it cannot mark an unfinished message handled.
-- **`[NoRebusTransaction]`:** its sends go out at once, before the save, which is why BPRT002 refuses `[RetryOn]` there.
-  It **is** in the inbox: its record commits with its save, so a redelivery after that save is dropped. A crash between
-  its sends and its save is redelivered and sends again, as before.
+- **`[NoRebusTransaction]`:** it opens no Rebus transaction of its own, so no outbox is enlisted for it, and it is not in
+  the inbox: the generator renders no inbox step, and its redeliveries run as before.
 - **#33 (Blueprint deferral, not built):** Rebus's own `Defer`, through `IncomingMessageAwareBus`, is covered by the
   defer-count in the key. When #33 adds a deferral of its own, the copy it schedules must carry a key the first delivery
   did not record, as Rebus's defer count does, or the inbox drops it.
@@ -152,5 +156,7 @@ the API has no keys.
 - **Rebus's idempotent sagas** (`EnableIdempotentSagas`). Only for sagas, and they keep outgoing messages in saga data.
 - **Opt in per handler.** Rejected: every handler that makes an outside call needs it, so forgetting one is the likely mistake;
   the opt-out is the deliberate statement.
-- **Leave `[NoRebusTransaction]` out of the inbox.** Rejected: its save still commits, so the inbox still drops what that
-  save covers, and leaving it out gains nothing.
+- **Record without an outbox, or keep `[NoRebusTransaction]` in the inbox.** The first version did both. Rejected: with no
+  outbox the handler's sends reach the transport only after the save has committed the record, so a send that failed then
+  left the retry dropped and the message lost. Persisting those sends atomically with the record is what an outbox is, so
+  the inbox now requires one.

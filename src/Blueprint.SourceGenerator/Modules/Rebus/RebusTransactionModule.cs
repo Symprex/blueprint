@@ -94,17 +94,10 @@ public sealed class RebusTransactionModule : IBlueprintSourceGeneratorModule, IP
         // The inbox needs the save that writes its record, and Blueprint.Rebus, which defines it (ADR 0004).
         var inbox = IsInInbox(context);
 
-        // Skip operations that have opted out of Rebus transaction wrapping. Such an operation is still in the inbox: its
-        // record commits with its save, so a redelivery after that save is dropped, although what it sent went out at once.
+        // Skip operations that have opted out of Rebus transaction wrapping. Such an operation has no transaction of its own
+        // for an outbox to be enlisted in, so it is not in the inbox either (IsInInbox).
         if (HasNoRebusTransactionAttribute(context.Operation.TypeSymbol))
         {
-            if (inbox)
-            {
-                CacheHasRebus(context);
-                context.RequireAsync();
-                context.AddRenderStep(PipelineStage.Validation, RenderInbox);
-            }
-
             return;
         }
 
@@ -241,7 +234,8 @@ public sealed class RebusTransactionModule : IBlueprintSourceGeneratorModule, IP
     }
 
     /// <summary>
-    /// Whether the operation is in the Rebus inbox: Rebus and Blueprint.Rebus are referenced, it saves a unit of work, which
+    /// Whether the operation is in the Rebus inbox: Rebus and Blueprint.Rebus are referenced, it has its own Rebus transaction
+    /// (no <c>[NoRebusTransaction]</c>) for an outbox to be enlisted in, it saves a unit of work, which
     /// writes its record, and it has no <c>[NoRebusInbox]</c> (ADR 0004). Shared with <see cref="RebusInboxRecordModule"/>,
     /// which adds the record this module's lookup keeps.
     /// </summary>
@@ -252,7 +246,8 @@ public sealed class RebusTransactionModule : IBlueprintSourceGeneratorModule, IP
         return context.FindTypeByMetadataName(RebusTransactionScopeType) is not null
                && context.FindTypeByMetadataName(RebusInboxType) is not null
                && UnitOfWorkModule.SavesUnitOfWork(context.Operation.TypeSymbol)
-               && !HasNoRebusInboxAttribute(context.Operation.TypeSymbol);
+               && !HasNoRebusInboxAttribute(context.Operation.TypeSymbol)
+               && !HasNoRebusTransactionAttribute(context.Operation.TypeSymbol);
     }
 
     /// <summary>

@@ -8,6 +8,7 @@ using Rebus.Bus;
 using Rebus.Handlers;
 using Rebus.Messages;
 using Rebus.Retry.Simple;
+using Rebus.Transport;
 using Rebus.Transport.InMem;
 
 namespace Blueprint.Rebus.Tests;
@@ -77,6 +78,22 @@ public sealed class PlainHandlerInboxTests : IDisposable
         await this.SendMarkerAndWaitAsync();
 
         this._log.Entries.Should().Equal("first", "opted-out", "first", "opted-out", "marker");
+    }
+
+    [Fact]
+    public async Task Without_an_outbox_a_redelivered_message_is_handled_again()
+    {
+        // Without an outbox the handlers' sends go to the transport after the save, so a record committed by it could
+        // outlive sends that then failed; the inbox is off, and a redelivery runs as before.
+        this.StartBus(static services => services.AddScoped<IHandleMessages<InboxMessage>, FirstHandler>(), enlistOutbox: false);
+        var messageId = Guid.NewGuid().ToString();
+
+        await this.Bus.SendLocal(new InboxMessage(), WithMessageId(messageId));
+        await this.Bus.SendLocal(new InboxMessage(), WithMessageId(messageId));
+        await this.SendMarkerAndWaitAsync();
+
+        this._log.Entries.Should().Equal("first", "first", "marker");
+        this._services!.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().BeEmpty();
     }
 
     [Fact]
@@ -154,7 +171,7 @@ public sealed class PlainHandlerInboxTests : IDisposable
         }
     }
 
-    private void StartBus(Action<IServiceCollection> configure, int maxDeliveryAttempts = 1)
+    private void StartBus(Action<IServiceCollection> configure, int maxDeliveryAttempts = 1, bool enlistOutbox = true)
     {
         var services = new ServiceCollection().AddLogging();
 
@@ -165,6 +182,13 @@ public sealed class PlainHandlerInboxTests : IDisposable
         services.AddScoped<HandlerRan>();
         services.AddScoped<IUnitOfWork, NothingToSaveUnitOfWork>();
         services.AddInMemoryIdempotencyStore();
+
+        // Stands in for an app's outbox, so the inbox is on: these handlers send nothing an outbox would hold.
+        if (enlistOutbox)
+        {
+            services.AddScoped<IRebusTransactionEnlistment, StandInOutbox>();
+        }
+
         services.AddScoped<IHandleMessages<MarkerMessage>, MarkerHandler>();
 
         configure(services);
@@ -242,6 +266,14 @@ public sealed class PlainHandlerInboxTests : IDisposable
     /// Saves nothing, but logs a save of a scope no handler ran in: a dropped delivery, which must not save, or a save that
     /// failed there would fail a delivery already handled.
     /// </summary>
+    private sealed class StandInOutbox : IRebusTransactionEnlistment
+    {
+        public ValueTask EnlistAsync(ITransactionContext transactionContext, IServiceProvider services, CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
+    }
+
     private sealed class NothingToSaveUnitOfWork(HandlerRan ran, HandledLog log) : IUnitOfWork
     {
         public Task SaveChangesAsync(CancellationToken cancellationToken = default)

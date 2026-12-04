@@ -16,13 +16,20 @@ namespace Blueprint.Rebus;
 /// </summary>
 /// <remarks>
 /// <para>
-/// On for every message of an app that registers an <see cref="IIdempotencyStore"/> and an <see cref="IUnitOfWork"/>,
+/// On for every message of an app that registers an <see cref="IIdempotencyStore"/>, an <see cref="IUnitOfWork"/> and an outbox,
 /// except one marked <see cref="NoRebusInboxAttribute"/>. Before the handler runs, the id is looked up: a live record means
 /// the message was handled and committed before, and the delivery is acknowledged without running the handler, saving
 /// nothing. Otherwise, once the handler has succeeded and straight before the save that commits its change, a record is
 /// added to the store, which writes it in that save's transaction. Not before the handler: a save the handler or a nested
 /// command makes on its own would commit it then, and a failure after that would leave the retry dropped, its work unfinished.
 /// So a delivery whose handler or save fails records nothing, and its retry runs again.
+/// </para>
+/// <para>
+/// Only in a transaction an outbox is enlisted in (an <see cref="IRebusTransactionEnlistment"/>, which
+/// <see cref="RebusTransactionEnlistment.EnlistAsync"/> ran): there what the handler sends, and what is published during the
+/// save, is written with the save. With none, sends go to the transport after the save has committed the record, and a send
+/// that then failed would leave the retry dropped and the message lost. So without an outbox the inbox is off, and a
+/// redelivery runs the handler again, as before.
 /// </para>
 /// <para>
 /// Nor is a delivery recorded whose handler defers or forwards the message it is handling, through the <c>IBus</c> that
@@ -87,9 +94,11 @@ public static class RebusInbox
     {
         ArgumentNullException.ThrowIfNull(context);
 
+        // The pipeline's own Rebus transaction is ambient here, its outbox enlisted straight before.
         if (context.IsNested
             || IncomingMessageContext.Current is not { } message
-            || !ReferenceEquals(message.Message?.Body, context.Operation))
+            || !ReferenceEquals(message.Message?.Body, context.Operation)
+            || !RebusTransactionEnlistment.IsEnlisted(AmbientTransactionContext.Current))
         {
             return false;
         }
