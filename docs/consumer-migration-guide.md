@@ -1846,12 +1846,12 @@ from v1.0.2, where the read was case-insensitive and a missing/`null` `errors` p
 relying on either must not.
 
 **Behaviour change for a 422 that is not a validation failure (#235).** A 422 whose body has no `errors` member and
-names a `type` other than a validation type (`https://tools.ietf.org/html/rfc4918#section-11.2`, which the host and ASP.NET Core write,
-or RFC 9110's `https://tools.ietf.org/html/rfc9110#section-15.5.21`) is raised as the `BlueprintApiException` it is,
+names a `type` is raised as the `BlueprintApiException` it is,
 carrying its `type`, `title`, `detail` and extensions, not as a `ValidationException` with no errors: an operation's
 `ApiExceptionFactory` with status 422, for example, or the idempotency store's `idempotency_key_reused`. A gateway forward
 re-raises it, so the gateway's caller gets the problem's own type. A body with an `errors` member is still a
-`ValidationException` whatever its type, as is one that names no `type`. A caller that caught a `ValidationException`
+`ValidationException` whatever its type, as is one that names no `type`. Every validation problem a host writes has
+`errors`, so a body without them that names a validation type keeps that type too. A caller that caught a `ValidationException`
 for such a problem catches `BlueprintApiException` instead and reads its `Type`.
 
 **Behaviour change for a resource's type name (v1.0.3, all modes).** `ApiResource.GetTypeName`, which names a

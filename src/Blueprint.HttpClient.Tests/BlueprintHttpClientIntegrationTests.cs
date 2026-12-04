@@ -359,22 +359,41 @@ public sealed class BlueprintHttpClientTests : IClassFixture<SampleAppFixture>
         ex.ResponseBody.Should().Be(body);
     }
 
-    // The errors decide it: a body with an errors member is a validation failure whatever type it names, and one naming a
-    // validation type is one even without errors.
-    [Theory]
-    [InlineData("""{"type":"template_rejected","title":"Rejected","status":422,"errors":{"Name":["Name is required."]}}""", 1)]
-    [InlineData("""{"type":"https://tools.ietf.org/html/rfc4918#section-11.2","title":"One or more validation errors occurred.","status":422}""", 0)]
-    [InlineData("""{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.21","title":"One or more validation errors occurred.","status":422}""", 0)]
-    public async Task SendAsync_422_with_errors_or_a_validation_type_is_still_a_validation_exception(string body, int errorCount)
+    // The errors decide it: a body with an errors member is a validation failure whatever type it names.
+    [Fact]
+    public async Task SendAsync_422_with_errors_is_a_validation_exception_whatever_its_type()
     {
-        var client = this._fixture.CreateClient(new FakeHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
+        var client = this._fixture.CreateClient(new FakeHttpHandler(static _ => new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
         {
-            Content = new StringContent(body, Encoding.UTF8, "application/problem+json"),
+            Content = new StringContent(
+                """{"type":"template_rejected","title":"Rejected","status":422,"errors":{"Name":["Name is required."]}}""",
+                Encoding.UTF8,
+                "application/problem+json"),
         }));
 
         var act = () => client.SendAsync<TemplateApiResource>(new CreateTemplateCommand { HtmlSource = "<p>x</p>" });
 
-        (await act.Should().ThrowAsync<ValidationException>()).Which.Errors.Should().HaveCount(errorCount);
+        (await act.Should().ThrowAsync<ValidationException>()).Which.Errors.Should().ContainKey("Name");
+    }
+
+    // Without errors, a type is the problem's own, even one a validation problem names: the client keeps no list of
+    // validation types, as every validation problem a host writes has errors.
+    [Fact]
+    public async Task SendAsync_422_naming_a_validation_type_without_errors_keeps_that_type()
+    {
+        var client = this._fixture.CreateClient(new FakeHttpHandler(static _ => new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
+        {
+            Content = new StringContent(
+                """{"type":"https://tools.ietf.org/html/rfc4918#section-11.2","title":"Unprocessable Entity","status":422}""",
+                Encoding.UTF8,
+                "application/problem+json"),
+        }));
+
+        var act = () => client.SendAsync<TemplateApiResource>(new CreateTemplateCommand { HtmlSource = "<p>x</p>" });
+
+        var ex = (await act.Should().ThrowAsync<BlueprintApiException>()).Which;
+        ex.Type.Should().Be("https://tools.ietf.org/html/rfc4918#section-11.2");
+        ex.Title.Should().Be("Unprocessable Entity");
     }
 
     [Fact]

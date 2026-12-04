@@ -722,7 +722,7 @@ public class MyHandler
 4. For GET: remaining properties → query string
 5. For every other method (POST/PUT/PATCH/DELETE): operation serialized as JSON body, as legacy Blueprint's client sent it
 6. `[FromHeader]` and `[FromCookie]` properties → request headers and cookies (see below)
-7. Response: 2xx → deserialize, a 422 validation problem → `ValidationException`, other → `BlueprintApiException`. A 422 is a validation problem when it has an `errors` member, or names no `type`, or names a validation type (`https://tools.ietf.org/html/rfc4918#section-11.2`, which the host and ASP.NET Core write, or RFC 9110's `https://tools.ietf.org/html/rfc9110#section-15.5.21`). A 422 problem of its own, such as an operation's `ApiExceptionFactory` with status 422, is a `BlueprintApiException` carrying its `type`, `title`, `detail` and extensions (#235)
+7. Response: 2xx → deserialize, a 422 validation problem → `ValidationException`, other → `BlueprintApiException`. A 422 is a validation problem when it has an `errors` member, which every validation problem a host writes has, or names no `type`. A 422 problem of its own, such as an operation's `ApiExceptionFactory` with status 422, is a `BlueprintApiException` carrying its `type`, `title`, `detail` and extensions (#235)
 
 #### Header and cookie properties
 
@@ -1375,7 +1375,7 @@ upstream.Requests.Single().RequestAuthorization.Should().Be(new AuthenticationHe
   | `ResourceEvent<T>` (`ResourceCreated<T>` and the rest) | The event as a 200 JSON body, whatever its change type, read back as the declared event |
   | `ResourceEventResult<T>` | The host's event envelope at 201 (created, with the content's self link as `Location`) or 200 (updated); a deleted one is an empty 204. The envelope carries no `href`, which the host fills from its own app's links |
   | `KeyOnlyResourceEventResult` | Its change type's status alone: 201, 200 or 204 |
-  | `throw new ApiException(…)` | Its problem document, named as the host names it (an extension the client's serializer context does not register is still written), raised as `BlueprintApiException` (or translated by `[TranslateError]`). A 422 is one only when it names a `type` other than a validation type and has no `errors` extension, as an `ApiExceptionFactory` with status 422 does; one with no `type` (`new ApiException("Locked", 422)`) or an `errors` extension is read as a 422 validation problem and raised as `ValidationException` |
+  | `throw new ApiException(…)` | Its problem document, named as the host names it (an extension the client's serializer context does not register is still written), raised as `BlueprintApiException` (or translated by `[TranslateError]`). A 422 is one only when it names a `type` and has no `errors` extension, as an `ApiExceptionFactory` with status 422 does; one with no `type` (`new ApiException("Locked", 422)`) or an `errors` extension is read as a 422 validation problem and raised as `ValidationException` |
   | `throw new ValidationException(…)` or `ValidationFailedResult` | A 422 whose keys the host's own naming produces (`form` for a form-level error), raised as `ValidationException` |
 
 - **A missing response fails loudly.** An operation with no `Respond<TOp>` fails the call with an `InvalidOperationException` naming the client and the operation. A request the client did not build from an operation is refused in the same way.

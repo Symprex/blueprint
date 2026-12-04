@@ -45,16 +45,6 @@ public class BlueprintHttpClient
     private const string InstanceMemberName = "instance";
 
     /// <summary>
-    /// The <c>type</c>s of a validation problem with no <c>errors</c>, which is still read as a validation failure: the one
-    /// a Blueprint host and ASP.NET Core write (RFC 4918's 422), and RFC 9110's section for 422 Unprocessable Content.
-    /// </summary>
-    private static readonly HashSet<string> _validationProblemTypes = new(StringComparer.Ordinal)
-    {
-        "https://tools.ietf.org/html/rfc4918#section-11.2",
-        "https://tools.ietf.org/html/rfc9110#section-15.5.21",
-    };
-
-    /// <summary>
     /// The options derived from each options instance for each context, so that a transient typed client resolved many times
     /// copies its options once. Keyed weakly, so neither the options nor their derivations outlive their users.
     /// </summary>
@@ -1038,11 +1028,12 @@ public class BlueprintHttpClient
 
     /// <summary>
     /// Whether a 422's body is a problem of its own rather than a validation failure (Symprex/blueprint#235): a JSON object
-    /// with no member named exactly <c>errors</c> that names a <c>type</c> other than a validation type, such as an
+    /// with no member named exactly <c>errors</c> that names a <c>type</c>, such as an
     /// operation's <c>ApiExceptionFactory</c> with status 422. Such a problem is raised as the <see cref="BlueprintApiException"/>
     /// it is, keeping its type, title, detail and extensions, so that a gateway forward passes it back as it was. Every other
     /// 422 is read as legacy read one (<see cref="ParseValidationException"/>), so a body with <c>errors</c> is a validation
-    /// failure whatever its type, as is one that names no type.
+    /// failure whatever its type, as is one that names no type. There is no list of validation types: every validation
+    /// problem a host writes has <c>errors</c>, and a body without them that names one keeps it like any other.
     /// </summary>
     /// <param name="body">The 422's body.</param>
     /// <returns><see langword="true"/> when the body is a problem of its own.</returns>
@@ -1057,8 +1048,7 @@ public class BlueprintHttpClient
                    && !root.TryGetProperty("errors", out _)
                    && root.TryGetProperty("type", out var type)
                    && type.ValueKind == JsonValueKind.String
-                   && type.GetString() is { Length: > 0 } typeName
-                   && !_validationProblemTypes.Contains(typeName);
+                   && type.GetString() is { Length: > 0 };
         }
         catch (JsonException)
         {
