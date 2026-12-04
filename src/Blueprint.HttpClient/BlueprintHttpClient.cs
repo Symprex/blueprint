@@ -50,6 +50,11 @@ public class BlueprintHttpClient
     private const string ForwardCountsKey = "Blueprint.HttpClient.ForwardIdempotencyKeyCounts";
 
     /// <summary>
+    /// Guards every context's forward counts, which nested contexts share with their root.
+    /// </summary>
+    private static readonly Lock _forwardCountsGate = new();
+
+    /// <summary>
     /// The options derived from each options instance for each context, so that a transient typed client resolved many times
     /// copies its options once. Keyed weakly, so neither the options nor their derivations outlive their users.
     /// </summary>
@@ -610,10 +615,13 @@ public class BlueprintHttpClient
     /// idempotency reads with no property to copy it through, and an inner operation that does not read it is unaffected.
     /// </summary>
     /// <remarks>
-    /// An inner app scopes a key to the operation, so forwards to different operations share the caller's key. A second
-    /// forward to the same operation from one context would be taken for a repeat of the first, so the nth (from the second)
-    /// sends <c>{key}:{n}</c> instead, or the SHA-256 hex of that where it would be over 255 characters. A retry of the caller's
-    /// request that forwards in the same order sends the same keys again.
+    /// An inner app scopes a key to the operation and the caller, so a second forward to the same operation from one context
+    /// would be taken for a repeat of the first. Every forward therefore sends a key of its own: the lowercase SHA-256 hex of
+    /// the caller's key, unquoted and length-prefixed, and the forward's ordinal among this context's forwards to the operation
+    /// under that key. No two of those encodings are alike, so a forward's key is never another forward's, nor one a forward
+    /// one hop on derives, and it is 64 characters whatever the caller's length. A retry of the caller's request that forwards
+    /// in the same order sends the same keys again. Nested contexts share their root's data, where the forwards are counted,
+    /// so the count is taken under one lock.
     /// </remarks>
     /// <param name="context">The operation being served.</param>
     /// <param name="innerType">The type of the operation being forwarded.</param>
@@ -621,43 +629,35 @@ public class BlueprintHttpClient
     /// <returns><paramref name="credential"/> itself when the caller sent no key.</returns>
     private static IUpstreamCredential WithIdempotencyKey(ApiOperationContext context, Type innerType, IUpstreamCredential credential)
     {
-        if (PipelineHelpers.GetRequestIdempotencyKey(context) is not { Length: > 0 } key)
+        if (PipelineHelpers.UnquoteIdempotencyKey(PipelineHelpers.GetRequestIdempotencyKey(context)) is not { Length: > 0 } key)
         {
             return credential;
         }
 
-        var forward = CountForward(context, innerType);
+        var forward = CountForward(context, key, innerType);
+        var derived = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes($"blueprint-forward:{key.Length}:{key}:{forward}")));
 
-        if (forward > 1)
-        {
-            key = $"{PipelineHelpers.UnquoteIdempotencyKey(key)}:{forward}";
-
-            if (key.Length > PipelineHelpers.MaxIdempotencyKeyLength)
-            {
-                key = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)));
-            }
-        }
-
-        return new ForwardedIdempotencyKeyCredential(credential, key);
+        return new ForwardedIdempotencyKeyCredential(credential, derived);
     }
 
-    // How many forwards to the operation the context has made, this one included. Forwards may run in parallel.
-    private static int CountForward(ApiOperationContext context, Type innerType)
+    // How many forwards to the operation the context has made under the key, this one included. Forwards may run in
+    // parallel, from the root or from nested contexts sharing its data, so every count is taken under the one lock.
+    private static int CountForward(ApiOperationContext context, string key, Type innerType)
     {
-        Dictionary<Type, int> counts;
-
-        lock (context)
+        lock (_forwardCountsGate)
         {
             if (!context.Data.TryGetValue(ForwardCountsKey, out var existing))
             {
-                existing = new Dictionary<Type, int>();
+                existing = new Dictionary<(string Key, Type InnerType), int>();
                 context.Data[ForwardCountsKey] = existing;
             }
 
-            counts = (Dictionary<Type, int>)existing;
-            counts[innerType] = counts.GetValueOrDefault(innerType) + 1;
+            var counts = (Dictionary<(string Key, Type InnerType), int>)existing;
+            var count = counts.GetValueOrDefault((key, innerType)) + 1;
+            counts[(key, innerType)] = count;
 
-            return counts[innerType];
+            return count;
         }
     }
 
