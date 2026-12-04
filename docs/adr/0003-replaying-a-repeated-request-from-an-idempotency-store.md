@@ -43,9 +43,15 @@ stores nothing and brings no rerun. The generator refuses at compile time:
   replaying another's result;
 - more than one `[IdempotencyKey]` property, one that is not a string, or one bound from anything but the
   `Idempotency-Key` header (BPP011);
-- an operation whose result cannot be stored and replayed (BPP012): a file, stream, proxy or plain-text result, any other `HttpResult` or a `RedirectResult`, a
+- an operation whose result cannot be stored and replayed (BPP012): a file, stream, proxy or plain-text result, a
   resource event with no declared resource type, a self-queried resource event, content with `Expandable<T>`
   properties, or a `Results<>` union of more than one content type.
+
+
+A `RedirectResult`, or an `HttpResult` other than a plain text or proxied one, is a BPP013 **warning** instead (decided
+2026-12-04, on review of #242): it writes its own response, which a record does not store, so nothing is recorded and a
+repeat with the same key runs again. That is safe but makes the key do nothing, and the key accepted such a result when
+it shipped, so refusing it would break an existing app's build in a minor release. The app-wide key skips such a command.
 
 ### Failing hard
 
@@ -169,8 +175,8 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
 - **Eligible commands.** The generator marks a command eligible (`ApiOperationDescriptor.AppWideIdempotencyKeyEligible`)
   when a declared key would be accepted on it: it implements `ICommand`, can be rerun on a refused save (none of BPP009's
   refusals: `[DoNotSaveChanges]`, `[NoRebusTransaction]`, a `Stream` property, a background task), is not
-  `[AllowAnonymous]`, and declares a result a record can hold (BPP012's rules: an `ICommand<T>`, as a non-generic
-  `ICommand`'s result is known only at run time). It also declares no `[IdempotencyKey]` of its
+  `[AllowAnonymous]`, and declares a result a record can hold (BPP012's rules, and none BPP013 warns of: an `ICommand<T>`, as a
+  non-generic `ICommand`'s result is known only at run time). It also declares no `[IdempotencyKey]` of its
   own, stored or `Forwarded`, and is not an `[Expose]` gateway or a declared forward, which carry the key on rather than
   store it, and has no `IFormFile` property, whose bytes the request hash does not cover. **An ineligible command is
   skipped, not refused**: an opted-in app builds with all of its existing commands, and one that cannot be replayed runs

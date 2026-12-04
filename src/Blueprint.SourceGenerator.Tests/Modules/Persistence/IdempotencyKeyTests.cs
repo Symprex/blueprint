@@ -529,8 +529,6 @@ public class IdempotencyKeyTests
     [InlineData("Blueprint.Runtime.Exec.FileStreamResult", "file or stream")]
     [InlineData("Blueprint.Runtime.Exec.PlainTextResult", "plain text")]
     [InlineData("Blueprint.Http.ProxyResult", "proxied")]
-    [InlineData("Blueprint.Runtime.Http.RedirectResult", "redirect")]
-    [InlineData("Blueprint.Http.HttpResult", "HTTP result")]
     [InlineData("Blueprint.Runtime.Exec.ResourceEventResult", "no declared resource type")]
     [InlineData("Blueprint.Http.ResourceEvent", "no declared resource type")]
     [InlineData("Blueprint.Model.Results<Blueprint.Runtime.Exec.CreatedResult<WidgetApiResource>, Blueprint.Runtime.Exec.FileStreamResult>", "file or stream")]
@@ -540,6 +538,21 @@ public class IdempotencyKeyTests
 
         result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP012")
             .Which.GetMessage().Should().Contain("CreateWidgetCommand").And.Contain(reason);
+    }
+
+    [Theory]
+    [InlineData("Blueprint.Runtime.Http.RedirectResult", "redirect")]
+    [InlineData("Blueprint.Http.HttpResult", "HTTP result")]
+    [InlineData("Blueprint.Model.Results<Blueprint.Runtime.Exec.CreatedResult<WidgetApiResource>, Blueprint.Runtime.Http.RedirectResult>", "redirect")]
+    public void When_the_declared_result_is_never_recorded_then_a_BPP013_warning_and_the_key_still_builds(string resultType, string reason)
+    {
+        // Such a result is not recorded, and a repeat runs again, as shipped; refusing it would break an app's build.
+        var result = Generate(Command(resultType: resultType, body: "throw new System.NotImplementedException()"));
+
+        result.Diagnostics.Should().ContainSingle()
+            .Which.Should().Match<Microsoft.CodeAnalysis.Diagnostic>(static d => d.Id == "BPP013" && d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Warning);
+        result.Diagnostics.Single().GetMessage().Should().Contain("CreateWidgetCommand").And.Contain(reason).And.Contain("runs again");
+        PipelineSource(result).Should().Contain("CreateIdempotentRequest(context, operation.IdempotencyKey, \"IdempotencyKey\")", "the key builds as it shipped");
     }
 
     [Theory]

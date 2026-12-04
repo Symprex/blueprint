@@ -70,5 +70,17 @@ internal static class PersistenceDiagnosticDescriptors
         category: Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "A replay answers a repeat from the stored status code, headers and JSON content. A file, stream, proxied or plain text result, or any other HttpResult or RedirectResult, writes its own response, so has nothing a record can store; a resource event with no declared resource type (a non-generic ResourceEvent or ResourceEventResult) has data a replay cannot read back as one type; a resource event whose data a self query loads after the save (a DeferredResourceEventResult<T> or a ResourceEvent) cannot have that data in the record the save writes, and a replay never loads the resource again; content with Expandable<T> properties would be stored unexpanded, as a replay does not expand it again; and a Results<> union of more than one content type cannot be read back as one. Remove [IdempotencyKey], or return a result with one stored content type.");
+        description: "A replay answers a repeat from the stored status code, headers and JSON content. A file, stream, proxied or plain text result has no content to store; a resource event with no declared resource type (a non-generic ResourceEvent or ResourceEventResult) has data a replay cannot read back as one type; a resource event whose data a self query loads after the save (a DeferredResourceEventResult<T> or a ResourceEvent) cannot have that data in the record the save writes, and a replay never loads the resource again; content with Expandable<T> properties would be stored unexpanded, as a replay does not expand it again; and a Results<> union of more than one content type cannot be read back as one. Remove [IdempotencyKey], or return a result with one stored content type.");
+
+    /// <summary>
+    /// BPP013: an <c>[IdempotencyKey]</c> operation whose declared result is never recorded, so the key never replays.
+    /// </summary>
+    public static readonly DiagnosticDescriptor IdempotencyKeyResultNeverRecorded = new(
+        id: "BPP013",
+        title: "[IdempotencyKey] on a result that is never recorded",
+        messageFormat: "'{0}' has an [IdempotencyKey], but its declared result {1}, which is never recorded, so a repeat with the same key runs again",
+        category: Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "A replay answers a repeat from the stored status code, headers and JSON content. A RedirectResult, or an HttpResult other than a plain text or proxied one, writes its own response, which a record does not store, so the record step stores nothing and a repeat with the same key runs its handler again. Nothing is answered wrongly, but the key does nothing. Return a result with JSON content to have repeats replayed, or remove [IdempotencyKey].");
 }

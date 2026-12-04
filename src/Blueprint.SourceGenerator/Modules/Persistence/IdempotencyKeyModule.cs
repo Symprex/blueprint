@@ -161,7 +161,8 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             && !OperationPropertyModelBuilder.GetMembersWithContributed(operationType)
                 .OfType<IPropertySymbol>()
                 .Any(static p => !p.IsStatic && PropertyOwnershipModule.IsFormFileType(p.Type))
-            && GetResultRefusal(findType, operationType) is null;
+            && GetResultRefusal(findType, operationType) is null
+            && GetUnrecordedResult(operationType) is null;
     }
 
     /// <summary>
@@ -284,6 +285,11 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.IdempotencyKeyResultNotReplayable, operationLocation, [operationType.Name, refusal]));
             valid = false;
         }
+        else if (GetUnrecordedResult(operationType) is { } unrecorded)
+        {
+            // A warning, not a refusal: the key shipped accepted on such a result, which is safe, only never replayed.
+            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.IdempotencyKeyResultNeverRecorded, operationLocation, [operationType.Name, unrecorded]));
+        }
 
         return valid;
     }
@@ -393,15 +399,43 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
                         return "a proxied downstream response, which has no content to store";
                     case "ResourceEvent":
                         return "a resource event with no declared resource type, whose data a replay cannot read back. Declare ResourceEvent<T>, or one of ResourceCreated<T>, ResourceUpdated<T> and ResourceDeleted<T>";
-
-                    // Its status, headers and body are its own to write, and a record holds none of them.
-                    case "HttpResult":
-                        return "an HTTP result, which writes its own response, so has nothing a record can store";
                 }
             }
-            else if (current.IsInNamespace("Blueprint", "Runtime", "Http") && current.Name == "RedirectResult")
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// What the operation's declared result, or a member of its <c>Results&lt;&gt;</c> union, is when the record step stores
+    /// nothing for it, so a repeat with the same key runs again: a redirect, or an <c>HttpResult</c> (other than the plain
+    /// text and proxied results BPP012 refuses), which writes its own response. <see langword="null"/> when there is none.
+    /// A declared key on one is a BPP013 warning, as it shipped accepted; the app-wide key skips it.
+    /// </summary>
+    private static string? GetUnrecordedResult(INamedTypeSymbol operationType)
+    {
+        if (OperationResultContractHelper.GetDeclaredOperationResultType(operationType) is not { } declared)
+        {
+            return null;
+        }
+
+        var members = OperationResultContractHelper.TryGetResultsUnionMembers(declared, out var unionMembers)
+            ? unionMembers
+            : [declared];
+
+        foreach (var member in members)
+        {
+            for (var current = member as INamedTypeSymbol; current is not null; current = current.BaseType)
             {
-                return "a redirect, whose location a record does not store, so a replay could not redirect";
+                if (current.Name == "RedirectResult" && current.IsInNamespace("Blueprint", "Runtime", "Http"))
+                {
+                    return "is a redirect";
+                }
+
+                if (current.Name == "HttpResult" && current.IsInNamespace("Blueprint", "Http"))
+                {
+                    return "is an HTTP result, which writes its own response";
+                }
             }
         }
 
