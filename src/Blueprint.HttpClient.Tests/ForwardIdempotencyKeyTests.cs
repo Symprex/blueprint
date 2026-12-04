@@ -117,6 +117,40 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task First_forwards_to_different_operations_send_different_keys()
+    {
+        // The derived key used to leave out the operation, so first forwards to two gateway operations sent one key, and if
+        // both forwarded on to the same command, the second was replayed or refused with a 422.
+        var sent = new List<string>();
+        var client = CreateClient(request =>
+        {
+            sent.Add(request.Headers.GetValues("Idempotency-Key").Single());
+
+            return Json(request.RequestUri!.AbsolutePath.Contains("note", StringComparison.OrdinalIgnoreCase) ? NoteJson : """{"jobId":"job-1"}""");
+        });
+        var context = this.WithHeader("key-1");
+
+        await client.ForwardAsync<AddTenantNoteCommand, TenantNoteApiResource>(context, new AddTenantNoteCommand { TenantId = "tenant-1", Text = "first" });
+        await client.ForwardAsync<StartTemplateExportCommand, ExportJobApiResource>(context, new StartTemplateExportCommand { NameFilter = "x" });
+
+        sent.Should().HaveCount(2).And.OnlyHaveUniqueItems();
+    }
+
+    [Theory]
+    [InlineData("\"   \"")]
+    [InlineData("over")]
+    public async Task An_invalid_key_is_sent_on_as_it_came_for_the_inner_app_to_refuse(string key)
+    {
+        // A whitespace-only or overlong key used to become a valid derived one, so the inner app ran the command rather than
+        // refusing it with a 400.
+        key = key == "over" ? new string('k', 256) : key;
+
+        var sent = await this.ForwardKeysAsync(this.WithHeader(key), "first");
+
+        sent.Should().Equal(key);
+    }
+
+    [Fact]
     public async Task A_forwarded_key_is_never_over_255_characters()
     {
         var sent = await this.ForwardKeysAsync(this.WithHeader(new string('k', 255)), "first", "second");

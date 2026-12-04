@@ -196,11 +196,17 @@ public sealed class GatewayBindingTests(SampleSystemFixture system)
         var key = Guid.NewGuid().ToString("N");
         var records = system.Inner.Services.GetRequiredService<Blueprint.Testing.InMemoryIdempotencyRecords>();
 
+        // The forward sends a key derived from the caller's, so the record is counted rather than looked up by key.
+        int NoteRecords() => records.Committed.Count(static record => record.Id.StartsWith("Blueprint.SourceGenerator.Sample.Contract.Api.AddTenantNoteCommand/", StringComparison.Ordinal));
+        var before = NoteRecords();
+
         var first = await PostNoteAsync(caller, "gateway/tenant-notes", new { text = "Hello" }, key);
+        var afterFirst = NoteRecords();
         var repeat = await PostNoteAsync(caller, "gateway/tenant-notes", new { text = "Hello" }, key);
 
         repeat.GetRawText().Should().Be(first.GetRawText());
-        records.Committed.Should().ContainSingle(record => record.Id.StartsWith("Blueprint.SourceGenerator.Sample.Contract.Api.AddTenantNoteCommand/", StringComparison.Ordinal) && record.Id.EndsWith("/" + key, StringComparison.Ordinal));
+        afterFirst.Should().Be(before + 1, "the inner app records the first answer");
+        NoteRecords().Should().Be(afterFirst, "the repeat is replayed, not run and recorded again");
 
         var changed = await caller.SendAsync(new HttpRequestMessage(HttpMethod.Post, "gateway/tenant-notes")
         {

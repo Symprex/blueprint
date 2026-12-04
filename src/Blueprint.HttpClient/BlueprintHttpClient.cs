@@ -617,11 +617,13 @@ public class BlueprintHttpClient
     /// <remarks>
     /// An inner app scopes a key to the operation and the caller, so a second forward to the same operation from one context
     /// would be taken for a repeat of the first. Every forward therefore sends a key of its own: the lowercase SHA-256 hex of
-    /// the caller's key, unquoted and length-prefixed, and the forward's ordinal among this context's forwards to the operation
-    /// under that key. No two of those encodings are alike, so a forward's key is never another forward's, nor one a forward
-    /// one hop on derives, and it is 64 characters whatever the caller's length. A retry of the caller's request that forwards
-    /// in the same order sends the same keys again. Nested contexts share their root's data, where the forwards are counted,
-    /// so the count is taken under one lock.
+    /// the operation's full name and the caller's key, each length-prefixed (the key unquoted), and the forward's ordinal among
+    /// this context's forwards to the operation under that key. No two of those encodings are alike, so a forward's key is
+    /// never another forward's, whatever operation either is to, nor one a forward one hop on derives, and it is 64
+    /// characters whatever the caller's length. A retry of the caller's request that forwards in the same order sends the
+    /// same keys again. A key the inner app would refuse, only whitespace or over 255 characters, is sent on as it came, for
+    /// the inner app to refuse with its 400. Nested contexts share their root's data, where the forwards are counted, so the
+    /// count is taken under one lock.
     /// </remarks>
     /// <param name="context">The operation being served.</param>
     /// <param name="innerType">The type of the operation being forwarded.</param>
@@ -629,14 +631,23 @@ public class BlueprintHttpClient
     /// <returns><paramref name="credential"/> itself when the caller sent no key.</returns>
     private static IUpstreamCredential WithIdempotencyKey(ApiOperationContext context, Type innerType, IUpstreamCredential credential)
     {
-        if (PipelineHelpers.UnquoteIdempotencyKey(PipelineHelpers.GetRequestIdempotencyKey(context)) is not { Length: > 0 } key)
+        var sent = PipelineHelpers.GetRequestIdempotencyKey(context);
+
+        if (PipelineHelpers.UnquoteIdempotencyKey(sent) is not { Length: > 0 } key)
         {
             return credential;
         }
 
+        // A key the inner app would refuse is sent on as it came, for it to refuse with its 400, not made a valid one.
+        if (string.IsNullOrWhiteSpace(key) || key.Length > PipelineHelpers.MaxIdempotencyKeyLength)
+        {
+            return new ForwardedIdempotencyKeyCredential(credential, sent!);
+        }
+
+        var operation = innerType.FullName ?? innerType.Name;
         var forward = CountForward(context, key, innerType);
         var derived = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes($"blueprint-forward:{key.Length}:{key}:{forward}")));
+            System.Text.Encoding.UTF8.GetBytes($"blueprint-forward:{operation.Length}:{operation}:{key.Length}:{key}:{forward}")));
 
         return new ForwardedIdempotencyKeyCredential(credential, derived);
     }
