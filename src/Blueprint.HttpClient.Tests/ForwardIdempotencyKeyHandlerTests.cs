@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
 using Blueprint.SourceGenerator.Sample.Gateway.Api;
@@ -134,6 +135,39 @@ public sealed class ForwardIdempotencyKeyHandlerTests : IAsyncLifetime
         await provider.GetRequiredService<ISampleContractApi>().GetTemplateAsync(new GetTemplateQuery { Id = "t-1" });
 
         this._sent.Should().ContainSingle().Which.Headers.Contains("Idempotency-Key").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_forward_from_a_nested_context_sends_no_key_through_an_opted_in_client()
+    {
+        // A forward that passes its context decides its key itself, and a nested execution ignores the root's key. The
+        // handler used to find the root's context and give the nested forward a key derived from the root's.
+        await using var provider = this.BuildProvider(optIn: true);
+        var root = this.Request("key-1");
+        this.Serve(provider, root);
+
+        await BlueprintClientTransport.Create<SampleContractApi>(provider)
+            .ForwardAsync<GetTemplateQuery, Results<OkResult<TemplateApiResource>, NotFoundResult<TemplateApiResource>>>(
+                root.CreateNested(new AddGatewayTenantNoteCommand()),
+                new GetTemplateQuery { Id = "t-1" });
+
+        this._sent.Should().ContainSingle().Which.Headers.Contains("Idempotency-Key").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_forward_from_the_root_context_through_an_opted_in_client_sends_the_forwards_key_once()
+    {
+        await using var provider = this.BuildProvider(optIn: true);
+        var root = this.Request("key-1");
+        this.Serve(provider, root);
+
+        await BlueprintClientTransport.Create<SampleContractApi>(provider)
+            .ForwardAsync<GetTemplateQuery, Results<OkResult<TemplateApiResource>, NotFoundResult<TemplateApiResource>>>(
+                root,
+                new GetTemplateQuery { Id = "t-1" });
+
+        this._sent.Should().ContainSingle().Which.Headers.GetValues("Idempotency-Key").Should().ContainSingle()
+            .Which.Should().MatchRegex("^[0-9a-f]{64}$");
     }
 
     [Fact]

@@ -577,8 +577,8 @@ public class BlueprintHttpClient
             var caller = GetForwardingCaller(context);
 
             return caller.Length == 0
-                ? await this.ForwardCoreAsync<TInner, TResult>(inner, ForwardedIdempotencyKeyCredential.MarkKeySet(options), new ForwardedIdempotencyKeyCredential(credential, key: null), cancellationToken).ConfigureAwait(false)
-                : await this.ForwardCoreAsync<TInner, TResult>(inner, options, GetForwardedIdempotencyKey(context, typeof(TInner)) is { } key ? new ForwardedIdempotencyKeyCredential(credential, key) : credential, cancellationToken).ConfigureAwait(false);
+                ? await this.ForwardCoreAsync<TInner, TResult>(inner, ForwardedIdempotencyKeyCredential.MarkKeySet(options), new ForwardedIdempotencyKeyCredential(credential, key: null, callerHasIdentity: false), cancellationToken).ConfigureAwait(false)
+                : await this.ForwardCoreAsync<TInner, TResult>(inner, options, new ForwardedIdempotencyKeyCredential(credential, GetForwardedIdempotencyKey(context, typeof(TInner)), callerHasIdentity: true), cancellationToken).ConfigureAwait(false);
         }
         catch (BlueprintApiException e) when (policy.FindTranslation(e.Type) is { } factory)
         {

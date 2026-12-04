@@ -14,8 +14,10 @@ internal sealed class ForwardIdempotencyKeyHandler(IHttpContextAccessor accessor
     /// <inheritdoc />
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        // A key the request already has wins: one the call set, the operation's own key property, or a forward's.
+        // A key the request already has wins: one the call set, the operation's own key property, or a forward's. A forward
+        // that passes its context decided its key itself, sending none from a nested execution, which ignores the root's.
         if (!request.Headers.Contains(ForwardedIdempotencyKeyCredential.IdempotencyKeyHeader)
+            && !(request.Options.TryGetValue(ForwardedIdempotencyKeyCredential.DecidedByForward, out var decided) && decided)
             && accessor.HttpContext?.Features.Get<ApiOperationContext>() is { } context
             && request.Options.TryGetValue(BlueprintRequestOptions.Operation, out var operation)
             && BlueprintHttpClient.GetForwardedIdempotencyKey(context, operation.GetType()) is { } key)

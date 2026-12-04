@@ -232,8 +232,9 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   `BlueprintRequestOptions.Operation`. Only an HTTP request a Blueprint operation serves counts: background work and
   message handlers (Rebus's among them) run with none and send nothing, nor does a call for a caller with no identity or
   a request that sent no key. A key the call already has wins: one `ModifyRequest` set, the operation's own key property
-  (so `[IdempotencyKey(Forwarded = true)]` and `[Expose]` gateways are unchanged), or a forward's, so a forward through an
-  opted-in client is not given two. The context found is the root's, so a call from an operation executed in-process
+  (so `[IdempotencyKey(Forwarded = true)]` and `[Expose]` gateways are unchanged), or a forward's. A forward that passes its context
+  decides its key itself, so the client adds none to it: one from a nested execution, which ignores the root's key,
+  stays without one. The context found is the root's, so a call from an operation executed in-process
   derives its key from the root operation, and work started from a request that runs beside it (a `Task.Run`) still
   sees that request and its key.
 - **OpenAPI** documents, for every opted-in eligible command, the `Idempotency-Key` header (optional unless forced, 1 to
