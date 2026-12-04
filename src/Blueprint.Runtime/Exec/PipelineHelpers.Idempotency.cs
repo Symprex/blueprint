@@ -156,8 +156,8 @@ public static partial class PipelineHelpers
     }
 
     /// <summary>
-    /// Makes the <see cref="IdempotentRequest"/> of the context's operation: the operation's name and the caller scope the
-    /// key, and the request is hashed as the app serialises the operation.
+    /// Makes the <see cref="IdempotentRequest"/> of the context's operation: the operation's full type name and the caller
+    /// scope the key, and the request is hashed as the app serialises the operation.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -195,7 +195,7 @@ public static partial class PipelineHelpers
     /// </exception>
     public static IdempotentRequest? CreateIdempotentRequest(ApiOperationContext context, string? key, string? keyPropertyName, int retainForHours = 0)
     {
-        var scope = context.Descriptor.Name;
+        var name = context.Descriptor.Name;
         key = UnquoteIdempotencyKey(key);
 
         // The key is optional unless the operation or its app forces it (#213): a request without one runs as it would without
@@ -210,7 +210,7 @@ public static partial class PipelineHelpers
         if (context.UserAuthorisationContext is not { IsAnonymous: false, Id: { Length: > 0 } caller })
         {
             throw new InvalidOperationException(
-                $"{scope} has an idempotency key, which is scoped to its caller, but it is being executed with no authenticated "
+                $"{name} has an idempotency key, which is scoped to its caller, but it is being executed with no authenticated "
                 + "caller to scope it to: its user authorisation context is missing, anonymous or has no id. A key cannot be "
                 + "shared between callers, as one would then be answered with another's result.");
         }
@@ -218,7 +218,7 @@ public static partial class PipelineHelpers
         if (context.ServiceProvider.GetService<IUnitOfWork>() is null)
         {
             throw new InvalidOperationException(
-                $"{scope} has an idempotency key, but no IUnitOfWork is registered, so the pipeline makes no save to write its "
+                $"{name} has an idempotency key, but no IUnitOfWork is registered, so the pipeline makes no save to write its "
                 + "idempotency record with its change, and every repeat would be run again. Register the unit of work the "
                 + "IIdempotencyStore writes through.");
         }
@@ -227,13 +227,13 @@ public static partial class PipelineHelpers
         if (context.ServiceProvider.GetService<IIdempotencyStore>() is null)
         {
             throw new InvalidOperationException(
-                $"{scope} has an idempotency key, but no IIdempotencyStore is registered to answer a repeat of a request with. "
+                $"{name} has an idempotency key, but no IIdempotencyStore is registered to answer a repeat of a request with. "
                 + "Register one with AddMartenIdempotencyStore() or, in tests, AddInMemoryIdempotencyStore().");
         }
 
         if (string.IsNullOrWhiteSpace(key))
         {
-            throw IdempotencyKeyInvalid.Create($"{scope} needs an idempotency key, and none was sent.");
+            throw IdempotencyKeyInvalid.Create($"{name} needs an idempotency key, and none was sent.");
         }
 
         if (key.Length > MaxIdempotencyKeyLength)
@@ -241,7 +241,18 @@ public static partial class PipelineHelpers
             throw IdempotencyKeyInvalid.Create($"The idempotency key is {key.Length} characters long, and may be at most {MaxIdempotencyKeyLength}.");
         }
 
-        return new IdempotentRequest(scope, caller, key, HashIdempotentRequest(context, keyPropertyName), GetIdempotencyRetention(context, scope, retainForHours));
+        return new IdempotentRequest(GetIdempotencyScope(context.Descriptor), caller, key, HashIdempotentRequest(context, keyPropertyName), GetIdempotencyRetention(context, name, retainForHours));
+    }
+
+    /// <summary>
+    /// The scope of an operation's keys: its type's full name. Its descriptor name is unique only within one app (BP009), and
+    /// two apps can share a store, as a gateway can with the operation it exposes under that operation's name.
+    /// </summary>
+    /// <param name="descriptor">The operation's descriptor.</param>
+    /// <returns>The scope.</returns>
+    private static string GetIdempotencyScope(ApiOperationDescriptor descriptor)
+    {
+        return descriptor.OperationType.FullName ?? descriptor.Name;
     }
 
     /// <summary>
@@ -560,7 +571,7 @@ public static partial class PipelineHelpers
             : (Dictionary<string, object>?)JsonSerializer.Deserialize(json, GetIdempotencyTypeInfo(context, typeof(Dictionary<string, object>)));
     }
 
-    private static TimeSpan GetIdempotencyRetention(ApiOperationContext context, string scope, int retainForHours)
+    private static TimeSpan GetIdempotencyRetention(ApiOperationContext context, string name, int retainForHours)
     {
         if (retainForHours > 0)
         {
@@ -571,7 +582,7 @@ public static partial class PipelineHelpers
 
         if (retention <= TimeSpan.Zero)
         {
-            throw new InvalidOperationException($"IdempotencyOptions.Retention is {retention}, so the idempotency record of {scope} would expire as soon as it is made. Set it to a positive time, or set RetainForHours on the operation's [IdempotencyKey].");
+            throw new InvalidOperationException($"IdempotencyOptions.Retention is {retention}, so the idempotency record of {name} would expire as soon as it is made. Set it to a positive time, or set RetainForHours on the operation's [IdempotencyKey].");
         }
 
         return retention;

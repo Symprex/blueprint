@@ -126,7 +126,9 @@ public sealed class ResourceEventSelfQueryModule : IBlueprintSourceGeneratorModu
     /// resolved the self query of the event its command returned, whatever the command declared (Signature365
     /// <c>8b40ecc961</c>, <c>ResourceEventHandler.cs:26-30</c>, <c>:49-52</c>).
     /// </summary>
-    private static bool HasSelfQueryResult(INamedTypeSymbol operationType)
+    /// <param name="operationType">The operation whose declared result is read.</param>
+    /// <returns><see langword="true"/> when the declared result is, or has a member that is, a self-queried resource event.</returns>
+    internal static bool HasSelfQueryResult(INamedTypeSymbol operationType)
     {
         var declaredResultType = OperationResultContractHelper.GetDeclaredOperationResultType(operationType);
         if (declaredResultType is null)

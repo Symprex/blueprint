@@ -24,9 +24,11 @@ because another request wrote first.
 
 ### Opting in
 
-An operation opts in by declaring **one string property marked `[IdempotencyKey]`**, bound from the
-`Idempotency-Key` header (`[FromHeader("Idempotency-Key")]`). Being a property, the key travels through `[Expose]`
-gateways and typed clients like any other header-bound property. The key is stored **where the work commits**: an
+An operation opts in by declaring **one string property marked `[IdempotencyKey]`**, in `Blueprint.Idempotency`
+(idempotency uses the unit of work, but is not persistence). Blueprint owns the header: the attribute alone binds the
+property from `Idempotency-Key`, so the operation does not name it (decided 2026-12-03). A
+`[FromHeader("Idempotency-Key")]` beside it is accepted but redundant, and any other binding is refused (BPP011). Being a
+property, the key travels through `[Expose]` gateways and typed clients like any other header-bound property. The key is stored **where the work commits**: an
 `[Expose]` forwarder carries the property and forwards the header, but is not itself opted in and needs no store.
 
 The generator marks the operation's descriptor as idempotent, as it marks `AnonymousAccessAllowed`. A stored key
@@ -39,10 +41,11 @@ stores nothing and brings no rerun. The generator refuses at compile time:
   (`[DoNotSaveChanges]`, `[NoRebusTransaction]`, streams, background tasks);
 - `[IdempotencyKey]` on an `[AllowAnonymous]` operation — with no caller, the scope cannot keep one client from
   replaying another's result;
-- more than one `[IdempotencyKey]` property, or one that is not a string;
+- more than one `[IdempotencyKey]` property, one that is not a string, or one bound from anything but the
+  `Idempotency-Key` header (BPP011);
 - an operation whose result cannot be stored and replayed (BPP012): a file, stream, proxy or plain-text result, a
-  resource event with no declared resource type, content with `Expandable<T>` properties, or a `Results<>` union of
-  more than one content type.
+  resource event with no declared resource type, a self-queried resource event, content with `Expandable<T>`
+  properties, or a `Results<>` union of more than one content type.
 
 ### Failing hard
 
@@ -57,7 +60,7 @@ stores nothing and brings no rerun. The generator refuses at compile time:
 
 ### The store
 
-`IIdempotencyStore`, in `Blueprint.Persistence`, is optional; an app with no idempotent operations registers nothing.
+`IIdempotencyStore`, in `Blueprint.Idempotency`, is optional; an app with no idempotent operations registers nothing.
 Its contract:
 
 - **find** a record by scope, caller and key;
@@ -75,12 +78,12 @@ One Blueprint-owned document, `IdempotencyRecord`:
 
 | Field | |
 | --- | --- |
-| `Id` | `{scope}/{caller}/{key}`, with `%` and `/` escaped in each part so no two parts can run together. The scope is the operation's name; a later Rebus inbox uses the handler's name and the message id as the key. |
+| `Id` | `{scope}/{caller}/{key}`, with `%` and `/` escaped in each part so no two parts can run together. The scope is the operation type's full name, not its descriptor name: that is unique only within one app (BP009), and two apps can share a store, as a gateway can with the operation it exposes under that operation's name. Moving or renaming the type changes the scope, so a repeat across that deploy runs again. A later Rebus inbox uses the handler's name and the message id as the key. |
 | tenant | From the session's conjoined tenancy, not the id. So the key is scoped to **operation + caller + tenant**. |
 | `RequestHash` | SHA-256 of the bound operation, serialised with the app's JSON context, leaving out the `[IdempotencyKey]` property, properties bound from the caller's auth context, and system properties such as a `CancellationToken`. The raw body is not kept by Blueprint; the bound operation is, and survives reruns. |
 | `StatusCode`, `Headers` | What the result set. |
 | `Content` | The result's content as JSON, read back as the operation's declared result type. Absent for a record that only says "processed" (the inbox's shape). |
-| `ResourceEvent` | For a resource event's result (#213): its kind, event id, change type, resource id, the metadata and changed values its handler gave it, its correlation id, and its self query (as JSON with its operation type's full name) when its data was not given. Never its `SecureData`. Absent for any other result, and for the inbox. |
+| `ResourceEvent` | For a resource event's result (#213): its kind (`ResourceEventResult<T>` or `KeyOnlyResourceEventResult`), event id, change type, resource id, the metadata and changed values its handler gave it, and its correlation id; its data is the record's `Content`. Never its `SecureData`. Absent for any other result, and for the inbox. |
 | `CreatedAt`, `ExpiresAt` | `ExpiresAt` is indexed, for the clean-up. 24 hours by default, settable per operation. |
 
 ### The pipeline
@@ -95,8 +98,7 @@ After authorisation (the caller is known) and validation, before the unit of wor
      the handler or beginning the unit of work;
    - different `RequestHash` → **422**;
 3. no live record → run the handler; on a successful result with a status below 400, add the record to the store
-   before the save (before the self query's save, for a self-queried resource event), so the record and the change
-   commit together. Any other result records nothing, so a retry runs
+   before the save, so the record and the change commit together. Any other result records nothing, so a retry runs
    the handler again.
 
 A replay returns before the steps after the save, so it does not repeat the outbox commit, the audit or the background
@@ -117,22 +119,40 @@ session is also discarded with its scope. A **nested** execution ignores the key
 Most commands of a typical app answer with a resource event, so the store records and replays resource events as it does
 any other result, with these differences.
 
-- **The record is added before the self query's save.** A self-queried event (a legacy `ResourceEvent` with a self query,
-  or a `DeferredResourceEventResult<T>`) saves the unit of work before its self query runs, so the query can read the
-  change. A record added at the usual place, after that, would be written by a later save, apart from the change: a
-  concurrent duplicate's change would commit before its record clashed. For such an operation the generator adds the record
-  as the handler returns, so the self query's save writes the record and the change together, and refuses both.
-- **A self-queried event's data is not stored; a replay runs the self query again.** The data does not exist when the
-  record must be written. Storing it would take a second write after the self query, which could fail on its own and
-  leave records without data anyway. And the self query means the resource as it is now, which is what a `GET` of the
-  event's `Location` answers. A replay runs it as the first answer did (the app's executor, authorisation skipped, best
-  effort) with nothing to save first. An event whose handler gave its data has that data stored as the record's content.
+- **A replay answers only with what was stored; it never loads the resource again.** Only an event whose handler gave
+  its data is recorded: a `ResourceEventResult<T>`, its data stored as the record's content, or a
+  `KeyOnlyResourceEventResult`, which has none. Its record is added before the pipeline's save, as any other result's is.
+- **A self-queried event is refused (BPP012):** a `DeferredResourceEventResult<T>`, or a legacy `ResourceEvent`,
+  `ResourceEvent<T>`, `ResourceCreated<T>`, `ResourceUpdated<T>` or `ResourceDeleted<T>`. Its data is loaded by the
+  self query after the save, so it cannot be in the record that save writes, and a replay would have to load the
+  resource again. That is not idempotent: a later change would answer the repeat with something the first request
+  never returned. A query runs no self query, but such an event is never recorded either, so it is refused there too.
+  The fix is to return a `ResourceEventResult<T>` with its data.
 - **`SecureData` is never stored.** It is the event's bag for what must not be kept; a replay answers without it.
-- **A replay rebuilds the event**, regenerating its links, `href` and a created event's `Location`. A legacy event is
-  stamped again with the replaying request's caller and request metadata, and nothing is audited.
-- **BPP012 refuses only what a replay cannot read back:** a non-generic `ResourceEventResult` or `ResourceEvent`, whose
+- **A replay rebuilds the event**, regenerating its links, `href` and a created event's `Location`, and nothing is
+  audited.
+- **BPP012 also refuses what a replay cannot read back:** a non-generic `ResourceEventResult` or `ResourceEvent`, whose
   data has no declared type, and a resource with `Expandable<T>` properties, which a replay would leave unexpanded
   (#243 explores replaying those).
+
+### Alignment with the IETF draft
+
+The header follows draft-ietf-httpapi-idempotency-key-header (-09 when this was decided):
+
+- **Header and value.** The header is the draft's `Idempotency-Key`, and its value a Structured Field String: a key sent
+  quoted (`"abc"`, with `\"` and `\\` escapes) is unquoted, so it is the same key as `abc` sent bare.
+- **Errors.** A missing key the operation requires is a 400, and a key reused for a different request a 422, each with
+  a problem body, as the draft has them.
+- **A concurrent duplicate differs on purpose.** The draft answers a request whose key is still in flight with a 409.
+  Blueprint reruns the loser on its refused save instead, and replays the winner, which the client sees as the first
+  request's success. By the time the loser's save is refused the winner has committed, so a 409 would only make the
+  client retry for an answer the rerun can already give.
+- **Retention is documented.** The draft says a key's expiry SHOULD be documented, and defines no header for it: a
+  record is kept for 24 hours by default, set with `RetainForHours` or `IdempotencyOptions.Retention`.
+- **CORS** is the app's concern, not the draft's: a browser client needs `Idempotency-Key` in the app's
+  `Access-Control-Allow-Headers`.
+
+Owning one known header also lets #242 (app-wide idempotency with no declared property) read and forward it.
 
 ### App-wide keys (#242)
 
@@ -159,7 +179,8 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   in-process execution, a test), else the request's `Idempotency-Key` header, its first value, read as a declared key is,
   its quoted Structured Field String form included. A nested execution ignores it, as it ignores a declared key.
 - **The steps are generated for every eligible command, and dormant** unless its descriptor says the app opted in. The
-  lookup, the replay, the 422 and the record are a declared key's; the request hash leaves out no key property, as there is none, and the retention is the store-wide one.
+  lookup, the replay, the 422 and the record are a declared key's; the request hash leaves out no key property, as there
+  is none, and the retention is the store-wide one.
 - **The concurrency rerun applies only when the app opted in and a key was sent.** A declared key brings the
   `db-concurrency-conflict` rerun always. An app-wide one cannot: it would rerun every eligible command of every app, opted in
   or not, on a refused save that today is answered once. So the generated pipeline picks its policies per request: the
@@ -196,8 +217,10 @@ no HTTP request. A typed client sends it as any header, with `CallOptions.Modify
   `AddMartenIdempotencyStore()` and its schema migrates with theirs.
 - A request that succeeded but whose response was lost is replayed for 24 hours; after that the key is free and a
   retry does the work again.
-- A replay is not byte-identical: links are regenerated against the current request's base URI. A self-queried
-  resource event's data is loaded again, so it is the resource as it is now, and its `SecureData` is not answered.
+- A replay is not byte-identical: links are regenerated against the current request's base URI, and a resource
+  event's `SecureData` is not answered. Its data is what the first request returned, never the resource as it is now.
+- A command that answers with a self-queried resource event returns a `ResourceEventResult<T>` with its data before it
+  can store a key.
 - Only the pipeline's own save is held to the key. A save the handler or a nested command makes before it commits on
   its own, so two requests at once with one key both make it, and a root that then fails leaves it. An opted-in
   operation is written with one save, the pipeline's, with its outside writes in outbox messages (see Context).
@@ -236,16 +259,24 @@ no HTTP request. A typed client sends it as any header, with `CallOptions.Modify
   be set by a typed client or a test without an HTTP request. Revisited by #242 for app-wide keys (see App-wide keys),
   which answers both: the context's forward sends the key on, and an in-process caller sets it on the context. A declared
   property stays, for an operation that forces its key or sets its own retention.
+- **Have the operation name the header**, with `[FromHeader("Idempotency-Key")]` beside `[IdempotencyKey]`, as this ADR
+  first decided. Rejected on 2026-12-03: every operation wrote the same header name, and a key bound from another
+  header, the query or the body would be a different contract from the draft's. Blueprint binds the header itself and
+  refuses any other binding (BPP011).
 - **Opt app-wide keys in at compile time**, with an attribute on the app, so only an opted-in app's pipelines carry the
   steps. Rejected: Blueprint's other app-wide switches (`RequireIdempotencyKeys()`, the unit of work, the audit sink) are
   made on the registration and read by dormant generated code, and the dormant steps cost one flag check per request.
 - **Bring the rerun with an app-wide key always**, as a declared key does. Rejected: it would rerun every eligible command
   of every app on a refused save, changing behaviour for an app that never opted in.
-- **Refuse resource events, and ask each command to return a result with stored content.** Rejected: most commands of
-  a typical app return a resource event, so adopting the store would wait on rewriting them.
+- **Refuse every resource event, and ask each command to return a result with stored content.** Rejected: most commands
+  of a typical app return a resource event, so adopting the store would wait on rewriting them. Only a self-queried
+  event is refused, as its data is not there to store.
 - **Store a self-queried event's data with a second write after the self query.** Rejected: that write could fail on
-  its own and leave a record without data, and a replay that runs the self query again answers what a `GET` of the
-  event's `Location` would.
+  its own and leave a record without data.
+- **Run the self query again on replay**, storing the self query in place of the data and adding the record before the
+  self query's save, as #213 first did. Rejected on 2026-12-03, on review: it is not idempotent. A replay could differ
+  from the first answer, returning different data, or fail if the resource had changed or been deleted since. A replay
+  answers only with what was stored, and a self-queried event is refused (BPP012).
 - **Run without idempotency when no store is registered**, with a warning. Rejected: it fails silently on exactly the
   path the key exists to protect.
 - **Hash the raw request body.** Simpler, but rejected: the body is not the whole request. A route or query value, such

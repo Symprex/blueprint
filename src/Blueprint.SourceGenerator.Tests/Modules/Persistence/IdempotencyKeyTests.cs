@@ -47,6 +47,22 @@ public class IdempotencyKeyTests
             .Which.GetMessage().Should().Contain("CreateWidgetCommand").And.Contain("self query").And.Contain("ResourceEventResult<T>");
     }
 
+    [Theory]
+    [InlineData("Blueprint.Runtime.Exec.DeferredResourceEventResult<WidgetApiResource>")]
+    [InlineData("Blueprint.Http.ResourceEvent<WidgetApiResource>")]
+    public void When_a_query_declares_a_self_queried_resource_event_then_BPP012_as_for_a_command(string resultType)
+    {
+        // A query's pipeline runs no self query, and a replay never records such an event, so without the refusal its key
+        // would be accepted and every repeat run again.
+        var source = Command(resultType: resultType, body: "throw new System.NotImplementedException()")
+            .Replace($"ICommand<{resultType}>", $"IQuery<{resultType}>", StringComparison.Ordinal);
+
+        var result = Generate(source);
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP012")
+            .Which.GetMessage().Should().Contain("CreateWidgetCommand").And.Contain("ResourceEventResult<T>");
+    }
+
     [Fact]
     public void A_resource_event_with_no_self_query_is_recorded_before_the_save_as_any_other_result()
     {

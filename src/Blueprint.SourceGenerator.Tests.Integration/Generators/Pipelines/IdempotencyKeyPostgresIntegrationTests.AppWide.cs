@@ -29,7 +29,7 @@ public partial class IdempotencyKeyPostgresIntegrationTests
         repeat.Replayed.Should().BeTrue();
         database.Probe.Handled.Should().Be(1, "the repeat is answered from the record, not by the handler");
         (await database.WidgetIdsAsync()).Should().Equal("widget-1");
-        (await database.RecordsAsync()).Should().ContainSingle().Which.Id.Should().Be("CreatePostgresAppWideWidget/user-1/key-1");
+        (await database.RecordsAsync()).Should().ContainSingle().Which.Id.Should().Be("Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines.CreatePostgresAppWideWidgetCommand/user-1/key-1");
     }
 
     [PostgresFact]

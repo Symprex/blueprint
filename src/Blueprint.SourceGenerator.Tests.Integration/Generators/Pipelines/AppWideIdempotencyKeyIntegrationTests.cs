@@ -41,7 +41,7 @@ public class AppWideIdempotencyKeyIntegrationTests
         repeat.Context.HttpContext!.Response.Headers["Idempotent-Replayed"].ToString().Should().Be("true");
         provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(1);
         provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().ContainSingle()
-            .Which.Id.Should().Be("CreateAppWideWidget/user-1/key-1");
+            .Which.Id.Should().Be("Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines.CreateAppWideWidgetCommand/user-1/key-1");
     }
 
     [Fact]

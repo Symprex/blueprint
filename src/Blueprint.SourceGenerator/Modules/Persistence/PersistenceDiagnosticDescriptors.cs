@@ -58,7 +58,7 @@ internal static class PersistenceDiagnosticDescriptors
         category: Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "An operation's key is one string, usually bound from the Idempotency-Key header. Put [IdempotencyKey] on exactly one property of type string. If RetainForHours is set it must be a positive number of hours, at most 87600 (ten years); leave it unset to use the store-wide retention.");
+        description: "An operation's key is one string, bound from the Idempotency-Key header, which Blueprint picks: the property needs no binding attribute, and any other than [FromHeader(\"Idempotency-Key\")] is refused. Put [IdempotencyKey] on exactly one property of type string. If RetainForHours is set it must be a positive number of hours, at most 87600 (ten years); leave it unset to use the store-wide retention.");
 
     /// <summary>
     /// BPP012: an <c>[IdempotencyKey]</c> operation whose declared result cannot be stored and replayed.
@@ -70,5 +70,5 @@ internal static class PersistenceDiagnosticDescriptors
         category: Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "A replay answers a repeat from the stored status code, headers and JSON content. A file, stream, proxied or plain text result has no content to store; a resource event with no declared resource type (a non-generic ResourceEvent or ResourceEventResult) has data a replay cannot read back as one type; content with Expandable<T> properties would be stored unexpanded, as a replay does not expand it again; and a Results<> union of more than one content type cannot be read back as one. Remove [IdempotencyKey], or return a result with one stored content type.");
+        description: "A replay answers a repeat from the stored status code, headers and JSON content. A file, stream, proxied or plain text result has no content to store; a resource event with no declared resource type (a non-generic ResourceEvent or ResourceEventResult) has data a replay cannot read back as one type; a resource event whose data a self query loads after the save (a DeferredResourceEventResult<T> or a ResourceEvent) cannot have that data in the record the save writes, and a replay never loads the resource again; content with Expandable<T> properties would be stored unexpanded, as a replay does not expand it again; and a Results<> union of more than one content type cannot be read back as one. Remove [IdempotencyKey], or return a result with one stored content type.");
 }

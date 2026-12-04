@@ -143,7 +143,7 @@ public partial class IdempotencyKeyIntegrationTests
         await SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = "key-1", Name = "first", OwnerId = "owner-1" });
 
         var record = provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().ContainSingle().Subject;
-        record.Id.Should().Be("CreateIdempotentWidget/user-1/key-1");
+        record.Id.Should().Be("Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines.CreateIdempotentWidgetCommand/user-1/key-1");
         record.StatusCode.Should().Be(200);
         record.Headers.Should().BeEquivalentTo(
             new Dictionary<string, string[]> { ["X-Widget-Version"] = ["3"], ["Set-Cookie"] = ["theme=dark; Path=/", "region=eu; Path=/"] },
@@ -158,6 +158,27 @@ public partial class IdempotencyKeyIntegrationTests
 
         // The operation as the app serialises it, without its key or the property its caller's auth context fills.
         record.RequestHash.Should().Be(Sha256Hex("""{"Name":"first"}"""));
+    }
+
+    [Fact]
+    public async Task Two_operations_with_one_name_sharing_a_store_do_not_share_a_key()
+    {
+        // One app cannot have two operations of one name (BP009), but two apps can share a store, as can a gateway and the
+        // operation it exposes under that operation's name. A key used to be scoped by the operation's name, so the second
+        // operation was answered with the first one's record, its own handler never run. The second app's operation is
+        // stood in for here by another operation given the first one's name.
+        await using var provider = BuildProvider();
+        var app = new IntegrationTestBlueprintApp();
+        app.FindOperation(typeof(CreateRequiredKeyWidgetCommand)).Name = app.FindOperation(typeof(CreateIdempotentWidgetCommand)).Name;
+
+        await SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = "key-1", Name = "same", OwnerId = "owner-1" });
+        var second = await SendAsync(provider, app, new CreateRequiredKeyWidgetCommand { IdempotencyKey = "key-1", Name = "same" });
+
+        provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(2);
+        second.Context.HttpContext!.Response.Headers.ContainsKey("Idempotent-Replayed").Should().BeFalse();
+        provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Select(static r => r.Id).Should().BeEquivalentTo(
+            "Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines.CreateIdempotentWidgetCommand/user-1/key-1",
+            "Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines.CreateRequiredKeyWidgetCommand/user-1/key-1");
     }
 
     [Fact]
@@ -279,7 +300,7 @@ public partial class IdempotencyKeyIntegrationTests
         other.Result.Should().BeOfType<OkResult<IdempotentWidgetApiResource>>().Which.Content.Id.Should().Be("widget-2");
         provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(2);
         provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Select(static r => r.Id)
-            .Should().BeEquivalentTo("CreateIdempotentWidget/user-1/key-1", "CreateIdempotentWidget/user-2/key-1");
+            .Should().BeEquivalentTo("Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines.CreateIdempotentWidgetCommand/user-1/key-1", "Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines.CreateIdempotentWidgetCommand/user-2/key-1");
     }
 
     [Fact]
@@ -298,8 +319,8 @@ public partial class IdempotencyKeyIntegrationTests
         provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(2);
 
         var records = provider.GetRequiredService<InMemoryIdempotencyRecords>();
-        records.Find("tenant-a", "CreateIdempotentWidget/user-1/key-1").Should().NotBeNull();
-        records.Find("tenant-b", "CreateIdempotentWidget/user-1/key-1").Should().NotBeNull();
+        records.Find("tenant-a", "Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines.CreateIdempotentWidgetCommand/user-1/key-1").Should().NotBeNull();
+        records.Find("tenant-b", "Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines.CreateIdempotentWidgetCommand/user-1/key-1").Should().NotBeNull();
     }
 
     [Fact]

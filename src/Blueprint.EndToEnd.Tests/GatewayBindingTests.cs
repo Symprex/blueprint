@@ -200,7 +200,7 @@ public sealed class GatewayBindingTests(SampleSystemFixture system)
         var repeat = await PostNoteAsync(caller, "gateway/tenant-notes", new { text = "Hello" }, key);
 
         repeat.GetRawText().Should().Be(first.GetRawText());
-        records.Committed.Should().ContainSingle(record => record.Id.StartsWith("AddTenantNote/", StringComparison.Ordinal) && record.Id.EndsWith("/" + key, StringComparison.Ordinal));
+        records.Committed.Should().ContainSingle(record => record.Id.StartsWith("Blueprint.SourceGenerator.Sample.Contract.Api.AddTenantNoteCommand/", StringComparison.Ordinal) && record.Id.EndsWith("/" + key, StringComparison.Ordinal));
 
         var changed = await caller.SendAsync(new HttpRequestMessage(HttpMethod.Post, "gateway/tenant-notes")
         {
