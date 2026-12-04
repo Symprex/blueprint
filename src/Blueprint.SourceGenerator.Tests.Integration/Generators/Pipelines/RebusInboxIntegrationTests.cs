@@ -3,6 +3,7 @@ using Blueprint.Idempotency;
 using Blueprint.Model;
 using Blueprint.Persistence;
 using Blueprint.Rebus;
+using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Testing;
 using FluentAssertions;
@@ -187,6 +188,82 @@ public sealed class RebusInboxIntegrationTests : IDisposable
 
         this._network.GetCount(ErrorQueue).Should().Be(1);
         this._probe.Handled.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_message_id_that_looks_like_a_deferred_copys_key_is_not_taken_for_one()
+    {
+        // The key of a deferred copy adds its defer count to the id. Joined as they are, the copy of "order" deferred once and
+        // a message whose own id is "order#defer-1" would share a key, and whichever came second would be dropped.
+        this.StartBus();
+        var deferredCopy = new Dictionary<string, string> { [Headers.MessageId] = "order", [Headers.DeferCount] = "1" };
+
+        await this.Bus.SendLocal(new InboxRebusCommand(), deferredCopy);
+        await this.WaitForAsync(() => this._probe.Committed >= 1);
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId("order#defer-1"));
+        await this.SendMarkerAndWaitAsync();
+
+        this._probe.Handled.Should().Be(2, "two different messages are each handled");
+        this.Records.Committed.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_nested_commands_save_does_not_mark_the_message_handled_when_the_root_then_fails()
+    {
+        // The nested command saves the unit of work the root shares. A record added before the root's handler ran would be
+        // committed by that save, and the retry of the root's failure would be dropped, its work never finished.
+        this.StartBus(maxDeliveryAttempts: 2);
+        this._probe.FailNext = 1;
+        var messageId = Guid.NewGuid().ToString();
+
+        await this.Bus.SendLocal(new NestingInboxRebusCommand(), WithMessageId(messageId));
+        await this.WaitForAsync(() => this._probe.Handled >= 2);
+        await this.SendMarkerAndWaitAsync();
+
+        this.ErrorDetails().Should().BeNull();
+        this._probe.Handled.Should().Be(2, "the retry of the root's failure runs it again");
+        this.Records.Committed.Should().ContainSingle("the retry that succeeded recorded the message");
+    }
+
+    [Fact]
+    public async Task A_handlers_own_save_does_not_mark_the_message_handled_when_the_handler_then_fails()
+    {
+        this.StartBus(maxDeliveryAttempts: 2);
+        this._probe.FailNext = 1;
+        var messageId = Guid.NewGuid().ToString();
+
+        await this.Bus.SendLocal(new SavingInboxRebusCommand(), WithMessageId(messageId));
+        await this.WaitForAsync(() => this._probe.Handled >= 2);
+        await this.SendMarkerAndWaitAsync();
+
+        this.ErrorDetails().Should().BeNull();
+        this._probe.Handled.Should().Be(2, "the retry of the handler's failure runs it again");
+    }
+
+    [Fact]
+    public async Task A_delivery_whose_handler_defers_its_message_is_not_recorded_so_a_redelivery_of_it_runs_again()
+    {
+        // The deferred copy is sent after the save, outside any outbox. Were the delivery recorded, a copy lost after that
+        // save would leave the message dropped on redelivery and its work never done; unrecorded, the redelivery defers again.
+        this.StartBus();
+        var messageId = Guid.NewGuid().ToString();
+
+        await this.Bus.SendLocal(new DeferringInboxRebusCommand(), WithMessageId(messageId));
+        await this.WaitForAsync(() => this._probe.Committed >= 2);
+
+        this.Records.Committed.Should().ContainSingle("only the deferred copy, which completed the work, is recorded")
+            .Which.Id.Should().EndWith("#defer-1");
+
+        await this.Bus.SendLocal(new DeferringInboxRebusCommand(), WithMessageId(messageId));
+        await this.WaitForAsync(() => this._probe.Handled >= 3);
+
+        this.ErrorDetails().Should().BeNull();
+        this._probe.Handled.Should().Be(3, "the deferring delivery recorded nothing, so its redelivery is handled");
+    }
+
+    private string? ErrorDetails()
+    {
+        return this._network.GetNextOrNull(ErrorQueue)?.Headers.GetValueOrDefault(Headers.ErrorDetails);
     }
 
     private static Dictionary<string, string> WithMessageId(string messageId)
@@ -418,5 +495,40 @@ public partial class InboxMarkerRebusCommand : ICommand
     public static void Handle(InboxMarkerRebusCommand operation, RebusInboxProbe probe)
     {
         probe.RecordMarker();
+    }
+}
+
+/// <summary>A message in the inbox whose handler runs a nested command, which saves, before it records its own run.</summary>
+public partial class NestingInboxRebusCommand : ICommand
+{
+    public static async Task HandleAsync(NestingInboxRebusCommand operation, ApiOperationContext context, BlueprintAppExecutor executor, RebusInboxProbe probe)
+    {
+        var nested = await executor.ExecuteAsync(context.CreateNested(new NestedSavingInboxCommand(), skipAuthorisation: true));
+
+        if (nested is UnhandledExceptionResult { Exception: { } exception })
+        {
+            throw exception;
+        }
+
+        probe.RecordHandled();
+    }
+}
+
+/// <summary>A command run nested, whose pipeline saves the unit of work it shares with its root.</summary>
+public partial class NestedSavingInboxCommand : ICommand
+{
+    public static void Handle(NestedSavingInboxCommand operation)
+    {
+    }
+}
+
+/// <summary>A message in the inbox whose handler saves the unit of work itself before it records its own run.</summary>
+public partial class SavingInboxRebusCommand : ICommand
+{
+    public static async Task HandleAsync(SavingInboxRebusCommand operation, IUnitOfWork unitOfWork, RebusInboxProbe probe)
+    {
+        await unitOfWork.SaveChangesAsync(CancellationToken.None);
+
+        probe.RecordHandled();
     }
 }

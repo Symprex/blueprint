@@ -157,6 +157,7 @@ public partial class OperationExecutorPipelineSourceGenerator : IIncrementalGene
         [
             new MartenScopeModule(),
             new RebusTransactionModule(),
+            new RebusInboxRecordModule(),
             new PerformanceMetricsModule(),
             new PropertyOwnershipModule(),
             new TenantModule(),

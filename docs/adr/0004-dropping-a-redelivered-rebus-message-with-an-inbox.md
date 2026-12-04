@@ -30,7 +30,7 @@ The inbox uses the app's `IIdempotencyStore` (`AddMartenIdempotencyStore()`), an
 | --- | --- | --- |
 | scope | `rebus-inbox` (`RebusInbox.Scope`) | A C# type name has no hyphen, so this is never an operation type's full name, which scopes an idempotency key (ADR 0003): a message id cannot clash with a key. |
 | caller | the receiving queue's address | One id delivered to several queues, as a published event is to each subscriber, is handled once by **each** (Wolverine's `MessageIdentity.IdAndDestination`). `AddBlueprintRebus` reads it from the transport. |
-| key | the `rbs2-msg-id` header, plus `#defer-{n}` when `rbs2-defer-count` is set | Rebus keeps the id when it redelivers, defers or forwards a message, and an outbox keeps it when it sends. A deferral is the handler asking to be run again, so a deferred copy is a new key. |
+| key | the `rbs2-msg-id` header with its `%` and `#` escaped, plus `#defer-{n}` when `rbs2-defer-count` is set | Rebus keeps the id when it redelivers, defers or forwards a message, and an outbox keeps it when it sends. A deferral is the handler asking to be run again, so a deferred copy is a new key. Escaped, no message id can end in what a deferred copy adds: `order#defer-1` and the copy of `order` deferred once are different keys. |
 | content | none, status 0 | It says only that the message was handled. |
 | tenant | the session's, as for any record | An operation message's tenant is resolved before the lookup; a plain handler's session is untenanted, as it always was. |
 
@@ -40,8 +40,20 @@ reset the inbox, and the handlers of one delivery, which share one transaction, 
 ### Eager lookup, then an insert that clashes
 
 Before the handler runs, the id is looked up; a live record means the delivery is **acknowledged and dropped** with no
-handler work. Otherwise a record is **inserted** into the handler's own unit of work and commits with its change, or not
-at all. So a delivery whose handler or save fails records nothing, and its retry runs.
+handler work and nothing saved. Otherwise, once the handler has **succeeded** and straight before the save that commits
+its change, a record is **inserted** into the handler's own unit of work and commits with that change, or not at all. So
+a delivery whose handler or save fails records nothing, and its retry runs.
+
+Not before the handler: a save the handler makes itself, or a nested command's save of the unit of work it shares with its
+root, would commit a record added earlier, and a failure after it would leave the retry dropped with the work unfinished.
+
+Nor is a delivery recorded whose handler defers or forwards the message it is handling (through the `IBus` that
+`AddBlueprintRebus` registers). That copy is sent after the save and outside any outbox, so a committed record could outlive
+a copy that was never sent, and the redelivery would be dropped with nothing left to do the work. Unrecorded, a redelivery
+runs the handler again, as it would with no inbox; the deferred copy is a delivery, and a record, of its own. A
+`[RetryOn]` attempt that asks for a copy leaves the delivery unrecorded even if a rerun does not, which only means a
+redelivery runs again. Making the copy atomic with the record, an outbox for the copy, was the alternative; it is not
+needed when nothing is recorded.
 
 Eager, as Wolverine's `IdempotencyStyle.Eager`, because the duplicate must never reach the handler: a
 message handler is where the outside call is. Insert-clash alone would run the handler and only then refuse the save,
@@ -53,16 +65,20 @@ dropped. Both handlers ran in that race, so their outside calls still need keys 
 
 ### Where it runs
 
-- **An operation delivered as a message:** the generated pipeline, in the Validation step that opens the Rebus
-  transaction scope and enlists the outbox, straight after the enlistment and before the handler: after the tenant is
-  resolved and the operation authorised and validated, after the unit of work began, and in each `[RetryOn]` attempt's
-  own scope. A dropped delivery returns `RebusInbox.Dropped` (no result) before the handler, so nothing is saved, sent,
+- **An operation delivered as a message:** the generated pipeline looks the message up in the Validation step that opens
+  the Rebus transaction scope and enlists the outbox, straight after the enlistment and before the handler: after the
+  tenant is resolved and the operation authorised and validated, after the unit of work began, and in each `[RetryOn]`
+  attempt's own scope. It adds the record in a PostExecution step of its own (`RebusInboxRecordModule`, a Core module
+  ordered before the self query), when the handler's result succeeded and before any save of the change, a resource
+  event's self-query save included. A dropped delivery returns `RebusInbox.Dropped` (no result) before the handler, so nothing is saved, sent,
   audited or flushed, and `BlueprintApiActivator` returns normally, so Rebus acknowledges it. It applies only to the
   operation that **is** the message being handled: not a nested execution (whose root owns the save), and not another
   operation a handler executes.
 - **Plain `IHandleMessages<T>`:** `BlueprintApiActivator`, once per transaction, after the enlistments and before any
-  handler runs. The record joins the scope's unit of work, which the activator saves from the transaction's first commit
-  callback. A dropped delivery gets one handler that does nothing, as Rebus fails a delivery that has no handler.
+  handler runs. The record is added in the transaction's first commit callback, which runs only when every handler has
+  succeeded, straight before the activator saves the scope's unit of work there. A dropped delivery gets one handler that
+  does nothing, as Rebus fails a delivery that has no handler, and its commit callback saves and releases nothing: a save
+  that failed there would fail a delivery already handled.
 
 ### On by default, with an opt-out
 
@@ -93,11 +109,12 @@ absent, and the store replaces it.
 - **Rebus's own retries:** a failed delivery committed nothing, so its retry runs. Second-level retries dispatch in the
   same transaction, where the record is already added, so the activator adds it once.
 - **Resource events (#213):** an operation answering with a self-queried resource event saves before its self query
-  loads. The inbox record, added before the handler, is in that save with the change, and a dropped redelivery runs
+  loads. The inbox record, added once the handler has succeeded and before the self query, is in that save with the change, and a dropped redelivery runs
   neither the handler nor the self query. An inbox record has no resource event: it says only that the message was
   handled.
 - **#211 (ADR 0002):** a nested execution's commits are deferred to its root, and the root's save writes the root's
-  record with them, so a nested operation needs and gets no record of its own.
+  record with them, so a nested operation needs and gets no record of its own. A nested command's own save of the shared
+  unit of work comes before the root's record is added, so it cannot mark an unfinished message handled.
 - **`[NoRebusTransaction]`:** its sends go out at once, before the save, which is why BPRT002 refuses `[RetryOn]` there.
   It **is** in the inbox: its record commits with its save, so a redelivery after that save is dropped. A crash between
   its sends and its save is redelivered and sends again, as before.

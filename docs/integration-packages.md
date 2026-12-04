@@ -620,8 +620,13 @@ without running its handler. Nothing to opt into. Reasoning: [ADR 0004](adr/0004
 
 1. Before the handler runs, the message id is looked up in the store.
 2. A live record: the delivery is acknowledged and dropped. Nothing is saved, sent, audited or flushed.
-3. No record: one is added to the handler's own unit of work, and commits with its change. A handler or save that fails
-   commits no record, so Rebus's retry runs the handler again.
+3. No record: once the handler has succeeded, and straight before the save that commits its change, a record is added to
+   the handler's own unit of work and commits with that change. A handler or save that fails commits no record, so
+   Rebus's retry runs the handler again. Not before the handler, so a save the handler or a nested command makes on its
+   own never commits it.
+4. A delivery whose handler defers or forwards the message it is handling (through the `IBus` `AddBlueprintRebus`
+   registers) is not recorded: that copy is sent after the save, outside any outbox, so a redelivery runs the handler
+   again rather than be dropped with the copy lost. The deferred copy is recorded when it is handled.
 
 Two deliveries of one message at once both run; the second's save clashes with the first's record and is refused.
 `[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]` reruns it (so does the rerun an `[IdempotencyKey]` property implies),
@@ -631,17 +636,19 @@ or Rebus retries it, and the rerun is dropped.
 | --- | --- |
 | scope | `rebus-inbox`, which no operation type's full name (an idempotency key's scope) can be, as a C# type name has no hyphen, so a message id never clashes with a key |
 | caller | the receiving queue's address, so one id published to several queues is handled once by each |
-| key | the `rbs2-msg-id` header, which redelivery, deferral, forwarding and an outbox all keep; a deferred copy adds its `rbs2-defer-count`, so it is handled when it comes back |
+| key | the `rbs2-msg-id` header, which redelivery, deferral, forwarding and an outbox all keep, with its `%` and `#` escaped; a deferred copy adds `#defer-` and its `rbs2-defer-count`, so it is handled when it comes back, and no message id can be mistaken for a deferred copy's |
 
 It covers both kinds of handler:
 
 - **An operation delivered as a message:** the generated pipeline checks once the tenant is resolved and the operation
   authorised and validated, straight after the outbox is enlisted, in each `[RetryOn]` attempt's own scope. Not a nested
   execution (its root's record covers it), nor an operation a handler executes.
-- **A resource event's self query** saves before it loads, and the record, added before the handler, is in that save;
+  The record is added in a step of its own once the handler's result succeeded.
+- **A resource event's self query** saves before it loads, and the record, added before the self query, is in that save;
   a dropped redelivery runs neither the handler nor the self query.
-- **Plain `IHandleMessages<T>`:** `BlueprintApiActivator` checks once per delivery, before any handler runs, and the
-  record joins the unit of work it saves on commit.
+- **Plain `IHandleMessages<T>`:** `BlueprintApiActivator` checks once per delivery, before any handler runs, and adds the
+  record in the commit callback that saves the unit of work, which runs only when every handler succeeded. A dropped
+  delivery's callback saves and releases nothing.
 
 #### Registration and options
 

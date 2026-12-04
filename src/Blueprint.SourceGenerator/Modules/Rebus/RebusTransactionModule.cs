@@ -92,9 +92,7 @@ public sealed class RebusTransactionModule : IBlueprintSourceGeneratorModule, IP
         }
 
         // The inbox needs the save that writes its record, and Blueprint.Rebus, which defines it (ADR 0004).
-        var inbox = UnitOfWorkModule.SavesUnitOfWork(context.Operation.TypeSymbol)
-                    && context.FindTypeByMetadataName(RebusInboxType) is not null
-                    && !HasNoRebusInboxAttribute(context.Operation.TypeSymbol);
+        var inbox = IsInInbox(context);
 
         // Skip operations that have opted out of Rebus transaction wrapping. Such an operation is still in the inbox: its
         // record commits with its save, so a redelivery after that save is dropped, although what it sent went out at once.
@@ -240,6 +238,21 @@ public sealed class RebusTransactionModule : IBlueprintSourceGeneratorModule, IP
         return operationType.GetAttributes().Any(static attr =>
             attr.AttributeClass?.Name is NoRebusTransactionAttributeName
             && attr.AttributeClass.IsInNamespace("Blueprint", "Rebus"));
+    }
+
+    /// <summary>
+    /// Whether the operation is in the Rebus inbox: Rebus and Blueprint.Rebus are referenced, it saves a unit of work, which
+    /// writes its record, and it has no <c>[NoRebusInbox]</c> (ADR 0004). Shared with <see cref="RebusInboxRecordModule"/>,
+    /// which adds the record this module's lookup keeps.
+    /// </summary>
+    /// <param name="context">The operation's contributor context.</param>
+    /// <returns><see langword="true"/> when it is.</returns>
+    internal static bool IsInInbox(PipelineContributorContext context)
+    {
+        return context.FindTypeByMetadataName(RebusTransactionScopeType) is not null
+               && context.FindTypeByMetadataName(RebusInboxType) is not null
+               && UnitOfWorkModule.SavesUnitOfWork(context.Operation.TypeSymbol)
+               && !HasNoRebusInboxAttribute(context.Operation.TypeSymbol);
     }
 
     /// <summary>

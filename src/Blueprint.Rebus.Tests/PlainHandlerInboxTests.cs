@@ -109,6 +109,22 @@ public sealed class PlainHandlerInboxTests : IDisposable
         this.ErrorDetails().Should().BeNull();
     }
 
+    [Fact]
+    public async Task A_handlers_own_save_does_not_mark_the_message_handled_when_the_handler_then_fails()
+    {
+        // A record added before the handlers ran would be committed by the handler's own save, and the retry dropped.
+        this._log.FailNext = 1;
+        this.StartBus(static services => services.AddScoped<IHandleMessages<InboxMessage>, SavingHandler>(), maxDeliveryAttempts: 2);
+        var messageId = Guid.NewGuid().ToString();
+
+        await this.Bus.SendLocal(new InboxMessage(), WithMessageId(messageId));
+        await this.WaitForAsync(() => this._log.Entries.Count(static e => e == "saving") >= 2);
+        await this.SendMarkerAndWaitAsync();
+
+        this._log.Entries.Count(static e => e == "saving").Should().Be(2, "the retry of the handler's failure runs it again");
+        this.ErrorDetails().Should().BeNull();
+    }
+
     private static Dictionary<string, string> WithMessageId(string messageId)
     {
         return new Dictionary<string, string> { [Headers.MessageId] = messageId };
@@ -146,6 +162,7 @@ public sealed class PlainHandlerInboxTests : IDisposable
         services.AddSingleton(new BlueprintApp());
         services.AddSingleton(new BlueprintRebusConfiguration());
         services.AddSingleton(this._log);
+        services.AddScoped<HandlerRan>();
         services.AddScoped<IUnitOfWork, NothingToSaveUnitOfWork>();
         services.AddInMemoryIdempotencyStore();
         services.AddScoped<IHandleMessages<MarkerMessage>, MarkerHandler>();
@@ -193,6 +210,14 @@ public sealed class PlainHandlerInboxTests : IDisposable
             }
         }
 
+        public void Note(string entry)
+        {
+            lock (this._entries)
+            {
+                this._entries.Add(entry);
+            }
+        }
+
         public void Add(string entry)
         {
             lock (this._entries)
@@ -207,28 +232,55 @@ public sealed class PlainHandlerInboxTests : IDisposable
         }
     }
 
-    private sealed class NothingToSaveUnitOfWork : IUnitOfWork
+    /// <summary>Whether a handler ran in the delivery's scope.</summary>
+    private sealed class HandlerRan
+    {
+        public bool Value { get; set; }
+    }
+
+    /// <summary>
+    /// Saves nothing, but logs a save of a scope no handler ran in: a dropped delivery, which must not save, or a save that
+    /// failed there would fail a delivery already handled.
+    /// </summary>
+    private sealed class NothingToSaveUnitOfWork(HandlerRan ran, HandledLog log) : IUnitOfWork
     {
         public Task SaveChangesAsync(CancellationToken cancellationToken = default)
         {
+            if (!ran.Value)
+            {
+                log.Note("save-of-a-dropped-delivery");
+            }
+
             return Task.CompletedTask;
         }
     }
 
-    private sealed class FirstHandler(HandledLog log) : IHandleMessages<InboxMessage>
+    private sealed class FirstHandler(HandledLog log, HandlerRan ran) : IHandleMessages<InboxMessage>
     {
         public Task Handle(InboxMessage message)
         {
+            ran.Value = true;
             log.Add("first");
 
             return Task.CompletedTask;
         }
     }
 
-    private sealed class SecondHandler(HandledLog log) : IHandleMessages<InboxMessage>
+    private sealed class SavingHandler(HandledLog log, HandlerRan ran, IUnitOfWork unitOfWork) : IHandleMessages<InboxMessage>
+    {
+        public async Task Handle(InboxMessage message)
+        {
+            ran.Value = true;
+            await unitOfWork.SaveChangesAsync();
+            log.Add("saving");
+        }
+    }
+
+    private sealed class SecondHandler(HandledLog log, HandlerRan ran) : IHandleMessages<InboxMessage>
     {
         public Task Handle(InboxMessage message)
         {
+            ran.Value = true;
             log.Add("second");
 
             return Task.CompletedTask;
@@ -236,20 +288,22 @@ public sealed class PlainHandlerInboxTests : IDisposable
     }
 
     [NoRebusInbox]
-    private sealed class OptedOutHandler(HandledLog log) : IHandleMessages<InboxMessage>
+    private sealed class OptedOutHandler(HandledLog log, HandlerRan ran) : IHandleMessages<InboxMessage>
     {
         public Task Handle(InboxMessage message)
         {
+            ran.Value = true;
             log.Add("opted-out");
 
             return Task.CompletedTask;
         }
     }
 
-    private sealed class OptedOutMessageHandler(HandledLog log) : IHandleMessages<OptedOutMessage>
+    private sealed class OptedOutMessageHandler(HandledLog log, HandlerRan ran) : IHandleMessages<OptedOutMessage>
     {
         public Task Handle(OptedOutMessage message)
         {
+            ran.Value = true;
             log.Add("opted-out-message");
 
             return Task.CompletedTask;
@@ -257,10 +311,11 @@ public sealed class PlainHandlerInboxTests : IDisposable
     }
 
     [NoRebusInbox]
-    private sealed class MarkerHandler(HandledLog log) : IHandleMessages<MarkerMessage>
+    private sealed class MarkerHandler(HandledLog log, HandlerRan ran) : IHandleMessages<MarkerMessage>
     {
         public Task Handle(MarkerMessage message)
         {
+            ran.Value = true;
             log.Add("marker");
 
             return Task.CompletedTask;

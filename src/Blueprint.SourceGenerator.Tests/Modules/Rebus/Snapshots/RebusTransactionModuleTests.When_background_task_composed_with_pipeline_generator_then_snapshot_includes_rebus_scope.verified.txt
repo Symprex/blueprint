@@ -46,7 +46,7 @@ namespace Blueprint.Generated
     internal sealed partial class SendReminderTaskExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["MartenScopeModule", "TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "RebusTransactionModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
+            ["MartenScopeModule", "TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "RebusTransactionModule", "HandlerExecutionModule", "RebusInboxRecordModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
         readonly bool _hasRebus;
 
         internal SendReminderTaskExecutorPipeline(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Blueprint.Runtime.Exec.PipelineServices pipelineServices)
@@ -101,6 +101,12 @@ namespace Blueprint.Generated
             }
             await global::TestNamespace.SendReminderTask.HandleAsync(operation).ConfigureAwait(false);
             var handlerResult = (Blueprint.OperationResult)Blueprint.Runtime.Exec.NoResultOperationResult.Instance;
+
+            // Rebus inbox: the delivered message is recorded once its handler has succeeded, before any save of the change
+            if (handlerResult.WasSuccessful)
+            {
+                global::Blueprint.Rebus.RebusInbox.Record(context);
+            }
 
 
             if (this.HasUnitOfWork)

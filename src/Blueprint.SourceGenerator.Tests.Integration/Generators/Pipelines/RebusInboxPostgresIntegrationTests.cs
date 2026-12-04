@@ -14,6 +14,7 @@ using Marten;
 using Marten.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Rebus.Bus;
 using Rebus.Messages;
@@ -67,8 +68,8 @@ public class RebusInboxPostgresIntegrationTests
 
         await database.SendAsync(new RetryingPostgresInboxRebusCommand { Name = "a" }, messageId);
         await database.SendAsync(new RetryingPostgresInboxRebusCommand { Name = "b" }, messageId);
-        await database.WaitForAsync(() => database.Probe.Committed >= 1 && database.Probe.Handled >= 2);
-        await database.SendMarkerAndWaitAsync();
+        (await database.WaitForAsync(() => database.Probe.Committed >= 1 && database.Probe.Handled >= 2 && database.Probe.Dropped >= 1))
+            .Should().BeTrue("both deliveries must end: the winner committed, and the loser was rerun and dropped");
 
         database.ErrorDetails().Should().BeNull("the loser's refused save is rerun, finds the winner's id and is dropped");
         database.Probe.Handled.Should().Be(2, "both ran their handler before either saved");
@@ -85,9 +86,8 @@ public class RebusInboxPostgresIntegrationTests
 
         await database.SendAsync(new PostgresInboxRebusCommand { Name = "a" }, messageId);
         await database.SendAsync(new PostgresInboxRebusCommand { Name = "b" }, messageId);
-        await database.WaitForAsync(() => database.Probe.Committed >= 1 && database.Probe.Handled >= 2);
-        await database.SendMarkerAndWaitAsync();
-        await database.SendMarkerAndWaitAsync();
+        (await database.WaitForAsync(() => database.Probe.Committed >= 1 && database.Probe.Handled >= 2 && database.Probe.Dropped >= 1))
+            .Should().BeTrue("both deliveries must end: the winner committed, and the loser was rerun and dropped");
 
         database.ErrorDetails().Should().BeNull("Rebus's retry of the loser finds the winner's id and is dropped");
         database.Probe.Handled.Should().Be(2);
@@ -105,9 +105,8 @@ public class RebusInboxPostgresIntegrationTests
 
         await database.SendAsync(new KeyedPostgresInboxRebusCommand { Name = "a" }, messageId);
         await database.SendAsync(new KeyedPostgresInboxRebusCommand { Name = "b" }, messageId);
-        await database.WaitForAsync(() => database.Probe.Committed >= 1 && database.Probe.Handled >= 2);
-        await database.SendMarkerAndWaitAsync();
-        await database.SendMarkerAndWaitAsync();
+        (await database.WaitForAsync(() => database.Probe.Committed >= 1 && database.Probe.Handled >= 2 && database.Probe.Dropped >= 1))
+            .Should().BeTrue("both deliveries must end: the winner committed, and the loser was rerun and dropped");
 
         database.ErrorDetails().Should().BeNull("the implied rerun of the loser finds the winner's id and is dropped");
         database.Probe.Handled.Should().Be(2);
@@ -202,6 +201,7 @@ public class RebusInboxPostgresIntegrationTests
 
             var services = new ServiceCollection();
             services.AddLogging();
+            services.AddSingleton<ILoggerProvider>(static sp => new DroppedDeliveryCounter(sp.GetRequiredService<RebusInboxPostgresProbe>()));
             services.AddSingleton<RebusInboxPostgresProbe>();
             services.AddSingleton<TimeProvider>(new AdjustableTimeProvider(Start));
             services.AddSingleton<ITenantAccessor, AsyncLocalTenantAccessor>();
@@ -274,7 +274,9 @@ public class RebusInboxPostgresIntegrationTests
             await this.WaitForAsync(() => this.Probe.Markers > markers);
         }
 
-        public async Task WaitForAsync(Func<bool> condition)
+        /// <summary>Waits until <paramref name="condition"/> holds, a delivery fails, or the limit passes.</summary>
+        /// <returns>Whether the condition held.</returns>
+        public async Task<bool> WaitForAsync(Func<bool> condition)
         {
             var deadline = DateTime.UtcNow + _waitLimit;
 
@@ -282,6 +284,8 @@ public class RebusInboxPostgresIntegrationTests
             {
                 await Task.Delay(20);
             }
+
+            return condition();
         }
 
         public string? ErrorDetails()
@@ -356,6 +360,7 @@ public sealed class RebusInboxPostgresProbe
     private int _committed;
     private int _markers;
     private int _queries;
+    private int _dropped;
 
     /// <summary>Gets or sets what a handler runs first, to hold it.</summary>
     public Action? OnHandle { get; set; }
@@ -368,6 +373,15 @@ public sealed class RebusInboxPostgresProbe
 
     /// <summary>Gets how many markers were handled.</summary>
     public int Markers => Volatile.Read(ref this._markers);
+
+    /// <summary>Gets how many deliveries the inbox dropped, counted from its log.</summary>
+    public int Dropped => Volatile.Read(ref this._dropped);
+
+    /// <summary>Records a dropped delivery.</summary>
+    public void RecordDropped()
+    {
+        Interlocked.Increment(ref this._dropped);
+    }
 
     /// <summary>Gets how many times a resource event's self query ran.</summary>
     public int Queries => Volatile.Read(ref this._queries);
@@ -527,5 +541,42 @@ public partial class ResourceEventPostgresInboxRebusCommand : ICommand<ResourceE
         probe.Handle(session, operation.Name, id);
 
         return Task.FromResult<ResourceEvent<InboxWidgetApiResource>>(new ResourceCreated<InboxWidgetApiResource>(new GetInboxWidgetQuery { Id = id }));
+    }
+}
+
+/// <summary>Counts the deliveries the inbox drops, from its log event 39, into the probe.</summary>
+public sealed class DroppedDeliveryCounter(RebusInboxPostgresProbe probe) : ILoggerProvider
+{
+    /// <inheritdoc />
+    public ILogger CreateLogger(string categoryName)
+    {
+        return new Counter(probe);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+    }
+
+    private sealed class Counter(RebusInboxPostgresProbe probe) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull
+        {
+            return null;
+        }
+
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (eventId.Name == "RebusInboxDropped")
+            {
+                probe.RecordDropped();
+            }
+        }
     }
 }

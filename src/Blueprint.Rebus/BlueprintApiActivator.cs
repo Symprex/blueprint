@@ -139,7 +139,8 @@ public sealed class BlueprintApiActivator : IContainerAdapter
         // resolution, say) that answered it with an IHandleMessages<IFailed<TMessage>> would make it commit, saving the
         // failed handler's writes.
         var cancellationToken = MessageContext.Current?.IncomingStepContext.Load<CancellationToken>() ?? CancellationToken.None;
-        transactionContext.OnCommit(_ => SaveAndReleaseAsync(scope.ServiceProvider, cancellationToken));
+        var inbox = new PlainHandlerInbox();
+        transactionContext.OnCommit(_ => SaveAndReleaseAsync(scope.ServiceProvider, cancellationToken, inbox, transactionContext));
 
         // Only when a unit of work will be saved in this transaction: an outbox enlisted where nothing is saved would
         // never be written.
@@ -155,16 +156,27 @@ public sealed class BlueprintApiActivator : IContainerAdapter
 
         var handlers = scope.ServiceProvider.GetServices<IHandleMessages<TMessage>>().ToList();
 
-        // After the enlistments, before any handler runs. Once per transaction: a second-level retry dispatches the failed
-        // message again in the same transaction, whose record is already added.
+        // Looked up after the enlistments, before any handler runs; the record is added only in the commit callback, once the
+        // handlers have succeeded, so a save one of them makes on its own cannot commit it. Once per transaction: a
+        // second-level retry dispatches the failed message again in the same transaction.
         if (handlers.Count > 0
             && MessageContext.Current is { } messageContext
             && transactionContext.Items.TryAdd(InboxCheckedKey, true)
-            && !IsOutOfInbox(typeof(TMessage), handlers)
-            && await RebusInbox.IsHandledAsync(scope.ServiceProvider, messageContext.Headers, this.InputQueueAddress, cancellationToken).ConfigureAwait(false))
+            && !IsOutOfInbox(typeof(TMessage), handlers))
         {
-            // Rebus fails a delivery that no handler is found for, so the dropped one is answered by a handler that does nothing.
-            return [DroppedMessageHandler<TMessage>.Instance];
+            var lookup = await RebusInbox.LookUpAsync(scope.ServiceProvider, messageContext.Headers, this.InputQueueAddress, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (lookup.IsDuplicate)
+            {
+                // Saves nothing and releases nothing: a save that failed here would fail a delivery already handled.
+                inbox.Dropped = true;
+
+                // Rebus fails a delivery that no handler is found for, so the dropped one is answered by a handler that does nothing.
+                return [DroppedMessageHandler<TMessage>.Instance];
+            }
+
+            inbox.Pending = lookup.Pending;
         }
 
         return handlers;
@@ -242,9 +254,23 @@ public sealed class BlueprintApiActivator : IContainerAdapter
     /// </remarks>
     /// <param name="services">The service provider of the scope the message's handlers were resolved from.</param>
     /// <param name="cancellationToken">The cancellation token of the delivery.</param>
+    /// <param name="inbox">The delivery's inbox outcome: dropped, which saves nothing, or the record to add before the save.</param>
+    /// <param name="received">The received message's transaction, which says whether a handler deferred or forwarded it.</param>
     /// <returns>A task that completes when the unit of work has been saved and the enqueued tasks released.</returns>
-    private static async Task SaveAndReleaseAsync(IServiceProvider services, CancellationToken cancellationToken)
+    private static async Task SaveAndReleaseAsync(IServiceProvider services, CancellationToken cancellationToken, PlainHandlerInbox inbox, ITransactionContext received)
     {
+        if (inbox.Dropped)
+        {
+            return;
+        }
+
+        // Straight before the save, so the handlers' own saves never committed it; not when a handler asked for a copy of
+        // the message, which is sent after this save, outside any outbox (RebusInbox).
+        if (inbox.Pending is { } pending && !RebusInbox.IsCopied(received))
+        {
+            pending.Add();
+        }
+
         await SaveHandlerUnitOfWorkAsync(services, cancellationToken).ConfigureAwait(false);
         await PipelineHelpers.FlushBackgroundTasksAsync(services).ConfigureAwait(false);
     }
@@ -280,6 +306,18 @@ public sealed class BlueprintApiActivator : IContainerAdapter
         return unitOfWork is not null
             ? unitOfWork.SaveChangesAsync(cancellationToken)
             : Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// What the inbox found for a plain handler's delivery, read by its commit callback.
+    /// </summary>
+    private sealed class PlainHandlerInbox
+    {
+        /// <summary>Gets or sets a value indicating whether the delivery was dropped as a redelivery.</summary>
+        public bool Dropped { get; set; }
+
+        /// <summary>Gets or sets the record to add before the save, or <see langword="null"/> when there is none.</summary>
+        public RebusInbox.PendingRecord? Pending { get; set; }
     }
 
     /// <summary>

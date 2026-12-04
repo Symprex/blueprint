@@ -611,6 +611,47 @@ public class RebusTransactionModuleTests
     }
 
     [Fact]
+    public void When_command_saves_a_unit_of_work_then_its_inbox_record_is_added_after_the_handler_succeeds_and_before_any_save()
+    {
+        // A record added before the handler would be committed by a save the handler or a nested command makes on its own, and a
+        // failure after it would leave the retry dropped. A resource event's self query saves before it loads, so the record
+        // comes before that save too.
+        var lines = GeneratePipelineLines(
+            """
+            public partial class WidgetResource : Blueprint.Model.ApiResource
+            {
+                public string Id { get; set; } = string.Empty;
+            }
+
+            public partial class GetWidgetQuery : IQuery<WidgetResource>
+            {
+                public string Id { get; set; } = string.Empty;
+
+                public static WidgetResource Handle(GetWidgetQuery query) => new() { Id = query.Id };
+            }
+
+            public partial class CreateWidgetCommand : ICommand<Blueprint.Http.ResourceEvent<WidgetResource>>
+            {
+                public static Blueprint.Http.ResourceEvent<WidgetResource> Handle(CreateWidgetCommand operation) =>
+                    new Blueprint.Http.ResourceCreated<WidgetResource>(new GetWidgetQuery { Id = "w" });
+            }
+            """,
+            includeBlueprintRebus: true,
+            pipelineFor: "CreateWidgetCommand");
+
+        var handlerLine = lines.FindIndex(static l => l.Contains("CreateWidgetCommand.Handle(operation)", StringComparison.Ordinal));
+        var recordLine = lines.FindIndex(static l => l.Contains("RebusInbox.Record(context)", StringComparison.Ordinal));
+        var selfQueryLine = lines.FindIndex(static l => l.Contains("ResolveResourceEventSelfQueryAsync(", StringComparison.Ordinal));
+        var saveLine = lines.FindIndex(static l => l.Contains("SaveUnitOfWorkAsync(", StringComparison.Ordinal));
+
+        new[] { handlerLine, recordLine, selfQueryLine, saveLine }.Should().OnlyContain(static index => index >= 0);
+        lines[recordLine - 2].Should().Be("if (handlerResult.WasSuccessful)", "only a handler that succeeded is recorded");
+        recordLine.Should().BeGreaterThan(handlerLine);
+        recordLine.Should().BeLessThan(selfQueryLine, "the self query saves the change before it loads");
+        recordLine.Should().BeLessThan(saveLine);
+    }
+
+    [Fact]
     public void When_command_has_NoRebusInbox_then_it_is_not_in_the_inbox()
     {
         var lines = GeneratePipelineLines(
@@ -732,7 +773,7 @@ public class RebusTransactionModuleTests
             "RebusTransactionModule should auto-detect and skip when Rebus is not referenced");
     }
 
-    private static List<string> GeneratePipelineLines(string operationSource, bool includeBlueprintRebus)
+    private static List<string> GeneratePipelineLines(string operationSource, bool includeBlueprintRebus, string? pipelineFor = null)
     {
         var source = """
             using Blueprint;
@@ -807,7 +848,7 @@ public class RebusTransactionModuleTests
             .Should().BeEmpty("the generated pipeline must compile against exactly these references");
 
         return output.SyntaxTrees
-            .Single(static tree => tree.FilePath.EndsWith("ExecutorPipeline.g.cs", StringComparison.Ordinal))
+            .Single(tree => tree.FilePath.EndsWith((pipelineFor is null ? string.Empty : "." + pipelineFor) + "ExecutorPipeline.g.cs", StringComparison.Ordinal))
             .ToString()
             .Split('\n')
             .Select(static l => l.Trim())
