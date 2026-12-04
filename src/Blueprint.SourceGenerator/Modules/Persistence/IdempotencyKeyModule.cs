@@ -571,13 +571,14 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
 
     /// <summary>
     /// The property an operation binds the <c>Idempotency-Key</c> header to with <c>[FromHeader]</c>, without
-    /// <c>[IdempotencyKey]</c>, or <see langword="null"/> when it binds none.
+    /// <c>[IdempotencyKey]</c>, or <see langword="null"/> when it binds none. Read from the operation's effective
+    /// properties, so a base's header-bound property that a derived one hides with <c>new</c> is not taken for the derived one.
     /// </summary>
     private static IPropertySymbol? FindIdempotencyKeyHeaderProperty(INamedTypeSymbol operationType)
     {
-        return OperationPropertyModelBuilder.GetMembersWithContributed(operationType)
-            .OfType<IPropertySymbol>()
-            .FirstOrDefault(static property => !property.IsStatic && property.GetAttributes().Any(static attribute =>
+        return OperationPropertyModelBuilder.GetProperties(operationType)
+            .Select(static property => property.Member)
+            .FirstOrDefault(static property => property.GetAttributes().Any(static attribute =>
                 attribute.AttributeClass is { Name: "FromHeaderAttribute" } attributeClass
                 && attributeClass.IsInNamespace("Blueprint", "Model", "Attributes")
                 && attribute.ConstructorArguments is [{ Value: string header }]

@@ -61,6 +61,21 @@ public class AppWideIdempotencyKeyIntegrationTests
     }
 
     [Fact]
+    public async Task A_body_property_hiding_a_header_bound_one_stays_in_the_request_hash()
+    {
+        // The command's own Key, from the body, hides its base's Key, bound from the header. The base's attribute used to be
+        // found, so the command's Key was left out of the hash and a changed Key under a used key was replayed.
+        await using var provider = BuildProvider();
+        var app = App(static builder => builder.UseIdempotencyKeys());
+
+        await SendAsync(provider, app, new CreateAppWideHiddenHeaderWidgetCommand { Key = "first" }, key: "key-1");
+        var changed = await SendAsync(provider, app, new CreateAppWideHiddenHeaderWidgetCommand { Key = "second" }, key: "key-1");
+
+        changed.Result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>()
+            .Which.HttpStatus.Should().Be(422);
+    }
+
+    [Fact]
     public async Task An_opted_in_app_refuses_the_same_key_with_a_different_request_with_a_422()
     {
         await using var provider = BuildProvider();
@@ -540,6 +555,32 @@ public partial class CreateAppWideHeaderBoundWidgetCommand : ICommand<OkResult<I
     public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(CreateAppWideHeaderBoundWidgetCommand command, IdempotencyProbe probe)
     {
         return Task.FromResult(OkResult.For(new IdempotentWidgetApiResource { Id = "widget-" + probe.Handle(), Name = command.Name }));
+    }
+}
+
+/// <summary>A base whose <c>Key</c> is bound from the <c>Idempotency-Key</c> header.</summary>
+public abstract class HeaderKeyedWidgetCommandBase
+{
+    /// <summary>Gets or sets the header.</summary>
+    [FromHeader("Idempotency-Key")]
+    public string? Key { get; set; }
+}
+
+/// <summary>Makes a widget, hiding its base's header-bound <c>Key</c> with a <c>Key</c> of its own read from the body.</summary>
+[RootLink("/app-wide-idempotency/hidden-header-widgets")]
+[HttpPost]
+public partial class CreateAppWideHiddenHeaderWidgetCommand : HeaderKeyedWidgetCommandBase, ICommand<OkResult<IdempotentWidgetApiResource>>
+{
+    /// <summary>Gets or sets the widget's key, part of the request.</summary>
+    public new string Key { get; set; } = string.Empty;
+
+    /// <summary>Handles the command.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="probe">The probe.</param>
+    /// <returns>The widget.</returns>
+    public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(CreateAppWideHiddenHeaderWidgetCommand command, IdempotencyProbe probe)
+    {
+        return Task.FromResult(OkResult.For(new IdempotentWidgetApiResource { Id = "widget-" + probe.Handle(), Name = command.Key }));
     }
 }
 
