@@ -139,20 +139,25 @@ The OpenAPI document generation declares `ProblemDetails` response schemas for a
 
 The auditing module contributes compile-time and runtime observability hooks:
 
-### AuditingModule (pipeline contributor)
+### AuditingModule (pipeline contributor) and the audit sink observer
 
-`src\Blueprint.SourceGenerator\Modules\Auditing\AuditingModule.cs` generates a PostExecution audit-sink call in every pipeline where auditing is not suppressed. Generated code:
+The operation's own `IAuditSink` record is no longer generated into the pipeline. `AddAuditSink<T>()` registers `T`, and `AddBlueprintApi` registers, once, an
+`AuditSinkCompletionObserver` (`src/Blueprint.Runtime/Auditing/AuditSinkCompletionObserver.cs`), an `IOperationCompletionObserver`
+the executor shell tells once the result is final, after the pipeline (background-task flush included) has run:
 
-- Checks `handlerResult.WasSuccessful` before auditing (only successful operations are audited)
-- Resolves `IAuditSink` from DI at runtime (no-op if not registered)
-- Respects `[DoNotAudit]` on the operation class to opt out entirely
+- Applies only to operations without `[DoNotAudit]`, decided once per pipeline from the descriptor's `TypeAttributes`
+- Calls the sink only when `Result.WasSuccessful`; a thrown exception or a validation failure is never audited
+- Operations executed nested are still audited: their records are queued on the root and written, ahead of the root's own, once the root succeeds
 - Best-effort: failures in the sink do not break the pipeline
+
+`AuditingModule` (Order 950) now generates only the write of those queued nested records.
 
 Key files:
 
-- `src\Blueprint.Runtime\Auditing\IAuditSink.cs`
-- `src\Blueprint.Runtime\Auditing\DoNotAuditAttribute.cs`
-- `src\Blueprint.SourceGenerator\Modules\Auditing\AuditingModule.cs`
+- `src/Blueprint.Runtime/Auditing/IAuditSink.cs`
+- `src/Blueprint.Runtime/Auditing/DoNotAuditAttribute.cs`
+- `src/Blueprint.Runtime/Auditing/AuditSinkCompletionObserver.cs`
+- `src/Blueprint.SourceGenerator/Modules/Auditing/AuditingModule.cs`
 
 ### SensitivePropertyMetadataModule (descriptor contributor)
 
@@ -185,7 +190,7 @@ Key files:
 
 ### Structured audit events with trace correlation
 
-The generated audit pipeline emits `System.Diagnostics.Activity` events with `blueprint.audit.*` semantic names:
+The audit sink observer emits `System.Diagnostics.Activity` events, on the context's activity (the host's, not the pipeline's own span, which has ended by then), with `blueprint.audit.*` semantic names:
 
 - `blueprint.audit.started` — emitted before calling `IAuditSink` with a `blueprint.operation.type` tag
 - `blueprint.audit.succeeded` — emitted after successful audit recording with a `blueprint.operation.type` tag
@@ -209,9 +214,45 @@ The exception handling pipeline has two observable layers:
 
 This two-layer design means trace spans naturally carry the exception info (with correct severity) while the HTTP response controls what the client sees. OTel spans show the full picture; client responses show only safe details.
 
+### Operation completion observers
+
+An `IOperationCompletionObserver` (`AddOperationCompletionObserver<T>()`, a singleton; several may be registered) is
+told of every outcome of the operations it applies to, success or failure. `OperationExecutorShell.ExecuteAsync` tells
+it, so it sees operations executed over HTTP, from Rebus messages and as Hangfire background tasks alike.
+
+- **Targeting**: `AppliesTo(ApiOperationDescriptor)` is asked once per operation, on its first execution, and the answer
+  kept, as the authoriser arrays are filtered. An operation no observer applies to keeps the synchronous fast path
+  unchanged: no clock is read and nothing is allocated.
+- **When**: once the result is final, after the shell has translated any exception, so a failure arrives as
+  `UnhandledExceptionResult` or `ValidationFailedResult`. The observers that apply run one after another, in
+  registration order, before the result is returned to the host; slow work belongs on a queue, not in the observer.
+- **What**: `OnCompletedAsync(OperationCompletion)` receives a `readonly struct` carrying the `Context` (with
+  `IsNested`, so telemetry can count root operations only), the `Result`, `StartedAt` (read once from the host's
+  `TimeProvider`), `Elapsed` (the monotonic clock's, covering the pipeline but not the HTTP response write), `EndedAt`
+  and `HttpStatusCode`. The status is `HttpOperationResultExecutor.GetStatusCode(Result)`, the mapping the HTTP executor
+  itself writes from (a `ProxyResult`'s is the downstream response's), or null when the operation was not executed in an
+  HTTP request.
+- **Ambient state**: observers run after the pipeline has returned, but are told as it left the operation. The tenant
+  its tenant resolution made current is made current again for them (`PipelineHelpers.ResolveTenant(context, ...)`
+  records it on the context, since an `AsyncLocal` set inside the pipeline never flows back to the shell), and the
+  caller keeps its own. For a `[RetryOn]` operation executed outside an HTTP request, the context's `ServiceProvider` is
+  still the scope of the attempt whose result it is: the shell disposes that scope, and puts the host's provider back,
+  once every observer has been told.
+- **Failure**: an observer never changes the result. One that throws, from `AppliesTo` or `OnCompletedAsync`, is
+  recorded as a `blueprint.observer.failed` event on the operation's `Activity`, with `blueprint.operation.type`,
+  `blueprint.observer.type`, `exception.type`, `exception.message` and `exception.stacktrace` tags, and the next
+  observer is still told. One whose `AppliesTo` throws is treated as not applying. Observers are not cancelled with the
+  operation.
+
+Key files:
+
+- `src\Blueprint.Runtime\Exec\IOperationCompletionObserver.cs`
+- `src\Blueprint.Runtime\Exec\OperationCompletion.cs`
+- `src\Blueprint.Runtime\Exec\OperationExecutorShell.cs`
+
 ### Messaging outbox coordination
 
-The `MessageOutboxModule` contributes a PostExecution render step at Order 920 (after UnitOfWork save at 900, before auditing at 950) that commits enqueued messages via `IMessageOutbox.CommitAsync`. `IMessageOutbox` is Blueprint's own seam, with no legacy equivalent; legacy Blueprint's `StartRebusTransactionScopeMiddleware` / `CommitRebusTransactionScopeMiddleware` pair is replaced by the `RebusTransactionModule`, and its Marten session outbox by a consumer's `IRebusTransactionEnlistment`.
+The `MessageOutboxModule` contributes a PostExecution render step at Order 920 (after UnitOfWork save at 900, before the nested audit write at 950) that commits enqueued messages via `IMessageOutbox.CommitAsync`. `IMessageOutbox` is Blueprint's own seam, with no legacy equivalent; legacy Blueprint's `StartRebusTransactionScopeMiddleware` / `CommitRebusTransactionScopeMiddleware` pair is replaced by the `RebusTransactionModule`, and its Marten session outbox by a consumer's `IRebusTransactionEnlistment`.
 
 Key characteristics:
 - **Commands and background tasks**: only command and background task operations participate (queries never have outbox commits); background tasks joined in v1.0.3

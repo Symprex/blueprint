@@ -203,7 +203,7 @@ A module typically implements one or two contributors. For example:
 
 - `LinkGenerationModule` implements `IPostInitializationContributor` (injects link attributes) and `IDescriptorContributor` (validates and emits link metadata)
 - `ValidationModule` implements `IPipelineContributor` (renders validation checks before handler execution)
-- `AuditingModule` implements `IPipelineContributor` (renders post-execution audit sink calls)
+- `AuditingModule` implements `IPipelineContributor` (renders the post-execution write of nested operations' audit records; the sink itself is called by the observer `AddBlueprintApi` registers, which applies when an `IAuditSink` is registered)
 - `AuthenticationModule` implements `IDescriptorContributor` (projects auth metadata) and `IPipelineContributor` (renders identity checks)
 - `OperationDiscoveryManifestModule` implements `IDebugManifestContributor` (emits per-operation discovery entries)
 

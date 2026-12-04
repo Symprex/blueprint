@@ -46,6 +46,8 @@ public sealed class PipelineServices
         this.OperationAuthorisers = PipelineHelpers.ResolveServiceArray<IOperationAuthoriser>(serviceProvider);
         this.UserAuthorisationContextFactory = serviceProvider.GetService<IUserAuthorisationContextFactory>();
         this.ResourceEventAuditSink = serviceProvider.GetService<IResourceEventAuditSink>();
+        this.CompletionObservers = PipelineHelpers.ResolveServiceArray<IOperationCompletionObserver>(serviceProvider);
+        this.TimeProvider = serviceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
 
         var blueprintJsonOpts = serviceProvider.GetService<IOptions<BlueprintJsonOptions>>();
         this.BodyJsonOptions = blueprintJsonOpts?.Value?.SerializerOptions;
@@ -96,6 +98,18 @@ public sealed class PipelineServices
 
     /// <inheritdoc cref="OperationExecutorShell.BodyJsonOptions"/>
     public System.Text.Json.JsonSerializerOptions? BodyJsonOptions { get; }
+
+    /// <summary>
+    /// Gets every registered <see cref="IOperationCompletionObserver"/>, in registration order, or an empty array when none
+    /// is. The shell filters them per pipeline and tells those that apply; generated code never reads them.
+    /// </summary>
+    internal IOperationCompletionObserver[] CompletionObservers { get; }
+
+    /// <summary>
+    /// Gets the host's <see cref="System.TimeProvider"/>, or the system clock when it has none, from which the shell reads
+    /// an observed execution's start.
+    /// </summary>
+    internal TimeProvider TimeProvider { get; }
 
     /// <summary>
     /// Indicates whether <c>IBackgroundTaskScheduler</c> is registered in the container.

@@ -295,10 +295,10 @@ A body sent as content takes the operation's streams over: sending reads them, a
 
 ## Auditing and observability contract
 
-- **Audit opt-out:** `[DoNotAudit]` (from `Blueprint.Auditing`) on an operation class suppresses the PostExecution audit sink call.
+- **Audit opt-out:** `[DoNotAudit]` (from `Blueprint.Auditing`) on an operation class stops the audit sink being called for it (the audit observer `AddBlueprintApi` registers does not apply to it).
 - **Sensitive properties:** `[Sensitive]` (from `Blueprint.Auditing`) on a public property signals audit sinks and logging pipelines to redact or mask that value. Does not affect HTTP/OpenAPI contracts.
 - **Trace suppression:** `[DoNotRecordPerformanceMetrics]` (from `Blueprint.Auditing`) on an operation class suppresses Activity/trace span creation for noisy or polling endpoints.
-- **Generated audit events:** The generated pipeline emits structured `blueprint.audit.started`, `blueprint.audit.succeeded`, and `blueprint.audit.failed` activity events with `blueprint.operation.type` tags when an `IAuditSink` is registered. Trace correlation is inherent via the enclosing Activity.
+- **Generated audit events:** The audit sink completion observer emits structured `blueprint.audit.started`, `blueprint.audit.succeeded`, and `blueprint.audit.failed` activity events with `blueprint.operation.type` tags when an `IAuditSink` is registered. Trace correlation is inherent via the enclosing Activity.
 
 ## Background tasks contract
 
@@ -369,7 +369,7 @@ public sealed class EfCoreUnitOfWork(AppDbContext db) : IUnitOfWork
 }
 ```
 
-Pipeline order: Authorisation → Validation → UoW Begin → Rebus scope → Handler → UoW Save (900) → Audit (950) → Background Task Flush (1000). This ensures committed state is audited and tasks reference committed data.
+Pipeline order: Authorisation → Validation → UoW Begin → Rebus scope → Handler → UoW Save (900) → Background Task Flush (1000); the audit sink is called last, by the completion observer `AddBlueprintApi` registers (applying when an `IAuditSink` is registered) once the pipeline has returned. This ensures committed state is audited and tasks reference committed data.
 
 ## Result contract
 
@@ -429,6 +429,7 @@ endpoints.MapBlueprintApi<MyApp, MyAppExecutor>();
 - `UseBasePath` and the `ConfigureOpenApi` methods declare where the API is mapped and how it is described; `MapBlueprintApi<TApp, TExec>()` reads them, and so does `BlueprintEmitOpenApi`, which writes the same document to `Spec/openapi.json` at build time (`docs/openapi-migration.md`). Passing a base path to `MapBlueprintApi` as well throws once anything is declared
 - `BlueprintServiceBuilder` exposes typed methods for all Blueprint infrastructure contracts
 - Scoped services (UoW, task scheduler) are registered scoped; singletons (audit, auth) as singletons
+- `AddOperationCompletionObserver<T>()` registers an `IOperationCompletionObserver` (singleton; several may be). `AppliesTo(descriptor)` is asked once per operation; those that apply are told, in registration order, of every outcome — success, or a failure as the `UnhandledExceptionResult`/`ValidationFailedResult` the shell translated — through `OnCompletedAsync(OperationCompletion)`: `Context` (check `Context.IsNested` to count root operations only), `Result`, `StartedAt` (host `TimeProvider`), `Elapsed` (monotonic), `EndedAt`, `HttpStatusCode` (null outside an HTTP request). It runs before the result reaches the host, so keep it fast. An observer that throws is recorded as a `blueprint.observer.failed` activity event and never changes the result
 - `AddResourceEventAuditRepository<T>()` registers legacy's `IResourceEventAuditRepository` (scoped). The generated pipeline hands it every legacy `ResourceEvent` a command without `[DoNotAudit]` raises (a query's is passed on untouched, as legacy did), last of the post-execution steps (stamped, with its href, data expanded), beside any resource-event audit sink and best-effort (a repository that throws or cannot be constructed is logged at Error by the operation's pipeline logger; the operation still succeeds)
 - `ConfigureHttp` binds `BlueprintHttpOptions` for link generation base URI and error detail exposure
 - `AddHttpResultWriter<T>()` registers the app's one `IHttpResultWriter` (singleton). It is offered every result an HTTP request ends with — `OkResult`, 422, 401, 403, not-found, binding failure, `UnhandledExceptionResult` (the original exception, including one that escaped the pipeline or a write) — before Blueprint writes anything; it returns `true` once it has written the whole response, or `false` to leave Blueprint's default write unchanged. Prefer it to subclassing `HttpOperationResultExecutor`, whose writes are not overridable. `HttpOperationResultExecutor.GetValidationErrors` gives a 422's `errors` keyed as Blueprint keys them

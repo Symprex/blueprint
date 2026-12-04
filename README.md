@@ -286,9 +286,11 @@ A request then runs through that operation's generated pipeline:
 6. **Post-execution, on success only.** In this order:
    1. The unit of work is saved.
    2. The message outbox is committed.
-   3. The audit sinks are called.
-   4. Background tasks queued by the handler are flushed.
-   5. Links are added to any returned resources.
+   3. Background tasks queued by the handler are flushed.
+   4. Links are added to any returned resources.
+
+   Once the executor has the final result, and so after those steps, the audit sinks are called, as completion observers.
+   They run for a success only.
 7. **Translate the result.** The HTTP result executor writes the response: the status code for the result type,
    the JSON body through your serialiser context, and `Location` and `ETag` headers where they apply.
 
@@ -518,6 +520,7 @@ builder.Services.AddBlueprintApi<MyApp, MyAppExecutor>(blueprint =>
     blueprint.AddUnitOfWork<MyUnitOfWork>();                       // saved after a successful handler
     blueprint.AddBackgroundTaskScheduler<MyTaskScheduler>();       // tasks flushed only on success
     blueprint.AddAuditSink<MyAuditSink>();                         // per-operation audit events
+    blueprint.AddOperationCompletionObserver<MyClientTelemetry>(); // every outcome, success or failure
     blueprint.AddResourceEventAuditSink<MyResourceEventAuditSink>();
     blueprint.AddMessageOutbox<MyOutbox>();
     blueprint.AddTenancy<AsyncLocalTenantAccessor, MyTenantResolver>();
@@ -532,12 +535,18 @@ Post-execution steps run in a fixed order, and only when the handler succeeds:
 
 1. Save the unit of work.
 2. Commit the message outbox.
-3. Call the audit sinks.
-4. Flush the background tasks.
+3. Flush the background tasks.
 
-So audits see committed state, and messages and tasks never go out for work that was rolled back. Opt an operation out of a step
+The audit sinks are then called, once the executor has the final result: `AddBlueprintApi` registers an adapter
+`IOperationCompletionObserver`, which applies when an `IAuditSink` is registered (`AddAuditSink<T>()`) and calls the sink for a success of an operation not marked `[DoNotAudit]`. So audits see
+committed state, and messages and tasks never go out for work that was rolled back. Opt an operation out of a step
 with `[DoNotSaveChanges]`, `[DoNotAudit]` or `[DoNotRecordPerformanceMetrics]`. Mark properties `[Sensitive]` so audit
 sinks can redact them.
+
+**Completion observers** (`IOperationCompletionObserver`) are told of every outcome, success or failure, of the
+operations their `AppliesTo` accepts, once the result is final: its context, result, start, elapsed time and HTTP status.
+They run in registration order, never change the result, and cost nothing for an operation none applies to. See
+[docs/observability-and-dev-experience.md](docs/observability-and-dev-experience.md#operation-completion-observers).
 
 **Background tasks** are operations that also implement `IBackgroundTask`. A handler enqueues one with
 `IBackgroundTaskScheduler.Enqueue(...)`. The task runs later through its own generated pipeline, on Hangfire

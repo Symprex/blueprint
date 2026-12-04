@@ -1147,8 +1147,9 @@ public static partial class PipelineHelpers
     /// rerun runs; and its <c>IMessageOutbox</c>, background task scheduler and anything else scoped are left behind
     /// uncommitted, so the rerun gets empty ones. The attempt's Rebus transaction scope is its own, disposed uncompleted by
     /// the failure. The host's scope is never used for an attempt. The last attempt's scope stays the context's for as long
-    /// as the host uses the result: disposed with the HTTP response when there is one; otherwise disposed here, with the
-    /// host's provider put back.
+    /// as the host uses the result: disposed with the HTTP response when there is one; otherwise disposed, with the host's
+    /// provider put back, here or, when the executor shell is to tell completion observers of the execution, by the shell
+    /// once it has told them, so they are told with the services the handler had.
     /// </para>
     /// <para>
     /// Only a failure one of <paramref name="policies"/> matches is rerun, whether the attempt throws it or returns it as an
@@ -1382,6 +1383,12 @@ public static partial class PipelineHelpers
                     // The last attempt's scope stays the request's services too while its result is written.
                     httpContext.Response.RegisterForDisposeAsync(last);
                 }
+                else if (context.IsObserved)
+                {
+                    // The completion observers are told with the services the handler had: the executor shell disposes
+                    // them, and puts the host's back, once it has told them.
+                    context.ObservedAttemptScope = (last, hostServices);
+                }
                 else
                 {
                     context.ServiceProvider = hostServices;
@@ -1499,6 +1506,31 @@ public static partial class PipelineHelpers
         {
             Activity.Current?.SetTag("enduser.tenant_id", tenantId);
         }
+    }
+
+    /// <summary>
+    /// Resolves the current tenant from the caller of <paramref name="context"/> and makes it current in the ambient
+    /// <see cref="Blueprint.Tenancy.ITenantAccessor"/>, as
+    /// <see cref="ResolveTenant(Blueprint.Tenancy.ITenantResolver, Blueprint.Tenancy.ITenantAccessor, ClaimsPrincipal?)"/>
+    /// does, and records it on the context. Called by the generated pipeline's tenant-resolution stage.
+    /// </summary>
+    /// <remarks>
+    /// The accessor is set in the pipeline's own execution context, which does not flow back to the executor shell once
+    /// the pipeline returns, synchronously or not. The shell makes the recorded tenant current again while it tells the
+    /// completion observers, so they, the audit sink among them, see the tenant the operation ran under (#241).
+    /// </remarks>
+    /// <param name="context">The operation's context, whose caller is <see cref="ApiOperationContext.UserPrincipal"/>.</param>
+    /// <param name="tenantResolver">The tenant resolver.</param>
+    /// <param name="tenantAccessor">The tenant accessor.</param>
+    public static void ResolveTenant(
+        ApiOperationContext context,
+        Blueprint.Tenancy.ITenantResolver tenantResolver,
+        Blueprint.Tenancy.ITenantAccessor tenantAccessor)
+    {
+        ResolveTenant(tenantResolver, tenantAccessor, context.UserPrincipal);
+
+        context.ResolvedTenantId = tenantAccessor.Current;
+        context.IsTenantResolved = true;
     }
 
     /// <summary>
@@ -1653,7 +1685,7 @@ public static partial class PipelineHelpers
 
     /// <summary>
     /// Commits, writes and flushes what operations executed nested under a root that has succeeded left it after its own
-    /// outbox commit, audit and task flush had run: those an <c>IResourceExpander</c> or a later step executes. The last
+    /// outbox commit, nested-audit write and task flush had run: those an <c>IResourceExpander</c> or a later step executes. The last
     /// PostExecution step of every generated pipeline; it does nothing for a nested context, a root that failed, or a root
     /// that has nothing left.
     /// </summary>

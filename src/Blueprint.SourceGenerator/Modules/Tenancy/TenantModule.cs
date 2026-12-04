@@ -97,12 +97,14 @@ public sealed class TenantModule : IBlueprintSourceGeneratorModule, IPipelineCon
         context.WriteStatement("// Tenant resolution (compile-time, no reflection, cached services)");
 
         // Use pre-cached TenantResolver/TenantAccessor from OperationExecutorShell base class
-        // instead of per-request DI resolution — eliminates 2 service lookups per request.
+        // instead of per-request DI resolution — eliminates 2 service lookups per request. The context records the tenant,
+        // which the shell makes current again for the completion observers: the accessor's, set here, does not flow back
+        // to it (#241).
         context.WriteStatement(
             "if (this.TenantResolver != null && this.TenantAccessor != null)");
         context.WriteStatement("{");
         context.WriteStatement(
-            "    ResolveTenant(this.TenantResolver, this.TenantAccessor, context.UserPrincipal);");
+            "    ResolveTenant(context, this.TenantResolver, this.TenantAccessor);");
         context.WriteStatement("}");
 
         // If the operation has a TenantId property, assign directly (no reflection). Legacy's SetTenantMiddleware
