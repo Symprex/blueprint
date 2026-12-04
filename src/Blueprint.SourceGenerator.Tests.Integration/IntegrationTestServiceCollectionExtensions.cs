@@ -17,7 +17,9 @@ internal static class IntegrationTestServiceCollectionExtensions
     /// <remarks>
     /// The app scans the whole assembly, so it hosts the operations of the idempotency tests, and a host refuses to start
     /// without a store for them. A host that runs none of them registers this one so that it starts; a test of
-    /// idempotency registers a real store, or calls <c>AddBlueprintApi</c> itself to prove the refusal.
+    /// idempotency registers a real store, or calls <c>AddBlueprintApi</c> itself to prove the refusal. A message the host
+    /// receives is in the Rebus inbox of any app with a store, so this one answers the inbox as an empty store that keeps
+    /// nothing, and every delivery is handled as it was before the inbox.
     /// </remarks>
     /// <typeparam name="TExec">The generated executor type.</typeparam>
     /// <param name="services">The service collection to register with.</param>
@@ -51,11 +53,18 @@ internal static class IntegrationTestServiceCollectionExtensions
     {
         public ValueTask<IdempotencyRecord?> FindAsync(string scope, string caller, string key, CancellationToken cancellationToken = default)
         {
-            throw new NotSupportedException("This host registers no idempotency store: register one to exercise an operation with an [IdempotencyKey].");
+            return scope == Blueprint.Rebus.RebusInbox.Scope
+                ? ValueTask.FromResult<IdempotencyRecord?>(null)
+                : throw new NotSupportedException("This host registers no idempotency store: register one to exercise an operation with an [IdempotencyKey].");
         }
 
         public void Add(IdempotencyRecord record)
         {
+            if (record.Id.StartsWith(Blueprint.Rebus.RebusInbox.Scope + "/", StringComparison.Ordinal))
+            {
+                return;
+            }
+
             throw new NotSupportedException("This host registers no idempotency store: register one to exercise an operation with an [IdempotencyKey].");
         }
     }

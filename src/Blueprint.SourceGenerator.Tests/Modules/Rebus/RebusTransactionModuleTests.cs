@@ -581,6 +581,142 @@ public class RebusTransactionModuleTests
     }
 
     [Fact]
+    public void When_command_saves_a_unit_of_work_then_the_inbox_follows_the_enlistment_and_drops_a_redelivery_before_the_handler()
+    {
+        // #206: the record must be added to the attempt's own unit of work, after the tenant is resolved, and a redelivery
+        // returned before the handler runs (ADR 0004).
+        var lines = GeneratePipelineLines(
+            """
+            public partial class PlaceOrderCommand : ICommand<string>
+            {
+                public static Task<string> HandleAsync(PlaceOrderCommand operation) => Task.FromResult("ordered");
+            }
+            """,
+            includeBlueprintRebus: true);
+
+        var enlistLine = lines.FindIndex(static l => l.Contains("RebusTransactionEnlistment.EnlistAsync", StringComparison.Ordinal));
+        var handlerLine = lines.FindIndex(static l => l.Contains("PlaceOrderCommand.HandleAsync(operation)", StringComparison.Ordinal));
+
+        enlistLine.Should().BeGreaterThan(0);
+        lines.Skip(enlistLine + 1).Take(5).Should().Equal(
+            "}",
+            "if (this._hasRebus && !context.IsNested && this.HasUnitOfWork && await global::Blueprint.Rebus.RebusInbox.IsHandledAsync(context).ConfigureAwait(false))",
+            "{",
+            "return global::Blueprint.Rebus.RebusInbox.Dropped;",
+            "}");
+        (enlistLine + 5).Should().BeLessThan(handlerLine);
+    }
+
+    [Fact]
+    public void When_command_saves_a_unit_of_work_then_its_inbox_record_is_added_after_the_handler_succeeds_and_before_any_save()
+    {
+        // A record added before the handler would be committed by a save the handler or a nested command makes on its own, and a
+        // failure after it would leave the retry dropped. A resource event's self query saves before it loads, so the record
+        // comes before that save too.
+        var lines = GeneratePipelineLines(
+            """
+            public partial class WidgetResource : Blueprint.Model.ApiResource
+            {
+                public string Id { get; set; } = string.Empty;
+            }
+
+            public partial class GetWidgetQuery : IQuery<WidgetResource>
+            {
+                public string Id { get; set; } = string.Empty;
+
+                public static WidgetResource Handle(GetWidgetQuery query) => new() { Id = query.Id };
+            }
+
+            public partial class CreateWidgetCommand : ICommand<Blueprint.Http.ResourceEvent<WidgetResource>>
+            {
+                public static Blueprint.Http.ResourceEvent<WidgetResource> Handle(CreateWidgetCommand operation) =>
+                    new Blueprint.Http.ResourceCreated<WidgetResource>(new GetWidgetQuery { Id = "w" });
+            }
+            """,
+            includeBlueprintRebus: true,
+            pipelineFor: "CreateWidgetCommand");
+
+        var handlerLine = lines.FindIndex(static l => l.Contains("CreateWidgetCommand.Handle(operation)", StringComparison.Ordinal));
+        var recordLine = lines.FindIndex(static l => l.Contains("RebusInbox.Record(context)", StringComparison.Ordinal));
+        var selfQueryLine = lines.FindIndex(static l => l.Contains("ResolveResourceEventSelfQueryAsync(", StringComparison.Ordinal));
+        var saveLine = lines.FindIndex(static l => l.Contains("SaveUnitOfWorkAsync(", StringComparison.Ordinal));
+
+        new[] { handlerLine, recordLine, selfQueryLine, saveLine }.Should().OnlyContain(static index => index >= 0);
+        lines[recordLine - 2].Should().Be("if (handlerResult.WasSuccessful)", "only a handler that succeeded is recorded");
+        recordLine.Should().BeGreaterThan(handlerLine);
+        recordLine.Should().BeLessThan(selfQueryLine, "the self query saves the change before it loads");
+        recordLine.Should().BeLessThan(saveLine);
+    }
+
+    [Fact]
+    public void When_command_has_NoRebusInbox_then_it_is_not_in_the_inbox()
+    {
+        var lines = GeneratePipelineLines(
+            """
+            [Blueprint.Rebus.NoRebusInbox]
+            public partial class RecomputeCommand : ICommand<string>
+            {
+                public static Task<string> HandleAsync(RecomputeCommand operation) => Task.FromResult("recomputed");
+            }
+            """,
+            includeBlueprintRebus: true);
+
+        lines.Should().Contain(static l => l.Contains("RebusTransactionEnlistment.EnlistAsync", StringComparison.Ordinal));
+        lines.Should().NotContain(static l => l.Contains("RebusInbox", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void When_command_has_NoRebusTransaction_then_it_opens_no_scope_and_is_not_in_the_inbox()
+    {
+        // With no Rebus transaction of its own there is nothing for an outbox to be enlisted in, so its sends are not durable
+        // and a record could outlive them (ADR 0004).
+        var lines = GeneratePipelineLines(
+            """
+            [Blueprint.Rebus.NoRebusTransaction]
+            public partial class FireAndForgetCommand : ICommand<string>
+            {
+                public static Task<string> HandleAsync(FireAndForgetCommand operation) => Task.FromResult("sent");
+            }
+            """,
+            includeBlueprintRebus: true);
+
+        lines.Should().NotContain(static l => l.Contains("rebusTransactionScope", StringComparison.Ordinal));
+        lines.Should().NotContain(static l => l.Contains("RebusInbox", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void When_command_does_not_save_a_unit_of_work_then_it_is_not_in_the_inbox()
+    {
+        // No save would write its record, so every redelivery would run anyway.
+        var lines = GeneratePipelineLines(
+            """
+            [Blueprint.Persistence.DoNotSaveChanges]
+            public partial class FireAndForgetCommand : ICommand<string>
+            {
+                public static Task<string> HandleAsync(FireAndForgetCommand operation) => Task.FromResult("sent");
+            }
+            """,
+            includeBlueprintRebus: true);
+
+        lines.Should().NotContain(static l => l.Contains("RebusInbox", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void When_Rebus_is_referenced_without_Blueprint_Rebus_then_there_is_no_inbox()
+    {
+        var lines = GeneratePipelineLines(
+            """
+            public partial class PlaceOrderCommand : ICommand<string>
+            {
+                public static Task<string> HandleAsync(PlaceOrderCommand operation) => Task.FromResult("ordered");
+            }
+            """,
+            includeBlueprintRebus: false);
+
+        lines.Should().NotContain(static l => l.Contains("RebusInbox", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void When_rebus_not_referenced_then_module_does_not_contribute()
     {
         // Compilation WITHOUT Rebus assembly references — only Blueprint.Runtime.Model
@@ -631,7 +767,7 @@ public class RebusTransactionModuleTests
             "RebusTransactionModule should auto-detect and skip when Rebus is not referenced");
     }
 
-    private static List<string> GeneratePipelineLines(string operationSource, bool includeBlueprintRebus)
+    private static List<string> GeneratePipelineLines(string operationSource, bool includeBlueprintRebus, string? pipelineFor = null)
     {
         var source = """
             using Blueprint;
@@ -706,7 +842,7 @@ public class RebusTransactionModuleTests
             .Should().BeEmpty("the generated pipeline must compile against exactly these references");
 
         return output.SyntaxTrees
-            .Single(static tree => tree.FilePath.EndsWith("ExecutorPipeline.g.cs", StringComparison.Ordinal))
+            .Single(tree => tree.FilePath.EndsWith((pipelineFor is null ? string.Empty : "." + pipelineFor) + "ExecutorPipeline.g.cs", StringComparison.Ordinal))
             .ToString()
             .Split('\n')
             .Select(static l => l.Trim())

@@ -46,7 +46,7 @@ namespace Blueprint.Generated
     internal sealed partial class PlaceOrderCommandExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["MartenScopeModule", "TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "RebusTransactionModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
+            ["MartenScopeModule", "TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "RebusTransactionModule", "HandlerExecutionModule", "RebusInboxRecordModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
         readonly bool _hasRebus;
 
         internal PlaceOrderCommandExecutorPipeline(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Blueprint.Runtime.Exec.PipelineServices pipelineServices)
@@ -95,7 +95,17 @@ namespace Blueprint.Generated
             {
                 await global::Blueprint.Rebus.RebusTransactionEnlistment.EnlistAsync(rebusTransactionScope.TransactionContext, context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
             }
+            if (this._hasRebus && !context.IsNested && this.HasUnitOfWork && await global::Blueprint.Rebus.RebusInbox.IsHandledAsync(context).ConfigureAwait(false))
+            {
+                return global::Blueprint.Rebus.RebusInbox.Dropped;
+            }
             var handlerResult = (Blueprint.OperationResult)new Blueprint.Runtime.Exec.OkResult<string>(await global::TestNamespace.PlaceOrderCommand.HandleAsync(operation).ConfigureAwait(false));
+
+            // Rebus inbox: the delivered message is recorded once its handler has succeeded, before any save of the change
+            if (handlerResult.WasSuccessful)
+            {
+                global::Blueprint.Rebus.RebusInbox.Record(context);
+            }
 
 
             if (this.HasUnitOfWork)

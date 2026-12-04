@@ -45,6 +45,8 @@ namespace Blueprint.Rebus;
 /// </remarks>
 public sealed class BlueprintApiActivator : IContainerAdapter
 {
+    private const string InboxCheckedKey = "blueprint-rebus-inbox-checked";
+
     private readonly ConcurrentDictionary<Type, object> _typesToHandler = new();
     private readonly IServiceProvider _serviceProvider;
     private readonly BlueprintApp _app;
@@ -60,6 +62,16 @@ public sealed class BlueprintApiActivator : IContainerAdapter
         this._serviceProvider = serviceProvider;
         this._app = serviceProvider.GetRequiredService<BlueprintApp>();
     }
+
+    /// <summary>
+    /// Gets or sets the address of the queue this activator's bus receives from, which the Rebus inbox keys a handled
+    /// message's record by, so one id delivered to several queues is handled once by each (<see cref="RebusInbox"/>).
+    /// </summary>
+    /// <remarks>
+    /// <c>AddBlueprintRebus</c> sets it from the bus's transport as the bus is made. A consumer that configures Rebus with
+    /// this activator itself sets it, or every queue's records share one caller, <c>unknown</c>.
+    /// </remarks>
+    public string? InputQueueAddress { get; set; }
 
     /// <inheritdoc/>
     public Task<IEnumerable<IHandleMessages<TMessage>>> GetHandlers<TMessage>(
@@ -82,11 +94,12 @@ public sealed class BlueprintApiActivator : IContainerAdapter
                     var singleHandler = (IHandleMessages<TMessage>)Activator
                         .CreateInstance(
                             typeof(BlueprintHandler<>).MakeGenericType(key),
-                            state.sp)!;
+                            state.sp,
+                            state.activator)!;
 
                     return Task.FromResult<IEnumerable<IHandleMessages<TMessage>>>([singleHandler]);
                 },
-                (sp: this._serviceProvider, desc));
+                (sp: this._serviceProvider, desc, activator: this));
         }
 
         return this.GetPlainHandlersAsync<TMessage>(transactionContext);
@@ -126,7 +139,8 @@ public sealed class BlueprintApiActivator : IContainerAdapter
         // resolution, say) that answered it with an IHandleMessages<IFailed<TMessage>> would make it commit, saving the
         // failed handler's writes.
         var cancellationToken = MessageContext.Current?.IncomingStepContext.Load<CancellationToken>() ?? CancellationToken.None;
-        transactionContext.OnCommit(_ => SaveAndReleaseAsync(scope.ServiceProvider, cancellationToken));
+        var inbox = new PlainHandlerInbox();
+        transactionContext.OnCommit(_ => SaveAndReleaseAsync(scope.ServiceProvider, cancellationToken, inbox, transactionContext));
 
         // Only when a unit of work will be saved in this transaction: an outbox enlisted where nothing is saved would
         // never be written.
@@ -140,7 +154,43 @@ public sealed class BlueprintApiActivator : IContainerAdapter
             IncomingMessageCopyTransaction.Attach(transactionContext);
         }
 
-        return scope.ServiceProvider.GetServices<IHandleMessages<TMessage>>().ToList();
+        var handlers = scope.ServiceProvider.GetServices<IHandleMessages<TMessage>>().ToList();
+
+        // Looked up after the enlistments, before any handler runs; the record is added only in the commit callback, once the
+        // handlers have succeeded, so a save one of them makes on its own cannot commit it. Once per transaction: a
+        // second-level retry dispatches the failed message again in the same transaction.
+        if (handlers.Count > 0
+            && MessageContext.Current is { } messageContext
+            && RebusTransactionEnlistment.IsEnlisted(transactionContext)
+            && transactionContext.Items.TryAdd(InboxCheckedKey, true)
+            && !IsOutOfInbox(typeof(TMessage), handlers))
+        {
+            var lookup = await RebusInbox.LookUpAsync(scope.ServiceProvider, messageContext.Headers, this.InputQueueAddress, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (lookup.IsDuplicate)
+            {
+                // Saves nothing and releases nothing: a save that failed here would fail a delivery already handled.
+                inbox.Dropped = true;
+
+                // Rebus fails a delivery that no handler is found for, so the dropped one is answered by a handler that does nothing.
+                return [DroppedMessageHandler<TMessage>.Instance];
+            }
+
+            inbox.Pending = lookup.Pending;
+        }
+
+        return handlers;
+    }
+
+    /// <summary>
+    /// Whether a delivery is out of the inbox: its message type, or one of the plain handlers resolved for it, is marked
+    /// <see cref="NoRebusInboxAttribute"/>. The handlers share one transaction, so one record answers for all of them.
+    /// </summary>
+    private static bool IsOutOfInbox<TMessage>(Type messageType, List<IHandleMessages<TMessage>> handlers)
+    {
+        return messageType.IsDefined(typeof(NoRebusInboxAttribute), inherit: false)
+               || handlers.Exists(static handler => handler.GetType().IsDefined(typeof(NoRebusInboxAttribute), inherit: false));
     }
 
     private static bool IsUnitOfWorkRegistered(IServiceProvider services)
@@ -205,9 +255,23 @@ public sealed class BlueprintApiActivator : IContainerAdapter
     /// </remarks>
     /// <param name="services">The service provider of the scope the message's handlers were resolved from.</param>
     /// <param name="cancellationToken">The cancellation token of the delivery.</param>
+    /// <param name="inbox">The delivery's inbox outcome: dropped, which saves nothing, or the record to add before the save.</param>
+    /// <param name="received">The received message's transaction, which says whether a handler deferred or forwarded it.</param>
     /// <returns>A task that completes when the unit of work has been saved and the enqueued tasks released.</returns>
-    private static async Task SaveAndReleaseAsync(IServiceProvider services, CancellationToken cancellationToken)
+    private static async Task SaveAndReleaseAsync(IServiceProvider services, CancellationToken cancellationToken, PlainHandlerInbox inbox, ITransactionContext received)
     {
+        if (inbox.Dropped)
+        {
+            return;
+        }
+
+        // Straight before the save, so the handlers' own saves never committed it; not when a handler asked for a copy of
+        // the message, which is sent after this save, outside any outbox (RebusInbox).
+        if (inbox.Pending is { } pending && !RebusInbox.IsCopied(received) && !RebusInbox.HoldsUndispatchedTasks(services))
+        {
+            pending.Add();
+        }
+
         await SaveHandlerUnitOfWorkAsync(services, cancellationToken).ConfigureAwait(false);
         await PipelineHelpers.FlushBackgroundTasksAsync(services).ConfigureAwait(false);
     }
@@ -245,15 +309,42 @@ public sealed class BlueprintApiActivator : IContainerAdapter
             : Task.CompletedTask;
     }
 
+    /// <summary>
+    /// What the inbox found for a plain handler's delivery, read by its commit callback.
+    /// </summary>
+    private sealed class PlainHandlerInbox
+    {
+        /// <summary>Gets or sets a value indicating whether the delivery was dropped as a redelivery.</summary>
+        public bool Dropped { get; set; }
+
+        /// <summary>Gets or sets the record to add before the save, or <see langword="null"/> when there is none.</summary>
+        public RebusInbox.PendingRecord? Pending { get; set; }
+    }
+
+    /// <summary>
+    /// Answers a delivery the inbox dropped, doing nothing, so that Rebus acknowledges it.
+    /// </summary>
+    private sealed class DroppedMessageHandler<T> : IHandleMessages<T>
+    {
+        public static readonly DroppedMessageHandler<T> Instance = new();
+
+        public Task Handle(T message)
+        {
+            return Task.CompletedTask;
+        }
+    }
+
 #pragma warning disable CA1812 // Instantiated via Activator.CreateInstance
     private sealed class BlueprintHandler<T> : IHandleMessages<T>
 #pragma warning restore CA1812
     {
         private readonly IServiceProvider _serviceProvider;
+        private readonly BlueprintApiActivator _activator;
 
-        public BlueprintHandler(IServiceProvider serviceProvider)
+        public BlueprintHandler(IServiceProvider serviceProvider, BlueprintApiActivator activator)
         {
             this._serviceProvider = serviceProvider;
+            this._activator = activator;
         }
 
         /// <summary>
@@ -271,7 +362,7 @@ public sealed class BlueprintApiActivator : IContainerAdapter
             // The scope opened below, and the one the generated pipeline opens, hide this message from Rebus, so it is kept for
             // as long as it is being handled, for what acts on it, such as deferring it (IncomingMessageAwareBus). In this async
             // method, so it never reaches the Rebus step that called it
-            using var incomingMessage = IncomingMessageContext.Begin(messageContext);
+            using var incomingMessage = IncomingMessageContext.Begin(messageContext, this._activator.InputQueueAddress);
 
             using var serviceScope = this._serviceProvider.CreateScope();
             var services = serviceScope.ServiceProvider;

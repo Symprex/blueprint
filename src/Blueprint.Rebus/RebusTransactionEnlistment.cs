@@ -64,9 +64,25 @@ public static class RebusTransactionEnlistment
 
         if (enlisted)
         {
+            // The Rebus inbox records a delivery only in such a transaction, whose sends the outbox writes with the save.
+            transactionContext.Items?.TryAdd(EnlistedKey, true);
             transactionContext.OnAck(_ => ThrowIfUnitOfWorkChangedSinceSave(services));
         }
     }
+
+    /// <summary>
+    /// Whether an <see cref="IRebusTransactionEnlistment"/> was enlisted in <paramref name="transactionContext"/> by
+    /// <see cref="EnlistAsync"/>: taken to be an outbox, its seam's purpose, so what the transaction sends is written with its
+    /// unit of work's save rather than sent after it.
+    /// </summary>
+    /// <param name="transactionContext">The transaction, or <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> when one was.</returns>
+    internal static bool IsEnlisted(ITransactionContext? transactionContext)
+    {
+        return transactionContext?.Items?.ContainsKey(EnlistedKey) == true;
+    }
+
+    private const string EnlistedKey = "blueprint-rebus-enlisted";
 
     private static Task ThrowIfUnitOfWorkChangedSinceSave(IServiceProvider services)
     {
