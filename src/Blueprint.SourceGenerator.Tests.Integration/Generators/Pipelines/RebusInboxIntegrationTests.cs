@@ -321,6 +321,38 @@ public sealed class RebusInboxIntegrationTests : IDisposable
         this.Records.Committed.Should().BeEmpty("a delivery whose tasks are dispatched after the save is not recorded");
     }
 
+    [Fact]
+    public async Task A_delivery_in_a_scope_with_a_message_outbox_that_may_hold_messages_is_not_recorded_so_a_failed_commit_is_retried()
+    {
+        // The pipeline commits an IMessageOutbox after the save. Had the save committed an inbox record, a commit that then
+        // failed would leave the retry dropped and the outbox's messages never sent.
+        this.StartBus(static services => services.AddScoped<Blueprint.Messaging.IMessageOutbox, FailingMessageOutbox>(), maxDeliveryAttempts: 2);
+        this._probe.FailNextDispatch = true;
+        var messageId = Guid.NewGuid().ToString();
+
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
+        await this.WaitForAsync(() => this._probe.Dispatched >= 1);
+
+        this.ErrorDetails().Should().BeNull();
+        this._probe.Handled.Should().Be(2, "the retry of the failed outbox commit runs the handler again");
+        this._probe.Dispatched.Should().Be(1, "the retry's outbox commit succeeds");
+        this.Records.Committed.Should().BeEmpty("an outbox that cannot say it is empty may hold messages it commits after the save");
+    }
+
+    [Fact]
+    public async Task A_delivery_whose_message_outbox_says_it_holds_nothing_is_recorded()
+    {
+        this.StartBus(static services => services.AddScoped<Blueprint.Messaging.IMessageOutbox, EmptyMessageOutbox>());
+        var messageId = Guid.NewGuid().ToString();
+
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
+        await this.SendMarkerAndWaitAsync();
+
+        this._probe.Handled.Should().Be(1, "the redelivery is dropped");
+        this.Records.Committed.Should().ContainSingle();
+    }
+
     private string? ErrorDetails()
     {
         return this._network.GetNextOrNull(ErrorQueue)?.Headers.GetValueOrDefault(Headers.ErrorDetails);
@@ -754,5 +786,30 @@ public sealed class InboxTaskScheduleProvider(RebusInboxProbe probe) : Blueprint
     public Task<string> EnqueueChildAsync(Blueprint.Tasks.BackgroundTaskEnvelope envelope, string parentId, Blueprint.Tasks.BackgroundTaskContinuationOptions options)
     {
         return this.EnqueueAsync(envelope);
+    }
+}
+
+/// <summary>An <see cref="Blueprint.Messaging.IMessageOutbox"/> whose commit fails once when asked to, and cannot say what it holds.</summary>
+public sealed class FailingMessageOutbox(RebusInboxProbe probe) : Blueprint.Messaging.IMessageOutbox
+{
+    /// <inheritdoc />
+    public Task CommitAsync(CancellationToken cancellationToken)
+    {
+        probe.RecordDispatch();
+
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>An <see cref="Blueprint.Messaging.IMessageOutbox"/> that holds nothing and says so.</summary>
+public sealed class EmptyMessageOutbox : Blueprint.Messaging.IMessageOutbox, Blueprint.Messaging.IMessageOutboxBuffer
+{
+    /// <inheritdoc />
+    public bool HasPendingMessages => false;
+
+    /// <inheritdoc />
+    public Task CommitAsync(CancellationToken cancellationToken)
+    {
+        return Task.CompletedTask;
     }
 }

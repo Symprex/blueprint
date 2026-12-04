@@ -1,4 +1,5 @@
 using Blueprint.Idempotency;
+using Blueprint.Messaging;
 using Blueprint.Persistence;
 using Blueprint.Runtime.Exec;
 using Blueprint.Tasks;
@@ -34,7 +35,8 @@ namespace Blueprint.Rebus;
 /// </para>
 /// <para>
 /// Nor is a delivery recorded whose scope holds background tasks not yet dispatched, which are dispatched after the save
-/// (<see cref="IBackgroundTaskBuffer"/>), for the same reason as a send with no outbox.
+/// (<see cref="IBackgroundTaskBuffer"/>), nor one whose <see cref="IMessageOutbox"/>, which the pipeline commits after the
+/// save, may hold messages (<see cref="IMessageOutboxBuffer"/>), for the same reason as a send with no outbox.
 /// </para>
 /// <para>
 /// Nor is a delivery recorded whose handler defers or forwards the message it is handling, through the <c>IBus</c> that
@@ -134,7 +136,9 @@ public static class RebusInbox
             return;
         }
 
-        if (!IsCopied(IncomingMessageContext.Current?.TransactionContext) && !HoldsUndispatchedTasks(context.ServiceProvider))
+        if (!IsCopied(IncomingMessageContext.Current?.TransactionContext)
+            && !HoldsUndispatchedTasks(context.ServiceProvider)
+            && !MayHoldOutboxMessages(context.ServiceProvider))
         {
             ((PendingRecord)pending).Add();
         }
@@ -158,6 +162,23 @@ public static class RebusInbox
     internal static bool IsCopied(ITransactionContext? received)
     {
         return received?.Items?.ContainsKey(CopiedKey) == true;
+    }
+
+    /// <summary>
+    /// Whether the scope's <see cref="IMessageOutbox"/> may hold messages: the generated pipeline commits it after the save
+    /// that would commit the record, so a commit that then failed would leave the retry dropped and the messages never sent, and
+    /// the delivery is not recorded. An outbox that cannot say (<see cref="IMessageOutboxBuffer"/>) is taken to hold some.
+    /// </summary>
+    /// <param name="services">The scope the message is handled in.</param>
+    /// <returns><see langword="true"/> when it holds some, or may.</returns>
+    internal static bool MayHoldOutboxMessages(IServiceProvider services)
+    {
+        return services.GetService<IMessageOutbox>() switch
+        {
+            null => false,
+            IMessageOutboxBuffer buffer => buffer.HasPendingMessages,
+            _ => true,
+        };
     }
 
     /// <summary>

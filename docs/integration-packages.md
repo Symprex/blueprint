@@ -634,7 +634,8 @@ lost. So in a transaction with no enlistment the inbox is off, and a redelivery 
    again rather than be dropped with the copy lost. The deferred copy is recorded when it is handled.
 5. Nor is a delivery recorded whose scope holds background tasks not yet dispatched (`IBackgroundTaskBuffer`, which
    `BackgroundTaskScheduler` implements): they are dispatched after the save, so a failed dispatch is retried rather than
-   dropped. A scheduler that cannot say is taken to hold some.
+   dropped. A scheduler that cannot say is taken to hold some. The same goes for an `IMessageOutbox`, which the pipeline
+   commits after the save: not recorded while it may hold messages (`IMessageOutboxBuffer`).
 
 Two deliveries of one message at once both run; the second's save clashes with the first's record and is refused.
 `[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]` reruns it (so does the rerun an `[IdempotencyKey]` property implies),

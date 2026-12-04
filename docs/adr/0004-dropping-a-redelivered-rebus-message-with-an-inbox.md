@@ -58,7 +58,8 @@ needed when nothing is recorded.
 Nor is a delivery recorded whose scope holds background tasks not yet dispatched: they are dispatched after the save (a
 Hangfire enqueue, say), so a dispatch that failed then would leave the retry dropped and the tasks lost. The scheduler
 says whether it holds any through `IBackgroundTaskBuffer`, which Blueprint's `BackgroundTaskScheduler` implements; one
-that does not is taken to hold some.
+that does not is taken to hold some. Likewise an `IMessageOutbox`, which the generated pipeline commits after the save: a
+delivery is not recorded while it may hold messages (`IMessageOutboxBuffer`; one that cannot say is taken to hold some).
 
 Eager, as Wolverine's `IdempotencyStyle.Eager`, because the duplicate must never reach the handler: a
 message handler is where the outside call is. Insert-clash alone would run the handler and only then refuse the save,
