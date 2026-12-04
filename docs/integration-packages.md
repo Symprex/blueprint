@@ -689,10 +689,11 @@ The inbox records a delivery only when it commits. An outside call made before a
 nothing records it, so the retry makes it again; so does the loser of two concurrent deliveries. Outside steps still
 send a key derived from the message id, the same on every attempt, or look up before they create.
 
-Nor can it see work queued during the save itself: a session listener of the app's own that enqueues a background task or
-an outbox message while the save runs comes after the inbox's checks, so a failed dispatch of it would leave the retry
-dropped. Nothing in Blueprint does this; an app whose listeners do should write that work through its outbox in the save's
-transaction, or mark the message `[NoRebusInbox]`.
+Nor can it see work queued after the record is added, straight before the save: a background task or outbox message
+queued by an app's own session listener during the save, by a resource event's self-query handler, or by a resource
+expander comes after the inbox's checks, so a failed dispatch of it would leave the retry dropped. Nothing in Blueprint
+queues work in those places; an app whose code does should write that work through its outbox in the save's transaction,
+or mark the message `[NoRebusInbox]`.
 
 Replaying a message from the error queue that had **not** committed runs it; one that had is dropped. Send it with a new
 id to run it again.
