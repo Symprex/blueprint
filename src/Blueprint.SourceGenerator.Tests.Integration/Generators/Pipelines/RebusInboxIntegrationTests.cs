@@ -303,6 +303,24 @@ public sealed class RebusInboxIntegrationTests : IDisposable
         this.Records.Committed.Should().BeEmpty("with no outbox enlisted, a delivery's sends are not durable, so it is not recorded");
     }
 
+    [Fact]
+    public async Task A_delivery_whose_handler_enqueues_a_background_task_is_not_recorded_so_a_failed_dispatch_is_retried()
+    {
+        // Background tasks are dispatched after the save. Had the save committed an inbox record, a dispatch that then
+        // failed would leave the retry dropped and the task never dispatched.
+        this.StartBus(maxDeliveryAttempts: 2, blueprint: static b => b.AddBackgroundTaskScheduleProvider<InboxTaskScheduleProvider>());
+        this._probe.FailNextDispatch = true;
+        var messageId = Guid.NewGuid().ToString();
+
+        await this.Bus.SendLocal(new EnqueuingInboxRebusCommand(), WithMessageId(messageId));
+        await this.WaitForAsync(() => this._probe.Dispatched >= 1);
+
+        this.ErrorDetails().Should().BeNull();
+        this._probe.Handled.Should().Be(2, "the retry of the failed dispatch runs the handler again");
+        this._probe.Dispatched.Should().Be(1, "the task the failed dispatch lost is dispatched by the retry");
+        this.Records.Committed.Should().BeEmpty("a delivery whose tasks are dispatched after the save is not recorded");
+    }
+
     private string? ErrorDetails()
     {
         return this._network.GetNextOrNull(ErrorQueue)?.Headers.GetValueOrDefault(Headers.ErrorDetails);
@@ -327,7 +345,7 @@ public sealed class RebusInboxIntegrationTests : IDisposable
         this._probe.Markers.Should().Be(markers + 1, "the marker must have been handled for this to prove anything");
     }
 
-    private void StartBus(Action<IServiceCollection>? configure = null, bool registerStore = true, int maxDeliveryAttempts = 1, bool enlistOutbox = true)
+    private void StartBus(Action<IServiceCollection>? configure = null, bool registerStore = true, int maxDeliveryAttempts = 1, bool enlistOutbox = true, Action<BlueprintServiceBuilder>? blueprint = null)
     {
         var services = new ServiceCollection().AddLogging();
 
@@ -358,7 +376,7 @@ public sealed class RebusInboxIntegrationTests : IDisposable
                 o.SetMaxParallelism(1);
                 o.Decorate<ITransport>(c => new SendFailingTransport(c.Get<ITransport>(), this._probe));
             }));
-        services.AddIntegrationTestBlueprintApi();
+        services.AddIntegrationTestBlueprintApi(blueprint);
 
         if (!registerStore)
         {
@@ -488,6 +506,8 @@ public sealed class RebusInboxProbe
     private int _failNext;
     private int _handledInScope;
     private int _sent;
+    private int _dispatched;
+    private int _failNextDispatch;
     private int _failNextSend;
 
     /// <summary>Gets or sets what a handler runs as it records its run.</summary>
@@ -520,6 +540,26 @@ public sealed class RebusInboxProbe
         }
 
         Interlocked.Exchange(ref this._handledInScope, 1);
+    }
+
+    /// <summary>Gets how many background tasks were dispatched.</summary>
+    public int Dispatched => Volatile.Read(ref this._dispatched);
+
+    /// <summary>Sets whether the next dispatch of a background task fails.</summary>
+    public bool FailNextDispatch
+    {
+        set => Volatile.Write(ref this._failNextDispatch, value ? 1 : 0);
+    }
+
+    /// <summary>Records a dispatch, failing it when one was set to fail.</summary>
+    public void RecordDispatch()
+    {
+        if (Interlocked.Exchange(ref this._failNextDispatch, 0) == 1)
+        {
+            throw new InvalidOperationException("The task store is down, as the test asked.");
+        }
+
+        Interlocked.Increment(ref this._dispatched);
     }
 
     /// <summary>Gets how many <see cref="InboxSentRebusCommand"/>s were received.</summary>
@@ -672,5 +712,47 @@ public sealed class StandInOutbox : IRebusTransactionEnlistment
     public ValueTask EnlistAsync(ITransactionContext transactionContext, IServiceProvider services, CancellationToken cancellationToken)
     {
         return ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>A message in the inbox whose handler enqueues a background task.</summary>
+public partial class EnqueuingInboxRebusCommand : ICommand
+{
+    public static void Handle(EnqueuingInboxRebusCommand operation, Blueprint.Tasks.IBackgroundTaskScheduler scheduler, RebusInboxProbe probe)
+    {
+        probe.RecordHandled();
+        scheduler.Enqueue(new InboxBackgroundTask());
+    }
+}
+
+/// <summary>The background task <see cref="EnqueuingInboxRebusCommand"/> enqueues.</summary>
+public partial class InboxBackgroundTask : Blueprint.Tasks.IBackgroundTask
+{
+    public static void Handle(InboxBackgroundTask task)
+    {
+    }
+}
+
+/// <summary>Dispatches background tasks into the probe, failing one when asked, as a task store that is down would.</summary>
+public sealed class InboxTaskScheduleProvider(RebusInboxProbe probe) : Blueprint.Tasks.IBackgroundTaskScheduleProvider
+{
+    /// <inheritdoc />
+    public Task<string> EnqueueAsync(Blueprint.Tasks.BackgroundTaskEnvelope envelope)
+    {
+        probe.RecordDispatch();
+
+        return Task.FromResult("job");
+    }
+
+    /// <inheritdoc />
+    public Task<string> ScheduleAsync(Blueprint.Tasks.BackgroundTaskEnvelope envelope, TimeSpan delay)
+    {
+        return this.EnqueueAsync(envelope);
+    }
+
+    /// <inheritdoc />
+    public Task<string> EnqueueChildAsync(Blueprint.Tasks.BackgroundTaskEnvelope envelope, string parentId, Blueprint.Tasks.BackgroundTaskContinuationOptions options)
+    {
+        return this.EnqueueAsync(envelope);
     }
 }

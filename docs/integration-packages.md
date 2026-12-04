@@ -632,6 +632,9 @@ lost. So in a transaction with no enlistment the inbox is off, and a redelivery 
 4. A delivery whose handler defers or forwards the message it is handling (through the `IBus` `AddBlueprintRebus`
    registers) is not recorded: that copy is sent after the save, outside any outbox, so a redelivery runs the handler
    again rather than be dropped with the copy lost. The deferred copy is recorded when it is handled.
+5. Nor is a delivery recorded whose scope holds background tasks not yet dispatched (`IBackgroundTaskBuffer`, which
+   `BackgroundTaskScheduler` implements): they are dispatched after the save, so a failed dispatch is retried rather than
+   dropped. A scheduler that cannot say is taken to hold some.
 
 Two deliveries of one message at once both run; the second's save clashes with the first's record and is refused.
 `[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]` reruns it (so does the rerun an `[IdempotencyKey]` property implies),

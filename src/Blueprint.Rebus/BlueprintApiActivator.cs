@@ -267,7 +267,7 @@ public sealed class BlueprintApiActivator : IContainerAdapter
 
         // Straight before the save, so the handlers' own saves never committed it; not when a handler asked for a copy of
         // the message, which is sent after this save, outside any outbox (RebusInbox).
-        if (inbox.Pending is { } pending && !RebusInbox.IsCopied(received))
+        if (inbox.Pending is { } pending && !RebusInbox.IsCopied(received) && !RebusInbox.HoldsUndispatchedTasks(services))
         {
             pending.Add();
         }

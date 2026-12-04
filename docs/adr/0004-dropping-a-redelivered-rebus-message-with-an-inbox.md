@@ -55,6 +55,11 @@ runs the handler again, as it would with no inbox; the deferred copy is a delive
 redelivery runs again. Making the copy atomic with the record, an outbox for the copy, was the alternative; it is not
 needed when nothing is recorded.
 
+Nor is a delivery recorded whose scope holds background tasks not yet dispatched: they are dispatched after the save (a
+Hangfire enqueue, say), so a dispatch that failed then would leave the retry dropped and the tasks lost. The scheduler
+says whether it holds any through `IBackgroundTaskBuffer`, which Blueprint's `BackgroundTaskScheduler` implements; one
+that does not is taken to hold some.
+
 Eager, as Wolverine's `IdempotencyStyle.Eager`, because the duplicate must never reach the handler: a
 message handler is where the outside call is. Insert-clash alone would run the handler and only then refuse the save,
 which repeats the outside call and fails the delivery rather than acknowledging it. The insert stays as the guard for the
