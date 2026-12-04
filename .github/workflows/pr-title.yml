@@ -30,8 +30,11 @@ jobs:
     name: Conventional title
     runs-on: ubuntu-latest
     steps:
+      # The rules come from the base branch, not the PR, so a PR cannot loosen the check that judges
+      # it. A change to pr-title.mjs takes effect here once it merges; its own tests cover it before.
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.base.ref }}
           sparse-checkout: .github/scripts
 
       - name: Check the title and apply labels
