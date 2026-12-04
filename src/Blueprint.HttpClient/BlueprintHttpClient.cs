@@ -617,7 +617,8 @@ public class BlueprintHttpClient
     /// <remarks>
     /// An inner app scopes a key to the operation and the caller, so a second forward to the same operation from one context
     /// would be taken for a repeat of the first. Every forward therefore sends a key of its own: the lowercase SHA-256 hex of
-    /// the operation's full name and the caller's key, each length-prefixed (the key unquoted), and the forward's ordinal among
+    /// the operation's full name, the caller's id (a forward may authenticate as the gateway, so the inner app could scope every
+    /// caller's key to one identity) and the caller's key, each length-prefixed (the key unquoted), and the forward's ordinal among
     /// this context's forwards to the operation under that key. No two of those encodings are alike, so a forward's key is
     /// never another forward's, whatever operation either is to, nor one a forward one hop on derives, and it is 64
     /// characters whatever the caller's length. A retry of the caller's request that forwards in the same order sends the
@@ -645,9 +646,10 @@ public class BlueprintHttpClient
         }
 
         var operation = innerType.FullName ?? innerType.Name;
+        var caller = context.UserAuthorisationContext is { IsAnonymous: false, Id: { } id } ? id : string.Empty;
         var forward = CountForward(context, key, innerType);
         var derived = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes($"blueprint-forward:{operation.Length}:{operation}:{key.Length}:{key}:{forward}")));
+            System.Text.Encoding.UTF8.GetBytes($"blueprint-forward:{operation.Length}:{operation}:{caller.Length}:{caller}:{key.Length}:{key}:{forward}")));
 
         return new ForwardedIdempotencyKeyCredential(credential, derived);
     }

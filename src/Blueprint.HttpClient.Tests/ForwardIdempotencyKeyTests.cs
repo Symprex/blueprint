@@ -151,6 +151,25 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Two_callers_sending_the_same_key_forward_different_keys()
+    {
+        // A forward may authenticate as the gateway rather than the caller, so the inner app scopes every caller's key to
+        // one identity. The derived key used to leave out the caller, so two callers who picked the same key sent one, and
+        // the second was replayed the first's answer or refused with a 422.
+        var alice = this.WithHeader("key-1");
+        alice.UserAuthorisationContext = new Caller("alice");
+        var bob = this.WithHeader("key-1");
+        bob.UserAuthorisationContext = new Caller("bob");
+
+        var fromAlice = await this.ForwardKeysAsync(alice, "first");
+        var fromBob = await this.ForwardKeysAsync(bob, "first");
+        var fromAliceAgain = await this.ForwardKeysAsync(WithCaller(this.WithHeader("key-1"), "alice"), "first");
+
+        fromAlice.Should().NotEqual(fromBob);
+        fromAliceAgain.Should().Equal(fromAlice, "a retry by the same caller sends the same key");
+    }
+
+    [Fact]
     public async Task A_forwarded_key_is_never_over_255_characters()
     {
         var sent = await this.ForwardKeysAsync(this.WithHeader(new string('k', 255)), "first", "second");
@@ -232,6 +251,13 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
         };
     }
 
+    private static Blueprint.Runtime.Exec.ApiOperationContext WithCaller(Blueprint.Runtime.Exec.ApiOperationContext context, string id)
+    {
+        context.UserAuthorisationContext = new Caller(id);
+
+        return context;
+    }
+
     private Blueprint.Runtime.Exec.ApiOperationContext WithHeader(string key)
     {
         var context = this._contexts.For<AddGatewayTenantNoteCommand>();
@@ -295,5 +321,30 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
             options);
 
         return sent!;
+    }
+
+    private sealed class Caller(string id) : Blueprint.Authorization.IUserAuthorisationContext
+    {
+        public bool IsActive => true;
+
+        public bool IsAnonymous => false;
+
+        public string Id => id;
+
+        public string? IdentityId => null;
+
+        public string AccountId => "account-1";
+
+        public string? Email => null;
+
+        public string? Name => null;
+
+        public void PopulateMetadata(Action<string, object> add)
+        {
+        }
+
+        public void PopulateMetadata<TState>(Action<string, object, TState> add, TState state)
+        {
+        }
     }
 }
