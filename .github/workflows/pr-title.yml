@@ -7,6 +7,10 @@ name: PR title
 # pull_request_target, not pull_request, so the token can label a PR from a fork. That is safe
 # here only because the job checks out the base branch (the default for this event) and never
 # runs code from the PR: the title is the only thing it reads.
+#
+# GitHub blocks pull_request_target on public repositories by default. A repository Actions policy
+# (Settings > Actions > Policies, "Allow pull_request_target for PR title") allows it for this file
+# only. If that policy goes, every run ends in startup_failure before any job starts.
 on:
   pull_request_target:
     types: [opened, edited, reopened, synchronize]
