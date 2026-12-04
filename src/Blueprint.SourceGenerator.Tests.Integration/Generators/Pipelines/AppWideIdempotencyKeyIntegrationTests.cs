@@ -244,6 +244,25 @@ public class AppWideIdempotencyKeyIntegrationTests
     }
 
     [Fact]
+    public async Task Over_http_a_command_that_binds_the_key_header_itself_replays_a_repeat_sent_quoted_then_bare()
+    {
+        // The property holds the header as sent, quoted or not, while the key is unquoted. The property used to be in the
+        // request hash, so the same key sent bare after quoted was taken for a different request and refused with a 422.
+        var probe = new IdempotencyProbe();
+
+        await using var host = await StartHostAsync(probe, static builder => builder.UseIdempotencyKeys());
+
+        var (_, firstBody, _) = await PostAsync(host, "api/app-wide-idempotency/header-bound-widgets", """{"name":"first"}""", key: "\"key-1\"");
+        var (repeatStatus, repeatBody, repeat) = await PostAsync(host, "api/app-wide-idempotency/header-bound-widgets", """{"name":"first"}""", key: "key-1");
+
+        host.ServerErrors.Should().BeEmpty();
+        repeatStatus.Should().Be(200);
+        repeat.GetValues("Idempotent-Replayed").Should().Equal("true");
+        repeatBody.Should().Be(firstBody);
+        probe.Handled.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Over_http_an_opted_in_app_replays_a_repeat_by_its_Idempotency_Key_header_quoted_or_bare()
     {
         var probe = new IdempotencyProbe();

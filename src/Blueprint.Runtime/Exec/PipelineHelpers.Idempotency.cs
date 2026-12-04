@@ -143,17 +143,21 @@ public static partial class PipelineHelpers
     /// execution and for an operation its app did not opt in.
     /// </summary>
     /// <param name="context">The operation's context.</param>
+    /// <param name="headerPropertyName">
+    /// The property the operation binds the <c>Idempotency-Key</c> header to itself, if any, which is left out of the request
+    /// hash: it holds the key as sent, quoted or bare, so would make the same key sent both ways two different requests.
+    /// </param>
     /// <returns>The request, or <see langword="null"/>.</returns>
     /// <exception cref="ApiException">
     /// The key is only whitespace or over 255 characters, or it is missing or empty where it is forced: a 400.
     /// </exception>
-    public static IdempotentRequest? CreateAppWideIdempotentRequest(ApiOperationContext context)
+    public static IdempotentRequest? CreateAppWideIdempotentRequest(ApiOperationContext context, string? headerPropertyName = null)
     {
         ArgumentNullException.ThrowIfNull(context);
 
         return context.IsNested || !context.Descriptor.AppWideIdempotencyKey
             ? null
-            : CreateIdempotentRequest(context, GetRequestIdempotencyKey(context), keyPropertyName: null);
+            : CreateIdempotentRequest(context, GetRequestIdempotencyKey(context), keyPropertyName: headerPropertyName);
     }
 
     /// <summary>

@@ -104,7 +104,11 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         {
             // #242: the request's key, read only when the app opted in with UseIdempotencyKeys(); otherwise null, and the
             // pipeline runs as it would without these steps.
-            requestExpression = "CreateAppWideIdempotentRequest(context)";
+            // A property the command binds the header to itself holds the key as sent, quoted or not, so is left out of the
+            // request hash as a declared key's property is: otherwise the same key sent quoted then bare would be a 422.
+            requestExpression = FindIdempotencyKeyHeaderProperty(operationType) is { } headerProperty
+                ? $"CreateAppWideIdempotentRequest(context, \"{headerProperty.Name}\")"
+                : "CreateAppWideIdempotentRequest(context)";
             comment = "// App-wide idempotency key (UseIdempotencyKeys()): a repeat of a request already answered is answered again, without running its handler";
         }
         else
@@ -561,6 +565,21 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The property an operation binds the <c>Idempotency-Key</c> header to with <c>[FromHeader]</c>, without
+    /// <c>[IdempotencyKey]</c>, or <see langword="null"/> when it binds none.
+    /// </summary>
+    private static IPropertySymbol? FindIdempotencyKeyHeaderProperty(INamedTypeSymbol operationType)
+    {
+        return OperationPropertyModelBuilder.GetMembersWithContributed(operationType)
+            .OfType<IPropertySymbol>()
+            .FirstOrDefault(static property => !property.IsStatic && property.GetAttributes().Any(static attribute =>
+                attribute.AttributeClass is { Name: "FromHeaderAttribute" } attributeClass
+                && attributeClass.IsInNamespace("Blueprint", "Model", "Attributes")
+                && attribute.ConstructorArguments is [{ Value: string header }]
+                && string.Equals(header, PropertyOwnershipModule.IdempotencyKeyHeaderName, StringComparison.OrdinalIgnoreCase)));
     }
 
     private static AttributeData? FindKeyAttribute(IPropertySymbol property)
