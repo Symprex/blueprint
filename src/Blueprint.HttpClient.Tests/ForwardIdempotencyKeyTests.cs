@@ -219,6 +219,22 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Two_authenticated_callers_the_gateway_has_no_user_context_for_forward_different_keys()
+    {
+        // A gateway may authenticate its callers without resolving a user context. The caller used to be left out then, so
+        // two callers who picked the same key, forwarded under the gateway's own credential, sent one key.
+        var alice = WithPrincipal(this.WithHeader("key-1"), "alice");
+        var bob = WithPrincipal(this.WithHeader("key-1"), "bob");
+
+        var fromAlice = await this.ForwardKeysAsync(alice, "first");
+        var fromBob = await this.ForwardKeysAsync(bob, "first");
+        var fromAliceAgain = await this.ForwardKeysAsync(WithPrincipal(this.WithHeader("key-1"), "alice"), "first");
+
+        fromAlice.Should().NotEqual(fromBob);
+        fromAliceAgain.Should().Equal(fromAlice, "a retry by the same caller sends the same key");
+    }
+
+    [Fact]
     public async Task A_forwarded_key_is_never_over_255_characters()
     {
         var sent = await this.ForwardKeysAsync(this.WithHeader(new string('k', 255)), "first", "second");
@@ -303,6 +319,15 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     private static Blueprint.Runtime.Exec.ApiOperationContext WithCaller(Blueprint.Runtime.Exec.ApiOperationContext context, string id)
     {
         context.UserAuthorisationContext = new Caller(id);
+
+        return context;
+    }
+
+    private static Blueprint.Runtime.Exec.ApiOperationContext WithPrincipal(Blueprint.Runtime.Exec.ApiOperationContext context, string id)
+    {
+        context.HttpContext!.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+            [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, id)],
+            authenticationType: "Bearer"));
 
         return context;
     }

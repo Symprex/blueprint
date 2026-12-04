@@ -619,8 +619,9 @@ public class BlueprintHttpClient
     /// would be taken for a repeat of the first. Every forward therefore sends a key of its own: the lowercase SHA-256 hex of
     /// the full names of the operation forwarding (a key is scoped to the operation it was sent to, so a caller may send one
     /// key to two) and of the operation forwarded to, the caller's id (a forward may authenticate as the gateway, so the
-    /// inner app could scope every caller's key to one identity; with no authenticated caller it is empty, and callers are
-    /// told apart only by their keys) and the caller's key, each length-prefixed (the key unquoted), and the forward's ordinal among
+    /// inner app could scope every caller's key to one identity; it is the user context's id, else the name identifier or
+    /// <c>sub</c> claim of the principal the host authenticated, and empty only with no authenticated caller, when callers
+    /// are told apart only by their keys) and the caller's key, each length-prefixed (the key unquoted), and the forward's ordinal among
     /// this context's forwards to the operation under that key. No two of those encodings are alike, so a forward's key is
     /// never another forward's, whatever operation either is to, nor one a forward one hop on derives, and it is 64
     /// characters whatever the caller's length. A retry of the caller's request that forwards in the same order sends the
@@ -649,7 +650,7 @@ public class BlueprintHttpClient
 
         var source = context.Descriptor.OperationType.FullName ?? context.Descriptor.OperationType.Name;
         var operation = innerType.FullName ?? innerType.Name;
-        var caller = context.UserAuthorisationContext is { IsAnonymous: false, Id: { } id } ? id : string.Empty;
+        var caller = GetForwardingCaller(context);
 
         // Everything the key is derived from but the ordinal, which counts the forwards that share all of it.
         var identity = $"{source.Length}:{source}:{operation.Length}:{operation}:{caller.Length}:{caller}:{key.Length}:{key}";
@@ -658,6 +659,22 @@ public class BlueprintHttpClient
             System.Text.Encoding.UTF8.GetBytes($"blueprint-forward:{identity}:{forward}")));
 
         return new ForwardedIdempotencyKeyCredential(credential, derived);
+    }
+
+    // Who the forward is for: the user context's id, else the id of the principal the host authenticated, as a gateway may
+    // authenticate its callers without resolving a user context, else empty, when callers are told apart only by their keys.
+    // Never the credential itself, which can change between a request and its retry.
+    private static string GetForwardingCaller(ApiOperationContext context)
+    {
+        if (context.UserAuthorisationContext is { IsAnonymous: false, Id: { Length: > 0 } id })
+        {
+            return "user:" + id;
+        }
+
+        return context.HttpContext?.User is { Identity.IsAuthenticated: true } principal
+            && (principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier) ?? principal.FindFirst("sub")) is { Value: { Length: > 0 } subject }
+            ? "principal:" + subject
+            : string.Empty;
     }
 
     // How many forwards sharing the identity, everything their key is derived from but the ordinal, the context has made,
