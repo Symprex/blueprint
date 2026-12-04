@@ -2,6 +2,7 @@ using Blueprint.Marten.Tests.Postgres;
 using Blueprint.Persistence;
 using FluentAssertions;
 using Marten.Exceptions;
+using Npgsql;
 
 namespace Blueprint.Marten.Tests;
 
@@ -11,6 +12,9 @@ namespace Blueprint.Marten.Tests;
 /// </summary>
 public class MartenUnitOfWorkConcurrencyConflictPostgresTests
 {
+    /// <summary>The name Marten gives <see cref="ConflictKeyed"/>'s unique index on <see cref="ConflictKeyed.Key"/>.</summary>
+    private const string ConflictKeyedIndex = "mt_doc_conflictkeyed_uidx_key";
+
     [PostgresFact]
     public async Task An_insert_of_a_document_another_request_inserted_first_is_a_concurrency_conflict()
     {
@@ -77,6 +81,48 @@ public class MartenUnitOfWorkConcurrencyConflictPostgresTests
             .Which.InnerExceptions.Should().HaveCount(2).And.AllBeOfType<ConcurrencyException>();
     }
 
+    [PostgresFact]
+    public async Task A_document_another_request_stored_first_under_the_same_unique_key_is_a_concurrency_conflict()
+    {
+        // Issue #220 expected a MartenCommandException here, escaping as a 500. Marten 6.4.2 raises any unique violation of
+        // a document write as a DocumentAlreadyExistsException, whichever index it is on, so it is a conflict like an id clash.
+        await using var database = await PostgresTestStore.CreateAsync(static options => options.Schema.For<ConflictKeyed>().UniqueIndex(x => x.Key));
+        await StoreAsync(database, new ConflictKeyed { Id = "DOC-1", Key = "ACME" });
+
+        await using var session = database.Store.LightweightSession();
+        session.Store(new ConflictKeyed { Id = "DOC-2", Key = "ACME" });
+
+        var save = () => new MartenUnitOfWork(session).SaveChangesAsync();
+
+        (await save.Should().ThrowExactlyAsync<ConcurrencyConflictException>())
+            .Which.InnerException.Should().BeOfType<DocumentAlreadyExistsException>()
+            .Which.InnerException.Should().BeOfType<PostgresException>()
+            .Which.Should().BeEquivalentTo(
+                new { SqlState = PostgresErrorCodes.UniqueViolation, ConstraintName = ConflictKeyedIndex },
+                static o => o.ExcludingMissingMembers());
+    }
+
+    [PostgresFact]
+    public async Task A_unique_violation_of_queued_sql_is_not_a_concurrency_conflict()
+    {
+        // SQL queued with QueueSqlCommand is not a document write, so Marten raises its unique violation as a
+        // MartenCommandException, which the unit of work lets through as it is.
+        await using var database = await PostgresTestStore.CreateAsync();
+
+        await using var session = database.Store.LightweightSession();
+        session.QueueSqlCommand($"insert into {database.OutboxTable} (id, body) values ('MSG-1', 'first')");
+        session.QueueSqlCommand($"insert into {database.OutboxTable} (id, body) values ('MSG-1', 'second')");
+
+        var save = () => new MartenUnitOfWork(session).SaveChangesAsync();
+
+        (await save.Should().ThrowExactlyAsync<MartenCommandException>())
+            .Which.InnerException.Should().BeOfType<PostgresException>()
+            .Which.Should().BeEquivalentTo(
+                new { SqlState = PostgresErrorCodes.UniqueViolation, ConstraintName = "test_outbox_pkey" },
+                static o => o.ExcludingMissingMembers());
+        (await database.ReadOutboxIdsAsync()).Should().BeEmpty("the refused save wrote nothing");
+    }
+
     private static async Task StoreAsync<T>(PostgresTestStore database, params T[] documents)
         where T : notnull
     {
@@ -94,6 +140,16 @@ public sealed class ConflictClaim
 {
     /// <summary>Gets or sets the id.</summary>
     public string Id { get; set; } = string.Empty;
+}
+
+/// <summary>A document whose natural key, not its id, is held unique by an index.</summary>
+public sealed class ConflictKeyed
+{
+    /// <summary>Gets or sets the id.</summary>
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the natural key.</summary>
+    public string Key { get; set; } = string.Empty;
 }
 
 /// <summary>A document saved with optimistic concurrency.</summary>
