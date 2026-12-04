@@ -840,6 +840,31 @@ public class ExposeGeneratorTests
     }
 
     [Fact]
+    public void An_exposed_IdempotencyKey_is_copied_as_one_checked_before_forwarding_and_read_from_its_header_by_the_keys_check()
+    {
+        // #250: the forwarder's copy keeps the value type, so its header is answered with the idempotency 400 when it is not
+        // a key, and a missing forced key is refused, before anything is forwarded.
+        var inner = InnerSource
+            .Replace(
+                "[FromHeader(\"X-Region\")]",
+                "[FromHeader(\"Idempotency-Key\")]\n        [Blueprint.Idempotency.IdempotencyKey(Required = true)]",
+                StringComparison.Ordinal)
+            .Replace("public string? Region { get; set; }", "public Blueprint.Idempotency.IdempotencyKey? Region { get; set; }", StringComparison.Ordinal);
+        var contract = TestHelpers.CreateReferenceFromSource<OperationDescriptorSourceGenerator>(inner, "InnerContract");
+
+        var run = RunAllGenerators([ClientSource, GatewaySource, AppSource], contract);
+
+        run.GeneratorErrors.Should().BeEmpty();
+        run.EmitErrors.Should().BeEmpty();
+        run.Source("Gateway.GetGatewayWidgetQuery_ExposedProperties.g.cs").Should().Contain("global::Blueprint.Idempotency.IdempotencyKey? Region");
+
+        var pipeline = run.Source("Gateway.GetGatewayWidgetQueryExecutorPipeline.g.cs");
+        pipeline.Should().Contain("ValidateForwardedIdempotencyKey(context, operation.Region);")
+            .And.Contain("operation.Region = BindIdempotencyKeyHeader(")
+            .And.NotContain("idempotentRequest");
+    }
+
+    [Fact]
     public void An_exposed_idempotency_key_is_forwarded_but_the_forwarder_is_not_opted_in()
     {
         // D15 of the idempotency store (#203): the copied [IdempotencyKey] property forwards the header to the inner

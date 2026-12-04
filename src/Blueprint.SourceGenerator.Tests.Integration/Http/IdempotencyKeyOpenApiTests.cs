@@ -161,6 +161,38 @@ public sealed class IdempotencyKeyOpenApiTests
     }
 
     [Theory]
+    [InlineData("/idempotency/keyed-widgets", OpenApiSchemaNaming.Default)]
+    [InlineData("/idempotency/keyed-widgets", OpenApiSchemaNaming.Legacy)]
+    [InlineData("/idempotency/forwarded-keyed-widgets", OpenApiSchemaNaming.Default)]
+    [InlineData("/idempotency/forwarded-keyed-widgets", OpenApiSchemaNaming.Legacy)]
+    public void An_IdempotencyKey_header_is_a_string_with_the_keys_bounds_and_pattern_under_every_naming(string path, OpenApiSchemaNaming naming)
+    {
+        // #250: Legacy naming writes no schema keywords for a string key's header, as legacy's document had none; the value
+        // type is new, so its document carries the rules its parse enforces whatever the naming.
+        using var document = Render(naming);
+
+        var schema = Header(document, path).GetProperty("schema");
+
+        schema.GetProperty("type").GetString().Should().Be("string");
+        schema.TryGetProperty("format", out _).Should().BeFalse();
+        schema.GetProperty("minLength").GetInt32().Should().Be(1);
+        schema.GetProperty("maxLength").GetInt32().Should().Be(255);
+        schema.GetProperty("pattern").GetString().Should().Be("^[ -~]*[!-~][ -~]*$");
+    }
+
+    [Fact]
+    public void Under_legacy_naming_a_string_keys_header_is_still_written_without_bounds_or_a_pattern()
+    {
+        using var document = Render(OpenApiSchemaNaming.Legacy);
+
+        var schema = Header(document, StoredPath).GetProperty("schema");
+
+        schema.TryGetProperty("minLength", out _).Should().BeFalse();
+        schema.TryGetProperty("maxLength", out _).Should().BeFalse();
+        schema.TryGetProperty("pattern", out _).Should().BeFalse();
+    }
+
+    [Theory]
     [InlineData("/idempotency/bounded-widgets", 16, 64)]
     [InlineData("/idempotency/loose-widgets", 1, 255)]
     public void A_key_with_lengths_of_its_own_is_documented_within_both_its_own_and_the_stores(string path, int minLength, int maxLength)

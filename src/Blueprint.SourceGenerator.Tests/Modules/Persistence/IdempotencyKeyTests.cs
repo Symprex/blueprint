@@ -666,6 +666,100 @@ public class IdempotencyKeyTests
             .UseDirectory("Snapshots");
     }
 
+    [Fact]
+    public async Task An_IdempotencyKey_property_is_bound_from_the_header_through_the_keys_own_check_and_stored()
+    {
+        // #250: the value type is a key the pipeline stores as it stores a string one, but its header is read by the key's
+        // own check, which answers a header that is not a key with the idempotency 400 rather than a binding failure.
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "Task.FromResult(new WidgetApiResource())",
+            keyProperty: "public IdempotencyKey? IdempotencyKey { get; set; }"));
+
+        result.Diagnostics.Should().BeEmpty();
+
+        await Verify(PipelineSource(result))
+            .UseDirectory("Snapshots");
+    }
+
+    [Theory]
+    [InlineData("[IdempotencyKey]")]
+    [InlineData("[IdempotencyKey]\n[FromHeader(\"Idempotency-Key\")]")]
+    [InlineData("[IdempotencyKey(Forwarded = true)]")]
+    public void An_IdempotencyKey_property_is_read_from_its_header_by_the_keys_check_with_or_without_saying_so(string keyAttribute)
+    {
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "Task.FromResult(new WidgetApiResource())",
+            keyAttribute: keyAttribute,
+            keyProperty: "public IdempotencyKey? IdempotencyKey { get; set; }"));
+
+        result.Diagnostics.Should().BeEmpty();
+        PipelineSource(result).Should().Contain("operation.IdempotencyKey = BindIdempotencyKeyHeader(")
+            .And.NotContain("BindHeaderValue(", "a binding failure is not the idempotency 400");
+    }
+
+    [Fact]
+    public void A_forwarded_IdempotencyKey_is_checked_before_anything_is_forwarded_and_is_neither_looked_up_nor_recorded()
+    {
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "Task.FromResult(new WidgetApiResource())",
+            keyAttribute: "[IdempotencyKey(Forwarded = true)]",
+            keyProperty: "public IdempotencyKey? IdempotencyKey { get; set; }",
+            retryAttribute: string.Empty));
+
+        result.Diagnostics.Should().BeEmpty();
+        PipelineSource(result).Should().Contain("ValidateForwardedIdempotencyKey(context, operation.IdempotencyKey);")
+            .And.NotContain("idempotentRequest");
+        DescriptorSource(result).Should().NotContain("IdempotencyStoreRequired");
+    }
+
+    [Fact]
+    public void When_an_IdempotencyKey_is_not_nullable_then_BPP011_asks_for_IdempotencyKey_nullable()
+    {
+        // A request without a key leaves a non-nullable key default(IdempotencyKey), which is no key and has no value.
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "throw new System.NotImplementedException()",
+            keyProperty: "public IdempotencyKey IdempotencyKey { get; set; }"));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP011")
+            .Which.GetMessage().Should().Contain("IdempotencyKey?");
+    }
+
+    [Theory]
+    [InlineData("[IdempotencyKey(Forwarded = true)]")]
+    [InlineData("[IdempotencyKey(Forwarded = true, Required = true)]")]
+    public void When_a_forwarded_IdempotencyKey_is_not_nullable_then_BPP011_asks_for_IdempotencyKey_nullable(string keyAttribute)
+    {
+        // A forwarded key is neither looked up nor recorded, but a request without one would still reach the handler as
+        // default(IdempotencyKey), with no value, unchecked even when Required.
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "throw new System.NotImplementedException()",
+            keyAttribute: keyAttribute,
+            keyProperty: "public IdempotencyKey IdempotencyKey { get; set; }",
+            retryAttribute: string.Empty));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP011")
+            .Which.GetMessage().Should().Contain("IdempotencyKey?");
+    }
+
+    [Fact]
+    public void A_string_key_is_still_bound_as_a_string_header()
+    {
+        // #250 adds the value type alongside string; a string key binds exactly as it did in 3.4.0.
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "Task.FromResult(new WidgetApiResource())",
+            keyProperty: "public string? IdempotencyKey { get; set; }"));
+
+        result.Diagnostics.Should().BeEmpty();
+        PipelineSource(result).Should().Contain("operation.IdempotencyKey = _hv_IdempotencyKey[0];")
+            .And.NotContain("BindIdempotencyKeyHeader(");
+    }
+
     private static string Command(
         string resultType,
         string body,

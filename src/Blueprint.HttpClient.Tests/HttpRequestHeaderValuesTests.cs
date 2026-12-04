@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using Blueprint.Idempotency;
 using Blueprint.Model;
 using FluentAssertions;
 
@@ -71,5 +72,30 @@ public sealed class HttpRequestHeaderValuesTests
         HttpRequestHeaderValues.AddCookie(request, "pref-locale", "en-GB");
 
         request.Headers.GetValues("Cookie").Should().Equal("PREF-LOCALE=fr-FR");
+    }
+
+    [Theory]
+    [InlineData("key-1", "key-1")]
+    [InlineData("\"key-1\"", "key-1")]
+    [InlineData("\"\\\"quoted\\\"\"", "\"\\\"quoted\\\"\"")]
+    public void An_IdempotencyKey_is_sent_as_a_header_the_host_reads_back_as_the_same_key(string parsed, string sent)
+    {
+        // #250: a key whose value itself starts and ends with a quote is sent quoted, or the host would read it unquoted.
+        using var request = new HttpRequestMessage(HttpMethod.Post, "https://localhost/");
+        IdempotencyKey? key = IdempotencyKey.Parse(parsed);
+
+        HttpRequestHeaderValues.AddHeader(request, "Idempotency-Key", key);
+
+        request.Headers.NonValidated["Idempotency-Key"].ToString().Should().Be(sent);
+    }
+
+    [Fact]
+    public void No_IdempotencyKey_sends_no_header()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "https://localhost/");
+
+        HttpRequestHeaderValues.AddHeader(request, "Idempotency-Key", (IdempotencyKey?)null);
+
+        request.Headers.NonValidated.Contains("Idempotency-Key").Should().BeFalse();
     }
 }

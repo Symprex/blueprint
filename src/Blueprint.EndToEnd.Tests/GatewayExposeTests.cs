@@ -287,6 +287,27 @@ public sealed class GatewayExposeTests(SampleSystemFixture system)
         }
     }
 
+    [Theory]
+    [InlineData("key\twith-a-tab")]
+    [InlineData(null)]
+    public async Task A_header_that_is_not_an_IdempotencyKey_is_refused_by_the_gateway_with_the_invalid_key_problem(string? key)
+    {
+        // #250: the inner command declares its key as an IdempotencyKey, and the gateway's copy keeps the type, so the
+        // gateway's own binding answers a header that is not a key, before anything is forwarded. Null stands for a key of
+        // 256 characters, one over the limit.
+        key ??= new string('k', 256);
+        using var caller = system.Gateway.CreateClient(system.CreateCallerToken());
+        using var request = new HttpRequestMessage(HttpMethod.Post, "gateway/templates/export-jobs") { Content = JsonContent.Create(new { nameFilter = "x" }) };
+        request.Headers.TryAddWithoutValidation("Idempotency-Key", key);
+
+        using var response = await caller.SendAsync(request);
+
+        var text = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, text);
+        using var problem = JsonDocument.Parse(text);
+        problem.RootElement.GetProperty("type").GetString().Should().Be("idempotency_key_invalid");
+    }
+
     [Fact]
     public async Task A_key_reused_for_a_different_request_reaches_the_gateways_caller_as_the_reused_key_problem()
     {

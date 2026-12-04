@@ -25,7 +25,7 @@ public static partial class PipelineHelpers
     /// <summary>
     /// The longest idempotency key a request may send.
     /// </summary>
-    internal const int MaxIdempotencyKeyLength = 255;
+    internal const int MaxIdempotencyKeyLength = IdempotencyKey.MaxLength;
 
     /// <summary>
     /// The problem an operation with an <see cref="IdempotencyKeyAttribute"/> property answers a request with when its key is
@@ -72,25 +72,54 @@ public static partial class PipelineHelpers
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        if (string.IsNullOrEmpty(key))
+        // A string key keeps the rules it had before IdempotencyKey (#250): any characters, so only that fault is passed.
+        switch (IdempotencyKey.Check(key))
         {
-            if (context.Descriptor.IdempotencyKeyForced)
-            {
+            case IdempotencyKeyFault.Missing when context.Descriptor.IdempotencyKeyForced:
                 throw IdempotencyKeyInvalid.Create($"{context.Descriptor.Name} needs an idempotency key, and none was sent.");
-            }
 
-            return;
+            case IdempotencyKeyFault.Whitespace:
+                throw IdempotencyKeyInvalid.Create($"{context.Descriptor.Name} was sent an idempotency key of only whitespace.");
+
+            case IdempotencyKeyFault.TooLong:
+                throw IdempotencyKeyInvalid.Create(IdempotencyKey.Describe(IdempotencyKeyFault.TooLong, key));
         }
+    }
 
-        if (string.IsNullOrWhiteSpace(key))
+    /// <summary>
+    /// Checks the <see cref="IdempotencyKey"/> of an operation that only forwards it, as
+    /// <see cref="ValidateForwardedIdempotencyKey(ApiOperationContext, string?)"/> checks a <see cref="string"/> one: a key
+    /// that exists is valid, so only a missing one, where it is forced, is refused.
+    /// </summary>
+    /// <param name="context">The operation's context.</param>
+    /// <param name="key">The key the caller sent, or <see langword="null"/> for none.</param>
+    /// <exception cref="ApiException">The key is missing where it is forced: a 400.</exception>
+    public static void ValidateForwardedIdempotencyKey(ApiOperationContext context, IdempotencyKey? key)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        if (key is null && context.Descriptor.IdempotencyKeyForced)
         {
-            throw IdempotencyKeyInvalid.Create($"{context.Descriptor.Name} was sent an idempotency key of only whitespace.");
+            throw IdempotencyKeyInvalid.Create($"{context.Descriptor.Name} needs an idempotency key, and none was sent.");
         }
+    }
 
-        if (key.Length > MaxIdempotencyKeyLength)
+    /// <summary>
+    /// Reads an <see cref="IdempotencyKey"/> property's <c>Idempotency-Key</c> header, which the generated binding calls
+    /// in place of the parse a value type's header otherwise gets (#250): a header that is not a key is the idempotency
+    /// 400 a <see cref="string"/> key gets, not a binding failure.
+    /// </summary>
+    /// <param name="value">The header's first value.</param>
+    /// <returns>The key, or <see langword="null"/> for an empty header, which is no key, as it is for a string key.</returns>
+    /// <exception cref="ApiException">The header is not a key: a 400 (<c>idempotency_key_invalid</c>) saying why.</exception>
+    public static IdempotencyKey? BindIdempotencyKeyHeader(string? value)
+    {
+        return IdempotencyKey.Parse(value, out var key, out var unquoted) switch
         {
-            throw IdempotencyKeyInvalid.Create($"The idempotency key is {key.Length} characters long, and may be at most {MaxIdempotencyKeyLength}.");
-        }
+            null => key,
+            IdempotencyKeyFault.Missing => null,
+            var fault => throw IdempotencyKeyInvalid.Create(IdempotencyKey.Describe(fault.Value, unquoted)),
+        };
     }
 
     /// <summary>
@@ -131,13 +160,49 @@ public static partial class PipelineHelpers
     /// </exception>
     public static IdempotentRequest? CreateIdempotentRequest(ApiOperationContext context, string? key, string keyPropertyName, int retainForHours = 0)
     {
-        var name = context.Descriptor.Name;
         key = UnquoteIdempotencyKey(key);
+
+        // A string key keeps the rules it had before IdempotencyKey (#250): any characters.
+        var fault = IdempotencyKey.Check(key);
+
+        return CreateIdempotentRequest(context, key, fault == IdempotencyKeyFault.DisallowedCharacter ? null : fault, keyPropertyName, retainForHours);
+    }
+
+    /// <summary>
+    /// Makes the <see cref="IdempotentRequest"/> of the context's operation from its <see cref="IdempotencyKey"/> (#250), as
+    /// <see cref="CreateIdempotentRequest(ApiOperationContext, string?, string, int)"/> does from a <see cref="string"/>
+    /// one: a key that exists passed its check when it was made, so only a missing one is left to answer.
+    /// </summary>
+    /// <param name="context">The operation's context.</param>
+    /// <param name="key">The key the caller sent, or <see langword="null"/> for none.</param>
+    /// <param name="keyPropertyName">The name of the operation's key property, which is not hashed.</param>
+    /// <param name="retainForHours">
+    /// The key attribute's <c>RetainForHours</c>, or zero to use <see cref="IdempotencyOptions.Retention"/>.
+    /// </param>
+    /// <returns>The request, or <see langword="null"/> when no key was sent and none is forced.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The context has no authenticated caller to scope the key to, or no unit of work is registered to write the record, or the
+    /// store-wide retention is not positive.
+    /// </exception>
+    /// <exception cref="ApiException">The key is missing where it is forced: a 400.</exception>
+    public static IdempotentRequest? CreateIdempotentRequest(ApiOperationContext context, IdempotencyKey? key, string keyPropertyName, int retainForHours = 0)
+    {
+        return key is { } sent
+            ? CreateIdempotentRequest(context, sent.Value, null, keyPropertyName, retainForHours)
+            : CreateIdempotentRequest(context, null, IdempotencyKeyFault.Missing, keyPropertyName, retainForHours);
+    }
+
+    /// <summary>
+    /// Makes the <see cref="IdempotentRequest"/> of a key already unquoted and checked, with what its check found wrong.
+    /// </summary>
+    private static IdempotentRequest? CreateIdempotentRequest(ApiOperationContext context, string? key, IdempotencyKeyFault? fault, string keyPropertyName, int retainForHours)
+    {
+        var name = context.Descriptor.Name;
 
         // The key is optional unless the operation or its app forces it (#213): a request without one runs as it would without
         // the store, so an older client keeps working. An empty key is no key, as a property that defaults to "" cannot tell
         // an absent header from an empty one; a key of only whitespace was sent, and is refused below.
-        if (string.IsNullOrEmpty(key) && !context.Descriptor.IdempotencyKeyForced)
+        if (fault == IdempotencyKeyFault.Missing && !context.Descriptor.IdempotencyKeyForced)
         {
             return null;
         }
@@ -167,17 +232,16 @@ public static partial class PipelineHelpers
                 + "Register one with AddMartenIdempotencyStore() or, in tests, AddInMemoryIdempotencyStore().");
         }
 
-        if (string.IsNullOrWhiteSpace(key))
+        switch (fault)
         {
-            throw IdempotencyKeyInvalid.Create($"{name} needs an idempotency key, and none was sent.");
+            case IdempotencyKeyFault.Missing or IdempotencyKeyFault.Whitespace:
+                throw IdempotencyKeyInvalid.Create($"{name} needs an idempotency key, and none was sent.");
+
+            case { } other:
+                throw IdempotencyKeyInvalid.Create(IdempotencyKey.Describe(other, key));
         }
 
-        if (key.Length > MaxIdempotencyKeyLength)
-        {
-            throw IdempotencyKeyInvalid.Create($"The idempotency key is {key.Length} characters long, and may be at most {MaxIdempotencyKeyLength}.");
-        }
-
-        return new IdempotentRequest(GetIdempotencyScope(context.Descriptor), caller, key, HashIdempotentRequest(context, keyPropertyName), GetIdempotencyRetention(context, name, retainForHours));
+        return new IdempotentRequest(GetIdempotencyScope(context.Descriptor), caller, key!, HashIdempotentRequest(context, keyPropertyName), GetIdempotencyRetention(context, name, retainForHours));
     }
 
     /// <summary>
@@ -194,42 +258,13 @@ public static partial class PipelineHelpers
     /// <summary>
     /// Reads a key sent as draft-ietf-httpapi-idempotency-key-header's Structured Field String (RFC 9651 §3.3.3), quoted
     /// with <c>\"</c> and <c>\\</c> escapes, as its value, so that it is the same key as that value sent bare. A key that
-    /// is not one quoted string is returned as it was sent.
+    /// is not one quoted string is returned as it was sent. <see cref="IdempotencyKey"/> reads its own the same way.
     /// </summary>
     /// <param name="key">The key as it was sent.</param>
     /// <returns>The key.</returns>
     internal static string? UnquoteIdempotencyKey(string? key)
     {
-        if (key is not { Length: >= 2 } || key[0] != '"' || key[^1] != '"')
-        {
-            return key;
-        }
-
-        var value = new System.Text.StringBuilder(key.Length - 2);
-        for (var i = 1; i < key.Length - 1; i++)
-        {
-            var c = key[i];
-            if (c == '\\')
-            {
-                // Only \" and \\ are escapes; anything else, or a closing quote inside the value, is not one string.
-                if (i + 1 >= key.Length - 1 || key[i + 1] is not ('"' or '\\'))
-                {
-                    return key;
-                }
-
-                value.Append(key[++i]);
-            }
-            else if (c == '"')
-            {
-                return key;
-            }
-            else
-            {
-                value.Append(c);
-            }
-        }
-
-        return value.ToString();
+        return IdempotencyKey.Unquote(key);
     }
 
     /// <summary>
@@ -252,7 +287,7 @@ public static partial class PipelineHelpers
     /// The content of the operation's declared result, or <see cref="object"/> when it has none or more than one.
     /// </typeparam>
     /// <param name="context">The operation's context.</param>
-    /// <param name="request">The request, from <see cref="CreateIdempotentRequest"/>.</param>
+    /// <param name="request">The request, from <c>CreateIdempotentRequest</c>.</param>
     /// <param name="logger">The pipeline's logger, which a replay is logged to.</param>
     /// <returns>The replayed result, or <see langword="null"/>.</returns>
     /// <exception cref="ApiException">The live record is of a different request: a 422.</exception>
@@ -309,7 +344,7 @@ public static partial class PipelineHelpers
     /// </para>
     /// </remarks>
     /// <param name="context">The operation's context.</param>
-    /// <param name="request">The request, from <see cref="CreateIdempotentRequest"/>.</param>
+    /// <param name="request">The request, from <c>CreateIdempotentRequest</c>.</param>
     /// <param name="result">The handler's successful result.</param>
     public static void AddIdempotencyRecord(ApiOperationContext context, IdempotentRequest request, OperationResult result)
     {

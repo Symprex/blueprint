@@ -85,6 +85,16 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         {
             // A key the operation only forwards, its own or one an [Expose] gateway is given: nothing is stored, but a
             // missing forced key, or an invalid one, is refused before anything is forwarded.
+            if (FindNonNullableForwardedKey(operationType) is { } nonNullable)
+            {
+                // A request without the key would reach the handler as default(IdempotencyKey), with no value, unchecked.
+                context.AddDiagnostic(new DiagnosticInfo(
+                    PersistenceDiagnosticDescriptors.IdempotencyKeyPropertyInvalid,
+                    LocationInfo.CreateFrom(operationType.Locations.First()),
+                    [operationType.Name, $"'{nonNullable.Name}' is an IdempotencyKey, which a request without a key would leave as default(IdempotencyKey), with no value; declare it IdempotencyKey?"]));
+                return;
+            }
+
             if (FindForwardedKeyName(operationType) is { } forwardedKeyName)
             {
                 var access = Generators.Clients.OperationClientShape.EscapeIdentifier(forwardedKeyName);
@@ -138,7 +148,7 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     /// <summary>
     /// Reports what an <c>[IdempotencyKey]</c> operation cannot honour, as compile errors (ADR 0003): BPP009 for an
     /// operation that cannot be rerun on a refused save, which the key brings with it, BPP010 under <c>[AllowAnonymous]</c>, BPP011 for a key
-    /// property that is not one string, and BPP012 for a declared result a record cannot hold and a replay cannot rebuild.
+    /// property that is not one string or <c>IdempotencyKey?</c>, and BPP012 for a declared result a record cannot hold and a replay cannot rebuild.
     /// </summary>
     /// <returns>Whether the operation can be opted in.</returns>
     private static bool Validate(PipelineContributorContext context, INamedTypeSymbol operationType)
@@ -193,12 +203,17 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             }
         }
 
-        foreach (var property in keyProperties.Where(static p => p.Type.SpecialType != SpecialType.System_String))
+        foreach (var property in keyProperties.Where(static p => !IsKeyType(p.Type)))
         {
+            // A request without a key leaves a non-nullable IdempotencyKey default(IdempotencyKey), which has no value.
+            var reason = IsIdempotencyKeyType(property.Type)
+                ? $"'{property.Name}' is an IdempotencyKey, which a request without a key would leave as default(IdempotencyKey), with no value; declare it IdempotencyKey?"
+                : $"'{property.Name}' is a {property.Type.ToDisplayString()}, and the key must be a string or an IdempotencyKey?";
+
             context.AddDiagnostic(new DiagnosticInfo(
                 PersistenceDiagnosticDescriptors.IdempotencyKeyPropertyInvalid,
                 operationLocation,
-                [operationType.Name, $"'{property.Name}' is a {property.Type.ToDisplayString()}, and the key must be a string"]));
+                [operationType.Name, reason]));
             valid = false;
         }
 
@@ -466,8 +481,48 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             .OfType<IPropertySymbol>()
             .FirstOrDefault(static property => !property.IsStatic
                 && property.GetMethod is not null
-                && property.Type.SpecialType == SpecialType.System_String
+                && IsKeyType(property.Type)
                 && FindKeyAttribute(property) is not null)?.Name;
+    }
+
+    /// <summary>
+    /// The operation's forwarded key property declared as a non-nullable <c>IdempotencyKey</c>, which BPP011 refuses as it
+    /// refuses a stored one, or <see langword="null"/> when it has none.
+    /// </summary>
+    private static IPropertySymbol? FindNonNullableForwardedKey(INamedTypeSymbol operationType)
+    {
+        return OperationPropertyModelBuilder.GetMembersWithContributed(operationType)
+            .OfType<IPropertySymbol>()
+            .FirstOrDefault(static property => !property.IsStatic
+                && property.Type is { TypeKind: TypeKind.Struct } type
+                && type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T
+                && IsIdempotencyKeyType(type)
+                && FindKeyAttribute(property) is not null);
+    }
+
+    /// <summary>
+    /// Whether the type is Blueprint's <c>IdempotencyKey</c> value type, or a <c>Nullable</c> of it (#250).
+    /// </summary>
+    /// <param name="type">The type.</param>
+    /// <returns>Whether it is an <c>IdempotencyKey</c>.</returns>
+    internal static bool IsIdempotencyKeyType(ITypeSymbol type)
+    {
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+        {
+            type = nullable.TypeArguments[0];
+        }
+
+        return type is { Name: "IdempotencyKey", TypeKind: TypeKind.Struct } && type.IsInNamespace("Blueprint", "Idempotency");
+    }
+
+    /// <summary>
+    /// Whether a key property may be of the type: a <see cref="string"/>, as since ADR 0003, or an <c>IdempotencyKey?</c>
+    /// (#250). A non-nullable <c>IdempotencyKey</c> is not one, as a request without a key would leave it with no value.
+    /// </summary>
+    private static bool IsKeyType(ITypeSymbol type)
+    {
+        return type.SpecialType == SpecialType.System_String
+            || (type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T && IsIdempotencyKeyType(type));
     }
 
     /// <summary>

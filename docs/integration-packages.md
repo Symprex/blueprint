@@ -367,11 +367,12 @@ using Blueprint.Idempotency;
 public partial class StartTemplateExportCommand : ICommand<ExportJobApiResource>
 {
     [IdempotencyKey]
-    public string? IdempotencyKey { get; set; }
+    public IdempotencyKey? IdempotencyKey { get; set; }
 }
 ```
 
-One `string` property marked `[IdempotencyKey]` (in `Blueprint.Idempotency`). Blueprint owns the header: the attribute
+One property marked `[IdempotencyKey]` (in `Blueprint.Idempotency`), of the `IdempotencyKey?` value type or a `string`
+(see [The `IdempotencyKey` type](#the-idempotencykey-type)). Blueprint owns the header: the attribute
 alone binds the property from `Idempotency-Key`, the header of the IETF draft draft-ietf-httpapi-idempotency-key-header,
 so no `[FromHeader]` is needed. A `[FromHeader("Idempotency-Key")]` beside it is accepted but redundant; any other
 binding (`[FromHeader]` of another name, `[FromQuery]`, `[FromBody]`, `[FromCookie]`, `[FromRoute]`,
@@ -382,6 +383,32 @@ in the app's CORS `Access-Control-Allow-Headers`. The key brings the
 which is how a concurrent duplicate ends up replaying the winner, so no `[RetryOn]` is needed; one the operation declares
 anyway keeps its `Times`, and policies it names for anything else run first. The sample app's `StartTemplateExportCommand`
 is a worked example.
+
+#### The `IdempotencyKey` type
+
+`IdempotencyKey` (in `Blueprint.Idempotency`) is a `readonly struct` that is only ever a valid key: it is made by
+`IdempotencyKey.Parse` and `TryParse` (it implements `IParsable<IdempotencyKey>`), which check that the value, once a
+quoted key is unquoted, is 1 to 255 characters of visible ASCII and space (`%x20-7E`, a Structured Field String's
+characters) and not only spaces. `Value` is the unquoted value, and keys compare ordinally, as the store compares them.
+
+- **Binding.** The `Idempotency-Key` header is read by the key's own check, so a header that is not a key is the
+  `idempotency_key_invalid` 400, with a detail saying why, not a binding failure. An empty header is no key (`null`).
+  The 400 is answered when the request is bound, before authorisation, as any other header that cannot be bound is.
+- **JSON.** Written as a plain string, its value; a string read from JSON is that value, not unquoted, and one that is
+  not a key fails the read with a `JsonException`.
+  A source-generated serializer context picks the converter up from the type.
+- **Clients.** A typed client and an `[Expose]` gateway send it as the header, bare, or quoted when its value itself
+  starts and ends with a quote or starts or ends with a space, which HTTP drops from a header value
+  (`IdempotencyKey.ToHeaderValue()`), so the host reads back the same key. A gateway's copy of
+  the property keeps the type, so the gateway refuses a header that is not a key before it forwards anything.
+- **OpenAPI.** Its header is a string with `minLength: 1`, `maxLength: 255` and the pattern `^[ -~]*[!-~][ -~]*$`
+  (`IdempotencyKey.Pattern`) under every schema naming, Legacy included. A `string` key's header has the bounds under
+  Default naming only and no pattern, as before.
+- **Declare it nullable.** A non-nullable `IdempotencyKey` key, forwarded or not, is refused with BPP011: a request without a key would leave
+  it `default(IdempotencyKey)`, which has no `Value`.
+
+A `string` key keeps working exactly as it did: the same lengths and the 400 for a key of only whitespace, from the same
+check, but any characters. No diagnostic suggests moving a `string` key to the type; prefer the type for new keys.
 
 #### The key is optional unless you force it
 
@@ -565,7 +592,7 @@ answer by loading the resource again ([Resource events](#resource-events)).
 | --- | --- |
 | [BPP009](diagnostic-reference.md) | `[IdempotencyKey]` on an operation its rerun cannot run: `[DoNotSaveChanges]`, `[NoRebusTransaction]`, a `Stream` property or a background task |
 | [BPP010](diagnostic-reference.md) | `[IdempotencyKey]` on an `[AllowAnonymous]` operation |
-| [BPP011](diagnostic-reference.md) | More than one `[IdempotencyKey]` property, one that is not a `string`, one bound from anything but the `Idempotency-Key` header, or a `RetainForHours` outside 1 to 87600 |
+| [BPP011](diagnostic-reference.md) | More than one `[IdempotencyKey]` property, one that is not a `string` or an `IdempotencyKey?`, one bound from anything but the `Idempotency-Key` header, or a `RetainForHours` outside 1 to 87600 |
 | [BPP012](diagnostic-reference.md) | A result that cannot be stored and replayed: a file, stream, proxy or plain-text result, a resource event with no declared resource type (non-generic `ResourceEventResult` or `ResourceEvent`), a self-queried resource event (`DeferredResourceEventResult<T>`, a legacy `ResourceEvent`), content with `Expandable<T>` properties, content that is an abstract class or an interface, or a `Results<>` union of more than one content type |
 
 The `[RetryOn]` refusals (BPRT001 to BPRT006) apply as well to any `[RetryOn]` the operation declares.
