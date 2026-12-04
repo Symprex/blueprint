@@ -4,15 +4,14 @@ name: PR title
 # so GitHub's generated release notes can group it (.github/release.yml). The rules live in
 # .github/scripts/pr-title.mjs and are documented in docs/releasing.md.
 #
-# pull_request_target, not pull_request, so the token can label a PR from a fork. That is safe
-# here only because the job checks out the base branch (the default for this event) and never
-# runs code from the PR: the title is the only thing it reads.
+# pull_request, not pull_request_target: GitHub blocks pull_request_target on public repositories
+# unless an Actions policy allows it. The cost is that a PR from a fork gets a read-only token, so
+# its title is still checked but the labelling step fails; label such a PR by hand.
 #
-# GitHub blocks pull_request_target on public repositories by default. A repository Actions policy
-# (Settings > Actions > Policies, "Allow pull_request_target for PR title") allows it for this file
-# only. If that policy goes, every run ends in startup_failure before any job starts.
+# A workflow of its own rather than a job in ci.yml, because a retitle has to re-run it (`edited`)
+# and must neither rebuild everything nor cancel an in-flight Build and test.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
 
 # One run per PR at a time, and never cancelled part-way through relabelling. A queued run still
