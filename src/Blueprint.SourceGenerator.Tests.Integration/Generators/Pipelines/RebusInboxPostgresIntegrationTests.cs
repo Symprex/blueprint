@@ -124,7 +124,7 @@ public class RebusInboxPostgresIntegrationTests
         await using var database = await InboxDatabase.CreateAsync();
         var messageId = Guid.NewGuid().ToString();
         int? recordsAtSelfQuery = null;
-        database.Probe.OnQuery = () => recordsAtSelfQuery = database.RecordsAsync().GetAwaiter().GetResult().Count;
+        database.Probe.OnQuery = async () => recordsAtSelfQuery = (await database.RecordsAsync()).Count;
 
         await database.SendAsync(new ResourceEventPostgresInboxRebusCommand { Name = "first" }, messageId);
         await database.WaitForAsync(() => database.Probe.Committed >= 1 && database.Probe.Queries >= 1);
@@ -372,13 +372,18 @@ public sealed class RebusInboxPostgresProbe
     /// <summary>Gets how many times a resource event's self query ran.</summary>
     public int Queries => Volatile.Read(ref this._queries);
 
-    /// <summary>Gets or sets what a self query runs first.</summary>
-    public Action? OnQuery { get; set; }
+    /// <summary>Gets or sets what a self query awaits first.</summary>
+    public Func<Task>? OnQuery { get; set; }
 
-    /// <summary>Records a self query, after <see cref="OnQuery"/>.</summary>
-    public void RecordQuery()
+    /// <summary>Records a self query, after awaiting <see cref="OnQuery"/>.</summary>
+    /// <returns>A task that completes once the query is recorded.</returns>
+    public async Task RecordQueryAsync()
     {
-        this.OnQuery?.Invoke();
+        if (this.OnQuery is { } onQuery)
+        {
+            await onQuery();
+        }
+
         Interlocked.Increment(ref this._queries);
     }
 
@@ -503,7 +508,7 @@ public partial class GetInboxWidgetQuery : IQuery<InboxWidgetApiResource>
     /// <returns>The widget.</returns>
     public static async Task<InboxWidgetApiResource> HandleAsync(GetInboxWidgetQuery query, IDocumentSession session, RebusInboxPostgresProbe probe)
     {
-        probe.RecordQuery();
+        await probe.RecordQueryAsync();
 
         var widget = await session.LoadAsync<InboxWidgetDocument>(query.Id) ?? throw new InvalidOperationException($"No widget {query.Id}.");
 
