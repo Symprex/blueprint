@@ -578,7 +578,7 @@ public class BlueprintHttpClient
 
             return caller.Length == 0
                 ? await this.ForwardCoreAsync<TInner, TResult>(inner, ForwardedIdempotencyKeyCredential.MarkKeySet(options), new ForwardedIdempotencyKeyCredential(credential, key: null), cancellationToken).ConfigureAwait(false)
-                : await this.ForwardCoreAsync<TInner, TResult>(inner, options, WithIdempotencyKey(context, typeof(TInner), caller, credential), cancellationToken).ConfigureAwait(false);
+                : await this.ForwardCoreAsync<TInner, TResult>(inner, options, GetForwardedIdempotencyKey(context, typeof(TInner)) is { } key ? new ForwardedIdempotencyKeyCredential(credential, key) : credential, cancellationToken).ConfigureAwait(false);
         }
         catch (BlueprintApiException e) when (policy.FindTranslation(e.Type) is { } factory)
         {
@@ -627,33 +627,32 @@ public class BlueprintHttpClient
     /// the full names of the operation forwarding (a key is scoped to the operation it was sent to, so a caller may send one
     /// key to two) and of the operation forwarded to, the caller's id (a forward may authenticate as the gateway, so the
     /// inner app could scope every caller's key to one identity; it is the user context's id, else the name identifier or
-    /// <c>sub</c> claim of the principal the host authenticated, and empty only with no authenticated caller, when callers
-    /// are told apart only by their keys) and the caller's key, each length-prefixed (the key unquoted), and the forward's ordinal among
+    /// <c>sub</c> claim of the context's principal) and the caller's key, each length-prefixed (the key unquoted), and the forward's ordinal among
     /// this context's forwards to the operation under that key. No two of those encodings are alike, so a forward's key is
     /// never another forward's, whatever operation either is to, nor one a forward one hop on derives, and it is 64
     /// characters whatever the caller's length. A retry of the caller's request that forwards in the same order sends the
     /// same keys again. A key the inner app would refuse, only whitespace or over 255 characters, is sent on as it came, for
-    /// the inner app to refuse with its 400. Nested contexts share their root's data, where the forwards are counted, so the
+    /// the inner app to refuse with its 400. A caller with no identity is given no key, as callers told apart by nothing but
+    /// their keys could be given each other's responses. Nested contexts share their root's data, where the forwards are counted, so the
     /// count is taken under one lock.
     /// </remarks>
     /// <param name="context">The operation being served.</param>
     /// <param name="innerType">The type of the operation being forwarded.</param>
-    /// <param name="caller">The forward's caller, never empty: a caller with no identity forwards no key.</param>
-    /// <param name="credential">The forward's credential.</param>
-    /// <returns><paramref name="credential"/> itself when the caller sent no key.</returns>
-    private static IUpstreamCredential WithIdempotencyKey(ApiOperationContext context, Type innerType, string caller, IUpstreamCredential credential)
+    /// <returns>The key to send, or <see langword="null"/> when the caller sent none or has no identity.</returns>
+    internal static string? GetForwardedIdempotencyKey(ApiOperationContext context, Type innerType)
     {
         var sent = PipelineHelpers.GetRequestIdempotencyKey(context);
+        var caller = GetForwardingCaller(context);
 
-        if (PipelineHelpers.UnquoteIdempotencyKey(sent) is not { Length: > 0 } key)
+        if (caller.Length == 0 || PipelineHelpers.UnquoteIdempotencyKey(sent) is not { Length: > 0 } key)
         {
-            return credential;
+            return null;
         }
 
         // A key the inner app would refuse is sent on as it came, for it to refuse with its 400, not made a valid one.
         if (string.IsNullOrWhiteSpace(key) || key.Length > PipelineHelpers.MaxIdempotencyKeyLength)
         {
-            return new ForwardedIdempotencyKeyCredential(credential, sent!);
+            return sent;
         }
 
         var source = context.Descriptor.OperationType.FullName ?? context.Descriptor.OperationType.Name;
@@ -665,7 +664,7 @@ public class BlueprintHttpClient
         var derived = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes($"blueprint-forward:{identity}:{forward}")));
 
-        return new ForwardedIdempotencyKeyCredential(credential, derived);
+        return derived;
     }
 
     // Who the forward is for: the user context's id, else the id of the context's principal (the HTTP request's user, which the

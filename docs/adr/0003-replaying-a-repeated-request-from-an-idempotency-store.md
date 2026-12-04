@@ -207,14 +207,34 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   for a repeat of the first. Every forward sends a key of its own instead: the SHA-256 hex of the full names of the
   operation forwarding (a key is scoped to the operation it was sent to, so a caller may send one key to two) and of the
   operation forwarded to, the caller's id (a forward may authenticate as the gateway, so the inner app could scope every
-  caller to one identity; it is the user context's id, else the name identifier or `sub` claim of the principal
-  the host authenticated, and empty only with no authenticated caller, when callers are told apart only by their keys)
+  caller to one identity; it is the user context's id, else the name identifier or `sub` claim of the context's
+  principal, which the host copies the request's user into)
   and the caller's key (each length-prefixed, the key unquoted) and the forward's ordinal among its context's forwards to that operation under that key.
   The encoding is unambiguous, so no forward's key is another's, one a caller could send, or one a forward a hop on
   derives, and a retry of the caller's request that forwards in the same order sends the same keys. Forwards run in
   parallel may number differently on a retry, which the inner app then refuses with a 422 rather than answering wrongly.
   A key the inner app would refuse (only whitespace, or over 255 characters) is sent on as it came, for it to refuse.
-  A forward that does not pass its context sets the header itself, with `CallOptions.ModifyRequest`.
+- **A caller with no identity forwards no key.** With no user context id and no authenticated principal carrying either
+  claim, callers are told apart by nothing but their keys, so two who picked one key would be given each other's
+  responses. A forward from such a context sends none: neither the key its request sent nor one the inner operation's own
+  key property carries, where an `[Expose]` gateway or an `[IdempotencyKey(Forwarded = true)]` property copies the
+  caller's; only one `CallOptions.ModifyRequest` sets is sent. This matches a declared key, which refuses a request with
+  no caller id. An inner operation that forces its key (`Required = true`) therefore answers a caller-less forward with
+  its 400 for a missing key.
+- **Calls not handed the context (#251).** A Blueprint client registered with `ForwardIdempotencyKey()`
+  (`services.AddBlueprintClient<IApi, Api>(…).ForwardIdempotencyKey()`) sends the request's key on every call it makes
+  without one, such as a typed client's, derived by the same code as a forward's key, never the raw key. The opt-in is
+  per client registration, so an app chooses which upstreams receive keys; `ForwardAsync(context, …)` stays on for every
+  client, as a call that passes its context forwards explicitly. Opting in turns on
+  `BlueprintHttpOptions.ExposeOperationContext`, under which the host sets each HTTP request's root `ApiOperationContext`
+  in the request's features; the client's handler finds it through `IHttpContextAccessor` and the operation called from
+  `BlueprintRequestOptions.Operation`. Only an HTTP request a Blueprint operation serves counts: background work and
+  message handlers (Rebus's among them) run with none and send nothing, nor does a call for a caller with no identity or
+  a request that sent no key. A key the call already has wins: one `ModifyRequest` set, the operation's own key property
+  (so `[IdempotencyKey(Forwarded = true)]` and `[Expose]` gateways are unchanged), or a forward's, so a forward through an
+  opted-in client is not given two. The context found is the root's, so a call from an operation executed in-process
+  derives its key from the root operation, and work started from a request that runs beside it (a `Task.Run`) still
+  sees that request and its key.
 - **OpenAPI** documents, for every opted-in eligible command, the `Idempotency-Key` header (optional unless forced, 1 to
   255 characters) and the 400 and 422, as it does a declared key's. A command the app did not cover gets neither.
 - **Resource events** are recorded and replayed as for a declared key (#213). A command whose event loads its data
@@ -226,7 +246,8 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
 
 This answers the two objections that first rejected reading the raw header (see Alternatives): a gateway no longer drops
 the key, as the forward sends it on with no property to copy, and an in-process caller or a test sets it on the context with
-no HTTP request. A typed client sends it as any header, with `CallOptions.ModifyRequest`.
+no HTTP request. A typed client sends it as any header, with `CallOptions.ModifyRequest`, or, registered with
+`ForwardIdempotencyKey()`, sends the request's key on derived (#251).
 
 ## Consequences
 
@@ -283,6 +304,10 @@ no HTTP request. A typed client sends it as any header, with `CallOptions.Modify
   first decided. Rejected on 2026-12-03: every operation wrote the same header name, and a key bound from another
   header, the query or the body would be a different contract from the draft's. Blueprint binds the header itself and
   refuses any other binding (BPP011).
+- **Opt in to sending keys from calls not handed the context per app** (#251), with
+  `AddBlueprintApi(b => b.ForwardIdempotencyKeys())`, so every client called while the app serves a request sends one.
+  Rejected for the per-client registration: an app chooses which upstreams receive keys, and a client that never sends
+  one is not given the handler.
 - **Opt app-wide keys in at compile time**, with an attribute on the app, so only an opted-in app's pipelines carry the
   steps. Rejected: Blueprint's other app-wide switches (`RequireIdempotencyKeys()`, the unit of work, the audit sink) are
   made on the registration and read by dormant generated code, and the dormant steps cost one flag check per request.
