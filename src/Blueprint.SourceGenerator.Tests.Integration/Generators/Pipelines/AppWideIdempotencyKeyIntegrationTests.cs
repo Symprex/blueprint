@@ -329,6 +329,27 @@ public class AppWideIdempotencyKeyIntegrationTests
         probe.Handled.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData("api/app-wide-idempotency/no-content-widgets", 204)]
+    [InlineData("api/app-wide-idempotency/accepted-widgets", 202)]
+    public async Task Over_http_a_command_answering_with_no_body_replays_a_repeat_with_its_status(string path, int status)
+    {
+        // A bare HttpNoContentResult or HttpAcceptedResult used to be left unrecorded, so a repeat ran and saved again.
+        var probe = new IdempotencyProbe();
+
+        await using var host = await StartHostAsync(probe, static builder => builder.UseIdempotencyKeys());
+
+        var (firstStatus, _, _) = await PostAsync(host, path, """{"name":"first"}""", key: "key-1");
+        var (repeatStatus, repeatBody, repeat) = await PostAsync(host, path, """{"name":"first"}""", key: "key-1");
+
+        host.ServerErrors.Should().BeEmpty();
+        firstStatus.Should().Be(status);
+        repeatStatus.Should().Be(status);
+        repeat.GetValues("Idempotent-Replayed").Should().Equal("true");
+        repeatBody.Should().BeEmpty();
+        probe.Handled.Should().Be(1);
+    }
+
     [Fact]
     public async Task Over_http_an_opted_in_app_replays_a_repeat_by_its_Idempotency_Key_header_quoted_or_bare()
     {
@@ -640,6 +661,46 @@ public partial class CreateAppWideTwiceHeaderBoundWidgetCommand : ICommand<OkRes
     public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(CreateAppWideTwiceHeaderBoundWidgetCommand command, IdempotencyProbe probe)
     {
         return Task.FromResult(OkResult.For(new IdempotentWidgetApiResource { Id = "widget-" + probe.Handle(), Name = command.Name }));
+    }
+}
+
+/// <summary>Makes a widget and answers with a bare 204, declaring no idempotency key.</summary>
+[RootLink("/app-wide-idempotency/no-content-widgets")]
+[HttpPost]
+public partial class CreateAppWideNoContentWidgetCommand : ICommand<Blueprint.Runtime.Http.HttpNoContentResult>
+{
+    /// <summary>Gets or sets the widget's name.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Handles the command.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="probe">The probe.</param>
+    /// <returns>No content.</returns>
+    public static Task<Blueprint.Runtime.Http.HttpNoContentResult> HandleAsync(CreateAppWideNoContentWidgetCommand command, IdempotencyProbe probe)
+    {
+        probe.Handle();
+
+        return Task.FromResult(new Blueprint.Runtime.Http.HttpNoContentResult());
+    }
+}
+
+/// <summary>Makes a widget and answers with a bare 202, declaring no idempotency key.</summary>
+[RootLink("/app-wide-idempotency/accepted-widgets")]
+[HttpPost]
+public partial class CreateAppWideAcceptedWidgetCommand : ICommand<Blueprint.Runtime.Http.HttpAcceptedResult>
+{
+    /// <summary>Gets or sets the widget's name.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Handles the command.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="probe">The probe.</param>
+    /// <returns>Accepted.</returns>
+    public static Task<Blueprint.Runtime.Http.HttpAcceptedResult> HandleAsync(CreateAppWideAcceptedWidgetCommand command, IdempotencyProbe probe)
+    {
+        probe.Handle();
+
+        return Task.FromResult(new Blueprint.Runtime.Http.HttpAcceptedResult());
     }
 }
 

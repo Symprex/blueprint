@@ -382,7 +382,7 @@ public static partial class PipelineHelpers
     /// <remarks>
     /// <para>
     /// Called before the save, only for a successful result. Of those it records an <see cref="OkResult"/> (and the headers
-    /// it set), a <see cref="CreatedResult"/>, an <see cref="AcceptedResult"/>, a <see cref="StatusCodeResult"/> and a
+    /// it set), a <see cref="CreatedResult"/>, an <see cref="AcceptedResult"/>, a <see cref="StatusCodeResult"/>, an <see cref="HttpNoContentResult"/>, an <see cref="HttpAcceptedResult"/> and a
     /// <see cref="NoResultOperationResult"/>; any other answer (a 404, a 409, a redirect, a <see cref="StatusCodeResult"/> of 400 or above) is not recorded, and a repeat of
     /// it runs again. The content is written with the app's serializer before the link step, so it holds no links.
     /// </para>
@@ -447,6 +447,15 @@ public static partial class PipelineHelpers
 
             case NoResultOperationResult:
                 statusCode = 200;
+                break;
+
+            // An HTTP host's own bodyless answers, replayed as the StatusCodeResult of their status.
+            case HttpNoContentResult:
+                statusCode = 204;
+                break;
+
+            case HttpAcceptedResult:
+                statusCode = 202;
                 break;
 
             case ResourceEventResult eventResult:
