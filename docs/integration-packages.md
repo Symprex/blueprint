@@ -419,7 +419,7 @@ the same host is left as it is.
 
 | | |
 | --- | --- |
-| **Eligible** | An `ICommand` that a declared key would be accepted on: none of BPP009's refusals, not `[AllowAnonymous]`, a result BPP012 accepts, no `[IdempotencyKey]` of its own, not an `[Expose]` gateway or a declared forward, and no `IFormFile` property, whose bytes the request hash does not cover. `ApiOperationDescriptor.AppWideIdempotencyKeyEligible` says which, and `AppWideIdempotencyKey` which an app covers |
+| **Eligible** | An `ICommand<T>` that a declared key would be accepted on (a non-generic `ICommand`'s result is known only at run time, so it is not covered): none of BPP009's refusals, not `[AllowAnonymous]`, a result BPP012 accepts, no `[IdempotencyKey]` of its own, not an `[Expose]` gateway or a declared forward, and no `IFormFile` property, whose bytes the request hash does not cover. `ApiOperationDescriptor.AppWideIdempotencyKeyEligible` says which, and `AppWideIdempotencyKey` which an app covers |
 | **Ineligible** | **Skipped, not refused**: it builds and runs as before, with no key read. A command returning a self-queried resource event (a legacy `ResourceEvent<T>`, a `DeferredResourceEventResult<T>`) is ineligible until it returns a `ResourceEventResult<T>` with its data |
 | **Rerun** | The `db-concurrency-conflict` rerun that replays a concurrent duplicate applies only to a request that sent a key to an opted-in app. Any other request runs with the command's own `[RetryOn]` policies, as before |
 | **A declared key** | Wins: a command with its own `[IdempotencyKey]` keeps its property, `Required` and `RetainForHours` |
@@ -428,8 +428,9 @@ the same host is left as it is.
 | **OpenAPI** | A covered command documents the header (optional unless forced, 1 to 255 characters) and the 400 and 422, as a declared key does |
 | **Store** | Required as for a declared key: the host does not start without one, and the error lists the covered commands |
 
-A delivered Rebus message has no request header, so its command's app-wide key is dormant; the Rebus inbox (#239)
-deduplicates deliveries by message id on its own.
+A command Blueprint.Rebus delivers is marked anonymous, and an anonymous operation never takes the app-wide key, so a
+delivery runs as before, even where `RequireIdempotencyKeys()` forces keys; the Rebus inbox (#239) deduplicates
+deliveries by message id on its own.
 
 #### Registration
 

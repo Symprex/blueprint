@@ -109,6 +109,23 @@ public class AppWideIdempotencyKeyTests
         PipelineSource(result).Should().NotContain("CreateAppWideIdempotentRequest").And.NotContain("_appWideIdempotencyKeyRetryPolicies");
     }
 
+    [Fact]
+    public void A_command_with_no_declared_result_builds_as_before_with_no_app_wide_key()
+    {
+        // A non-generic ICommand's result is known only at run time, so it could be one no record holds (here plain text),
+        // which used to leave the command validating keys and rerunning but answering every repeat by running again.
+        var result = Generate(Command(
+            resultType: "Blueprint.Runtime.Exec.PlainTextResult",
+            body: "throw new System.NotImplementedException()").Replace(
+                "CreateWidgetCommand : ICommand<Blueprint.Runtime.Exec.PlainTextResult>",
+                "CreateWidgetCommand : ICommand",
+                StringComparison.Ordinal));
+
+        result.Diagnostics.Should().BeEmpty("an ineligible command is skipped, not refused");
+        DescriptorSource(result).Should().NotContain("AppWideIdempotencyKeyEligible");
+        PipelineSource(result).Should().NotContain("CreateAppWideIdempotentRequest").And.NotContain("_appWideIdempotencyKeyRetryPolicies");
+    }
+
     private static string Command(string resultType, string body, string operationAttributes = "", string members = "", string kind = "ICommand", string nameProperty = "public string Name { get; set; } = \"\";")
     {
         return $$"""

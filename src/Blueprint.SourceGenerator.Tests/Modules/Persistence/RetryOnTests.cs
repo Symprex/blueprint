@@ -61,7 +61,9 @@ public class RetryOnTests
     {
         // #242: the command is eligible for the app-wide key, whose rerun is the only one; any other request runs its attempt
         // once, as it would with no [RetryOn].
-        var result = Generate(Command(attributes: string.Empty));
+        var result = Generate(Command(attributes: string.Empty)
+            .Replace("EnsureReferenceCommand : ICommand", "EnsureReferenceCommand : ICommand<Blueprint.Runtime.Exec.NoResultOperationResult>", StringComparison.Ordinal)
+            .Replace("public static Task HandleAsync(EnsureReferenceCommand operation) => Task.CompletedTask;", "public static Task<Blueprint.Runtime.Exec.NoResultOperationResult> HandleAsync(EnsureReferenceCommand operation) => Task.FromResult(Blueprint.Runtime.Exec.NoResultOperationResult.Instance);", StringComparison.Ordinal));
 
         result.Diagnostics.Should().BeEmpty();
         var pipeline = PipelineSource(result);

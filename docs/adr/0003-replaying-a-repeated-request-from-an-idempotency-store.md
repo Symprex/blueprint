@@ -169,7 +169,8 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
 - **Eligible commands.** The generator marks a command eligible (`ApiOperationDescriptor.AppWideIdempotencyKeyEligible`)
   when a declared key would be accepted on it: it implements `ICommand`, can be rerun on a refused save (none of BPP009's
   refusals: `[DoNotSaveChanges]`, `[NoRebusTransaction]`, a `Stream` property, a background task), is not
-  `[AllowAnonymous]`, and has a result a record can hold (BPP012's rules). It also declares no `[IdempotencyKey]` of its
+  `[AllowAnonymous]`, and declares a result a record can hold (BPP012's rules: an `ICommand<T>`, as a non-generic
+  `ICommand`'s result is known only at run time). It also declares no `[IdempotencyKey]` of its
   own, stored or `Forwarded`, and is not an `[Expose]` gateway or a declared forward, which carry the key on rather than
   store it, and has no `IFormFile` property, whose bytes the request hash does not cover. **An ineligible command is
   skipped, not refused**: an opted-in app builds with all of its existing commands, and one that cannot be replayed runs
@@ -203,7 +204,8 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   with a self query after the save (a `DeferredResourceEventResult<T>`, a legacy `ResourceEvent`) is skipped, as BPP012
   refuses a declared key on it: the record that save writes cannot hold the data.
 - **The Rebus inbox** (#239) is unaffected: it keys a delivered message by its message id under its own scope
-  (`rebus-inbox`), and a delivered command has no request header, so its app-wide key is dormant.
+  (`rebus-inbox`). Blueprint.Rebus marks a subscribed command anonymous, and an anonymous operation never takes the app-wide
+  key, so a delivery runs as before even where `RequireIdempotencyKeys()` forces keys.
 
 This answers the two objections that first rejected reading the raw header (see Alternatives): a gateway no longer drops
 the key, as the forward sends it on with no property to copy, and an in-process caller or a test sets it on the context with

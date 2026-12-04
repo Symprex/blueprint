@@ -45,6 +45,22 @@ public class AppWideIdempotencyKeyIntegrationTests
     }
 
     [Fact]
+    public async Task A_command_delivered_as_a_message_runs_without_a_key_though_its_app_requires_keys()
+    {
+        // Blueprint.Rebus marks a subscribed command anonymous, at start-up or when it activates the handler, and a delivery
+        // has no key and no caller. Such a command used to keep the app-wide key, so with RequireIdempotencyKeys() every
+        // delivery was refused with a 400.
+        await using var provider = BuildProvider();
+        var app = App(static builder => builder.UseIdempotencyKeys().RequireIdempotencyKeys());
+        app.FindOperation(typeof(CreateAppWideWidgetCommand)).AnonymousAccessAllowed = true;
+
+        var delivered = await SendAsync(provider, app, new CreateAppWideWidgetCommand { Name = "first" }, key: null);
+
+        delivered.Result.Should().BeOfType<OkResult<IdempotentWidgetApiResource>>();
+        provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task An_opted_in_app_refuses_the_same_key_with_a_different_request_with_a_422()
     {
         await using var provider = BuildProvider();

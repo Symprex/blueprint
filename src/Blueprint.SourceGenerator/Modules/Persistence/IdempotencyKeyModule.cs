@@ -139,7 +139,8 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     /// <summary>
     /// Whether the operation takes the app-wide idempotency key <c>UseIdempotencyKeys()</c> turns on (#242): a command that
     /// would be accepted with an <c>[IdempotencyKey]</c> property, and declares none. It can be rerun on a refused save (none
-    /// of BPP009's refusals), is not <c>[AllowAnonymous]</c> (BPP010), and has a result a record can hold (BPP012); and it
+    /// of BPP009's refusals), is not <c>[AllowAnonymous]</c> (BPP010), and declares a result a record can hold (BPP012): a
+    /// non-generic <c>ICommand</c>'s result is known only at run time, so could be one no record holds; and it
     /// declares no key of its own, stored or forwarded, and is not an <c>[Expose]</c> gateway or a declared forward, which
     /// send the key on rather than store it. It has no <c>IFormFile</c> property either, as the request hash does not cover
     /// an uploaded file's bytes, so two different uploads could be taken for a repeat. Any other operation is skipped, not
@@ -151,6 +152,7 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     internal static bool IsAppWideIdempotencyKeyEligible(INamedTypeSymbol operationType, Func<string, INamedTypeSymbol?> findType)
     {
         return UnitOfWorkModule.IsCommand(operationType)
+            && OperationResultContractHelper.GetDeclaredOperationResultType(operationType) is not null
             && !HasDocumentedIdempotencyKey(operationType)
             && OperationPropertyModelBuilder.FindExposedType(operationType, out _) is null
             && Gateway.DeclaredForward.FindForwardedType(operationType, out _) is null

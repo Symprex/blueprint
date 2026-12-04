@@ -131,8 +131,7 @@ public static partial class PipelineHelpers
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        return !context.IsNested
-            && context.Descriptor.AppWideIdempotencyKey
+        return CoversAppWideIdempotencyKey(context)
             && !string.IsNullOrEmpty(UnquoteIdempotencyKey(GetRequestIdempotencyKey(context)));
     }
 
@@ -140,7 +139,7 @@ public static partial class PipelineHelpers
     /// Makes the <see cref="IdempotentRequest"/> of an operation that takes the app-wide key (#242), as
     /// <see cref="CreateIdempotentRequest"/> does a declared key's, from <see cref="GetRequestIdempotencyKey"/> and with the
     /// store-wide retention. <see langword="null"/>, and the pipeline runs as it would without the store, for a nested
-    /// execution and for an operation its app did not opt in.
+    /// execution, for an operation its app did not opt in, and for one allowed anonymous access, such as a delivered message.
     /// </summary>
     /// <param name="context">The operation's context.</param>
     /// <param name="headerPropertyName">
@@ -155,9 +154,19 @@ public static partial class PipelineHelpers
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        return context.IsNested || !context.Descriptor.AppWideIdempotencyKey
+        return !CoversAppWideIdempotencyKey(context)
             ? null
             : CreateIdempotentRequest(context, GetRequestIdempotencyKey(context), keyPropertyName: headerPropertyName);
+    }
+
+    // A root execution of an operation its app's UseIdempotencyKeys() covers. Not one allowed anonymous access: a command
+    // Blueprint.Rebus delivers is marked so, at start-up or when it activates the handler, after the app opted its commands
+    // in, and a delivery has neither a key nor a caller to scope one to (the Rebus inbox deduplicates it instead).
+    private static bool CoversAppWideIdempotencyKey(ApiOperationContext context)
+    {
+        return !context.IsNested
+            && context.Descriptor.AppWideIdempotencyKey
+            && !context.Descriptor.AnonymousAccessAllowed;
     }
 
     /// <summary>
