@@ -661,8 +661,9 @@ public class BlueprintHttpClient
         return new ForwardedIdempotencyKeyCredential(credential, derived);
     }
 
-    // Who the forward is for: the user context's id, else the id of the principal the host authenticated, as a gateway may
-    // authenticate its callers without resolving a user context, else empty, when callers are told apart only by their keys.
+    // Who the forward is for: the user context's id, else the id of the context's principal (the HTTP request's user, which the
+    // host copies in, so a forward running in parallel with others never reads the HTTP context), as a gateway or an
+    // in-process caller may be authenticated without a user context, else empty, when callers are told apart only by their keys.
     // Never the credential itself, which can change between a request and its retry.
     private static string GetForwardingCaller(ApiOperationContext context)
     {
@@ -671,7 +672,7 @@ public class BlueprintHttpClient
             return "user:" + id;
         }
 
-        return context.HttpContext?.User is { Identity.IsAuthenticated: true } principal
+        return context.UserPrincipal is { Identity.IsAuthenticated: true } principal
             && (principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier) ?? principal.FindFirst("sub")) is { Value: { Length: > 0 } subject }
             ? "principal:" + subject
             : string.Empty;

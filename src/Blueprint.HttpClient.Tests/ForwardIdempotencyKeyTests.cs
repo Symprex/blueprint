@@ -235,6 +235,19 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Two_authenticated_in_process_callers_with_no_user_context_forward_different_keys()
+    {
+        // An in-process execution has a principal but no HTTP context. Only the HTTP context's user used to be read, so two
+        // such callers who picked the same key sent one key.
+        var fromAlice = await this.ForwardKeysAsync(this.InProcess("key-1", "alice"), "first");
+        var fromBob = await this.ForwardKeysAsync(this.InProcess("key-1", "bob"), "first");
+        var fromAliceAgain = await this.ForwardKeysAsync(this.InProcess("key-1", "alice"), "first");
+
+        fromAlice.Should().NotEqual(fromBob);
+        fromAliceAgain.Should().Equal(fromAlice, "a retry by the same caller sends the same key");
+    }
+
+    [Fact]
     public async Task A_forwarded_key_is_never_over_255_characters()
     {
         var sent = await this.ForwardKeysAsync(this.WithHeader(new string('k', 255)), "first", "second");
@@ -255,6 +268,11 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
             return Json(NoteJson);
         });
         var root = this._contexts.For<AddGatewayTenantNoteCommand>();
+
+        // A test DefaultHttpContext creates its request headers on first read, which is not safe across threads; a host's
+        // server has them in place before the request runs.
+        _ = root.HttpContext!.Request.Headers;
+
         var siblings = Enumerable.Range(0, 64).Select(_ =>
         {
             var nested = root.CreateNested(new AddGatewayTenantNoteCommand());
@@ -325,7 +343,8 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
 
     private static Blueprint.Runtime.Exec.ApiOperationContext WithPrincipal(Blueprint.Runtime.Exec.ApiOperationContext context, string id)
     {
-        context.HttpContext!.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+        // As the host does: it copies the HTTP request's user into the context.
+        context.UserPrincipal = context.HttpContext!.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
             [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, id)],
             authenticationType: "Bearer"));
 
@@ -336,6 +355,17 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     {
         var context = this._contexts.For<AddGatewayTenantNoteCommand>();
         context.HttpContext!.Request.Headers["Idempotency-Key"] = key;
+
+        return context;
+    }
+
+    private Blueprint.Runtime.Exec.ApiOperationContext InProcess(string key, string id)
+    {
+        var context = this.WithContextKey(key);
+        context.HttpContext = null;
+        context.UserPrincipal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+            [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, id)],
+            authenticationType: "Bearer"));
 
         return context;
     }
