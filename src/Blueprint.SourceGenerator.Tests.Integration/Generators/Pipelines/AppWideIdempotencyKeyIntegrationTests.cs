@@ -294,6 +294,23 @@ public class AppWideIdempotencyKeyIntegrationTests
     }
 
     [Fact]
+    public async Task Over_http_a_header_bound_property_its_JSON_renames_stays_out_of_the_request_hash()
+    {
+        var probe = new IdempotencyProbe();
+
+        await using var host = await StartHostAsync(probe, static builder => builder.UseIdempotencyKeys());
+
+        var (_, firstBody, _) = await PostAsync(host, "api/app-wide-idempotency/renamed-header-bound-widgets", """{"name":"first"}""", key: "\"key-1\"");
+        var (repeatStatus, repeatBody, repeat) = await PostAsync(host, "api/app-wide-idempotency/renamed-header-bound-widgets", """{"name":"first"}""", key: "key-1");
+
+        host.ServerErrors.Should().BeEmpty();
+        repeatStatus.Should().Be(200);
+        repeat.GetValues("Idempotent-Replayed").Should().Equal("true");
+        repeatBody.Should().Be(firstBody);
+        probe.Handled.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Over_http_an_opted_in_app_replays_a_repeat_by_its_Idempotency_Key_header_quoted_or_bare()
     {
         var probe = new IdempotencyProbe();
@@ -553,6 +570,29 @@ public partial class CreateAppWideHeaderBoundWidgetCommand : ICommand<OkResult<I
     /// <param name="probe">The probe.</param>
     /// <returns>The widget.</returns>
     public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(CreateAppWideHeaderBoundWidgetCommand command, IdempotencyProbe probe)
+    {
+        return Task.FromResult(OkResult.For(new IdempotentWidgetApiResource { Id = "widget-" + probe.Handle(), Name = command.Name }));
+    }
+}
+
+/// <summary>Makes a widget, binding the <c>Idempotency-Key</c> header to a property its JSON names differently.</summary>
+[RootLink("/app-wide-idempotency/renamed-header-bound-widgets")]
+[HttpPost]
+public partial class CreateAppWideRenamedHeaderBoundWidgetCommand : ICommand<OkResult<IdempotentWidgetApiResource>>
+{
+    /// <summary>Gets or sets the header, which the handler reads for its own purposes.</summary>
+    [FromHeader("Idempotency-Key")]
+    [System.Text.Json.Serialization.JsonPropertyName("sentKey")]
+    public string? RequestKey { get; set; }
+
+    /// <summary>Gets or sets the widget's name.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Handles the command.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="probe">The probe.</param>
+    /// <returns>The widget.</returns>
+    public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(CreateAppWideRenamedHeaderBoundWidgetCommand command, IdempotencyProbe probe)
     {
         return Task.FromResult(OkResult.For(new IdempotentWidgetApiResource { Id = "widget-" + probe.Handle(), Name = command.Name }));
     }
