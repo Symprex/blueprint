@@ -139,6 +139,12 @@ was made, but nothing records it, so the retry makes it again. So does the losin
 therefore still send a key derived from the message id, the same on every attempt, and look up before they create where
 the API has no keys.
 
+Nor can it see work queued during the save itself. The checks for undispatched background tasks and outbox messages run
+when the record is added, straight before the save; a session listener of the app's own that enqueued a task or an outbox
+message while the save ran would be dispatched after the commit, unseen, and a failed dispatch would leave the retry
+dropped. Nothing in Blueprint queues such work during a save. An app whose listeners do should write that work through
+its outbox, in the save's transaction, or mark the message `[NoRebusInbox]`.
+
 ## Consequences
 
 - A redelivered message no longer runs its handler again, once its first delivery committed.
