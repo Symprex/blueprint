@@ -357,7 +357,80 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_inner_operations_own_key_property_is_sent_once_over_the_callers()
+    public async Task The_inner_operations_own_key_property_is_sent_once_over_the_callers_and_derived()
+    {
+        // #253: the key property's value used to be sent raw. Behind an upstream credential that authenticates every caller
+        // as one service identity, two callers who chose one key then shared the inner app's record.
+        var sent = await this.ForwardExportAsync(
+            static context => context.HttpContext!.Request.Headers["Idempotency-Key"] = "from-caller",
+            "own-key");
+
+        sent.Headers.GetValues("Idempotency-Key").Should().ContainSingle()
+            .Which.Should().NotBe("own-key").And.MatchRegex("^[0-9a-f]{64}$")
+            .And.Be((await this.ForwardExportAsync(static _ => { }, "own-key")).Headers.GetValues("Idempotency-Key").Single(), "the caller's own key does not change the property's");
+    }
+
+    [Fact]
+    public async Task Two_callers_who_put_one_key_in_the_inner_operations_key_property_send_different_keys()
+    {
+        var fromAlice = await this.ForwardExportAsync(context => WithPrincipal(context, "alice"), "key-1");
+        var fromBob = await this.ForwardExportAsync(context => WithPrincipal(context, "bob"), "key-1");
+        var fromAliceAgain = await this.ForwardExportAsync(context => WithPrincipal(context, "alice"), "key-1");
+
+        fromAlice.Headers.GetValues("Idempotency-Key").Should().NotEqual(fromBob.Headers.GetValues("Idempotency-Key"));
+        fromAliceAgain.Headers.GetValues("Idempotency-Key").Should().Equal(fromAlice.Headers.GetValues("Idempotency-Key"), "a retry by the same caller sends the same key");
+    }
+
+    [Fact]
+    public async Task A_key_the_inner_operations_key_property_carries_is_derived_as_the_callers_own_key_would_be()
+    {
+        // An [Expose] gateway copies the caller's key into the property, so whether it travels there or on the context, the
+        // inner app is sent one key for it.
+        var fromProperty = await this.ForwardExportAsync(static _ => { }, "key-1");
+        var fromCaller = await this.ForwardExportAsync(static context => context.HttpContext!.Request.Headers["Idempotency-Key"] = "key-1", key: null);
+
+        fromProperty.Headers.GetValues("Idempotency-Key").Should().Equal(fromCaller.Headers.GetValues("Idempotency-Key"));
+    }
+
+    [Fact]
+    public async Task A_key_ModifyRequest_set_is_kept_over_the_inner_operations_key_property()
+    {
+        var sent = await this.ForwardExportAsync(
+            static _ => { },
+            "own-key",
+            new CallOptions { ModifyRequest = static request => request.Headers.Add("Idempotency-Key", "from-options") });
+
+        sent.Headers.GetValues("Idempotency-Key").Should().Equal("from-options");
+    }
+
+    [Fact]
+    public async Task A_forward_that_does_not_pass_its_context_sends_the_key_property_as_it_is()
+    {
+        // With no context there is no caller to derive from: the call chose the key itself.
+        HttpRequestMessage? sent = null;
+        var client = CreateClient(request =>
+        {
+            sent = request;
+
+            return Json("""{"jobId":"job-1"}""");
+        });
+
+        await client.ForwardAsync<StartTemplateExportCommand, ExportJobApiResource>(new StartTemplateExportCommand { IdempotencyKey = "own-key", NameFilter = "x" });
+
+        sent!.Headers.GetValues("Idempotency-Key").Should().Equal("own-key");
+    }
+
+    [Fact]
+    public async Task A_key_property_the_inner_app_would_refuse_is_sent_as_it_came()
+    {
+        var tooLong = new string('k', 256);
+
+        var sent = await this.ForwardExportAsync(static _ => { }, tooLong);
+
+        sent.Headers.GetValues("Idempotency-Key").Should().Equal(tooLong);
+    }
+
+    private async Task<HttpRequestMessage> ForwardExportAsync(Action<Blueprint.Runtime.Exec.ApiOperationContext> configure, string? key, CallOptions? options = null)
     {
         HttpRequestMessage? sent = null;
         var client = CreateClient(request =>
@@ -367,13 +440,14 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
             return Json("""{"jobId":"job-1"}""");
         });
         var context = this.ContextFor<StartGatewayTemplateExportCommand>();
-        context.HttpContext!.Request.Headers["Idempotency-Key"] = "from-caller";
+        configure(context);
 
         await client.ForwardAsync<StartTemplateExportCommand, ExportJobApiResource>(
             context,
-            new StartTemplateExportCommand { IdempotencyKey = "own-key", NameFilter = "x" });
+            new StartTemplateExportCommand { IdempotencyKey = key, NameFilter = "x" },
+            options);
 
-        sent!.Headers.GetValues("Idempotency-Key").Should().Equal("own-key");
+        return sent!;
     }
 
     private static BlueprintHttpClient CreateClient(Func<HttpRequestMessage, HttpResponseMessage> handler)

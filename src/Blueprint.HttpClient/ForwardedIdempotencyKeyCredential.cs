@@ -2,15 +2,17 @@ namespace Blueprint.HttpClient;
 
 /// <summary>
 /// The credential a forward that passes its context authenticates with, which also decides the request's
-/// <c>Idempotency-Key</c> (#242): with a key, it sends it when the request has none yet, keeping one the inner operation's
-/// own key property or the call's <c>ModifyRequest</c> set; when the forward's caller has no identity, it leaves off any key
-/// but one the call's <c>ModifyRequest</c> set; otherwise it leaves the request's key as it is. Either way it marks the
-/// request as decided, so a client's <see cref="ForwardIdempotencyKeyHandler"/> adds nothing of its own.
+/// <c>Idempotency-Key</c> (#242): a key the call's <c>ModifyRequest</c> set is kept as it is; when the forward's caller has
+/// no identity, any other key is left off; otherwise the key the inner operation's own key property carries, else the
+/// caller's, is sent derived (#253). Either way it marks the request as decided, so a client's
+/// <see cref="ForwardIdempotencyKeyHandler"/> adds nothing of its own.
 /// </summary>
 /// <param name="credential">The forward's own credential, applied first.</param>
-/// <param name="key">The key to send, or <see langword="null"/> for none of the caller's.</param>
-/// <param name="callerHasIdentity">Whether the forward's caller has an identity; without one, no key of the caller's is sent.</param>
-internal sealed class ForwardedIdempotencyKeyCredential(IUpstreamCredential credential, string? key, bool callerHasIdentity) : IUpstreamCredential
+/// <param name="derive">
+/// Gives the key to send for the key the inner operation's key property carries, or for <see langword="null"/> when it
+/// carries none; <see langword="null"/> when the forward's caller has no identity, and no key of the caller's is sent.
+/// </param>
+internal sealed class ForwardedIdempotencyKeyCredential(IUpstreamCredential credential, Func<string?, string?>? derive) : IUpstreamCredential
 {
     /// <summary>
     /// The header the key is sent in, draft-ietf-httpapi-idempotency-key-header's.
@@ -57,14 +59,17 @@ internal sealed class ForwardedIdempotencyKeyCredential(IUpstreamCredential cred
 
         request.Options.Set(DecidedByForward, true);
 
-        if (!callerHasIdentity)
+        if (request.Options.TryGetValue(_keySetByCall, out var setByCall) && setByCall)
         {
-            if (!request.Options.TryGetValue(_keySetByCall, out var setByCall) || !setByCall)
-            {
-                request.Headers.Remove(IdempotencyKeyHeader);
-            }
+            return;
         }
-        else if (key is not null && !request.Headers.Contains(IdempotencyKeyHeader))
+
+        // The header is the inner operation's key property's, if anything's: the call's ModifyRequest set none.
+        var propertyKey = request.Headers.NonValidated.TryGetValues(IdempotencyKeyHeader, out var values) ? values.ToString() : (string?)null;
+
+        request.Headers.Remove(IdempotencyKeyHeader);
+
+        if (derive?.Invoke(propertyKey) is { } key)
         {
             request.Headers.TryAddWithoutValidation(IdempotencyKeyHeader, key);
         }

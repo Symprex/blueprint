@@ -573,12 +573,16 @@ public class BlueprintHttpClient
         {
             // A caller with no identity is told apart from another by nothing but its key, so it forwards none: the key its
             // request sent and the one the inner operation's own key property carries are both left off, and only one the
-            // call's ModifyRequest sets is sent, as a declared key refuses a request with no caller id.
+            // call's ModifyRequest sets is sent, as a declared key refuses a request with no caller id. A caller with one has
+            // the key the inner operation's key property carries, else its request's, sent derived (#253).
             var caller = GetForwardingCaller(context);
+            var keyed = caller.Length == 0
+                ? new ForwardedIdempotencyKeyCredential(credential, derive: null)
+                : new ForwardedIdempotencyKeyCredential(
+                    credential,
+                    propertyKey => GetForwardedIdempotencyKey(context, typeof(TInner), propertyKey ?? PipelineHelpers.GetRequestIdempotencyKey(context)));
 
-            return caller.Length == 0
-                ? await this.ForwardCoreAsync<TInner, TResult>(inner, ForwardedIdempotencyKeyCredential.MarkKeySet(options), new ForwardedIdempotencyKeyCredential(credential, key: null, callerHasIdentity: false), cancellationToken).ConfigureAwait(false)
-                : await this.ForwardCoreAsync<TInner, TResult>(inner, options, new ForwardedIdempotencyKeyCredential(credential, GetForwardedIdempotencyKey(context, typeof(TInner)), callerHasIdentity: true), cancellationToken).ConfigureAwait(false);
+            return await this.ForwardCoreAsync<TInner, TResult>(inner, ForwardedIdempotencyKeyCredential.MarkKeySet(options), keyed, cancellationToken).ConfigureAwait(false);
         }
         catch (BlueprintApiException e) when (policy.FindTranslation(e.Type) is { } factory)
         {
@@ -618,8 +622,12 @@ public class BlueprintHttpClient
     /// The credential of a forward from <paramref name="context"/>, which also sends on the idempotency key its caller sent
     /// (#242): the context's own, else its request's <c>Idempotency-Key</c> header. It is added as the request's
     /// <c>Idempotency-Key</c> with the credential, after the call's <see cref="CallOptions.ModifyRequest"/> and the inner
-    /// operation's own headers, unless either already set one. So a gateway carries the key an inner app's app-wide
+    /// operation's own headers, unless the call already set one. So a gateway carries the key an inner app's app-wide
     /// idempotency reads with no property to copy it through, and an inner operation that does not read it is unaffected.
+    /// A key the inner operation's own key property carries, as an <c>[Expose]</c> gateway or an
+    /// <c>[IdempotencyKey(Forwarded = true)]</c> property copies the caller's, is sent in its place, derived the same way
+    /// (#253): a forward may authenticate every caller as one service identity, so a raw key would let two callers who chose
+    /// it share the inner app's record.
     /// </summary>
     /// <remarks>
     /// An inner app scopes a key to the operation and the caller, so a second forward to the same operation from one context
@@ -641,7 +649,20 @@ public class BlueprintHttpClient
     /// <returns>The key to send, or <see langword="null"/> when the caller sent none or has no identity.</returns>
     internal static string? GetForwardedIdempotencyKey(ApiOperationContext context, Type innerType)
     {
-        var sent = PipelineHelpers.GetRequestIdempotencyKey(context);
+        return GetForwardedIdempotencyKey(context, innerType, PipelineHelpers.GetRequestIdempotencyKey(context));
+    }
+
+    /// <summary>
+    /// The key a forward from <paramref name="context"/> sends for <paramref name="sent"/>, derived as
+    /// <see cref="GetForwardedIdempotencyKey(ApiOperationContext, Type)"/> describes: the caller's key, or the one the inner
+    /// operation's own key property carries (#253).
+    /// </summary>
+    /// <param name="context">The operation being served.</param>
+    /// <param name="innerType">The type of the operation being forwarded.</param>
+    /// <param name="sent">The key to derive from, quoted or bare, or <see langword="null"/> for none.</param>
+    /// <returns>The key to send, or <see langword="null"/> when there is no key or the caller has no identity.</returns>
+    internal static string? GetForwardedIdempotencyKey(ApiOperationContext context, Type innerType, string? sent)
+    {
         var caller = GetForwardingCaller(context);
 
         if (caller.Length == 0 || PipelineHelpers.UnquoteIdempotencyKey(sent) is not { Length: > 0 } key)

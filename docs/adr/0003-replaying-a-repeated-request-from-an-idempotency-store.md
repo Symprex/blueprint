@@ -200,8 +200,9 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   one to an opted-in eligible command is a 400.
 - **Forwards send the key on.** `BlueprintHttpClient.ForwardAsync(context, …)`, which every `[Expose]` gateway's generated
   forward and a hand-written forward that passes its context call, sends the incoming key (the context's, else its
-  `Idempotency-Key` header) as the outgoing request's `Idempotency-Key`, unless the inner operation's own key property, or
-  `CallOptions.ModifyRequest`, already set one. It does so whether or not either app opted in: the gateway cannot know
+  `Idempotency-Key` header) as the outgoing request's `Idempotency-Key`, unless `CallOptions.ModifyRequest` already set
+  one. A key the inner operation's own key property carries is sent in its place, derived the same way (see the
+  amendment below, #253). It does so whether or not either app opted in: the gateway cannot know
   whether the inner app did, a header the inner operation does not read changes nothing, and the gateway stores nothing.
   An inner app scopes a key to the operation, so a second forward to the same operation from one context would be taken
   for a repeat of the first. Every forward sends a key of its own instead: the SHA-256 hex of the full names of the
@@ -231,8 +232,9 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   in the request's features; the client's handler finds it through `IHttpContextAccessor` and the operation called from
   `BlueprintRequestOptions.Operation`. Only an HTTP request a Blueprint operation serves counts: background work and
   message handlers (Rebus's among them) run with none and send nothing, nor does a call for a caller with no identity or
-  a request that sent no key. A key the call already has wins: one `ModifyRequest` set, the operation's own key property
-  (so `[IdempotencyKey(Forwarded = true)]` and `[Expose]` gateways are unchanged), or a forward's. A forward that passes its context
+  a request that sent no key. A key the call already has wins: one `ModifyRequest` set, the operation's own key property,
+  or a forward's (so `[IdempotencyKey(Forwarded = true)]` and `[Expose]` gateways, which forward with their context, are
+  left to the forward). A forward that passes its context
   decides its key itself, so the client adds none to it: one from a nested execution, which ignores the root's key,
   stays without one. The context found is the root's, so a call from an operation executed in-process
   derives its key from the root operation, and work started from a request that runs beside it (a `Task.Run`) still
@@ -250,6 +252,30 @@ This answers the two objections that first rejected reading the raw header (see 
 the key, as the forward sends it on with no property to copy, and an in-process caller or a test sets it on the context with
 no HTTP request. A typed client sends it as any header, with `CallOptions.ModifyRequest`, or, registered with
 `ForwardIdempotencyKey()`, sends the request's key on derived (#251).
+
+#### Property-carried keys are derived too (#253)
+
+Amended 2026-12-06. A key an `[Expose]` gateway or an `[IdempotencyKey(Forwarded = true)]` property copies into the inner
+operation's own key property travelled in that property's header, which the forward used to keep as it was. Behind an
+upstream credential strategy that authenticates every caller as one service identity, the inner app scopes every caller's
+key to that identity, so two users who chose one key shared a record: the second was given the first one's replayed
+response, or a 422.
+
+- **`ForwardAsync(context, …)` derives the key the inner operation's key property carries**, exactly as it derives the
+  caller's key when no property carries one: the forwarding and forwarded-to operations, the caller's id with its claim's
+  issuer, the key, and the forward's ordinal. A key copied from the caller therefore derives to the same key whether it
+  travels in the property or on the context. A key the inner app would refuse is still sent as it came.
+- **A caller with no identity still forwards no key**, as before, and a key `CallOptions.ModifyRequest` sets is still
+  sent as it is, for every caller: the call chose it.
+- **A forward that does not pass its context** (`ForwardAsync(inner)`) and a typed client's call send the property's
+  key as it is. Neither knows a caller to derive from; the call chose the key.
+- **Always, not only behind a shared service identity.** Deriving only when the upstream credential is not per caller
+  needs a signal from the credential strategy that does not exist, and a credential can change between a request and
+  its retry. A derived key costs a per-caller upstream nothing: it was already scoped to the caller.
+
+The inner app's records are no longer under the client's key, so matching them to client keys by hand no longer works, as
+for a context forward's derived key since #242. A retry that spans the upgrade is sent a different key from its first
+attempt and runs again rather than replaying; no code or configuration changes.
 
 ## Consequences
 
