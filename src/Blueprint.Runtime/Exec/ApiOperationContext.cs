@@ -149,11 +149,12 @@ public sealed class ApiOperationContext : IHttpOperationContext
 
     /// <summary>
     /// Provides a generic means of middleware components or hosts to store data related to an API operation
-    /// to be used throughout the processing pipeline. Lazy-initialized to avoid allocation when not used.
+    /// to be used throughout the processing pipeline. Lazy-initialized to avoid allocation when not used, atomically, so
+    /// nested contexts created from this one in parallel all share the one dictionary.
     /// </summary>
     public Dictionary<string, object> Data
     {
-        get => this._data ??= new Dictionary<string, object>();
+        get => this._data ?? Interlocked.CompareExchange(ref this._data, new Dictionary<string, object>(), null) ?? this._data;
         private set => this._data = value;
     }
 

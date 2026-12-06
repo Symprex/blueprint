@@ -430,6 +430,97 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
         sent.Headers.GetValues("Idempotency-Key").Should().Equal(tooLong);
     }
 
+    [Fact]
+    public async Task Sibling_contexts_created_in_parallel_from_a_root_with_no_data_yet_each_send_a_key_of_their_own()
+    {
+        // A root's Data was created lazily without synchronisation, so siblings nested from it at the same moment could each
+        // be handed a dictionary of their own, count their forwards apart, and send one key twice.
+        for (var attempt = 0; attempt < 50; attempt++)
+        {
+            var sent = new System.Collections.Concurrent.ConcurrentBag<string>();
+            var client = CreateClient(request =>
+            {
+                sent.Add(request.Headers.GetValues("Idempotency-Key").Single());
+
+                return Json(NoteJson);
+            });
+            var root = this.ContextFor<AddGatewayTenantNoteCommand>();
+            _ = root.HttpContext!.Request.Headers;
+            root.HasData.Should().BeFalse("the race is in creating the root's data");
+
+            using var start = new Barrier(16);
+            await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => Task.Run(async () =>
+            {
+                start.SignalAndWait();
+                var nested = root.CreateNested(new AddGatewayTenantNoteCommand());
+                nested.IdempotencyKey = "shared";
+
+                await client.ForwardAsync<AddTenantNoteCommand, TenantNoteApiResource>(
+                    nested,
+                    new AddTenantNoteCommand { TenantId = "tenant-1", Text = "hello" });
+            })));
+
+            sent.Should().HaveCount(16).And.OnlyHaveUniqueItems();
+        }
+    }
+
+    [Fact]
+    public async Task Overlapping_forwards_keep_their_keys_when_their_credentials_complete_in_another_order_on_a_retry()
+    {
+        // The forward's ordinal used to be taken after its credential was applied, so two overlapping forwards whose
+        // credentials completed in another order on the retry swapped keys, and each was refused as a reused key.
+        var first = await ForwardTwoAsync(this.WithHeader("key-1"), completeSecondFirst: false);
+        var retry = await ForwardTwoAsync(this.WithHeader("key-1"), completeSecondFirst: true);
+
+        first.Values.Should().OnlyHaveUniqueItems();
+        retry.Should().Equal(first);
+
+        // Two forwards from one context, started in order, as ForwardAsync applies their credentials: each wraps an upstream
+        // credential that completes when the test says, as a token exchange does.
+        static async Task<Dictionary<string, string>> ForwardTwoAsync(Blueprint.Runtime.Exec.ApiOperationContext context, bool completeSecondFirst)
+        {
+            string? Derive(string? propertyKey) => BlueprintHttpClient.GetForwardedIdempotencyKey(
+                context,
+                typeof(AddTenantNoteCommand),
+                propertyKey ?? Blueprint.Runtime.Exec.PipelineHelpers.GetRequestIdempotencyKey(context));
+
+            var firstGate = new GatedCredential();
+            var secondGate = new GatedCredential();
+            using var firstRequest = new HttpRequestMessage(HttpMethod.Post, "tenant-notes");
+            using var secondRequest = new HttpRequestMessage(HttpMethod.Post, "tenant-notes");
+
+            var firstApplied = new ForwardedIdempotencyKeyCredential(firstGate, Derive).ApplyAsync(firstRequest, CancellationToken.None).AsTask();
+            var secondApplied = new ForwardedIdempotencyKeyCredential(secondGate, Derive).ApplyAsync(secondRequest, CancellationToken.None).AsTask();
+
+            (completeSecondFirst ? secondGate : firstGate).Complete();
+            await (completeSecondFirst ? secondApplied : firstApplied);
+            (completeSecondFirst ? firstGate : secondGate).Complete();
+            await Task.WhenAll(firstApplied, secondApplied);
+
+            return new Dictionary<string, string>
+            {
+                ["first"] = firstRequest.Headers.GetValues("Idempotency-Key").Single(),
+                ["second"] = secondRequest.Headers.GetValues("Idempotency-Key").Single(),
+            };
+        }
+    }
+
+    private sealed class GatedCredential : IUpstreamCredential
+    {
+        private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Complete()
+        {
+            this._gate.SetResult();
+        }
+
+        public async ValueTask ApplyAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await this._gate.Task;
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "exchanged");
+        }
+    }
+
     private async Task<HttpRequestMessage> ForwardExportAsync(Action<Blueprint.Runtime.Exec.ApiOperationContext> configure, string? key, CallOptions? options = null)
     {
         HttpRequestMessage? sent = null;

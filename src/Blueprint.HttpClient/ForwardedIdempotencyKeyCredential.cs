@@ -55,22 +55,28 @@ internal sealed class ForwardedIdempotencyKeyCredential(IUpstreamCredential cred
     /// <inheritdoc />
     public async ValueTask ApplyAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        await credential.ApplyAsync(request, cancellationToken).ConfigureAwait(false);
-
         request.Options.Set(DecidedByForward, true);
 
+        // The key is decided before the credential is awaited: deriving it takes the forward's ordinal, which must follow the
+        // order the forwards were made in, not the order their credentials complete in, or a retry could swap their keys.
         if (request.Options.TryGetValue(_keySetByCall, out var setByCall) && setByCall)
         {
+            await credential.ApplyAsync(request, cancellationToken).ConfigureAwait(false);
+
             return;
         }
 
         // The header is the inner operation's key property's, if anything's: the call's ModifyRequest set none.
         var propertyKey = request.Headers.NonValidated.TryGetValues(IdempotencyKeyHeader, out var values) ? values.ToString() : (string?)null;
+        var key = derive?.Invoke(propertyKey);
 
         request.Headers.Remove(IdempotencyKeyHeader);
 
-        if (derive?.Invoke(propertyKey) is { } key)
+        await credential.ApplyAsync(request, cancellationToken).ConfigureAwait(false);
+
+        if (key is not null)
         {
+            request.Headers.Remove(IdempotencyKeyHeader);
             request.Headers.TryAddWithoutValidation(IdempotencyKeyHeader, key);
         }
     }
