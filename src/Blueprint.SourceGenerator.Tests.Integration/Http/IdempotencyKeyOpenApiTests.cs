@@ -111,14 +111,14 @@ public sealed class IdempotencyKeyOpenApiTests
 
     [Theory]
     [MemberData(nameof(Paths))]
-    public void When_an_operation_has_an_idempotency_key_then_its_header_is_a_non_empty_string_of_at_most_255_characters(string path)
+    public void When_an_operation_has_an_idempotency_key_then_its_header_is_a_non_empty_string_of_at_most_a_quoted_keys_512_characters(string path)
     {
         using var document = Render(OpenApiSchemaNaming.Default);
 
         var schema = Header(document, path).GetProperty("schema");
 
         schema.GetProperty("minLength").GetInt32().Should().Be(1);
-        schema.GetProperty("maxLength").GetInt32().Should().Be(255);
+        schema.GetProperty("maxLength").GetInt32().Should().Be(512);
     }
 
     [Theory]
@@ -174,25 +174,32 @@ public sealed class IdempotencyKeyOpenApiTests
         schema.GetProperty("type").GetString().Should().Be("string");
         schema.TryGetProperty("format", out _).Should().BeFalse();
         schema.GetProperty("minLength").GetInt32().Should().Be(1);
-        schema.GetProperty("maxLength").GetInt32().Should().Be(255);
+
+        // The header, not the key: 255 characters bare, or quoted, each character of the value perhaps escaped, 2 + 2 × 255.
+        schema.GetProperty("maxLength").GetInt32().Should().Be(512);
         schema.GetProperty("pattern").GetString().Should().Be("^[ -~]*[!-~][ -~]*$");
     }
 
     [Theory]
-    [InlineData("/idempotency/bounded-widgets", 16, 64)]
-    [InlineData("/idempotency/loose-widgets", 1, 255)]
-    public void A_key_with_lengths_of_its_own_is_documented_within_both_its_own_and_the_stores(string path, int minLength, int maxLength)
+    [InlineData(OpenApiSchemaNaming.Default)]
+    [InlineData(OpenApiSchemaNaming.Legacy)]
+    public void Every_header_a_longest_key_is_written_as_is_within_the_documented_schema(OpenApiSchemaNaming naming)
     {
-        // The pipeline enforces both a key's own [StringLength] and the store's 1 to 255. The store's bounds used to replace
-        // the key's own, so a client generated from the document sent keys the server refused.
-        using var document = Render(OpenApiSchemaNaming.Default);
+        // The header schema used to bound the header by the key's 255, which a valid key's quoted header exceeds, so a
+        // client checking against the document refused keys the server accepts.
+        using var document = Render(naming);
+        var schema = Header(document, "/idempotency/keyed-widgets").GetProperty("schema");
+        var maxLength = schema.GetProperty("maxLength").GetInt32();
+        var pattern = new System.Text.RegularExpressions.Regex(schema.GetProperty("pattern").GetString()!);
 
-        var schema = Operation(document, path).GetProperty("parameters").EnumerateArray()
-            .Single(static p => p.GetProperty("name").GetString() == "Idempotency-Key")
-            .GetProperty("schema");
+        foreach (var value in new[] { new string('k', 255), " " + new string('k', 254), new string('"', 255), new string('\\', 255) })
+        {
+            var header = Blueprint.Idempotency.IdempotencyKey.Parse(value).ToHeaderValue();
 
-        schema.GetProperty("minLength").GetInt32().Should().Be(minLength);
-        schema.GetProperty("maxLength").GetInt32().Should().Be(maxLength);
+            Blueprint.Idempotency.IdempotencyKey.Parse(header).Value.Should().Be(value);
+            header.Length.Should().BeLessThanOrEqualTo(maxLength, $"the header for a key of {value.Length} '{value[0]}'... is within the schema");
+            pattern.IsMatch(header).Should().BeTrue();
+        }
     }
 
     [Theory]
@@ -367,44 +374,6 @@ public partial class ForwardedIdempotentWidgetCommand : ICommand<OkResult<Idempo
     /// <param name="command">The command.</param>
     /// <returns>Never: the document is all this fixture is for.</returns>
     public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(ForwardedIdempotentWidgetCommand command)
-    {
-        throw new NotSupportedException();
-    }
-}
-
-/// <summary>Makes a widget, forwarding a key whose own declared lengths are tighter than the store's 1 to 255.</summary>
-[RootLink("/idempotency/bounded-widgets")]
-[HttpPost]
-public partial class BoundedKeyIdempotentWidgetCommand : ICommand<OkResult<IdempotentWidgetApiResource>>
-{
-    /// <summary>Gets or sets the client's idempotency key, between 16 and 64 characters.</summary>
-    [IdempotencyKey(Forwarded = true)]
-    [System.ComponentModel.DataAnnotations.StringLength(64, MinimumLength = 16)]
-    public IdempotencyKey? IdempotencyKey { get; set; }
-
-    /// <summary>Handles the command.</summary>
-    /// <param name="command">The command.</param>
-    /// <returns>Never: the document is all this fixture is for.</returns>
-    public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(BoundedKeyIdempotentWidgetCommand command)
-    {
-        throw new NotSupportedException();
-    }
-}
-
-/// <summary>Makes a widget, forwarding a key whose own declared maximum is looser than the store's 255.</summary>
-[RootLink("/idempotency/loose-widgets")]
-[HttpPost]
-public partial class LooseKeyIdempotentWidgetCommand : ICommand<OkResult<IdempotentWidgetApiResource>>
-{
-    /// <summary>Gets or sets the client's idempotency key.</summary>
-    [IdempotencyKey(Forwarded = true)]
-    [System.ComponentModel.DataAnnotations.MaxLength(1000)]
-    public IdempotencyKey? IdempotencyKey { get; set; }
-
-    /// <summary>Handles the command.</summary>
-    /// <param name="command">The command.</param>
-    /// <returns>Never: the document is all this fixture is for.</returns>
-    public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(LooseKeyIdempotentWidgetCommand command)
     {
         throw new NotSupportedException();
     }

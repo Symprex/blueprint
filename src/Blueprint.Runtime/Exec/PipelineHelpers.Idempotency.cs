@@ -100,25 +100,37 @@ public static partial class PipelineHelpers
     }
 
     /// <summary>
-    /// The idempotency key the request sent, for an operation with no key property of its own (#242): the context's
-    /// <see cref="ApiOperationContext.IdempotencyKey"/> when its caller set one, else, for a root execution only, the first
-    /// value of the request's <c>Idempotency-Key</c> header, as it was sent. A nested context shares its root's request, so
-    /// that header is the root's key, not one sent for the nested operation. <see langword="null"/> when there is neither.
+    /// The idempotency key the request sent, as it was sent, for an operation with no key property of its own (#242): the
+    /// context's <see cref="ApiOperationContext.IdempotencyKey"/> when its caller set one, written as its header value,
+    /// else, for a root execution only, the first value of the request's <c>Idempotency-Key</c> header, whether or not it
+    /// is a key. A nested context shares its root's request, so that header is the root's key, not one sent for the nested
+    /// operation. <see langword="null"/> when there is neither.
     /// </summary>
     /// <param name="context">The operation's context.</param>
-    /// <returns>The key, or <see langword="null"/>.</returns>
+    /// <returns>The key as sent, or <see langword="null"/>.</returns>
     public static string? GetRequestIdempotencyKey(ApiOperationContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
 
         if (context.IdempotencyKey is { } key)
         {
-            return key;
+            return key.ToHeaderValue();
         }
 
         return !context.IsNested && context.HttpContext?.Request.Headers.TryGetValue(IdempotencyKeyHeader, out var values) == true && values.Count > 0
             ? values[0]
             : null;
+    }
+
+    /// <summary>
+    /// Reads a key as it was sent, quoted or bare, as its value, for a forward that derives a key from it: a key that is
+    /// not one quoted string is returned as it was sent, whether or not it is a key.
+    /// </summary>
+    /// <param name="key">The key as it was sent.</param>
+    /// <returns>The value.</returns>
+    internal static string? UnquoteIdempotencyKey(string? key)
+    {
+        return IdempotencyKey.Unquote(key);
     }
 
     /// <summary>
@@ -149,17 +161,22 @@ public static partial class PipelineHelpers
     /// </param>
     /// <returns>The request, or <see langword="null"/>.</returns>
     /// <exception cref="ApiException">
-    /// The header is not a key (#250): only whitespace, over 255 characters or a character outside visible ASCII and space. Or
-    /// the key is missing or empty where it is forced. Either is a 400.
+    /// The request's header is not a key (<see cref="BindIdempotencyKeyHeader"/>), or no key was sent where one is forced: a 400.
     /// </exception>
     public static IdempotentRequest? CreateAppWideIdempotentRequest(ApiOperationContext context, params string[] headerPropertyNames)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(headerPropertyNames);
 
-        return !CoversAppWideIdempotencyKey(context)
-            ? null
-            : CreateIdempotentRequestExcluding(context, BindIdempotencyKeyHeader(GetRequestIdempotencyKey(context)), headerPropertyNames, retainForHours: 0);
+        if (!CoversAppWideIdempotencyKey(context))
+        {
+            return null;
+        }
+
+        // The context's key passed its check when it was made; the header is read through the same one (#250).
+        var key = context.IdempotencyKey ?? BindIdempotencyKeyHeader(GetRequestIdempotencyKey(context));
+
+        return CreateIdempotentRequestExcluding(context, key, headerPropertyNames, retainForHours: 0);
     }
 
     // A root execution of an operation its app's UseIdempotencyKeys() covers. Not one allowed anonymous access: a command

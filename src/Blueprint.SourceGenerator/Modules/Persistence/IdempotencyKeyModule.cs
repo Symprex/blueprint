@@ -35,6 +35,11 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     /// </summary>
     private const int MaxRetainForHours = 87600;
 
+    /// <summary>
+    /// The most characters a key may be, <c>IdempotencyKey.MaxLength</c>, which the generator cannot reference.
+    /// </summary>
+    private const int IdempotencyKeyMaxLength = 255;
+
     /// <inheritdoc />
     public string ModuleId => nameof(IdempotencyKeyModule);
 
@@ -115,13 +120,14 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         {
             // A key the operation only forwards, its own or one an [Expose] gateway is given: nothing is stored, but a
             // missing forced key, or an invalid one, is refused before anything is forwarded.
-            if (FindWrongTypedForwardedKey(operationType) is { } wrongTyped)
+            if (DescribeRefusedForwardedKey(operationType) is { } refusal)
             {
-                // A forwarded key is checked before anything is forwarded, which only an IdempotencyKey? can be.
+                // A forwarded key is checked before anything is forwarded, which only an IdempotencyKey? can be, and
+                // against IdempotencyKey's own lengths.
                 context.AddDiagnostic(new DiagnosticInfo(
                     PersistenceDiagnosticDescriptors.IdempotencyKeyPropertyInvalid,
                     LocationInfo.CreateFrom(operationType.Locations.First()),
-                    [operationType.Name, DescribeWrongKeyType(wrongTyped)]));
+                    [operationType.Name, refusal]));
                 return;
             }
 
@@ -266,6 +272,15 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
 
         foreach (var property in keyProperties)
         {
+            if (DescribeOwnLengths(property) is { } ownLengths)
+            {
+                context.AddDiagnostic(new DiagnosticInfo(
+                    PersistenceDiagnosticDescriptors.IdempotencyKeyPropertyInvalid,
+                    operationLocation,
+                    [operationType.Name, ownLengths]));
+                valid = false;
+            }
+
             if (GetForeignBinding(property) is { } binding)
             {
                 context.AddDiagnostic(new DiagnosticInfo(
@@ -584,6 +599,47 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             .FirstOrDefault(static property => !property.IsStatic
                 && !IsKeyType(property.Type)
                 && FindKeyAttribute(property) is not null);
+    }
+
+    /// <summary>
+    /// Why the operation's forwarded key property is refused, a type other than <c>IdempotencyKey?</c> or lengths of
+    /// its own, or <see langword="null"/> when it has no such property.
+    /// </summary>
+    private static string? DescribeRefusedForwardedKey(INamedTypeSymbol operationType)
+    {
+        if (FindWrongTypedForwardedKey(operationType) is { } wrongTyped)
+        {
+            return DescribeWrongKeyType(wrongTyped);
+        }
+
+        return OperationPropertyModelBuilder.GetMembersWithContributed(operationType)
+            .OfType<IPropertySymbol>()
+            .Where(static property => !property.IsStatic && FindKeyAttribute(property) is not null)
+            .Select(DescribeOwnLengths)
+            .FirstOrDefault(static description => description is not null);
+    }
+
+    /// <summary>
+    /// Why a key property's <c>[StringLength]</c>, <c>[MaxLength]</c> or <c>[MinLength]</c> is refused, for BPP011, or
+    /// <see langword="null"/> when it has none. A key's lengths are <c>IdempotencyKey</c>'s own, so a length attribute
+    /// would either repeat them or document lengths the key never had.
+    /// </summary>
+    private static string? DescribeOwnLengths(IPropertySymbol property)
+    {
+        foreach (var attribute in property.GetAttributes())
+        {
+            var name = ValidationSymbolHelpers.IsStringLengthAttribute(attribute.AttributeClass) ? "StringLength"
+                : ValidationSymbolHelpers.IsMaxLengthAttribute(attribute.AttributeClass) ? "MaxLength"
+                : ValidationSymbolHelpers.IsMinLengthAttribute(attribute.AttributeClass) ? "MinLength"
+                : null;
+
+            if (name is not null)
+            {
+                return $"'{property.Name}' has [{name}], but a key's lengths are IdempotencyKey's own, 1 to {IdempotencyKeyMaxLength} characters; remove [{name}]";
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

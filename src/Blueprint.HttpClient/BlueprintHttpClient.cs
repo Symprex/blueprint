@@ -666,14 +666,14 @@ public class BlueprintHttpClient
     {
         var caller = GetForwardingCaller(context);
 
-        // An empty key, bare or quoted, is no key, as the inner app reads it.
-        if (caller.Length == 0 || sent is null or "" or "\"\"")
+        if (caller.Length == 0 || PipelineHelpers.UnquoteIdempotencyKey(sent) is not { Length: > 0 })
         {
             return null;
         }
 
-        // A key the inner app would refuse (#250) is sent on as it came, for it to refuse with its 400, not made a valid one.
-        if (!IdempotencyKey.TryParse(sent, out var parsed))
+        // A key the inner app would refuse is sent on as it came, for it to refuse with its 400, not made a valid one: the
+        // same check the inner app's binding makes.
+        if (!Blueprint.Idempotency.IdempotencyKey.TryParse(sent, out var parsed))
         {
             return sent;
         }

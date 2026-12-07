@@ -402,14 +402,17 @@ characters) and not only spaces. `Value` is the unquoted value, and keys compare
   starts and ends with a quote or starts or ends with a space, which HTTP drops from a header value
   (`IdempotencyKey.ToHeaderValue()`), so the host reads back the same key. A gateway's copy of
   the property keeps the type, so the gateway refuses a header that is not a key before it forwards anything.
-- **OpenAPI.** Its header is a string with `minLength: 1`, `maxLength: 255` and the pattern `^[ -~]*[!-~][ -~]*$`
-  (`IdempotencyKey.Pattern`) under every schema naming, Legacy included.
+- **OpenAPI.** Its header is a string with `minLength: 1`, `maxLength: 512` and the pattern `^[ -~]*[!-~][ -~]*$`
+  (`IdempotencyKey.Pattern`) under every schema naming, Legacy included. The 512 bounds the header (`IdempotencyKey.MaxHeaderLength`): a key of 255 may be sent quoted, every character escaped; the key read from it is still at most 255.
 - **Declare it nullable.** A non-nullable `IdempotencyKey` key, forwarded or not, is refused with BPP011: a request without a key would leave
   it `default(IdempotencyKey)`, which has no `Value`.
+- **No lengths of its own.** A key's `[StringLength]`, `[MaxLength]` or `[MinLength]`, forwarded or not, is refused with
+  BPP011: its lengths are the type's, 1 to 255.
 
 A key declared as a `string`, as 3.4.0 allowed, is refused with BPP011. To upgrade, declare the property
-`IdempotencyKey?` and set it in process with `IdempotencyKey.Parse` (or `TryParse`); a key sent over HTTP needs no change,
-unless it has a character outside visible ASCII and space, which is now refused.
+`IdempotencyKey?`, remove any length attribute from it, and set it in process with `IdempotencyKey.Parse` (or
+`TryParse`); a key sent over HTTP needs no change, unless it has a character outside visible ASCII and space, which is
+now refused.
 
 #### The key is optional unless you force it
 
@@ -441,8 +444,10 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
 ```
 
 Every **eligible** command of that app then reads the key from the request, with no change to the command: the context's
-`ApiOperationContext.IdempotencyKey` when an in-process caller or a test set it, else the `Idempotency-Key` header,
-quoted or bare. The lookup, replay, 422, record, scope and retention are a declared key's. Another `AddBlueprintApi` in
+`ApiOperationContext.IdempotencyKey` (an `IdempotencyKey?`, set with `IdempotencyKey.Parse`) when an in-process caller or
+a test set it, else the `Idempotency-Key` header, quoted or bare, read through the same check as a declared key's, so a
+header that is not a key is the `idempotency_key_invalid` 400. The lookup, replay, 422, record, scope and retention are a
+declared key's. Another `AddBlueprintApi` in
 the same host is left as it is.
 
 | | |
@@ -482,7 +487,7 @@ The document is conjoined (one set of records per tenant) and its schema migrate
 
 The OpenAPI document says so:
 - the `Idempotency-Key` header is `required` only where the key is forced, and is then never `nullable`; it has
-  `minLength: 1` and `maxLength: 255` either way (the lengths are not written under Legacy naming, which writes no
+  `minLength: 1` and `maxLength: 512`, a quoted key's header, either way (the lengths are not written under Legacy naming, which writes no
   parameter constraints);
 - the 400 is listed for every operation with a key, forced or not, as a key that is sent can always be invalid;
 - the 400 and the 422 below are listed as problem responses, as the `PipelineHelpers.IdempotencyKeyInvalid` and `PipelineHelpers.IdempotencyKeyReused` factories, so under Legacy naming they carry those factories' examples as well. Their problem types are the codes
@@ -624,7 +629,7 @@ answer by loading the resource again ([Resource events](#resource-events)).
 | --- | --- |
 | [BPP009](diagnostic-reference.md) | `[IdempotencyKey]` on an operation its rerun cannot run: `[DoNotSaveChanges]`, `[NoRebusTransaction]`, a `Stream` property or a background task |
 | [BPP010](diagnostic-reference.md) | `[IdempotencyKey]` on an `[AllowAnonymous]` operation |
-| [BPP011](diagnostic-reference.md) | More than one `[IdempotencyKey]` property, one that is not an `IdempotencyKey?` (a `string` included), one bound from anything but the `Idempotency-Key` header, or a `RetainForHours` outside 1 to 87600 |
+| [BPP011](diagnostic-reference.md) | More than one `[IdempotencyKey]` property, one that is not an `IdempotencyKey?` (a `string` included), one with a length attribute of its own, one bound from anything but the `Idempotency-Key` header, or a `RetainForHours` outside 1 to 87600 |
 | [BPP012](diagnostic-reference.md) | A result that cannot be stored and replayed: a file, stream, proxy or plain-text result, a resource event with no declared resource type (non-generic `ResourceEventResult` or `ResourceEvent`), a self-queried resource event (`DeferredResourceEventResult<T>`, a legacy `ResourceEvent`), content with `Expandable<T>` properties, content that is an abstract class or an interface, or a `Results<>` union of more than one content type |
 | [BPP013](diagnostic-reference.md) | A warning, not a refusal: a `RedirectResult` or another `HttpResult` (not plain text or proxied) is never recorded, so a repeat with the same key runs again |
 

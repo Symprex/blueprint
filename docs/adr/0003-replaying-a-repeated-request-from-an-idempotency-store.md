@@ -163,11 +163,15 @@ forward, a typed client, the OpenAPI document) carries the rules with it.
   send it as the header bare, or quoted when its value itself starts and ends with a quote, or starts or ends with a
   space, which HTTP drops from a header value, so the host reads back the same key. A gateway's copy keeps the type, so
   it refuses an invalid key before forwarding.
-- **OpenAPI.** Its header schema is a string with `minLength: 1`, `maxLength: 255` and `IdempotencyKey.Pattern` under every
+- **OpenAPI.** Its header schema is a string with `minLength: 1`, `maxLength: 512` (`IdempotencyKey.MaxHeaderLength`: the header, not the key, as a key of 255 may be sent quoted with every character escaped) and `IdempotencyKey.Pattern` under every
   schema naming. Legacy naming wrote no keywords for a 3.4.0 `string` key's header, as legacy's own document had none; the
   type is newer than that document, so nothing it would break relies on their absence.
 - **Nullable only.** A non-nullable `IdempotencyKey` key is BPP011, a forwarded one included: a request without a key
   would leave it `default(IdempotencyKey)`, which has no value.
+- **No lengths of its own (decided 2026-12-07, on review).** A key's `[StringLength]`, `[MaxLength]` or `[MinLength]`,
+  stored or forwarded, is BPP011. Its lengths are `IdempotencyKey`'s, 1 to 255: an attribute would either repeat them or
+  document lengths the type does not enforce, and DataAnnotations' own check casts the value to a `string`, which throws
+  on the struct.
 
 ### Alignment with the IETF draft
 
@@ -211,9 +215,10 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   as before. `UseIdempotencyKeys()` sets `AppWideIdempotencyKey` and
   `IdempotencyStoreRequired` on the app's eligible commands as the app is made, so the startup check lists them when no
   store is registered.
-- **The key is read from the request, not a property**: `ApiOperationContext.IdempotencyKey` when the caller set it (an
-  in-process execution, a test), else the request's `Idempotency-Key` header, its first value, read as a declared key is,
-  its quoted Structured Field String form included. A nested execution ignores it, as it ignores a declared key.
+- **The key is read from the request, not a property**: `ApiOperationContext.IdempotencyKey`, an `IdempotencyKey?`, when
+  the caller set it (an in-process execution, a test), else the request's `Idempotency-Key` header, its first value, read
+  through the same check a declared key's header is (#250), its quoted Structured Field String form included: a header
+  that is not a key is the `idempotency_key_invalid` 400. A nested execution ignores it, as it ignores a declared key.
 - **The steps are generated for every eligible command, and dormant** unless its descriptor says the app opted in. The
   lookup, the replay, the 422 and the record are a declared key's; the request hash leaves out no key property, as there
   is none, and the retention is the store-wide one.
