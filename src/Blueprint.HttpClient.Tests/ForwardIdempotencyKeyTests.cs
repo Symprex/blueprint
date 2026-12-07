@@ -468,33 +468,34 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
         first.Values.Should().OnlyHaveUniqueItems();
         retry.Should().Equal(first);
 
-        // Two forwards from one context, started in order, as ForwardAsync applies their credentials: each wraps an upstream
-        // credential that completes when the test says, as a token exchange does.
+        // Two forwards from one context, started in order, each authenticated with an upstream credential that completes
+        // when the test says, as a token exchange does. Each request is told apart by the note's text.
         static async Task<Dictionary<string, string>> ForwardTwoAsync(Blueprint.Runtime.Exec.ApiOperationContext context, bool completeSecondFirst)
         {
-            string? Derive(string? propertyKey) => BlueprintHttpClient.GetForwardedIdempotencyKey(
-                context,
-                typeof(AddTenantNoteCommand),
-                propertyKey ?? Blueprint.Runtime.Exec.PipelineHelpers.GetRequestIdempotencyKey(context));
+            var sent = new System.Collections.Concurrent.ConcurrentDictionary<string, string>();
+            var client = CreateClient(request =>
+            {
+                var text = System.Text.Json.JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult())
+                    .RootElement.GetProperty("text").GetString()!;
+                sent[text] = request.Headers.GetValues("Idempotency-Key").Single();
+
+                return Json(NoteJson);
+            });
 
             var firstGate = new GatedCredential();
             var secondGate = new GatedCredential();
-            using var firstRequest = new HttpRequestMessage(HttpMethod.Post, "tenant-notes");
-            using var secondRequest = new HttpRequestMessage(HttpMethod.Post, "tenant-notes");
 
-            var firstApplied = new ForwardedIdempotencyKeyCredential(firstGate, Derive).ApplyAsync(firstRequest, CancellationToken.None).AsTask();
-            var secondApplied = new ForwardedIdempotencyKeyCredential(secondGate, Derive).ApplyAsync(secondRequest, CancellationToken.None).AsTask();
+            var firstSent = client.ForwardAsync<AddTenantNoteCommand, TenantNoteApiResource>(
+                context, new AddTenantNoteCommand { TenantId = "tenant-1", Text = "first" }, firstGate, options: null, CancellationToken.None);
+            var secondSent = client.ForwardAsync<AddTenantNoteCommand, TenantNoteApiResource>(
+                context, new AddTenantNoteCommand { TenantId = "tenant-1", Text = "second" }, secondGate, options: null, CancellationToken.None);
 
             (completeSecondFirst ? secondGate : firstGate).Complete();
-            await (completeSecondFirst ? secondApplied : firstApplied);
+            await (completeSecondFirst ? secondSent : firstSent);
             (completeSecondFirst ? firstGate : secondGate).Complete();
-            await Task.WhenAll(firstApplied, secondApplied);
+            await Task.WhenAll(firstSent, secondSent);
 
-            return new Dictionary<string, string>
-            {
-                ["first"] = firstRequest.Headers.GetValues("Idempotency-Key").Single(),
-                ["second"] = secondRequest.Headers.GetValues("Idempotency-Key").Single(),
-            };
+            return new Dictionary<string, string>(sent);
         }
     }
 
