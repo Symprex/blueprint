@@ -113,7 +113,7 @@ namespace Blueprint.Generated
                 await CommitDeferredMessageOutboxAsync(context).ConfigureAwait(false);
             }
 
-            await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+            MarkCommitted(context, handlerResult);
 
             if (this.HasBackgroundTaskScheduler)
             {
@@ -157,7 +157,7 @@ namespace Blueprint.Generated
     internal sealed partial class UpdateWidgetCommandExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "AuthenticationModule", "ApiAuthoriserModule", "IdempotencyKeyModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "ResourceEventAuditModule", "DeferredNestedEffectsModule", "LinkGenerationModule", "PipelineReturnModule"];
+            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "AuthenticationModule", "ApiAuthoriserModule", "IdempotencyKeyModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "ResourceEventAuditModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "LinkGenerationModule", "PipelineReturnModule"];
         readonly Blueprint.Retry.RetryPolicy[] _appWideIdempotencyKeyRetryPolicies;
         static readonly Blueprint.Retry.RetryPolicyUse[] _appWideIdempotencyKeyRetryPolicyUses =
             [new("db-concurrency-conflict", 0)];
@@ -249,15 +249,15 @@ namespace Blueprint.Generated
                     await CommitMessageOutboxAsync(context).ConfigureAwait(false);
                 }
 
-                await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+                MarkCommitted(context, handlerResult);
+
+                await ExecuteResourceEventAuditSinkAsync(this.ResourceEventAuditSink, context, handlerResult, this.Logger, "UpdateWidgetCommand").ConfigureAwait(false);
 
                 if (this.HasBackgroundTaskScheduler)
                 {
                     await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
                 }
             }
-
-            await ExecuteResourceEventAuditSinkAsync(this.ResourceEventAuditSink, context, handlerResult, this.Logger, "UpdateWidgetCommand").ConfigureAwait(false);
 
             await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 

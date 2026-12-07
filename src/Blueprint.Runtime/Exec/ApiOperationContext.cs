@@ -94,7 +94,7 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// </summary>
     /// <remarks>
     /// What a nested execution leaves to its root's success (Symprex/blueprint#204, ADR 0002) is kept on the root, which
-    /// the root's generated pipeline commits or writes once its own save has succeeded, and drops with it otherwise.
+    /// the root's generated pipeline commits or flushes once its own save has succeeded, and drops with it otherwise.
     /// </remarks>
     internal ApiOperationContext Root
     {
@@ -118,15 +118,17 @@ public sealed class ApiOperationContext : IHttpOperationContext
     internal bool IsMessageOutboxCommitDeferred { get; set; }
 
     /// <summary>
-    /// Gets or sets the audit records nested executions left this root to write once it succeeds, in the order they ran.
-    /// </summary>
-    internal List<Func<Task>>? DeferredNestedAudits { get; set; }
-
-    /// <summary>
     /// Gets or sets a value indicating whether a nested execution left this root a background task flush it has not made
     /// yet.
     /// </summary>
     internal bool IsBackgroundTaskFlushDeferred { get; set; }
+
+    /// <summary>
+    /// Gets or sets the handler's result as the generated pipeline marked it at its commit point
+    /// (<c>PipelineHelpers.MarkCommitted</c>), which the executor shell tells completion observers of as
+    /// <see cref="OperationCompletion.CommittedResult"/>; otherwise <see langword="null"/>. Only a root execution is marked.
+    /// </summary>
+    internal OperationResult? CommittedResult { get; set; }
 
     /// <summary>
     /// Forgets what nested executions left this root, so that an attempt that reruns it starts with nothing a refused
@@ -135,7 +137,6 @@ public sealed class ApiOperationContext : IHttpOperationContext
     internal void ResetDeferredNestedEffects()
     {
         this.IsMessageOutboxCommitDeferred = false;
-        this.DeferredNestedAudits = null;
         this.IsBackgroundTaskFlushDeferred = false;
     }
 

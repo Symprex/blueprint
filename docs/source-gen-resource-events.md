@@ -11,8 +11,8 @@ The current Blueprint resource event architecture is **already well-optimized** 
 ```
 Handler returns ResourceEvent<T>
   → ResourceEventSelfQueryModule (stage -5, commands only): resolve SelfQuery if Data is null
+  → ResourceEventAuditModule (stage 960, commands only, at the commit, before the flush): stamp, fill metadata, make Href, extract EventId + ResourceId, invoke audit sink
   → ResourceExpansionModule (stage 1010): expand the event's Expandable<T> data
-  → ResourceEventAuditModule (stage 1020, commands only): stamp, fill metadata, make Href, extract EventId + ResourceId, invoke audit sink
   → LinkGenerationModule (Cleanup, before the return): hand the result to the runtime link population, which links Data (every link, self included, absolute)
   → PipelineReturnModule: serialize envelope to HTTP response
 ```

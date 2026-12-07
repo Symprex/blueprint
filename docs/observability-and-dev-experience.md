@@ -146,11 +146,11 @@ The operation's own `IAuditSink` record is no longer generated into the pipeline
 the executor shell tells once the result is final, after the pipeline (background-task flush included) has run:
 
 - Applies only to operations without `[DoNotAudit]`, decided once per pipeline from the descriptor's `TypeAttributes`
-- Calls the sink only when `Result.WasSuccessful`; a thrown exception or a validation failure is never audited
-- Operations executed nested are still audited: their records are queued on the root and written, ahead of the root's own, once the root succeeds
+- Calls the sink with `CommittedResult` when the execution reached its commit point (after its unit-of-work save and outbox commit, where it has them), even if a later step (the background-task flush, a resource expansion, the Rebus transaction's completion) then failed it; otherwise only when `Result.WasSuccessful`. Every generated pipeline marks that point, so a query or a `[DoNotSaveChanges]` operation, which saves nothing, is still audited when a later step fails it. A failure before the commit point, a validation failure included, is never audited, and nor is a result replayed from an idempotency record
+- Operations executed nested are not audited: a nested execution is part of its root's, and the shell tells no observer of it
 - Best-effort: failures in the sink do not break the pipeline
 
-`AuditingModule` (Order 950) now generates only the write of those queued nested records.
+`AuditingModule` (Order 950) now generates only the commit point's mark, `MarkCommitted(context, handlerResult)`, success-guarded, straight after the unit of work save and the outbox commit. Every pipeline has it, so one with nothing to save is marked too.
 
 Key files:
 
@@ -218,7 +218,8 @@ This two-layer design means trace spans naturally carry the exception info (with
 
 An `IOperationCompletionObserver` (`AddOperationCompletionObserver<T>()`, a singleton; several may be registered) is
 told of every outcome of the operations it applies to, success or failure. `OperationExecutorShell.ExecuteAsync` tells
-it, so it sees operations executed over HTTP, from Rebus messages and as Hangfire background tasks alike.
+it, so it sees operations executed over HTTP, from Rebus messages and as Hangfire background tasks alike. It is not told
+of an operation executed nested, which is part of its root's execution: that takes the unobserved fast path.
 
 - **Targeting**: `AppliesTo(ApiOperationDescriptor)` is asked once per operation, on its first execution, and the answer
   kept, as the authoriser arrays are filtered. An operation no observer applies to keeps the synchronous fast path
@@ -226,9 +227,12 @@ it, so it sees operations executed over HTTP, from Rebus messages and as Hangfir
 - **When**: once the result is final, after the shell has translated any exception, so a failure arrives as
   `UnhandledExceptionResult` or `ValidationFailedResult`. The observers that apply run one after another, in
   registration order, before the result is returned to the host; slow work belongs on a queue, not in the observer.
-- **What**: `OnCompletedAsync(OperationCompletion)` receives a `readonly struct` carrying the `Context` (with
-  `IsNested`, so telemetry can count root operations only), the `Result`, `StartedAt` (read once from the host's
-  `TimeProvider`), `Elapsed` (the monotonic clock's, covering the pipeline but not the HTTP response write), `EndedAt`
+- **What**: `OnCompletedAsync(OperationCompletion)` receives a `readonly struct` carrying the `Context`, the `Result`,
+  `CommittedResult` and `IsCommitted` (the handler's result as the generated pipeline marked it on reaching its commit
+  point, after its unit-of-work save and outbox commit, where it has them, which is set even when a later step failed
+  the execution; every generated pipeline marks it, so a query or a `[DoNotSaveChanges]` operation, which saves nothing,
+  is marked too; null for an execution that failed first, a replay, or a hand-written pipeline), `StartedAt` (read once
+  from the host's `TimeProvider`), `Elapsed` (the monotonic clock's, covering the pipeline but not the HTTP response write), `EndedAt`
   and `HttpStatusCode`. The status is `HttpStatusMapping.GetStatusCode(Result)`, the mapping the HTTP executor
   itself writes from (a `ProxyResult`'s is the downstream response's), or null when the operation was not executed in an
   HTTP request.
@@ -252,7 +256,7 @@ Key files:
 
 ### Messaging outbox coordination
 
-The `MessageOutboxModule` contributes a PostExecution render step at Order 920 (after UnitOfWork save at 900, before the nested audit write at 950) that commits enqueued messages via `IMessageOutbox.CommitAsync`. `IMessageOutbox` is Blueprint's own seam, with no legacy equivalent; legacy Blueprint's `StartRebusTransactionScopeMiddleware` / `CommitRebusTransactionScopeMiddleware` pair is replaced by the `RebusTransactionModule`, and its Marten session outbox by a consumer's `IRebusTransactionEnlistment`.
+The `MessageOutboxModule` contributes a PostExecution render step at Order 920 (after UnitOfWork save at 900, before the commit mark at 950) that commits enqueued messages via `IMessageOutbox.CommitAsync`. `IMessageOutbox` is Blueprint's own seam, with no legacy equivalent; legacy Blueprint's `StartRebusTransactionScopeMiddleware` / `CommitRebusTransactionScopeMiddleware` pair is replaced by the `RebusTransactionModule`, and its Marten session outbox by a consumer's `IRebusTransactionEnlistment`.
 
 Key characteristics:
 - **Commands and background tasks**: only command and background task operations participate (queries never have outbox commits); background tasks joined in v1.0.3

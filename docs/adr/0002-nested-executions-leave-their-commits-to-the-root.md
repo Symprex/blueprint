@@ -36,20 +36,20 @@ when it succeeds. A root that fails, or whose save is refused, drops it; a rerun
 | --- | --- |
 | The shared `IMessageOutbox` | Left to the root (`PipelineHelpers.CommitMessageOutboxAsync(context)` marks the root and returns). A root that commits an outbox of its own (a command, a background task) commits the shared one as it always did, the nested messages with it. A root that commits none of its own (a query) commits it only when a nested execution left it the commit (`CommitDeferredMessageOutboxAsync`). |
 | The shared background task scheduler | Not flushed when nested (`PipelineHelpers.FlushBackgroundTasksAsync(context)` marks the root and returns). Every root flushes it. |
-| Its audit record, and its resource event's | Queued on the root context and written (`WriteDeferredNestedAuditsAsync`) ahead of the root's own audit record, which the completion observer writes after the pipeline, in the order the nested executions ran. Written even when the root is `[DoNotAudit]`, which leaves out only the root's own record. A resource event is still stamped and given its href at once, since the nested caller uses the result; what is queued is a copy as that stamp left it (`ResourceEvent.CopyForDeferredAudit`), because a nested command that hands the event on as its own stamps the same instance again. |
+| Its audit record, and its resource event's | Not written (#241): a nested execution is part of its root's, which is audited. The executor shell tells no completion observer of a nested execution, the audit sink's included, and `ExecuteAuditSinkAsync` and `ExecuteResourceEventAuditSinkAsync` write nothing for a nested context. A resource event is still stamped and given its href at once, since the nested caller uses the result. As first decided here, both were queued on the root context and written once the root had saved; see *The nested audit record*. |
 | A Rebus transaction scope of its own | None, for every kind of operation: `this._hasRebus && !context.IsNested`. Its sends join the root's transaction, are written by the root's enlisted outbox during the root's save, and go out when the root completes it. |
 
 The retry wrapper (ADR 0001) clears what a refused attempt's nested executions left the root before each attempt.
 
 ### Nested executions after the root's own steps
 
-The root's outbox commit, nested audit write and task flush are success-guarded, and the generator renders every success-guarded step
-together, where the first falls: before resource expansion and the resource event audit. A query an `IResourceExpander`
-executes nested runs after them. So every pipeline ends PostExecution with one more step, not success-guarded
-(`DeferredNestedEffectsModule`, `CompleteDeferredNestedEffectsAsync`): for a root whose result is successful, it commits,
-writes and flushes what nested executions left after the root's own steps had run, and does nothing when nothing was
-left. That is the point at which such a nested execution used to commit, audit and flush for itself, so its effects
-relative to the root's Rebus completion are unchanged. A `[DoNotPublishMessages]` root's step commits no outbox.
+The root's outbox commit and task flush are success-guarded, and the generator renders every success-guarded step
+together, where the first falls: before resource expansion. A query an `IResourceExpander` executes nested runs after
+them. So every pipeline ends PostExecution with one more step, not success-guarded (`DeferredNestedEffectsModule`,
+`CompleteDeferredNestedEffectsAsync`): for a root whose result is successful, it commits and flushes what nested
+executions left after the root's own steps had run, and does nothing when nothing was left. That is the point at which
+such a nested execution used to commit and flush for itself, so its effects relative to the root's Rebus completion are
+unchanged. A `[DoNotPublishMessages]` root's step commits no outbox.
 
 ### A nested command's part-way save
 
@@ -67,27 +67,44 @@ after it sends is exposed to it. The fix is to stop nested commands saving part-
 
 ### The nested audit record
 
-Deferred, not dropped. A nested operation is still a distinct operation the caller ran, and legacy audited it. What
-changes is when: an audit written before the root's save recorded an operation whose effects a refusal then rolled back,
-and recorded it again on the rerun.
+First deferred, then dropped. As first decided here, a nested operation was still a distinct operation the caller ran,
+as legacy audited it, and only when it was audited changed: an audit written before the root's save recorded an
+operation whose effects a refusal then rolled back, and recorded it again on the rerun. So its record, and its resource
+event's, were queued on the root context and written once the root had saved (`WriteDeferredNestedAuditsAsync`), with a
+copy of the event as its own stamp left it.
+
+#241 drops them, by the engineer's decision: a nested execution is part of its root's, whose record stands for it,
+because nested executions are used to load data for their root, such as a resource event's. That is the use the
+decision is made for, not something the runtime enforces: a handler can still execute a nested command that changes
+data, which is now not audited for itself (see *Consequences*). The queue also had an edge it could not close: a sink
+that executes an operation nested, told after the root's pipeline had written the queue, queued a record that nothing
+wrote. The executor shell now tells no observer of a nested execution, which also keeps it on the shell's unobserved
+fast path.
 
 ## Consequences
 
-- Every generated pipeline gains two lines, `await WriteDeferredNestedAuditsAsync(context)` and the last step's
-  `await CompleteDeferredNestedEffectsAsync(context, handlerResult)`, and passes the context to the flush. Every query
-  pipeline gains a `CommitDeferredMessageOutboxAsync` step. Command and background task pipelines call the outbox helper
-  with the context. A nested command's pipeline no longer opens a Rebus scope.
+- Every generated pipeline gains the last step's `await CompleteDeferredNestedEffectsAsync(context, handlerResult)`, and
+  passes the context to the flush. Every query pipeline gains a `CommitDeferredMessageOutboxAsync` step. Command and
+  background task pipelines call the outbox helper with the context. A nested command's pipeline no longer opens a Rebus
+  scope. (Every pipeline also gained `await WriteDeferredNestedAuditsAsync(context)`, which #241 removed with the nested
+  audit record.)
 - A nested execution's effects now happen after its root's save rather than before it, in the root's order: outbox
-  commit, audits (the root's, then the nested ones), background task flush, Rebus completion.
+  commit, background task flush, Rebus completion.
 - The effects are kept as state on the root context, not in new scoped services: the step towards handlers that return
   their effects (ADR 0001, *Later*) rather than seed them into the scope.
 - A `[DoNotPublishMessages]` root keeps its meaning: its handler commits the outbox itself, nested messages included.
+- Since #241, a nested command's `ResourceEvent` is not audited, by an `IResourceEventAuditSink` or the
+  `IResourceEventAuditRepository`, unless its root hands it on by returning it as its own result, which the root's
+  pipeline then audits.
+- Since #241, a `[DoNotAudit]` root no longer has the nested operations it runs audited. Their records, written under
+  their own attributes though the root's was not, are dropped with the rest.
 
 ## Alternatives considered
 
 - **Effects carried on the context for all three.** The outbox and scheduler are already shared, scoped buffers that the
   root's own steps commit; recording them again on the context would duplicate them. Only the audit record, which has no
-  buffer, and the "a nested execution left this query a commit" flag live on the context.
+  buffer, and the "a nested execution left this query a commit" flag lived on the context; #241 has since dropped the
+  audit record.
 - **Drop nested messages under a query root.** Simpler, but silently loses messages a handler sends that way today.
 - **Let a nested command's messages follow its part-way save.** Keeps data and message together, but they escape a
   refused root save and repeat on every rerun, which is the defect.

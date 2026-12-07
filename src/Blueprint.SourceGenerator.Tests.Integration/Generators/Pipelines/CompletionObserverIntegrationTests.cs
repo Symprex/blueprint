@@ -4,9 +4,11 @@ using System.Security.Claims;
 using Blueprint.Auditing;
 using Blueprint.Diagnostics;
 using Blueprint.Model;
+using Blueprint.Persistence;
 using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
+using Blueprint.Tasks;
 using Blueprint.Tenancy;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -63,6 +65,8 @@ public class CompletionObserverIntegrationTests
             completion.StartedAt.Should().Be(Start, "the start is read from the host's clock before the handler moves it on");
             completion.Elapsed.Should().BeGreaterThanOrEqualTo(Work);
             completion.HttpStatusCode.Should().Be(200);
+            completion.IsCommitted.Should().BeTrue();
+            completion.CommittedResult.Should().BeSameAs(result);
         }
     }
 
@@ -297,8 +301,157 @@ public class CompletionObserverIntegrationTests
     }
 
     [Fact]
-    public async Task A_nested_execution_is_observed_as_nested_and_before_the_root_that_executed_it()
+    public async Task A_failure_after_the_commit_is_observed_as_committed_with_the_handlers_result_and_audited_as_it()
     {
+        // A failure after the save, here the background task flush's, used to leave the change saved and unaudited: the
+        // audit sink was told only of the final result, which had failed.
+        var log = new AuditLog();
+        var saves = new SaveCount();
+        var observer = new TargetedObserver(appliesTo: null);
+        await using var provider = BuildProvider(
+            services => services
+                .AddSingleton(log)
+                .AddSingleton(saves)
+                .AddScoped<IUnitOfWork, CountingUnitOfWork>()
+                .AddScoped<IBackgroundTaskScheduler, FailingScheduler>()
+                .AddSingleton<IOperationCompletionObserver>(observer),
+            static b => b.AddAuditSink<TestAuditSink>());
+        var (executor, context) = CreateContext(provider, new CompletionObserverQuery(), inRequest: false);
+
+        var result = await executor.ExecuteAsync(context);
+
+        saves.Saves.Should().Be(1);
+        result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Message.Should().Be("The flush failed");
+
+        var completion = observer.Completions.Should().ContainSingle().Subject;
+        completion.Result.Should().BeSameAs(result);
+        completion.IsCommitted.Should().BeTrue("the handler's change was saved before the flush failed");
+        completion.CommittedResult.Should().BeOfType<OkResult<string>>().Which.Content.Should().Be("observed");
+
+        log.Records.Should().Equal([(typeof(CompletionObserverQuery), false)], "what was saved is audited, once");
+        log.LastResult.Should().BeSameAs(completion.CommittedResult);
+    }
+
+    [Fact]
+    public async Task A_failure_after_the_commit_point_of_an_operation_that_saves_nothing_is_observed_as_committed_and_audited()
+    {
+        // [DoNotSaveChanges] leaves its pipeline no save to mark the commit point after: it is marked straight after the
+        // handler, so a later step that fails it still leaves it marked, and audited, though it saved nothing.
+        var log = new AuditLog();
+        var saves = new SaveCount();
+        var observer = new TargetedObserver(appliesTo: null);
+        await using var provider = BuildProvider(
+            services => services
+                .AddSingleton(log)
+                .AddSingleton(saves)
+                .AddScoped<IUnitOfWork, CountingUnitOfWork>()
+                .AddScoped<IBackgroundTaskScheduler, FailingScheduler>()
+                .AddSingleton<IOperationCompletionObserver>(observer),
+            static b => b.AddAuditSink<TestAuditSink>());
+        var (executor, context) = CreateContext(provider, new DoNotSaveChangesCommand(), inRequest: false);
+
+        var result = await executor.ExecuteAsync(context);
+
+        saves.Saves.Should().Be(0, "a [DoNotSaveChanges] operation saves nothing");
+        result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Message.Should().Be("The flush failed");
+
+        var completion = observer.Completions.Should().ContainSingle().Subject;
+        completion.IsCommitted.Should().BeTrue("its commit point, straight after its handler, came before the flush");
+        completion.CommittedResult!.WasSuccessful.Should().BeTrue();
+
+        log.Records.Should().Equal([(typeof(DoNotSaveChangesCommand), false)], "an execution that reached its commit point is audited, once");
+        log.LastResult.Should().BeSameAs(completion.CommittedResult);
+    }
+
+    [Fact]
+    public async Task A_failure_of_the_save_is_observed_as_not_committed_and_is_not_audited()
+    {
+        var log = new AuditLog();
+        var observer = new TargetedObserver(appliesTo: null);
+        await using var provider = BuildProvider(
+            services => services
+                .AddSingleton(log)
+                .AddScoped<IUnitOfWork, FailingUnitOfWork>()
+                .AddSingleton<IOperationCompletionObserver>(observer),
+            static b => b.AddAuditSink<TestAuditSink>());
+        var (executor, context) = CreateContext(provider, new CompletionObserverQuery(), inRequest: false);
+
+        var result = await executor.ExecuteAsync(context);
+
+        result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Message.Should().Be("The save failed");
+        var completion = observer.Completions.Should().ContainSingle().Subject;
+        completion.IsCommitted.Should().BeFalse();
+        completion.CommittedResult.Should().BeNull();
+        log.RecordCallCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_context_executed_again_that_fails_before_its_commit_is_observed_as_not_committed_and_is_not_audited()
+    {
+        var log = new AuditLog();
+        var observer = new TargetedObserver(appliesTo: null);
+        await using var provider = BuildProvider(
+            services => services.AddSingleton(log).AddSingleton<IOperationCompletionObserver>(observer),
+            static b => b.AddAuditSink<TestAuditSink>());
+        var (executor, context) = CreateContext(provider, new CompletionObserverQuery(), inRequest: false);
+
+        await executor.ExecuteAsync(context);
+
+        // Fails before its handler, as an authentication or binding failure does
+        var result = await new ThrowingBeforeReturningPipeline(new PipelineServices(provider)).ExecuteAsync(context);
+
+        result.Should().BeOfType<UnhandledExceptionResult>();
+        observer.Completions.Select(static c => c.IsCommitted).Should().Equal([true, false], "the second execution committed nothing of its own");
+        log.RecordCallCount.Should().Be(1, "only the first execution committed anything to audit");
+    }
+
+    [Fact]
+    public async Task A_success_of_a_pipeline_that_marks_no_commit_is_observed_as_not_committed_and_is_still_audited()
+    {
+        // A hand-written pipeline marks no commit point, so its success is audited as every success was before the mark
+        var log = new AuditLog();
+        var observer = new TargetedObserver(appliesTo: null);
+        await using var provider = BuildProvider(
+            services => services.AddSingleton(log).AddSingleton<IOperationCompletionObserver>(observer),
+            static b => b.AddAuditSink<TestAuditSink>());
+        var (_, context) = CreateContext(provider, new CompletionObserverQuery(), inRequest: false);
+
+        var result = await new SucceedingWithoutCommitMarkPipeline(new PipelineServices(provider)).ExecuteAsync(context);
+
+        result.Should().BeOfType<OkResult<string>>().Which.Content.Should().Be("hand-written");
+        observer.Completions.Should().ContainSingle().Which.IsCommitted.Should().BeFalse();
+        log.Records.Should().Equal([(typeof(CompletionObserverQuery), false)]);
+        log.LastResult.Should().BeSameAs(result);
+    }
+
+    [Fact]
+    public async Task A_retried_execution_is_not_observed_as_committed_by_an_attempt_it_reran()
+    {
+        // An attempt that has saved and published nothing is rerun after its commit point, as when a resource expansion of
+        // an operation with no unit of work fails in a way its policy reruns
+        var log = new AuditLog();
+        var observer = new TargetedObserver(appliesTo: null);
+        await using var provider = BuildProvider(
+            services => services.AddSingleton(log).AddSingleton<IOperationCompletionObserver>(observer),
+            static b => b.AddAuditSink<TestAuditSink>().AddRetryPolicy("flaky", static p => p.On<TimeoutException>().Times(1)));
+        var policies = PipelineHelpers.ResolveRetryPolicies(provider, nameof(CompletionObserverQuery), [new Blueprint.Retry.RetryPolicyUse("flaky", 0)]);
+        var pipeline = new CommittingThenRerunPipeline(new PipelineServices(provider), policies);
+        var (_, context) = CreateContext(provider, new CompletionObserverQuery(), inRequest: false);
+
+        var result = await pipeline.ExecuteAsync(context);
+
+        pipeline.Attempts.Should().Be(2);
+        result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Message.Should().Be("The rerun failed before its commit point");
+        var completion = observer.Completions.Should().ContainSingle().Subject;
+        completion.IsCommitted.Should().BeFalse("the attempt that reached its commit point was thrown away");
+        log.RecordCallCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_nested_execution_is_not_observed_and_the_root_that_executed_it_is()
+    {
+        // A nested execution used to be observed, as nested, ahead of its root. Nested executions only load a resource
+        // event's data for its root, so no observer, the audit sink's included, has anything to do with them.
         var observer = new TargetedObserver(appliesTo: null);
         await using var provider = BuildProvider(services => services.AddSingleton<IOperationCompletionObserver>(observer));
         var (executor, context) = CreateContext(provider, new NestingCompletionObserverQuery(), inRequest: true);
@@ -306,9 +459,26 @@ public class CompletionObserverIntegrationTests
         var result = await executor.ExecuteAsync(context);
 
         result.Should().BeOfType<OkResult<string>>().Which.Content.Should().Be("nested observed");
-        observer.Completions.Select(static c => c.Context.IsNested).Should().Equal(true, false);
-        observer.Completions.Select(static c => c.Context.Descriptor.OperationType)
-            .Should().Equal(typeof(CompletionObserverQuery), typeof(NestingCompletionObserverQuery));
+        var completion = observer.Completions.Should().ContainSingle().Subject;
+        completion.Context.Should().BeSameAs(context);
+        completion.Result.Should().BeSameAs(result);
+    }
+
+    [Fact]
+    public void A_nested_execution_reads_no_clock_and_allocates_what_it_does_with_no_observer_registered()
+    {
+        var unobservedClock = new CountingTimeProvider();
+        var observedClock = new CountingTimeProvider();
+        using var unobserved = BuildProvider(static _ => { }, clock: unobservedClock);
+        using var observed = BuildProvider(
+            static services => services.AddSingleton<IOperationCompletionObserver>(new TargetedObserver(appliesTo: null)),
+            clock: observedClock);
+
+        var withNone = MeasureAllocations(unobserved, nested: true);
+        var withOneApplying = MeasureAllocations(observed, nested: true);
+
+        withOneApplying.Should().Be(withNone, "a nested execution takes the unobserved fast path, whatever observers apply");
+        observedClock.Reads.Should().Be(0, "a nested execution is never timed");
     }
 
     [Fact]
@@ -340,7 +510,7 @@ public class CompletionObserverIntegrationTests
         }
     }
 
-    private static long MeasureAllocations(ServiceProvider provider)
+    private static long MeasureAllocations(ServiceProvider provider, bool nested = false)
     {
         const int WarmUps = 3;
         const int Measured = 50;
@@ -351,7 +521,8 @@ public class CompletionObserverIntegrationTests
 
         for (var i = 0; i < contexts.Length; i++)
         {
-            contexts[i] = CreateContext(provider, new UnobservedCompletionQuery(), inRequest: false).Context;
+            var context = CreateContext(provider, new UnobservedCompletionQuery(), inRequest: false).Context;
+            contexts[i] = nested ? context.CreateNested(new UnobservedCompletionQuery(), skipAuthorisation: true) : context;
         }
 
         for (var i = 0; i < WarmUps; i++)
@@ -565,6 +736,82 @@ public class CompletionObserverIntegrationTests
         protected override ValueTask<OperationResult> ExecuteCoreAsync(ApiOperationContext context)
         {
             throw new InvalidOperationException("Thrown before the pipeline returned");
+        }
+    }
+
+    private sealed class SucceedingWithoutCommitMarkPipeline(PipelineServices services)
+        : OperationExecutorShell(NullLoggerFactory.Instance, "SucceedingWithoutCommitMark", services, suppressActivity: true)
+    {
+        protected override ValueTask<OperationResult> ExecuteCoreAsync(ApiOperationContext context)
+        {
+            return new ValueTask<OperationResult>(new OkResult<string>("hand-written"));
+        }
+    }
+
+    /// <summary>
+    /// A hand-written <c>[RetryOn]</c> pipeline whose first attempt reaches its commit point and then fails in a way its
+    /// policy reruns, and whose rerun fails before its own.
+    /// </summary>
+    private sealed class CommittingThenRerunPipeline(PipelineServices services, Blueprint.Retry.RetryPolicy[] policies)
+        : OperationExecutorShell(NullLoggerFactory.Instance, "CommittingThenRerun", services, suppressActivity: true)
+    {
+        public int Attempts { get; private set; }
+
+        protected override ValueTask<OperationResult> ExecuteCoreAsync(ApiOperationContext context)
+        {
+            return PipelineHelpers.ExecuteRetryingAsync(this, context, policies, static (pipeline, attempt) => pipeline.AttemptAsync(attempt), this.Logger);
+        }
+
+        private ValueTask<OperationResult> AttemptAsync(ApiOperationContext context)
+        {
+            if (++this.Attempts > 1)
+            {
+                throw new InvalidOperationException("The rerun failed before its commit point");
+            }
+
+            PipelineHelpers.MarkCommitted(context, new OkResult<string>("the first attempt's"));
+
+            throw new TimeoutException("The first attempt failed after its commit point");
+        }
+    }
+
+    private sealed class SaveCount
+    {
+        public int Saves { get; set; }
+    }
+
+    private sealed class CountingUnitOfWork(SaveCount count) : IUnitOfWork
+    {
+        public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            count.Saves++;
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FailingUnitOfWork : IUnitOfWork
+    {
+        public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.FromException(new InvalidOperationException("The save failed"));
+        }
+    }
+
+    private sealed class FailingScheduler : IBackgroundTaskScheduler
+    {
+        public IScheduledBackgroundTask Enqueue(IBackgroundTask task)
+        {
+            throw new NotSupportedException();
+        }
+
+        public IScheduledBackgroundTask Schedule(IBackgroundTask task, TimeSpan delay)
+        {
+            throw new NotSupportedException();
+        }
+
+        public ValueTask RunNowAsync()
+        {
+            return ValueTask.FromException(new InvalidOperationException("The flush failed"));
         }
     }
 }

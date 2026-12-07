@@ -463,7 +463,8 @@ public class RetryOnIntegrationTests
 
         result.WasSuccessful.Should().BeTrue();
 
-        // Since #204 the nested query leaves its audit and task flush to the root, so nothing of it comes before the refusal.
+        // The nested query is not audited, and since #204 leaves its task flush to the root, so nothing of it comes before
+        // the refusal.
         log.Entries.Take(4).Should().Equal(
             "root handler in scope 1",
             "save refused in scope 1",
@@ -472,11 +473,11 @@ public class RetryOnIntegrationTests
     }
 
     [Fact]
-    public async Task A_nested_commands_messages_tasks_audit_and_rebus_sends_are_dropped_with_its_roots_refused_save()
+    public async Task A_nested_commands_messages_tasks_and_rebus_sends_are_dropped_with_its_roots_refused_save()
     {
         // Issue #204: a nested command used to commit the outbox and flush the task scheduler it shares with its root,
         // audit itself and complete a Rebus transaction of its own as it returned, before its root saved. Only its
-        // part-way save stays.
+        // part-way save stays, and it is never audited.
         await using var provider = BuildProvider(refusals: 0);
         using var hostScope = provider.CreateScope();
         var context = CreateContext<NestingCommand>(hostScope.ServiceProvider);
@@ -494,7 +495,7 @@ public class RetryOnIntegrationTests
     }
 
     [Fact]
-    public async Task A_nested_commands_messages_tasks_audit_and_rebus_sends_go_once_after_its_rerun_roots_save()
+    public async Task A_nested_commands_messages_tasks_and_rebus_sends_go_once_after_its_rerun_roots_save_and_only_the_root_is_audited()
     {
         await using var provider = BuildProvider(refusals: 0);
         using var hostScope = provider.CreateScope();
@@ -515,7 +516,6 @@ public class RetryOnIntegrationTests
             "save in scope 2",
             "save in scope 2",
             "outbox commit in scope 2",
-            "audit nested",
             "task flush in scope 2",
             "rebus commit in scope 2",
             "audit");
@@ -539,7 +539,6 @@ public class RetryOnIntegrationTests
             "save in scope 1",
             "save in scope 1",
             "outbox commit in scope 1",
-            "audit nested",
             "task flush in scope 1",
             "rebus commit in scope 1",
             "audit");
@@ -565,8 +564,9 @@ public class RetryOnIntegrationTests
     }
 
     [Fact]
-    public async Task A_nested_commands_resource_event_is_audited_once_after_its_rerun_roots_save_and_never_for_the_refused_attempt()
+    public async Task A_nested_commands_resource_event_is_stamped_for_its_root_but_never_audited()
     {
+        // A nested command's event used to be queued on its root and audited once the root had saved
         await using var provider = BuildProvider(refusals: 0);
         using var hostScope = provider.CreateScope();
         var context = CreateContext<RetryingResourceEventNestingCommand>(hostScope.ServiceProvider);
@@ -576,37 +576,35 @@ public class RetryOnIntegrationTests
         var result = await ExecuteAsync<RetryingResourceEventNestingCommand>(provider, context);
 
         result.WasSuccessful.Should().BeTrue();
-        log.Entries.Where(static e => e.StartsWith("save", StringComparison.Ordinal) || e.StartsWith("resource event", StringComparison.Ordinal)).Should().Equal(
+        log.Entries.Where(static e => e.StartsWith("save", StringComparison.Ordinal) || e.StartsWith("resource event", StringComparison.Ordinal) || e.StartsWith("nested event", StringComparison.Ordinal)).Should().Equal(
             "save in scope 1",
+            "nested event stamped by UpdateRetryWidgetCommand in scope 1",
             "save refused in scope 1",
             "save in scope 2",
-            "save in scope 2",
-            "resource event sink UpdateRetryWidgetCommand",
-            "resource event repository UpdateRetryWidgetCommand in scope 2");
+            "nested event stamped by UpdateRetryWidgetCommand in scope 2",
+            "save in scope 2");
     }
 
     [Fact]
-    public async Task Each_nested_command_that_hands_on_a_resource_event_is_audited_as_itself()
+    public async Task A_root_that_hands_on_a_nested_commands_resource_event_is_audited_once_as_itself()
     {
-        // The root runs ForwardRetryWidgetEventCommand nested, which runs UpdateRetryWidgetCommand nested and returns its event.
-        // Each stamps the same event as it returns, so a record deferred to the root must keep what its own stamp gave it.
+        // ForwardRetryWidgetEventCommand runs UpdateRetryWidgetCommand nested and returns its event, which the nested
+        // execution stamped first. The nested command's own record used to be written too, from a copy of its stamp.
         await using var provider = BuildProvider(refusals: 0);
         using var hostScope = provider.CreateScope();
-        var context = CreateContext<ForwardingRootCommand>(hostScope.ServiceProvider);
+        var context = CreateContext<ForwardRetryWidgetEventCommand>(hostScope.ServiceProvider);
         var log = provider.GetRequiredService<RetryLog>();
 
-        var result = await ExecuteAsync<ForwardingRootCommand>(provider, context);
+        var result = await ExecuteAsync<ForwardRetryWidgetEventCommand>(provider, context);
 
-        result.WasSuccessful.Should().BeTrue();
+        result.Should().BeOfType<Blueprint.Http.ResourceUpdated<RetryWidget>>().Which.Operation.Should().BeSameAs(context.Operation);
         log.Entries.Where(static e => e.StartsWith("resource event", StringComparison.Ordinal)).Should().Equal(
-            "resource event sink UpdateRetryWidgetCommand",
-            "resource event repository UpdateRetryWidgetCommand in scope 1",
             "resource event sink ForwardRetryWidgetEventCommand",
             "resource event repository ForwardRetryWidgetEventCommand in scope 1");
     }
 
     [Fact]
-    public async Task A_query_an_expander_runs_nested_is_audited_and_its_tasks_flushed_once_the_root_has_expanded_its_result()
+    public async Task A_query_an_expander_runs_nested_has_its_tasks_flushed_once_the_root_has_expanded_its_result_and_is_not_audited()
     {
         // Expansion runs after the root's own task flush, so what a query an expander runs nested leaves the root
         // needs a later drain.
@@ -625,7 +623,6 @@ public class RetryOnIntegrationTests
             "task flush in scope 1",
             "rebus commit in scope 1",
             "query handler in scope 1",
-            "audit nested",
             "task flush in scope 1",
             "audit");
     }
@@ -1138,32 +1135,24 @@ public partial class ForwardRetryWidgetEventCommand : ICommand<Blueprint.Http.Re
     }
 }
 
-/// <summary>A command that runs <see cref="ForwardRetryWidgetEventCommand"/> nested.</summary>
-public partial class ForwardingRootCommand : ICommand
-{
-    /// <summary>Handles the command.</summary>
-    /// <param name="operation">The command instance.</param>
-    /// <param name="context">The command's context.</param>
-    /// <returns>A completed task.</returns>
-    public static async Task HandleAsync(ForwardingRootCommand operation, ApiOperationContext context)
-    {
-        var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
-        (await executor.ExecuteAsync(context.CreateNested(new ForwardRetryWidgetEventCommand(), skipAuthorisation: true))).WasSuccessful.Should().BeTrue();
-    }
-}
-
-/// <summary>A command rerun twice after a refused save, which runs <see cref="UpdateRetryWidgetCommand"/> nested.</summary>
+/// <summary>
+/// A command rerun twice after a refused save, which runs <see cref="UpdateRetryWidgetCommand"/> nested and records which
+/// operation the event it is handed was stamped by.
+/// </summary>
 [RetryOn("db-concurrency-conflict", Times = 2)]
 public partial class RetryingResourceEventNestingCommand : ICommand
 {
     /// <summary>Handles the command.</summary>
     /// <param name="operation">The command instance.</param>
     /// <param name="context">The command's context.</param>
+    /// <param name="probe">The scope's probe.</param>
     /// <returns>A completed task.</returns>
-    public static async Task HandleAsync(RetryingResourceEventNestingCommand operation, ApiOperationContext context)
+    public static async Task HandleAsync(RetryingResourceEventNestingCommand operation, ApiOperationContext context, RetryProbe probe)
     {
         var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
-        (await executor.ExecuteAsync(context.CreateNested(new UpdateRetryWidgetCommand(), skipAuthorisation: true))).WasSuccessful.Should().BeTrue();
+        var nested = (Blueprint.Http.ResourceUpdated<RetryWidget>)await executor.ExecuteAsync(context.CreateNested(new UpdateRetryWidgetCommand(), skipAuthorisation: true));
+
+        probe.Add($"nested event stamped by {nested.Operation?.GetType().Name}");
     }
 }
 

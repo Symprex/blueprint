@@ -46,7 +46,7 @@ namespace Blueprint.Generated
     internal sealed partial class UpdateAddOnCommandExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "ResourceEventSelfQueryModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "ResourceExpansionModule", "ResourceEventAuditModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
+            ["TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "ResourceEventSelfQueryModule", "MessageOutboxModule", "AuditingModule", "ResourceEventAuditModule", "BackgroundTaskFlushModule", "ResourceExpansionModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
 
         internal UpdateAddOnCommandExecutorPipeline(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Blueprint.Runtime.Exec.PipelineServices pipelineServices)
             : base(loggerFactory, "UpdateAddOnCommand", pipelineServices)
@@ -102,7 +102,9 @@ namespace Blueprint.Generated
                     await CommitMessageOutboxAsync(context).ConfigureAwait(false);
                 }
 
-                await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+                MarkCommitted(context, handlerResult);
+
+                await ExecuteResourceEventAuditSinkAsync(this.ResourceEventAuditSink, context, handlerResult, this.Logger, "UpdateAddOnCommand").ConfigureAwait(false);
 
                 if (this.HasBackgroundTaskScheduler)
                 {
@@ -115,8 +117,6 @@ namespace Blueprint.Generated
                 await global::Blueprint.Runtime.Expansion.ResourceExpansionRuntime.TryExpandAsync(context, handlerResult, expansionContent_73410AEC?.Data?.Group, "Data.Group", typeof(global::TestNamespace.GroupResource), false).ConfigureAwait(false);
                 await global::Blueprint.Runtime.Expansion.ResourceExpansionRuntime.ExpandAsync(context, handlerResult, expansionContent_73410AEC?.Data?.AlwaysGroup, typeof(global::TestNamespace.GroupResource), false).ConfigureAwait(false);
             }
-
-            await ExecuteResourceEventAuditSinkAsync(this.ResourceEventAuditSink, context, handlerResult, this.Logger, "UpdateAddOnCommand").ConfigureAwait(false);
 
             await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 

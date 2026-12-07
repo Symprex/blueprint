@@ -756,10 +756,12 @@ public partial class IdempotencyKeyIntegrationTests
         // The audit call used to sit after the handler, so a replay, returning before it, was never audited. Once the audit
         // sink became a completion observer, it was told of every successful result, a replayed one included.
         var log = new AuditLog();
+        var commits = new CommitRecordingObserver();
         await using var provider = BuildProvider(services =>
         {
             services.AddSingleton(log);
             services.AddSingleton<IAuditSink, TestAuditSink>();
+            services.AddSingleton<IOperationCompletionObserver>(commits);
             AuditSinkCompletionObserver.Register(services);
         });
         var app = new IntegrationTestBlueprintApp();
@@ -770,6 +772,7 @@ public partial class IdempotencyKeyIntegrationTests
         replay.Context.HttpContext!.Response.Headers["Idempotent-Replayed"].ToString().Should().Be("true");
         log.RecordCallCount.Should().Be(1, "only the request that ran its handler is audited");
         log.Records[0].OperationType.Should().Be<CreateIdempotentWidgetCommand>();
+        commits.IsCommitted.Should().Equal([true, false], "a replay commits nothing: its answer was committed by the request it came from");
     }
 
     private static CreateIdempotentWidgetCommand Widget(string key)
@@ -905,6 +908,23 @@ public partial class IdempotencyKeyIntegrationTests
         public Task<IUserAuthorisationContext?> CreateContextAsync(System.Security.Claims.ClaimsIdentity identity, CancellationToken cancellationToken)
         {
             return Task.FromResult<IUserAuthorisationContext?>(User(identity.Name!));
+        }
+    }
+
+    /// <summary>Records whether each execution it is told of was committed, in order.</summary>
+    private sealed class CommitRecordingObserver : IOperationCompletionObserver
+    {
+        public List<bool> IsCommitted { get; } = [];
+
+        public bool AppliesTo(ApiOperationDescriptor descriptor)
+        {
+            return true;
+        }
+
+        public ValueTask OnCompletedAsync(OperationCompletion completion)
+        {
+            this.IsCommitted.Add(completion.IsCommitted);
+            return default;
         }
     }
 

@@ -784,6 +784,24 @@ public partial class LoginCommand : ICommand<OkResult<Token>>
 }
 ```
 
+**Behaviour change for a resource-event audit.** An `IResourceEventAuditSink` entry, and the legacy
+`ResourceEvent` handed to an `IResourceEventAuditRepository`, are recorded at the command's commit point: after its unit
+of work save and outbox commit, and before its background task flush, its resource expansion and the completion of its
+Rebus transaction. A step after the commit point that fails no longer loses the entry. A sink or repository sees two
+changes:
+
+- The event's data is as its self query loaded it, not yet expanded: `[AlwaysExpand]` data arrives unexpanded. Legacy
+  Blueprint, and earlier versions, audited it expanded. The response is still expanded.
+- It runs inside the operation's Rebus transaction. A message it sends through the bus joins the transaction, and goes
+  out as it completes, or not at all when a later step fails first; before, it was sent after the transaction had
+  completed, where Rebus refused it or dropped it unsent. Work it stores on the operation's own scoped Marten
+  `IDocumentSession` without saving is still never written, but with an outbox enlisted in the transaction, completing
+  the transaction now fails for it, and so does the operation, after its data has committed. Save a session of its own,
+  or send through the bus.
+
+A nested command's resource event is no longer audited for itself: a root that returns it as its own result has it
+audited.
+
 ### 11. Serializer context (AOT readiness)
 
 For AOT-compatible serialization, declare a `JsonSerializerContext` and link it to your app:

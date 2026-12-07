@@ -135,10 +135,10 @@ Blueprint provides the two seams an outbox needs, and nothing else:
   `options.Listeners` directly, before `AddBlueprintMarten()`'s `ConfigureMarten` callback runs, puts it first and it
   drains nothing.
 
-The save does not close the transaction to new messages. A generated pipeline commits `IMessageOutbox`, writes the audit
-records of nested operations its handler executed and flushes background tasks after the save and before it completes the
-Rebus scope (the root's own audit record, and those of nested queries an `IResourceExpander` executes, are written after it
-completes, outside it); a plain handler's background
+The save does not close the transaction to new messages. A generated pipeline commits `IMessageOutbox`, records the
+`IResourceEventAuditSink` entry and hands a legacy event to the `IResourceEventAuditRepository`, and flushes background
+tasks after the save and before it completes the Rebus scope (the operation's own `IAuditSink` record is written after
+it completes, outside it); a plain handler's background
 tasks are released straight after its save, in the same commit callback; and a received message's later commit
 callbacks run after both. A message sent from any of those joins the transaction after the drain has
 run, so it is not in the saved session. The outbox must refuse it, or send it without the outbox; queued into the saved
@@ -252,7 +252,7 @@ A rerun is safe when what the refused attempt did is thrown away or repeatable:
 | Audit | Not written: the audit sink is called only for a success, after the pipeline has returned |
 | In-process domain event handlers | Ran during the refused save; their writes and sends are thrown away as above |
 | Writes saved part-way (the handler's own save, a nested command's) | **Kept**: the rerun must tolerate them |
-| What a nested operation buffers: `IMessageOutbox` messages, background tasks, Rebus sends, its audit record | Never committed: a nested execution leaves them to its root, which commits them once, after its own save ([ADR 0002](adr/0002-nested-executions-leave-their-commits-to-the-root.md)) |
+| What a nested operation buffers: `IMessageOutbox` messages, background tasks, Rebus sends | Never committed: a nested execution leaves them to its root, which commits them once, after its own save ([ADR 0002](adr/0002-nested-executions-leave-their-commits-to-the-root.md)). It writes no audit record at all |
 | Direct outside calls (HTTP, a payment provider, email) | **Repeated** |
 
 So the attribute is the author's statement that the handler can run again. A handler that calls outside directly is
@@ -262,7 +262,7 @@ answers a repeated key with a changed body with a 422. Better, send the call as 
 handler of its own, where the refused attempt's message is thrown away with it.
 
 A nested operation commits nothing it shares with its root: its `IMessageOutbox` messages, background tasks and Rebus
-sends go once, after the root's save, and its audit record is written, ahead of the root's own, when the root has saved. A root that fails drops them, even
+sends go once, after the root's save. It is not audited: it is part of the root's execution, which is. A root that fails drops them, even
 where the nested command's own part-way save stays. A query root commits the outbox only when a nested command left it
 messages. One case is left: an outbox drain (`AddBlueprintOutboxListener`) also runs on a nested command's part-way
 save, and writes the messages sent so far in the root's transaction into that save, which stays.

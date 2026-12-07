@@ -753,8 +753,10 @@ public sealed class BlueprintServiceBuilder
     /// </summary>
     /// <remarks>
     /// The repository is registered scoped and resolved from each operation's own services. The generated pipeline calls
-    /// <see cref="Blueprint.Http.IResourceEventAuditRepository.AddAsync"/> last of its post-execution steps, once the event
-    /// is stamped with its correlation id and operation, has its href and has its data expanded. It is called beside any
+    /// <see cref="Blueprint.Http.IResourceEventAuditRepository.AddAsync"/> at the command's commit point, after its
+    /// unit-of-work save and outbox commit and before its background task flush, its resource expansion and the completion
+    /// of its Rebus transaction, once the event is stamped with its correlation id and operation and has its href. Its data
+    /// is not yet expanded there, so <c>[AlwaysExpand]</c> data arrives unexpanded. It is called beside any
     /// <see cref="Blueprint.Auditing.IResourceEventAuditSink"/>, not in place of one, and best-effort: a repository that
     /// throws, or cannot be constructed, does not fail the operation, and is logged at Error by the operation's pipeline
     /// logger, as legacy's generated pipeline logged it. An app that registers none audits nothing and is not told, as a

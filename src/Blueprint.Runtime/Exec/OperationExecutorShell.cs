@@ -20,7 +20,8 @@ namespace Blueprint;
 /// so that every generated pipeline shares the same field layout without per-pipeline field duplication.
 /// Generated code references the protected properties to invoke these services at the correct pipeline stage.
 /// The shell itself tells the <see cref="IOperationCompletionObserver"/>s that apply to the operation of each execution's
-/// final result, after exception translation, so they see every outcome however the operation is hosted.
+/// final result, after exception translation, so they see every outcome however the operation is hosted. A nested
+/// execution is part of its root's and tells none of them.
 /// </remarks>
 public abstract class OperationExecutorShell : IOperationExecutorPipeline
 {
@@ -470,6 +471,12 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
     /// <inheritdoc />
     public ValueTask<OperationResult> ExecuteAsync(ApiOperationContext context)
     {
+        // A nested execution is part of its root's, which is observed in its place, so no observer is told of it
+        if (context.IsNested)
+        {
+            return this.ExecuteAndTranslateAsync(context);
+        }
+
         // Only an execution some observer applies to is timed: an operation with none keeps the fast path as it was
         var observers = this._applicableCompletionObservers ??= this.FilterApplicableCompletionObservers(context);
 
@@ -501,11 +508,13 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
         // So the retry wrapper leaves the last attempt's scope to be disposed below, once the observers have been told
         context.IsObserved = true;
 
-        // Only this execution's tenant resolution is carried: a context executed again that fails before resolving one is
-        // observed under the caller's tenant, not its last execution's. Unobserved, the tenant is never read, so it is not reset.
+        // Only this execution's tenant resolution, replay and commit are carried: a context executed again that fails before
+        // resolving a tenant is observed under the caller's tenant, and one that fails before its commit as uncommitted, not
+        // as its last execution was. Unobserved, none of them is read, so they are not reset.
         context.IsTenantResolved = false;
         context.ResolvedTenantId = null;
         context.IsIdempotentReplay = false;
+        context.CommittedResult = null;
 
         OperationResult result;
 
@@ -517,7 +526,10 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
             // it is still current though it has ended: observers run in the span that was current when the operation was entered
             Activity.Current = hostActivity;
 
-            var completion = new OperationCompletion(context, result, startedAt, Stopwatch.GetElapsedTime(started));
+            var completion = new OperationCompletion(context, result, startedAt, Stopwatch.GetElapsedTime(started))
+            {
+                CommittedResult = context.CommittedResult,
+            };
 
             // The pipeline made its tenant current in its own execution context, which never flows back here, even when it
             // completed synchronously. Made current again in this async method's own, it never flows back to the caller

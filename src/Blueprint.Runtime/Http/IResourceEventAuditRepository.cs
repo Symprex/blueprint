@@ -8,9 +8,20 @@ namespace Blueprint.Http;
 /// <remarks>
 /// <para>
 /// The generated pipeline calls <see cref="AddAsync"/> for every legacy <see cref="ResourceEvent"/> a command raises,
-/// unless the operation's type carries <c>[DoNotAudit]</c>, once the event is stamped, has its href and has its data
-/// expanded, as legacy Blueprint's <c>ResourceEventHandler</c> did. It does not call <see cref="GetCurrentDataAsync"/>,
-/// which legacy called for an updated event to fill its changed values.
+/// unless the operation's type carries <c>[DoNotAudit]</c>, at the command's commit point: once the event is stamped and
+/// has its href, after the command's unit-of-work save and outbox commit, and before its background task flush and its
+/// resource expansion. So the event's data arrives as its self query loaded it, unexpanded, <c>[AlwaysExpand]</c>
+/// properties included, where legacy Blueprint's <c>ResourceEventHandler</c> added it last, with its data expanded. It
+/// does not call <see cref="GetCurrentDataAsync"/>, which legacy called for an updated event to fill its changed values.
+/// An operation executed nested is not recorded: it is part of its root's execution.
+/// </para>
+/// <para>
+/// In an operation executed inside a Rebus transaction, it is called before that transaction completes. A message it sends
+/// through the bus joins the transaction, which sends it as it completes, or drops it when a later step fails first. Work
+/// it queues on the operation's own scoped Marten <c>IDocumentSession</c> without saving it is never written, as that
+/// session has already been saved: with an outbox enlisted in the transaction, the unit of work's save guard
+/// (<c>MartenUnitOfWork.ThrowIfChangedSinceSave</c>) fails the transaction's completion for it, so the operation fails
+/// after its data has been committed. Save a session of the repository's own, or send through the bus.
 /// </para>
 /// <para>
 /// Implementations should persist independently of the ambient unit-of-work scope to ensure

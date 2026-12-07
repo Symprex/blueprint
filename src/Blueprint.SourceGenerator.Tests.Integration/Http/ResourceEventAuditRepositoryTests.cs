@@ -61,18 +61,19 @@ public sealed class ResourceEventAuditRepositoryTests
     }
 
     [Fact]
-    public async Task A_commands_resource_event_reaches_the_repository_with_its_data_expanded()
+    public async Task A_commands_resource_event_reaches_the_repository_as_committed_before_its_data_is_expanded_and_is_answered_expanded()
     {
         // Legacy's ResourceExpandMiddleware ran before its ResourceEventHandlerMiddlewareBuilder (Signature365 8b40ecc961,
-        // Portal/.../AzureAdOauthReturnCommandExecutorPipeline.cs:142-149), so AddAsync was given the event expanded.
+        // Portal/.../AzureAdOauthReturnCommandExecutorPipeline.cs:142-149), so AddAsync used to be given the event expanded.
+        // It is audited at the commit now, so that a later failure, an expander's included, cannot leave it unaudited.
         var records = new AuditRecords();
         await using var host = await AuditingHost.StartAsync(records, static blueprint => blueprint.AddResourceEventAuditRepository<RecordingResourceEventAuditRepository>());
 
-        await host.PostAsync("api/audited-events/employees");
+        var body = await host.PostAsync("api/audited-events/employees");
 
-        records.Repository.Should().ContainSingle().Which.DepartmentName.Should().Be(
-            "Engineering",
-            "the event's [AlwaysExpand] department is expanded before the event is audited");
+        records.Repository.Should().ContainSingle().Which.DepartmentName.Should().BeNull(
+            "the event is audited as committed, before its [AlwaysExpand] department is expanded");
+        body.Should().Contain("Engineering", "the response is still written expanded");
         host.ServerErrors.Should().BeEmpty();
     }
 

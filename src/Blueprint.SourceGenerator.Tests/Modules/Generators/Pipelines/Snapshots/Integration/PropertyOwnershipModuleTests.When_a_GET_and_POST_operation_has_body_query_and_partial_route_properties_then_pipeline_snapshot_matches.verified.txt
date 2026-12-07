@@ -153,7 +153,7 @@ namespace Blueprint.Generated
                 await CommitDeferredMessageOutboxAsync(context).ConfigureAwait(false);
             }
 
-            await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+            MarkCommitted(context, handlerResult);
 
             if (this.HasBackgroundTaskScheduler)
             {

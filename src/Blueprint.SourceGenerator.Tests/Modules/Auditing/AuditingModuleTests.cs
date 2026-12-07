@@ -51,7 +51,7 @@ public class AuditingModuleTests
     }
 
     [Fact]
-    public void When_operation_has_DoNotAudit_then_pipeline_still_contributes_the_write_of_nested_audits()
+    public void When_operation_has_DoNotAudit_then_pipeline_still_contributes_its_commit_mark()
     {
         var compilation = CreateCompilation(
             """
@@ -82,7 +82,7 @@ public class AuditingModuleTests
         result.Diagnostics.Should().BeEmpty();
         result.Value.Should().NotBeNull();
 
-        // Its own record is not written, but those of operations it ran nested are, once it succeeds (#204).
+        // It is not audited, but its commit is still marked, for any other completion observer to be told of.
         result.Value!.Contributions.Should().Contain(
             static c => c.ContributorId == nameof(AuditingModule));
     }
@@ -230,7 +230,7 @@ public class AuditingModuleTests
         var fullOutput = outputText.ToString();
         fullOutput.Should().NotContain("auditSink", "DoNotAudit should exclude audit code from the pipeline");
         fullOutput.Should().NotContain("IAuditSink");
-        fullOutput.Should().Contain("await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);", "the records of operations it ran nested are written once it succeeds (#204)");
+        fullOutput.Should().Contain("MarkCommitted(context, handlerResult);", "its commit is marked whether or not it is audited");
     }
 
     [Fact]
@@ -269,7 +269,8 @@ public class AuditingModuleTests
 
         var fullOutput = string.Concat(result.GetGeneratedSources(nameof(OperationExecutorPipelineSourceGenerator)).Select(static s => s.SourceText));
         fullOutput.Should().NotContain("AuditSink", "the audit sink is called by a completion observer, not by the generated pipeline");
-        fullOutput.Should().Contain("await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);", "the records of operations it ran nested are still written once it succeeds (#204)");
+        fullOutput.Should().Contain("MarkCommitted(context, handlerResult);", "the observer audits the result its commit was marked with");
+        fullOutput.Should().NotContain("WriteDeferredNestedAudits", "a nested operation is not audited, so its root has no record of it to write");
     }
 
     // ── Helpers ───────────────────────────────────────────────────────

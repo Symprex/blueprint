@@ -38,8 +38,8 @@ public readonly struct OperationCompletion
     }
 
     /// <summary>
-    /// Gets the context the operation executed with: its descriptor, operation, caller and
-    /// <see cref="ApiOperationContext.IsNested"/>.
+    /// Gets the context the operation executed with: its descriptor, operation and caller. The executor shell tells no
+    /// observer of an operation executed nested, so of a root's only.
     /// </summary>
     public ApiOperationContext Context { get; }
 
@@ -49,6 +49,35 @@ public readonly struct OperationCompletion
     /// <see cref="OperationResult.WasSuccessful"/> tells a success from a failure.
     /// </summary>
     public OperationResult Result { get; }
+
+    /// <summary>
+    /// Gets the result the operation's handler returned, as its generated pipeline marked it on reaching its commit point:
+    /// after its unit-of-work save and outbox commit, where it has them. <see langword="null"/> when the execution never
+    /// reached that point, because it failed first or was answered from an idempotency record, or when its pipeline is
+    /// hand-written and marks none. The executor shell sets it; an observer's own tests may set it to tell it of an
+    /// execution that reached its commit point.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// It is set even when <see cref="Result"/> is a failure: a step after the commit point, such as the flush of background
+    /// tasks, a resource expansion or the completion of the Rebus transaction, can still fail the execution. An observer
+    /// that records what an operation did, as the audit sink does, records this rather than <see cref="Result"/>. A
+    /// <c>[RetryOn]</c> execution has its last attempt's, or none, never an earlier attempt's.
+    /// </para>
+    /// <para>
+    /// Reaching its commit point does not mean an operation saved anything. Every generated pipeline marks it, so one with
+    /// nothing to save (a query, an operation with <c>[DoNotSaveChanges]</c> or with no unit of work registered, a gateway
+    /// forward) is marked as well, straight after its handler where there is no save or outbox commit to make. Such an
+    /// execution that a later step fails is still marked, and so still audited.
+    /// </para>
+    /// </remarks>
+    public OperationResult? CommittedResult { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the execution reached its commit point (after its unit-of-work save and outbox
+    /// commit, where it has them): whether <see cref="CommittedResult"/> is set.
+    /// </summary>
+    public bool IsCommitted => this.CommittedResult is not null;
 
     /// <summary>
     /// Gets when the execution started, read once from the host's <see cref="TimeProvider"/>.
@@ -76,8 +105,7 @@ public readonly struct OperationCompletion
     /// </summary>
     /// <remarks>
     /// It is mapped from the result rather than read from the response, which is not yet written when observers are told.
-    /// A nested execution shares its root's HTTP request, so it has the status its own result maps to, though only the
-    /// root's result is written. It is mapped each time it is read, so an observer that never reads it pays nothing for it.
+    /// It is mapped each time it is read, so an observer that never reads it pays nothing for it.
     /// </remarks>
     public int? HttpStatusCode =>
         this.Context.HttpContext is null || this.Context.ServiceProvider.GetService(typeof(IHttpResultWriter)) is not null

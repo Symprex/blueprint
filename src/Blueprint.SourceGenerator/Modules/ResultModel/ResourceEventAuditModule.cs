@@ -15,19 +15,30 @@ namespace Blueprint.SourceGenerator.Modules;
 /// that returns one, as Signature365's AdminPortal injection override queries return the event Subscriptions gave them,
 /// passes it on untouched: legacy's <c>ResourceEventHandlerMiddlewareBuilder</c> matched commands only (Signature365
 /// <c>8b40ecc961</c>, <c>ResourceEventHandlerMiddlewareBuilder.cs:12-15</c>), so a query's event was never stamped, given
-/// an href or audited. That covers the <c>IResourceEventAuditSink</c> too, which legacy did not have. It runs at
-/// Order=1020, last of the PostExecution steps: after
-/// <see cref="UnitOfWorkModule"/> (900), general auditing (950), <see cref="BackgroundTaskFlushModule"/> (1000) and
-/// <see cref="ResourceExpansionModule"/> (1010). That is where legacy's <c>ResourceEventHandlerMiddlewareBuilder</c> ran:
-/// after its save, background task runner and <c>ResourceExpandMiddleware</c> (Signature365 <c>8b40ecc961</c>,
-/// <c>AzureAdOauthReturnCommandExecutorPipeline.cs:136-149</c>), so the event it stamped and audited
-/// (<c>Blueprint.Http/Middleware/ResourceEventHandler.cs:38-39</c>, <c>:54-65</c>, <c>:72-77</c>) already had its data
-/// expanded.
+/// an href or audited. That covers the <c>IResourceEventAuditSink</c> too, which legacy did not have.
 /// </para>
 /// <para>
-/// Its step is not success-guarded, so that it is emitted after the expansion step, which is not either: the generator
-/// renders every success-guarded step together, where the first of them falls. Guarding it would change nothing, as
-/// every result it acts on is a successful one.
+/// It runs at Order=960, at the commit: after <see cref="UnitOfWorkModule"/> (900), <see cref="MessageOutboxModule"/>
+/// (920) and the commit mark (<see cref="AuditingModule"/>, 950), and before <see cref="BackgroundTaskFlushModule"/> (1000)
+/// and <see cref="ResourceExpansionModule"/> (1010). Its step is success-guarded, so it is rendered with theirs, before the
+/// Rebus transaction completes, and a step after the commit that fails, the flush or an expansion, no longer leaves what
+/// was saved unaudited. So the event is stamped, given its href and audited as it was committed: its self query's data
+/// loaded, but not yet expanded. Legacy's <c>ResourceEventHandlerMiddlewareBuilder</c> ran last, after its save,
+/// background task runner and <c>ResourceExpandMiddleware</c> (Signature365 <c>8b40ecc961</c>,
+/// <c>AzureAdOauthReturnCommandExecutorPipeline.cs:136-149</c>), and so audited the event expanded
+/// (<c>Blueprint.Http/Middleware/ResourceEventHandler.cs:38-39</c>, <c>:54-65</c>, <c>:72-77</c>). That parity no longer
+/// holds, and is given up for an audit that a later failure cannot lose: the response is still expanded, after the
+/// audit. Guarding the step changes nothing else, as every result it acts on is a successful one.
+/// </para>
+/// <para>
+/// Inside the Rebus transaction, a message the sink or the <c>IResourceEventAuditRepository</c> sends through the bus
+/// joins it, after the save, and goes out as the transaction completes, or not at all when a later step fails first. Run
+/// last, the audit used to come after the transaction had completed, where such a send joined nothing: Rebus refused it,
+/// or dropped it unsent. That holds for a sink or repository that sends through the bus or saves a session of its own.
+/// One that stores on the operation's scoped Marten <c>IDocumentSession</c> without saving it queues work after that
+/// session's save, which is never written: with an outbox enlisted in the transaction, the save guard
+/// (<c>MartenUnitOfWork.ThrowIfChangedSinceSave</c>) now fails the transaction's completion for it, so the operation fails
+/// after its data has committed, where run last that work was silently lost.
 /// </para>
 /// <para>
 /// Resource-event auditing is best-effort: sink failures are caught and emitted as
@@ -51,7 +62,7 @@ public sealed class ResourceEventAuditModule : IBlueprintSourceGeneratorModule, 
     public string ContributorId => nameof(ResourceEventAuditModule);
 
     /// <inheritdoc />
-    public int Order => 1020;
+    public int Order => 960;
 
     /// <inheritdoc />
     public bool IsUnique => true;
@@ -80,7 +91,7 @@ public sealed class ResourceEventAuditModule : IBlueprintSourceGeneratorModule, 
             requiredBy: PipelineStage.PostExecution);
 
         context.RequireAsync();
-        context.AddRenderStep(PipelineStage.PostExecution, ctx => RenderResourceEventAudit(ctx, operationTypeName));
+        context.AddSuccessGuardedRenderStep(PipelineStage.PostExecution, ctx => RenderResourceEventAudit(ctx, operationTypeName));
     }
 
     private static void RenderResourceEventAudit(PipelineRenderContext context, string operationTypeName)

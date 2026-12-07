@@ -289,10 +289,13 @@ A request then runs through that operation's generated pipeline:
    3. Background tasks queued by the handler are flushed.
    4. Links are added to any returned resources.
 
-   Two audit writes stay pipeline steps: the records nested operations queued are written straight after the outbox
-   commit, and an `IResourceEventAuditSink` entry is recorded after the links, last of the steps. Only the operation's
-   own `IAuditSink` record is written later, by a completion observer, once the executor has the final result, and
-   only for a success.
+   Once the outbox is committed, the operation has reached its commit point: after its unit-of-work save and outbox
+   commit, where it has them. An `IResourceEventAuditSink` entry is recorded at that point, before the flush, so a later
+   step that fails cannot lose it. The operation's own `IAuditSink` record is written later, by a completion observer,
+   once the executor has the final result. It is written for a success, and for a failure after the commit point, with
+   the handler's result as marked there. Every generated pipeline marks that point, so a query or a
+   `[DoNotSaveChanges]` operation, which saves nothing, is still audited when a later step fails it. An operation
+   executed nested is part of its root's execution and is audited by neither.
 7. **Translate the result.** The HTTP result executor writes the response: the status code for the result type,
    the JSON body through your serialiser context, and `Location` and `ETag` headers where they apply.
 
@@ -539,11 +542,15 @@ Post-execution steps run in a fixed order, and only when the handler succeeds:
 2. Commit the message outbox.
 3. Flush the background tasks.
 
-The records nested operations queued are written straight after the outbox commit, still inside the pipeline, and an
-`IResourceEventAuditSink` entry is recorded by the pipeline's last step. The operation's own `IAuditSink` record is
-written later, once the executor has the final result: `AddBlueprintApi` registers an adapter
-`IOperationCompletionObserver`, which applies when an `IAuditSink` is registered (`AddAuditSink<T>()`) and calls the sink for a success of an operation not marked `[DoNotAudit]`. So audits see
-committed state, and messages and tasks never go out for work that was rolled back. Opt an operation out of a step
+An `IResourceEventAuditSink` entry is recorded straight after the outbox commit, still inside the pipeline. The
+operation's own `IAuditSink` record is written later, once the executor has the final result: `AddBlueprintApi`
+registers an adapter `IOperationCompletionObserver`, which applies when an `IAuditSink` is registered
+(`AddAuditSink<T>()`). It calls the sink for an operation not marked `[DoNotAudit]` that reached its commit point
+(after its unit-of-work save and outbox commit, where it has them), even when a later step, such as the flush, then
+fails it, and for any other success. Every generated pipeline marks that point, so a query or a `[DoNotSaveChanges]`
+operation that a later step fails is still audited. An operation executed nested is not audited: it is part of its
+root's execution. So audits see committed state, and messages and tasks never go out for work that was rolled back.
+Opt an operation out of a step
 with `[DoNotSaveChanges]`, `[DoNotAudit]` or `[DoNotRecordPerformanceMetrics]`. Mark properties `[Sensitive]` so audit
 sinks can redact them.
 

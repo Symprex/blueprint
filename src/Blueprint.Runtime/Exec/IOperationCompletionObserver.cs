@@ -9,8 +9,18 @@ namespace Blueprint.Runtime.Exec;
 /// <remarks>
 /// <para>
 /// Register one with <c>AddOperationCompletionObserver&lt;T&gt;()</c>, as a singleton; several may be. The executor shell
-/// tells them, so an operation is observed however it is executed: over HTTP, from a message or as a background task, and
-/// nested in another operation, which <see cref="ApiOperationContext.IsNested"/> on the completion's context shows.
+/// tells them, so an operation is observed however it is executed: over HTTP, from a message or as a background task. An
+/// operation executed nested in another is not observed: it is part of its root's execution, which is, and it takes the
+/// fast path of an operation no observer applies to.
+/// </para>
+/// <para>
+/// A failure can come after the operation reached its commit point: a generated pipeline marks that point after its
+/// unit-of-work save and outbox commit, where it has them, and before its background task flush, its resource expansion
+/// and its Rebus transaction's completion, any of which can still fail it. <see cref="OperationCompletion.CommittedResult"/>
+/// is the handler's result as marked there, set even when <see cref="OperationCompletion.Result"/> is that failure, and
+/// <see cref="OperationCompletion.IsCommitted"/> says whether there is one. It does not mean anything was saved: every
+/// generated pipeline marks it, one with nothing to save (a query's, a <c>[DoNotSaveChanges]</c> operation's) included,
+/// so such an execution that a later step fails is still marked.
 /// </para>
 /// <para>
 /// <see cref="AppliesTo"/> is asked once per operation, the first time it executes, and the answer kept for the
