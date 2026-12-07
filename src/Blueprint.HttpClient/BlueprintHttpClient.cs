@@ -631,7 +631,7 @@ public class BlueprintHttpClient
     /// this context's forwards to the operation under that key. No two of those encodings are alike, so a forward's key is
     /// never another forward's, whatever operation either is to, nor one a forward one hop on derives, and it is 64
     /// characters whatever the caller's length. A retry of the caller's request that forwards in the same order sends the
-    /// same keys again. A key the inner app would refuse, only whitespace or over 255 characters, is sent on as it came, for
+    /// same keys again. A key the inner app would refuse, one <see cref="Blueprint.Idempotency.IdempotencyKey.TryParse(string?, out Blueprint.Idempotency.IdempotencyKey)"/> refuses, is sent on as it came, for
     /// the inner app to refuse with its 400. A caller with no identity is given no key, as callers told apart by nothing but
     /// their keys could be given each other's responses. Nested contexts share their root's data, where the forwards are counted, so the
     /// count is taken under one lock.

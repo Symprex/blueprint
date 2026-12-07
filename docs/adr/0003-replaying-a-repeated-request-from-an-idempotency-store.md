@@ -62,7 +62,7 @@ it shipped, so refusing it would break an existing app's build in a minor releas
 - **The key is optional unless forced** (decided 2026-12-03, #213). A public API cannot make its older clients upgrade, so opting an operation in must not break a client that sends no key. A request without a key (null or
   empty) runs as it would without the store: nothing is looked up or recorded, and a rerun simply runs it again. Forcing is a separate, explicit choice, per operation with `[IdempotencyKey(Required = true)]` or per app with
   `RequireIdempotencyKeys()`, both of which set `ApiOperationDescriptor.IdempotencyKeyForced`; a forced key that is missing
-  is a **400**, and its OpenAPI header is `required`. A key of only whitespace, or over 255 characters, is a **400** either way,
+  is a **400**, and its OpenAPI header is `required`. A key of only whitespace, or over 255 characters, is a **400** either way (amended 2026-12-07, #250: so is a key with a character outside visible ASCII and space),
   so the 400 is listed for every operation with a key.
 
 ### The store
@@ -98,7 +98,7 @@ One Blueprint-owned document, `IdempotencyRecord`:
 After authorisation (the caller is known) and validation, before the unit of work begins:
 
 1. no key (null or empty) → run as without the store, unless the key is forced → 400; a key of only whitespace or over
-   255 characters → 400;
+   255 characters → 400 (amended 2026-12-07, #250: or with a character outside visible ASCII and space; the check is now made when the header is bound, before authorisation);
 2. a live record for scope + caller + key in the tenant:
    - same `RequestHash` → **replay**: rebuild the result from the record, regenerate its links against the current request's base
      URI, restore its status code (and, for a 200, the headers the result set), add `Idempotent-Replayed: true`, and return without running
@@ -247,7 +247,7 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   The encoding is unambiguous, so no forward's key is another's, one a caller could send, or one a forward a hop on
   derives, and a retry of the caller's request that forwards in the same order sends the same keys. Forwards run in
   parallel may number differently on a retry, which the inner app then refuses with a 422 rather than answering wrongly.
-  A key the inner app would refuse (only whitespace, or over 255 characters) is sent on as it came, for it to refuse.
+  A key the inner app would refuse (only whitespace, or over 255 characters; amended 2026-12-07, #250: any key `IdempotencyKey.TryParse` refuses, a tab or a non-ASCII character included) is sent on as it came, for it to refuse.
 - **A caller with no identity forwards no key.** With no user context id and no authenticated principal carrying either
   claim, callers are told apart by nothing but their keys, so two who picked one key would be given each other's
   responses. A forward from such a context sends none: neither the key its request sent nor one the inner operation's own
@@ -270,7 +270,7 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   derives its key from the root operation, and work started from a request that runs beside it (a `Task.Run`) still
   sees that request and its key.
 - **OpenAPI** documents, for every opted-in eligible command, the `Idempotency-Key` header (optional unless forced, 1 to
-  255 characters) and the 400 and 422, as it does a declared key's. A command the app did not cover gets neither.
+  255 characters; amended 2026-12-07, #250: a header of 1 to 512 characters matching `IdempotencyKey.Pattern`, as a key of 255 may be sent quoted) and the 400 and 422, as it does a declared key's. A command the app did not cover gets neither.
 - **Resource events** are recorded and replayed as for a declared key (#213). A command whose event loads its data
   with a self query after the save (a `DeferredResourceEventResult<T>`, a legacy `ResourceEvent`) is skipped, as BPP012
   refuses a declared key on it: the record that save writes cannot hold the data.
