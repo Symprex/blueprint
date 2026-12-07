@@ -20,6 +20,7 @@ public sealed record PipelinePlan(OperationModel Operation, VariableRegistry Var
     private readonly HashSet<string> _declaredSharedVariables = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CachedServiceRegistration> _cachedServices = new(8, StringComparer.Ordinal);
     private readonly List<RetryPolicyUse> _retryPolicies = new(1);
+    private readonly List<RetryPolicyUse> _appWideIdempotencyKeyRetryPolicies = new(1);
     private Dictionary<PipelineContribution, List<PipelineRenderStep>>? _renderStepIndex;
 
     /// <summary>
@@ -73,6 +74,22 @@ public sealed record PipelinePlan(OperationModel Operation, VariableRegistry Var
     public void AddRetryPolicy(RetryPolicyUse use)
     {
         this._retryPolicies.Add(use);
+    }
+
+    /// <summary>
+    /// Gets the retry policies added, after <see cref="RetryPolicies"/>, only for a request that sent an app-wide idempotency
+    /// key to an app that opted in to them (#242). When there are any the body is emitted as an attempt method, and
+    /// <c>ExecuteCoreAsync</c> picks the policies per request.
+    /// </summary>
+    public IReadOnlyList<RetryPolicyUse> AppWideIdempotencyKeyRetryPolicies => this._appWideIdempotencyKeyRetryPolicies;
+
+    /// <summary>
+    /// Adds a retry policy that applies only to a request that sent an app-wide idempotency key.
+    /// </summary>
+    /// <param name="use">The policy's name and the reruns it makes.</param>
+    public void AddAppWideIdempotencyKeyRetryPolicy(RetryPolicyUse use)
+    {
+        this._appWideIdempotencyKeyRetryPolicies.Add(use);
     }
 
     /// <summary>

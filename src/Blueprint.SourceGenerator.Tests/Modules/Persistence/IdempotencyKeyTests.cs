@@ -122,13 +122,15 @@ public class IdempotencyKeyTests
     }
 
     [Fact]
-    public void When_operation_declares_no_idempotency_key_then_neither_its_pipeline_nor_its_descriptor_uses_one()
+    public void When_operation_declares_no_idempotency_key_then_it_stores_none_unless_its_app_opts_in()
     {
-        // The same property, bound from the same header, without [IdempotencyKey]: an ordinary header-bound property.
+        // The same property, bound from the same header, without [IdempotencyKey]: an ordinary header-bound property. The
+        // command is left the app-wide key (#242), which reads the request's key only when its app opted in, and needs no
+        // store until then.
         var result = Generate(Command(resultType: "WidgetApiResource", body: "Task.FromResult(new WidgetApiResource())", keyAttribute: string.Empty));
 
         result.Diagnostics.Should().BeEmpty();
-        PipelineSource(result).Should().NotContain("idempotentRequest").And.NotContain("IdempotentReplay").And.NotContain("IdempotencyRecord");
+        PipelineSource(result).Should().NotContain("CreateIdempotentRequest(").And.Contain("var idempotentRequest = CreateAppWideIdempotentRequest(context);");
         DescriptorSource(result).Should().NotContain("IdempotencyStoreRequired");
     }
 
@@ -539,11 +541,28 @@ public class IdempotencyKeyTests
     }
 
     [Theory]
+    [InlineData("Blueprint.Runtime.Http.RedirectResult", "redirect")]
+    [InlineData("Blueprint.Http.HttpResult", "HTTP result")]
+    [InlineData("Blueprint.Model.Results<Blueprint.Runtime.Exec.CreatedResult<WidgetApiResource>, Blueprint.Runtime.Http.RedirectResult>", "redirect")]
+    public void When_the_declared_result_is_never_recorded_then_a_BPP013_warning_and_the_key_still_builds(string resultType, string reason)
+    {
+        // Such a result is not recorded, and a repeat runs again, as shipped; refusing it would break an app's build.
+        var result = Generate(Command(resultType: resultType, body: "throw new System.NotImplementedException()"));
+
+        result.Diagnostics.Should().ContainSingle()
+            .Which.Should().Match<Microsoft.CodeAnalysis.Diagnostic>(static d => d.Id == "BPP013" && d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Warning);
+        result.Diagnostics.Single().GetMessage().Should().Contain("CreateWidgetCommand").And.Contain(reason).And.Contain("runs again");
+        PipelineSource(result).Should().Contain("CreateIdempotentRequest(context, operation.IdempotencyKey, \"IdempotencyKey\")", "the key builds as it shipped");
+    }
+
+    [Theory]
     [InlineData("WidgetApiResource")]
     [InlineData("Blueprint.Runtime.Exec.CreatedResult<WidgetApiResource>")]
     [InlineData("Blueprint.Model.Results<Blueprint.Runtime.Exec.CreatedResult<WidgetApiResource>, Blueprint.Runtime.Exec.NotFoundResult<WidgetApiResource>>")]
     [InlineData("Blueprint.Runtime.Exec.ResourceEventResult<WidgetApiResource>")]
     [InlineData("Blueprint.Runtime.Exec.KeyOnlyResourceEventResult")]
+    [InlineData("Blueprint.Runtime.Http.HttpNoContentResult")]
+    [InlineData("Blueprint.Runtime.Http.HttpAcceptedResult")]
     [InlineData("Blueprint.Model.Results<Blueprint.Runtime.Exec.ResourceEventResult<WidgetApiResource>, Blueprint.Runtime.Exec.NotFoundResult<WidgetApiResource>>")]
     public void When_the_declared_result_can_be_stored_then_there_is_no_BPP012(string resultType)
     {

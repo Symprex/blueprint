@@ -194,6 +194,40 @@ public sealed partial record OpenApiOperationRenderingContext(
         var bodyTypes = new RequestBodyTypeResolver(schemaProjection, requestBodyNamesByType, warnings);
         var (parameters, requestBody) = ProjectInputMetadata(operation.Operation, naming, schemaProjection.SchemaNamesByType, queryParameterNaming, schemaProjection.RequiredProperties, bodyTypes);
 
+        // App-wide keys (ADR 0003, #242): the command has no key property to describe, so its header is described here as a
+        // declared key's is, optional unless the app requires keys, and then required and never null. A command that binds
+        // the header to a property of its own already has the parameter, so the key's rules are merged into it: a parameter
+        // listed twice is invalid OpenAPI.
+        if (operation.Operation.AppWideIdempotencyKey)
+        {
+            var bounded = naming != OpenApiSchemaNaming.Legacy;
+            var forced = operation.Operation.IdempotencyKeyForced;
+            var existing = parameters.FirstOrDefault(static p =>
+                p.In == "header" && string.Equals(p.Name, Blueprint.Runtime.Exec.PipelineHelpers.IdempotencyKeyHeader, StringComparison.OrdinalIgnoreCase));
+
+            parameters = existing is not null
+                ? parameters.Replace(existing, existing with
+                {
+                    Required = existing.Required || forced,
+                    MinLength = bounded ? Math.Max(1, existing.MinLength ?? 1) : existing.MinLength,
+                    MaxLength = bounded
+                        ? Math.Min(Blueprint.Runtime.Exec.PipelineHelpers.MaxIdempotencyKeyLength, existing.MaxLength ?? int.MaxValue)
+                        : existing.MaxLength,
+                    IsNullable = existing.IsNullable && !forced,
+                })
+                : parameters.Add(new OpenApiParameterModel(
+                    Blueprint.Runtime.Exec.PipelineHelpers.IdempotencyKeyHeader,
+                    "header",
+                    Required: forced,
+                    "string",
+                    null)
+                {
+                    Description = "A key that makes a repeat of this request get the first request's answer again.",
+                    MinLength = bounded ? 1 : null,
+                    MaxLength = bounded ? Blueprint.Runtime.Exec.PipelineHelpers.MaxIdempotencyKeyLength : null,
+                });
+        }
+
         if (requestBody is not null && requestBodyNaming == OpenApiRequestBodyNaming.OperationType)
         {
             requestBody = requestBody with { SchemaName = OpenApiSchemaNames.Format(operation.Operation.OperationType, naming) };

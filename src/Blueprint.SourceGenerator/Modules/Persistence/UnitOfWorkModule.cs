@@ -99,6 +99,13 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
         {
             context.RetryOn(DbConcurrencyConflictPolicy, PolicyTimes);
         }
+        else if (!NamesConcurrencyConflictRetry(operationType)
+            && IdempotencyKeyModule.IsAppWideIdempotencyKeyEligible(operationType, context.FindTypeByMetadataName))
+        {
+            // #242: an app-wide key brings the same rerun, but only to a request that sent one to an app that opted in, so
+            // an app that did not, and a request without a key, are rerun only as the operation itself says.
+            context.RetryOnWhenAppWideIdempotencyKeySent(DbConcurrencyConflictPolicy, PolicyTimes);
+        }
 
         if (!SavesUnitOfWork(operationType))
         {
@@ -396,11 +403,19 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     private static bool ImpliesConcurrencyConflictRetry(INamedTypeSymbol operationType)
     {
         return IdempotencyKeyModule.FindIdempotencyKeyProperty(operationType) is not null
-            && !operationType.GetAttributes().Any(static attribute =>
-                attribute.AttributeClass is { Name: "RetryOnAttribute" } attributeClass
-                && attributeClass.IsInNamespace("Blueprint", "Retry")
-                && attribute.ConstructorArguments is [{ Value: DbConcurrencyConflictPolicy }])
+            && !NamesConcurrencyConflictRetry(operationType)
             && GetConcurrencyRerunRefusal(operationType) is null;
+    }
+
+    /// <summary>
+    /// Whether the operation names the <c>db-concurrency-conflict</c> rerun in its own <c>[RetryOn]</c>.
+    /// </summary>
+    private static bool NamesConcurrencyConflictRetry(INamedTypeSymbol operationType)
+    {
+        return operationType.GetAttributes().Any(static attribute =>
+            attribute.AttributeClass is { Name: "RetryOnAttribute" } attributeClass
+            && attributeClass.IsInNamespace("Blueprint", "Retry")
+            && attribute.ConstructorArguments is [{ Value: DbConcurrencyConflictPolicy }]);
     }
 
     /// <summary>
@@ -450,7 +465,12 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
         context.WriteStatement("}");
     }
 
-    private static bool IsCommand(INamedTypeSymbol operationType)
+    /// <summary>
+    /// Whether the operation implements <c>ICommand</c>.
+    /// </summary>
+    /// <param name="operationType">The operation type.</param>
+    /// <returns>Whether it is a command.</returns>
+    internal static bool IsCommand(INamedTypeSymbol operationType)
     {
         return operationType.AllInterfaces.Any(static candidate =>
             candidate.Name is "ICommand"
