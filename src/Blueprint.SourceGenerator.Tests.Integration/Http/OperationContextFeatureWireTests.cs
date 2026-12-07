@@ -1,5 +1,4 @@
 using Blueprint.Runtime.Exec;
-using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
@@ -10,41 +9,27 @@ using Microsoft.Extensions.Logging;
 namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 
 /// <summary>
-/// Issue #251: with <see cref="BlueprintHttpOptions.ExposeOperationContext"/> on, the host sets each HTTP request's root
-/// operation context in the request's features, where a client's handler finds the key to send on; off, as by default, the
-/// features are left as they were.
+/// Issue #251: the host sets each HTTP request's root operation context in the request's features, where code serving the
+/// request that is not handed the context, such as a client's handler finding the key to send on, finds it.
 /// </summary>
 public sealed class OperationContextFeatureWireTests
 {
     [Fact]
-    public async Task The_context_serving_the_request_is_in_its_features_when_exposed()
+    public async Task The_context_serving_the_request_is_in_its_features()
     {
-        var seen = await ServeAsync(expose: true);
+        var seen = await ServeAsync();
 
         seen.Should().NotBeNull();
         seen!.Descriptor.OperationType.Should().Be<GetErrorContentTypeQuery>();
         seen.IsNested.Should().BeFalse();
     }
 
-    [Fact]
-    public async Task The_features_are_left_as_they_were_by_default()
-    {
-        var seen = await ServeAsync(expose: false);
-
-        seen.Should().BeNull();
-    }
-
-    private static async Task<ApiOperationContext?> ServeAsync(bool expose)
+    private static async Task<ApiOperationContext?> ServeAsync()
     {
         var builder = WebApplication.CreateSlimBuilder();
 
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
-
-        if (expose)
-        {
-            builder.Services.Configure<BlueprintHttpOptions>(static options => options.ExposeOperationContext = true);
-        }
 
         builder.Services.AddIntegrationTestBlueprintApi(
             static blueprint => blueprint.AddResourceAuthorizationProvider<PermitAllResourceAuthorizationProvider>());

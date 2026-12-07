@@ -226,9 +226,8 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   (`services.AddBlueprintClient<IApi, Api>(…).ForwardIdempotencyKey()`) sends the request's key on every call it makes
   without one, such as a typed client's, derived by the same code as a forward's key, never the raw key. The opt-in is
   per client registration, so an app chooses which upstreams receive keys; `ForwardAsync(context, …)` stays on for every
-  client, as a call that passes its context forwards explicitly. Opting in turns on
-  `BlueprintHttpOptions.ExposeOperationContext`, under which the host sets each HTTP request's root `ApiOperationContext`
-  in the request's features; the client's handler finds it through `IHttpContextAccessor` and the operation called from
+  client, as a call that passes its context forwards explicitly. The host sets each HTTP request's root
+  `ApiOperationContext` in the request's features, always, as it costs one set per request; the client's handler finds it through `IHttpContextAccessor` and the operation called from
   `BlueprintRequestOptions.Operation`. Only an HTTP request a Blueprint operation serves counts: background work and
   message handlers (Rebus's among them) run with none and send nothing, nor does a call for a caller with no identity or
   a request that sent no key. A key the call already has wins: one `ModifyRequest` set, the operation's own key property
