@@ -402,8 +402,8 @@ characters) and not only spaces. `Value` is the unquoted value, and keys compare
   starts and ends with a quote or starts or ends with a space, which HTTP drops from a header value
   (`IdempotencyKey.ToHeaderValue()`), so the host reads back the same key. A gateway's copy of
   the property keeps the type, so the gateway refuses a header that is not a key before it forwards anything.
-- **OpenAPI.** Its header is a string with `minLength: 1`, `maxLength: 255` and the pattern `^[ -~]*[!-~][ -~]*$`
-  (`IdempotencyKey.Pattern`) under every schema naming, Legacy included.
+- **OpenAPI.** Its header is a string with `minLength: 1`, `maxLength: 512` and the pattern `^[ -~]*[!-~][ -~]*$`
+  (`IdempotencyKey.Pattern`) under every schema naming, Legacy included. The 512 bounds the header (`IdempotencyKey.MaxHeaderLength`): a key of 255 may be sent quoted, every character escaped; the key read from it is still at most 255.
 - **Declare it nullable.** A non-nullable `IdempotencyKey` key, forwarded or not, is refused with BPP011: a request without a key would leave
   it `default(IdempotencyKey)`, which has no `Value`.
 - **No lengths of its own.** A key's `[StringLength]`, `[MaxLength]` or `[MinLength]`, forwarded or not, is refused with
@@ -487,7 +487,7 @@ The document is conjoined (one set of records per tenant) and its schema migrate
 
 The OpenAPI document says so:
 - the `Idempotency-Key` header is `required` only where the key is forced, and is then never `nullable`; it has
-  `minLength: 1` and `maxLength: 255` either way (the lengths are not written under Legacy naming, which writes no
+  `minLength: 1` and `maxLength: 512`, a quoted key's header, either way (the lengths are not written under Legacy naming, which writes no
   parameter constraints);
 - the 400 is listed for every operation with a key, forced or not, as a key that is sent can always be invalid;
 - the 400 and the 422 below are listed as problem responses, as the `PipelineHelpers.IdempotencyKeyInvalid` and `PipelineHelpers.IdempotencyKeyReused` factories, so under Legacy naming they carry those factories' examples as well. Their problem types are the codes

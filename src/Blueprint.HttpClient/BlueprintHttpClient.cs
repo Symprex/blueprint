@@ -644,16 +644,19 @@ public class BlueprintHttpClient
         var sent = PipelineHelpers.GetRequestIdempotencyKey(context);
         var caller = GetForwardingCaller(context);
 
-        if (caller.Length == 0 || PipelineHelpers.UnquoteIdempotencyKey(sent) is not { Length: > 0 } key)
+        if (caller.Length == 0 || PipelineHelpers.UnquoteIdempotencyKey(sent) is not { Length: > 0 })
         {
             return null;
         }
 
-        // A key the inner app would refuse is sent on as it came, for it to refuse with its 400, not made a valid one.
-        if (string.IsNullOrWhiteSpace(key) || key.Length > PipelineHelpers.MaxIdempotencyKeyLength)
+        // A key the inner app would refuse is sent on as it came, for it to refuse with its 400, not made a valid one: the
+        // same check the inner app's binding makes.
+        if (!Blueprint.Idempotency.IdempotencyKey.TryParse(sent, out var parsed))
         {
             return sent;
         }
+
+        var key = parsed.Value;
 
         var source = context.Descriptor.OperationType.FullName ?? context.Descriptor.OperationType.Name;
         var operation = innerType.FullName ?? innerType.Name;

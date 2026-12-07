@@ -16,7 +16,8 @@ namespace Blueprint.Idempotency;
 /// An operation declares one as an <c>IdempotencyKey?</c> property marked <see cref="IdempotencyKeyAttribute"/>, the only
 /// type a key may have (BPP011). The property is bound from the <c>Idempotency-Key</c> header, and a header that is not a
 /// key is answered with the <c>idempotency_key_invalid</c> 400. Its OpenAPI
-/// schema is a string with the key's length bounds and <see cref="Pattern"/>, whatever the document's schema naming.
+/// schema is a string of 1 to <see cref="MaxHeaderLength"/> characters matching <see cref="Pattern"/>, whatever the
+/// document's schema naming.
 /// </para>
 /// <para>
 /// The header is draft-ietf-httpapi-idempotency-key-header's Structured Field String, whose characters are those above. A
@@ -38,6 +39,13 @@ public readonly struct IdempotencyKey : IEquatable<IdempotencyKey>, IParsable<Id
     /// The most characters a key's value may have.
     /// </summary>
     public const int MaxLength = 255;
+
+    /// <summary>
+    /// The most characters a key's header value may have: a value of <see cref="MaxLength"/> sent quoted, each of its
+    /// characters perhaps escaped, as <see cref="ToHeaderValue"/> writes a value of quotes or backslashes. The OpenAPI
+    /// schema bounds the header by this, not by <see cref="MaxLength"/>, which bounds the value read from it.
+    /// </summary>
+    public const int MaxHeaderLength = 2 + (2 * MaxLength);
 
     /// <summary>
     /// The ECMA-262 pattern a key's header value matches, as its OpenAPI schema writes it: visible ASCII and space

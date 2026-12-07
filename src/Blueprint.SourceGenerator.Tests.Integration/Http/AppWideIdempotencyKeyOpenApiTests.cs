@@ -36,14 +36,30 @@ public sealed class AppWideIdempotencyKeyOpenApiTests
     }
 
     [Fact]
-    public void A_covered_commands_idempotency_key_is_a_non_empty_string_of_at_most_255_characters()
+    public void A_covered_commands_idempotency_key_header_is_a_non_empty_string_of_at_most_a_quoted_keys_512_characters()
     {
         using var document = Render(OpenApiSchemaNaming.Default, static builder => builder.UseIdempotencyKeys());
 
         var schema = Header(document, CoveredPath)!.Value.GetProperty("schema");
 
         schema.GetProperty("minLength").GetInt32().Should().Be(1);
-        schema.GetProperty("maxLength").GetInt32().Should().Be(255);
+        schema.GetProperty("maxLength").GetInt32().Should().Be(512);
+
+        // The header is read through IdempotencyKey's check, which refuses a tab or a non-ASCII character; the document
+        // used to leave that out.
+        schema.GetProperty("pattern").GetString().Should().Be("^[ -~]*[!-~][ -~]*$");
+    }
+
+    [Fact]
+    public void A_covered_command_that_binds_the_header_itself_is_documented_with_the_keys_pattern()
+    {
+        using var document = Render(OpenApiSchemaNaming.Default, static builder => builder.UseIdempotencyKeys());
+
+        var schema = Operation(document, HeaderBoundPath).GetProperty("parameters").EnumerateArray()
+            .Single(static p => string.Equals(p.GetProperty("name").GetString(), "Idempotency-Key", StringComparison.OrdinalIgnoreCase))
+            .GetProperty("schema");
+
+        schema.GetProperty("pattern").GetString().Should().Be("^[ -~]*[!-~][ -~]*$");
     }
 
     [Theory]

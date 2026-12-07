@@ -139,10 +139,12 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     [Theory]
     [InlineData("\"   \"")]
     [InlineData("over")]
+    [InlineData("key\t1")]
+    [InlineData("kéy")]
     public async Task An_invalid_key_is_sent_on_as_it_came_for_the_inner_app_to_refuse(string key)
     {
-        // A whitespace-only or overlong key used to become a valid derived one, so the inner app ran the command rather than
-        // refusing it with a 400.
+        // A whitespace-only, overlong, tabbed or non-ASCII key used to become a valid derived one, so the inner app ran the
+        // command rather than refusing it with a 400.
         key = key == "over" ? new string('k', 256) : key;
 
         var sent = await this.ForwardKeysAsync(this.WithHeader(key), "first");

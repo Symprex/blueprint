@@ -163,7 +163,7 @@ forward, a typed client, the OpenAPI document) carries the rules with it.
   send it as the header bare, or quoted when its value itself starts and ends with a quote, or starts or ends with a
   space, which HTTP drops from a header value, so the host reads back the same key. A gateway's copy keeps the type, so
   it refuses an invalid key before forwarding.
-- **OpenAPI.** Its header schema is a string with `minLength: 1`, `maxLength: 255` and `IdempotencyKey.Pattern` under every
+- **OpenAPI.** Its header schema is a string with `minLength: 1`, `maxLength: 512` (`IdempotencyKey.MaxHeaderLength`: the header, not the key, as a key of 255 may be sent quoted with every character escaped) and `IdempotencyKey.Pattern` under every
   schema naming. Legacy naming wrote no keywords for a 3.4.0 `string` key's header, as legacy's own document had none; the
   type is newer than that document, so nothing it would break relies on their absence.
 - **Nullable only.** A non-nullable `IdempotencyKey` key is BPP011, a forwarded one included: a request without a key

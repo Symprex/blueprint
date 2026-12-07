@@ -111,14 +111,14 @@ public sealed class IdempotencyKeyOpenApiTests
 
     [Theory]
     [MemberData(nameof(Paths))]
-    public void When_an_operation_has_an_idempotency_key_then_its_header_is_a_non_empty_string_of_at_most_255_characters(string path)
+    public void When_an_operation_has_an_idempotency_key_then_its_header_is_a_non_empty_string_of_at_most_a_quoted_keys_512_characters(string path)
     {
         using var document = Render(OpenApiSchemaNaming.Default);
 
         var schema = Header(document, path).GetProperty("schema");
 
         schema.GetProperty("minLength").GetInt32().Should().Be(1);
-        schema.GetProperty("maxLength").GetInt32().Should().Be(255);
+        schema.GetProperty("maxLength").GetInt32().Should().Be(512);
     }
 
     [Theory]
@@ -174,8 +174,32 @@ public sealed class IdempotencyKeyOpenApiTests
         schema.GetProperty("type").GetString().Should().Be("string");
         schema.TryGetProperty("format", out _).Should().BeFalse();
         schema.GetProperty("minLength").GetInt32().Should().Be(1);
-        schema.GetProperty("maxLength").GetInt32().Should().Be(255);
+
+        // The header, not the key: 255 characters bare, or quoted, each character of the value perhaps escaped, 2 + 2 × 255.
+        schema.GetProperty("maxLength").GetInt32().Should().Be(512);
         schema.GetProperty("pattern").GetString().Should().Be("^[ -~]*[!-~][ -~]*$");
+    }
+
+    [Theory]
+    [InlineData(OpenApiSchemaNaming.Default)]
+    [InlineData(OpenApiSchemaNaming.Legacy)]
+    public void Every_header_a_longest_key_is_written_as_is_within_the_documented_schema(OpenApiSchemaNaming naming)
+    {
+        // The header schema used to bound the header by the key's 255, which a valid key's quoted header exceeds, so a
+        // client checking against the document refused keys the server accepts.
+        using var document = Render(naming);
+        var schema = Header(document, "/idempotency/keyed-widgets").GetProperty("schema");
+        var maxLength = schema.GetProperty("maxLength").GetInt32();
+        var pattern = new System.Text.RegularExpressions.Regex(schema.GetProperty("pattern").GetString()!);
+
+        foreach (var value in new[] { new string('k', 255), " " + new string('k', 254), new string('"', 255), new string('\\', 255) })
+        {
+            var header = Blueprint.Idempotency.IdempotencyKey.Parse(value).ToHeaderValue();
+
+            Blueprint.Idempotency.IdempotencyKey.Parse(header).Value.Should().Be(value);
+            header.Length.Should().BeLessThanOrEqualTo(maxLength, $"the header for a key of {value.Length} '{value[0]}'... is within the schema");
+            pattern.IsMatch(header).Should().BeTrue();
+        }
     }
 
     [Theory]
