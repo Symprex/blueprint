@@ -90,6 +90,36 @@ public sealed class BlueprintClientStubIdempotencyKeyTests : IAsyncLifetime
         upstream.Requests.Should().ContainSingle().Which.Headers["Idempotency-Key"].Should().Equal("own-key");
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("\"\"")]
+    public async Task A_call_that_overrides_its_key_with_an_empty_header_shows_none(string header)
+    {
+        // The host binds an empty key, bare or quoted, as no key, so the operation's own key is not what it receives.
+        await using var provider = BuildProvider(out var upstream, forwardKeys: false);
+        var command = new StartTemplateExportCommand { IdempotencyKey = IdempotencyKey.Parse("own-key") };
+
+        await provider.GetRequiredService<IStubbedTemplatesApi>().StartTemplateExportAsync(
+            command,
+            new CallOptions { ModifyRequest = request => request.Headers.TryAddWithoutValidation("Idempotency-Key", header) });
+
+        upstream.Received<StartTemplateExportCommand>().Should().ContainSingle().Which.IdempotencyKey.Should().BeNull();
+        command.IdempotencyKey.Should().Be(IdempotencyKey.Parse("own-key"), "the operation the call was handed is left as it was built");
+    }
+
+    [Fact]
+    public async Task A_call_whose_header_is_not_a_key_shows_the_operation_as_built()
+    {
+        await using var provider = BuildProvider(out var upstream, forwardKeys: false);
+        var command = new StartTemplateExportCommand { IdempotencyKey = IdempotencyKey.Parse("own-key") };
+
+        await provider.GetRequiredService<IStubbedTemplatesApi>().StartTemplateExportAsync(
+            command,
+            new CallOptions { ModifyRequest = static request => request.Headers.TryAddWithoutValidation("Idempotency-Key", "   ") });
+
+        upstream.Received<StartTemplateExportCommand>().Should().ContainSingle().Which.Should().BeSameAs(command);
+    }
+
     [Fact]
     public async Task A_call_with_no_key_shows_none()
     {

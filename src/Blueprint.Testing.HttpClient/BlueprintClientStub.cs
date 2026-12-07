@@ -373,8 +373,9 @@ public sealed class BlueprintClientStub<TClient>
     /// <summary>
     /// Gets <paramref name="operation"/> as the upstream received it: when its <see cref="IdempotencyKeyAttribute"/> property
     /// does not hold the key the request sent in its <c>Idempotency-Key</c> header, or holds one the request did not send, a
-    /// shallow copy whose property does, so the caller's own instance is never changed. A header that is not one valid key
-    /// leaves the operation as it was built, as the property can hold only a valid key.
+    /// shallow copy whose property does, so the caller's own instance is never changed. The header is bound as the host binds
+    /// it (<see cref="PipelineHelpers.BindIdempotencyKeyHeader"/>), so an empty one is no key; a header the host would refuse
+    /// with a 400 leaves the operation as it was built, as the property can hold only a valid key.
     /// </summary>
     private static IOperation WithSentIdempotencyKey(IOperation operation, Dictionary<string, string[]> headers)
     {
@@ -387,12 +388,20 @@ public sealed class BlueprintClientStub<TClient>
 
         if (headers.TryGetValue(IdempotencyKeyHeader, out var values))
         {
-            if (values is not [var value] || !IdempotencyKey.TryParse(value, out var key))
+            if (values is not [var value])
             {
                 return operation;
             }
 
-            sent = key;
+            try
+            {
+                // Bound as the host binds it, so an empty key, bare or quoted, is no key.
+                sent = PipelineHelpers.BindIdempotencyKeyHeader(value);
+            }
+            catch (ApiException)
+            {
+                return operation;
+            }
         }
 
         if (Equals(property.GetValue(operation), sent))
