@@ -46,7 +46,10 @@ namespace Blueprint.Generated
     internal sealed partial class UpdateDocCommandExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["MartenScopeModule", "TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "RebusTransactionModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
+            ["MartenScopeModule", "TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "IdempotencyKeyModule", "UnitOfWorkModule", "RebusTransactionModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
+        readonly Blueprint.Retry.RetryPolicy[] _appWideIdempotencyKeyRetryPolicies;
+        static readonly Blueprint.Retry.RetryPolicyUse[] _appWideIdempotencyKeyRetryPolicyUses =
+            [new("db-concurrency-conflict", 0)];
         readonly bool _hasRebus;
 
         internal UpdateDocCommandExecutorPipeline(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Blueprint.Runtime.Exec.PipelineServices pipelineServices)
@@ -54,9 +57,10 @@ namespace Blueprint.Generated
         {
             var serviceProvider = pipelineServices.ServiceProvider;
             this._hasRebus = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<global::Rebus.Bus.IBus>(serviceProvider) != null;
+            this._appWideIdempotencyKeyRetryPolicies = ResolveRetryPolicies(serviceProvider, "UpdateDocCommand", _appWideIdempotencyKeyRetryPolicyUses);
         }
 
-        protected override async System.Threading.Tasks.ValueTask<Blueprint.OperationResult> ExecuteCoreAsync(Blueprint.Runtime.Exec.ApiOperationContext context)
+        private async System.Threading.Tasks.ValueTask<Blueprint.OperationResult> ExecuteAttemptAsync(Blueprint.Runtime.Exec.ApiOperationContext context)
         {
             var operation = (global::TestNamespace.UpdateDocCommand)context.Operation;
 
@@ -85,6 +89,13 @@ namespace Blueprint.Generated
             }
 
 
+            // App-wide idempotency key (UseIdempotencyKeys()): a repeat of a request already answered is answered again, without running its handler
+            var idempotentRequest = CreateAppWideIdempotentRequest(context);
+            if (idempotentRequest != null && await FindIdempotentReplayAsync<string>(context, idempotentRequest, this.Logger).ConfigureAwait(false) is { } idempotentReplay)
+            {
+                return idempotentReplay;
+            }
+
             if (this.HasUnitOfWork)
             {
                 await BeginUnitOfWorkAsync(context).ConfigureAwait(false);
@@ -97,6 +108,11 @@ namespace Blueprint.Generated
             }
             var handlerResult = (Blueprint.OperationResult)new Blueprint.Runtime.Exec.OkResult<string>(await global::TestNamespace.UpdateDocCommand.HandleAsync(operation).ConfigureAwait(false));
 
+
+            if (idempotentRequest != null)
+            {
+                AddIdempotencyRecord(context, idempotentRequest, handlerResult);
+            }
 
             if (this.HasUnitOfWork)
             {
@@ -120,6 +136,16 @@ namespace Blueprint.Generated
             await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 
             return handlerResult;
+        }
+
+        protected override System.Threading.Tasks.ValueTask<Blueprint.OperationResult> ExecuteCoreAsync(Blueprint.Runtime.Exec.ApiOperationContext context)
+        {
+            if (UsesAppWideIdempotencyKey(context))
+            {
+                return ExecuteRetryingAsync(this, context, this._appWideIdempotencyKeyRetryPolicies, static (pipeline, attemptContext) => pipeline.ExecuteAttemptAsync(attemptContext), this.Logger);
+            }
+
+            return this.ExecuteAttemptAsync(context);
         }
 
         public static System.Collections.Generic.IReadOnlyList<string> GetAppliedModules()
