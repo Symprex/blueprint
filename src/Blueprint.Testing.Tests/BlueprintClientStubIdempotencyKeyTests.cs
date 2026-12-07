@@ -108,6 +108,21 @@ public sealed class BlueprintClientStubIdempotencyKeyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_call_that_overrides_its_key_with_two_values_shows_them_as_the_host_binds_them()
+    {
+        // HttpClient sends a custom header's values on one line, joined by ", ", and the host binds that line as the key.
+        await using var provider = BuildProvider(out var upstream, forwardKeys: false);
+        var command = new StartTemplateExportCommand { IdempotencyKey = IdempotencyKey.Parse("own-key") };
+
+        await provider.GetRequiredService<IStubbedTemplatesApi>().StartTemplateExportAsync(
+            command,
+            new CallOptions { ModifyRequest = static request => request.Headers.TryAddWithoutValidation("Idempotency-Key", ["sent-1", "sent-2"]) });
+
+        upstream.Received<StartTemplateExportCommand>().Should().ContainSingle()
+            .Which.IdempotencyKey.Should().Be(IdempotencyKey.Parse("sent-1, sent-2"));
+    }
+
+    [Fact]
     public async Task A_call_whose_header_is_not_a_key_shows_the_operation_as_built()
     {
         await using var provider = BuildProvider(out var upstream, forwardKeys: false);
