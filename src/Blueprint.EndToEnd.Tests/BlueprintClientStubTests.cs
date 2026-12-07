@@ -61,6 +61,24 @@ public sealed class BlueprintClientStubTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_generated_forward_is_recorded_with_the_derived_key_it_sent_not_the_callers()
+    {
+        // Issue #256: the forward sends its caller's key derived, so the inner operation is recorded with that key.
+        this._upstream.Respond<StartTemplateExportCommand>(static _ => new ExportJobApiResource { JobId = "job-1" });
+        using var caller = this._gateway!.CreateClient(this.CreateCallerToken());
+        using var request = new HttpRequestMessage(HttpMethod.Post, "gateway/templates/export-jobs") { Content = JsonContent.Create(new { nameFilter = "x" }) };
+        request.Headers.Add("Idempotency-Key", "accept-quote-1");
+
+        var response = await caller.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var sent = this._upstream.Requests.Should().ContainSingle().Which.Headers["Idempotency-Key"].Should().ContainSingle().Subject;
+        sent.Should().MatchRegex("^[0-9a-f]{64}$", "a forward sends its caller's key derived");
+        this._upstream.Received<StartTemplateExportCommand>().Should().ContainSingle()
+            .Which.IdempotencyKey.Should().Be(Blueprint.Idempotency.IdempotencyKey.Parse(sent));
+    }
+
+    [Fact]
     public async Task A_stubbed_not_found_result_is_the_gateways_404()
     {
         this._upstream.Respond<GetTemplateQuery>(static q => new NotFoundResult<TemplateApiResource>(new TemplateApiResource { Id = q.Id }));
