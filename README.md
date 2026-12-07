@@ -289,8 +289,10 @@ A request then runs through that operation's generated pipeline:
    3. Background tasks queued by the handler are flushed.
    4. Links are added to any returned resources.
 
-   Once the executor has the final result, and so after those steps, the audit sinks are called, as completion observers.
-   They run for a success only.
+   Two audit writes stay pipeline steps: the records nested operations queued are written straight after the outbox
+   commit, and an `IResourceEventAuditSink` entry is recorded after the links, last of the steps. Only the operation's
+   own `IAuditSink` record is written later, by a completion observer, once the executor has the final result, and
+   only for a success.
 7. **Translate the result.** The HTTP result executor writes the response: the status code for the result type,
    the JSON body through your serialiser context, and `Location` and `ETag` headers where they apply.
 
@@ -537,7 +539,9 @@ Post-execution steps run in a fixed order, and only when the handler succeeds:
 2. Commit the message outbox.
 3. Flush the background tasks.
 
-The audit sinks are then called, once the executor has the final result: `AddBlueprintApi` registers an adapter
+The records nested operations queued are written straight after the outbox commit, still inside the pipeline, and an
+`IResourceEventAuditSink` entry is recorded by the pipeline's last step. The operation's own `IAuditSink` record is
+written later, once the executor has the final result: `AddBlueprintApi` registers an adapter
 `IOperationCompletionObserver`, which applies when an `IAuditSink` is registered (`AddAuditSink<T>()`) and calls the sink for a success of an operation not marked `[DoNotAudit]`. So audits see
 committed state, and messages and tasks never go out for work that was rolled back. Opt an operation out of a step
 with `[DoNotSaveChanges]`, `[DoNotAudit]` or `[DoNotRecordPerformanceMetrics]`. Mark properties `[Sensitive]` so audit
