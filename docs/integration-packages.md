@@ -457,9 +457,9 @@ the same host is left as it is.
 | **Rerun** | The `db-concurrency-conflict` rerun that replays a concurrent duplicate applies only to a request that sent a key to an opted-in app. Any other request runs with the command's own `[RetryOn]` policies, as before |
 | **A declared key** | Wins: a command with its own `[IdempotencyKey]` keeps its property, `Required` and `RetainForHours` |
 | **Forcing** | `RequireIdempotencyKeys()` forces the app-wide key too: a request without one is a 400 |
-| **Forwards** | `BlueprintHttpClient.ForwardAsync(context, …)`, which every `[Expose]` gateway calls, sends the caller's key on as the upstream `Idempotency-Key`, unless the inner operation's own key property or `CallOptions.ModifyRequest` set one. The key is sent derived, one per forward: the SHA-256 hex of the operation forwarding, the operation forwarded to, the caller's id (the user context's, else the name identifier or `sub` claim of the context's principal, which the host copies the request's user into, with the claim's issuer), the caller's key and the forward's ordinal among its context's forwards to that operation, so a second forward to the same operation is not taken for a repeat of the first, no forward's key is one a caller or another hop could send, and a retry forwarding in the same order sends the same keys. A key the inner app would refuse (one `IdempotencyKey.TryParse` refuses: only whitespace, over 255 characters, or a character outside visible ASCII and space) is sent on as it came, for it to refuse with a 400. A caller with no identity forwards no key, neither its own nor one the inner operation's key property carries (an `[Expose]` or `Forwarded = true` copy of the caller's); only one `CallOptions.ModifyRequest` sets is sent. Such callers are told apart by nothing but their keys, and a declared key refuses a request with no caller id; an inner operation with `Required = true` answers a caller-less forward with its 400. A forward that does not pass its context sets the header with `CallOptions.ModifyRequest`, or its client is registered with `ForwardIdempotencyKey()` |
+| **Forwards** | `BlueprintHttpClient.ForwardAsync(context, …)`, which every `[Expose]` gateway calls, sends the caller's key on as the upstream `Idempotency-Key`, unless `CallOptions.ModifyRequest` set one, which is sent as it is. A key the inner operation's own key property carries (an `[Expose]` or `Forwarded = true` copy of the caller's) is sent in its place, derived the same way (#253), so callers an upstream credential authenticates as one service identity never share a record. The key is sent derived, one per forward: the SHA-256 hex of the operation forwarding, the operation forwarded to, the caller's id (the user context's, else the name identifier or `sub` claim of the context's principal, which the host copies the request's user into, with the claim's issuer), the caller's key and the forward's ordinal among its context's forwards to that operation, so a second forward to the same operation is not taken for a repeat of the first, no forward's key is one a caller or another hop could send, and a retry forwarding in the same order sends the same keys. A key the inner app would refuse (one `IdempotencyKey.TryParse` refuses: only whitespace, over 255 characters, or a character outside visible ASCII and space) is sent on as it came, for it to refuse with a 400. A caller with no identity forwards no key, neither its own nor one the inner operation's key property carries (an `[Expose]` or `Forwarded = true` copy of the caller's); only one `CallOptions.ModifyRequest` sets is sent. Such callers are told apart by nothing but their keys, and a declared key refuses a request with no caller id; an inner operation with `Required = true` answers a caller-less forward with its 400. A forward that does not pass its context sets the header with `CallOptions.ModifyRequest`, or its client is registered with `ForwardIdempotencyKey()` |
 | **Typed clients** | Opt in per client registration, `services.AddBlueprintClient<IApi, Api>(…).ForwardIdempotencyKey()` (#251): every call the client makes without a key, such as a typed client's, while a Blueprint operation serves an HTTP request, sends that request's key on, derived exactly as a forward's. A key the call already has wins (`ModifyRequest`, the operation's own key property, a forward's), and a forward that passes its context decides its own, so one from a nested execution stays without a key. Nothing is sent outside an HTTP request (background work, message handlers), for a caller with no identity, or when the request sent no key. The host finds the serving operation for the client by setting each request's root `ApiOperationContext` in its features, so a call from an operation executed in-process derives its key from the root's |
-| **OpenAPI** | A covered command documents the header (optional unless forced, 1 to 512 characters matching `IdempotencyKey.Pattern`, written under every naming but Legacy) and the 400 and 422, as a declared key does |
+| **OpenAPI** | A covered command documents the header (optional unless forced, 1 to 512 characters matching `IdempotencyKey.Pattern`, under every naming, Legacy included) and the 400 and 422, as a declared key does |
 | **Store** | Required as for a declared key: the host does not start without one, and the error lists the covered commands |
 
 A command Blueprint.Rebus delivers is marked anonymous, and an anonymous operation never takes the app-wide key, so a
@@ -487,8 +487,8 @@ The document is conjoined (one set of records per tenant) and its schema migrate
 
 The OpenAPI document says so:
 - the `Idempotency-Key` header is `required` only where the key is forced, and is then never `nullable`; it has
-  `minLength: 1`, `maxLength: 512` (a quoted key's header) and `IdempotencyKey.Pattern` either way, under every schema naming, Legacy included (an app-wide key's are not written under Legacy naming, which writes no
-  parameter constraints);
+  `minLength: 1`, `maxLength: 512` (a quoted key's header) and `IdempotencyKey.Pattern` either way, under every schema naming, Legacy included, an app-wide key's too, although
+  Legacy writes no other parameter constraints;
 - the 400 is listed for every operation with a key, forced or not, as a key that is sent can always be invalid;
 - the 400 and the 422 below are listed as problem responses, as the `PipelineHelpers.IdempotencyKeyInvalid` and `PipelineHelpers.IdempotencyKeyReused` factories, so under Legacy naming they carry those factories' examples as well. Their problem types are the codes
   `idempotency_key_invalid` and `idempotency_key_reused`, so the Legacy examples are keyed `IdempotencyKeyInvalid` and
@@ -569,7 +569,7 @@ sequenceDiagram
     participant DB as Database (one unit of work)
 
     C->>G: POST with Idempotency-Key header
-    G->>P: Forward, Idempotency-Key header sent on (from its own key property, or the caller's request)
+    G->>P: Forward, Idempotency-Key header sent on derived from the caller (from its own key property, or the caller's request)
     P->>P: Authorise and validate
     alt Key of only whitespace, over 255 characters or not visible ASCII and space, or missing where forced
         P-->>G: 400 idempotency_key_invalid
@@ -667,7 +667,8 @@ as a singleton or as a scoped decorator over one, with scope validation on.
   BPP012, no lookup or record, and the startup check does not ask for a store. The OpenAPI document describes it as an
   `[Expose]` gateway's: the 400 and 422 listed, and the header required where it is forced, with
   `[IdempotencyKey(Forwarded = true, Required = true)]` or the app's `RequireIdempotencyKeys()`. The forward must send
-  the header on, or a downstream operation that forces its key answers every request with the 400.
+  the header on, or a downstream operation that forces its key answers every request with the 400. A forward that passes
+  its context sends the key derived from the caller, as an `[Expose]` gateway's does (#253).
 - **A strict serializer policy or an AOT app** must register each opted-in operation in its serializer context
   (`[JsonSerializable(typeof(StartTemplateExportCommand))]`), because the request hash falls back to reflection for an
   operation the context does not know.

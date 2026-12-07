@@ -191,7 +191,7 @@ public class BlueprintHttpClient
     /// <exception cref="ValidationException">The response was a 422 Unprocessable Entity validation problem.</exception>
     /// <exception cref="InvalidOperationException"><paramref name="url"/> is <see langword="null"/>, or the response could not be read as the declared result.</exception>
     /// <exception cref="ArgumentException">A header property's value has a carriage return, a line feed or a NUL.</exception>
-    public async Task<TResult> SendAsync<TOperation, TResult>(
+    public Task<TResult> SendAsync<TOperation, TResult>(
         HttpMethod method,
         string? url,
         TOperation operation,
@@ -204,6 +204,27 @@ public class BlueprintHttpClient
         CancellationToken cancellationToken = default)
         where TOperation : class, IOperation
     {
+        return this.SendCoreAsync(method, url, operation, operationTypeInfo, reader, operationName, options, requestModifier, credential, forwardedKey: null, cancellationToken);
+    }
+
+    // SendAsync, plus the idempotency key step of a forward that passes its context (#242, #253): given the key the inner
+    // operation's own key property carries, or null for none, forwardedKey gives the key to send, or null for none. It runs
+    // once the request has its headers and before the credential is applied, which may complete out of order with another
+    // forward's, so the forward's ordinal follows the order the forwards were made in.
+    private async Task<TResult> SendCoreAsync<TOperation, TResult>(
+        HttpMethod method,
+        string? url,
+        TOperation operation,
+        JsonTypeInfo<TOperation>? operationTypeInfo,
+        ResponseReader<TResult> reader,
+        string operationName,
+        CallOptions? options,
+        Action<HttpRequestMessage>? requestModifier,
+        IUpstreamCredential? credential,
+        Func<string?, string?>? forwardedKey,
+        CancellationToken cancellationToken)
+        where TOperation : class, IOperation
+    {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(operation);
         ArgumentNullException.ThrowIfNull(reader);
@@ -213,9 +234,17 @@ public class BlueprintHttpClient
         options?.ModifyRequest?.Invoke(request);
         requestModifier?.Invoke(request);
 
+        // A key the call set before the operation's headers were added is the call's own, which a forward sends as it is.
+        var keySetByCall = request.Headers.Contains(ForwardIdempotencyKeyHandler.IdempotencyKeyHeader);
+
         // After the call's own customisation, which keeps any header or cookie it set: a hook that adds the operation's
         // header itself sends it once, and can override the property's value (#120).
         AddOperationHeaders(request, operation);
+
+        if (forwardedKey is not null)
+        {
+            DecideForwardedIdempotencyKey(request, keySetByCall, forwardedKey);
+        }
 
         if (credential is not null)
         {
@@ -340,6 +369,30 @@ public class BlueprintHttpClient
     /// Adds the operation's <c>[FromHeader]</c> and <c>[FromCookie]</c> properties to the request, when its generated partial
     /// implements <see cref="IHttpRequestHeadersBuilder"/>; a header or cookie the request already has is kept.
     /// </summary>
+    // Marks the request's key as decided by its forward, so a client's ForwardIdempotencyKeyHandler adds none of its own, and
+    // keeps a key the call set; otherwise replaces whatever the inner operation's key property put in the header with the
+    // key forwardedKey gives for it, or with none.
+    private static void DecideForwardedIdempotencyKey(HttpRequestMessage request, bool keySetByCall, Func<string?, string?> forwardedKey)
+    {
+        request.Options.Set(ForwardIdempotencyKeyHandler.DecidedByForward, true);
+
+        if (keySetByCall)
+        {
+            return;
+        }
+
+        var header = ForwardIdempotencyKeyHandler.IdempotencyKeyHeader;
+        var propertyKey = request.Headers.NonValidated.TryGetValues(header, out var values) ? values.ToString() : null;
+        var key = forwardedKey(propertyKey);
+
+        request.Headers.Remove(header);
+
+        if (key is not null)
+        {
+            request.Headers.TryAddWithoutValidation(header, key);
+        }
+    }
+
     private static void AddOperationHeaders(HttpRequestMessage request, IOperation operation)
     {
         if (operation is IHttpRequestHeadersBuilder headersBuilder)
@@ -507,7 +560,7 @@ public class BlueprintHttpClient
     public Task<TResult> ForwardAsync<TInner, TResult>(TInner inner, CallOptions? options = null, CancellationToken cancellationToken = default)
         where TInner : class, IOperation, IHttpRequestBuilder<TInner>
     {
-        return this.ForwardCoreAsync<TInner, TResult>(inner, options, credential: null, cancellationToken);
+        return this.ForwardCoreAsync<TInner, TResult>(inner, options, credential: null, forwardedKey: null, cancellationToken);
     }
 
     /// <summary>
@@ -567,23 +620,47 @@ public class BlueprintHttpClient
         ArgumentNullException.ThrowIfNull(context);
 
         var policy = UpstreamForwardPolicy.For(context.Descriptor.OperationType, context.App.GetType());
-        var credential = CreateForwardCredential(context, inner, policy);
 
         try
         {
-            // A caller with no identity is told apart from another by nothing but its key, so it forwards none: the key its
-            // request sent and the one the inner operation's own key property carries are both left off, and only one the
-            // call's ModifyRequest sets is sent, as a declared key refuses a request with no caller id.
-            var caller = GetForwardingCaller(context);
-
-            return caller.Length == 0
-                ? await this.ForwardCoreAsync<TInner, TResult>(inner, ForwardedIdempotencyKeyCredential.MarkKeySet(options), new ForwardedIdempotencyKeyCredential(credential, key: null, callerHasIdentity: false), cancellationToken).ConfigureAwait(false)
-                : await this.ForwardCoreAsync<TInner, TResult>(inner, options, new ForwardedIdempotencyKeyCredential(credential, GetForwardedIdempotencyKey(context, typeof(TInner)), callerHasIdentity: true), cancellationToken).ConfigureAwait(false);
+            return await this.ForwardAsync<TInner, TResult>(context, inner, CreateForwardCredential(context, inner, policy), options, cancellationToken).ConfigureAwait(false);
         }
         catch (BlueprintApiException e) when (policy.FindTranslation(e.Type) is { } factory)
         {
             throw e.Detail is null ? factory.Create(e) : factory.Create(e, e.Detail);
         }
+    }
+
+    /// <summary>
+    /// Forwards <paramref name="inner"/> from <paramref name="context"/> authenticated with <paramref name="credential"/>, as
+    /// <see cref="ForwardAsync{TInner, TResult}(ApiOperationContext, TInner, CallOptions, CancellationToken)"/> does with the
+    /// credential its policy chooses, deciding the idempotency key as it describes.
+    /// </summary>
+    /// <typeparam name="TInner">The inner operation's type, exactly.</typeparam>
+    /// <typeparam name="TResult">The type the response is read as.</typeparam>
+    /// <param name="context">The operation being served.</param>
+    /// <param name="inner">The inner operation to send.</param>
+    /// <param name="credential">The credential to apply last.</param>
+    /// <param name="options">Optional per-call request customisation.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The upstream outcome.</returns>
+    internal Task<TResult> ForwardAsync<TInner, TResult>(
+        ApiOperationContext context,
+        TInner inner,
+        IUpstreamCredential credential,
+        CallOptions? options,
+        CancellationToken cancellationToken)
+        where TInner : class, IOperation, IHttpRequestBuilder<TInner>
+    {
+        // A caller with no identity is told apart from another by nothing but its key, so it forwards none: the key its
+        // request sent and the one the inner operation's own key property carries are both left off, and only one the
+        // call's ModifyRequest sets is sent, as a declared key refuses a request with no caller id. A caller with one has
+        // the key the inner operation's key property carries, else its request's, sent derived (#253).
+        Func<string?, string?> forwardedKey = GetForwardingCaller(context).Length == 0
+            ? static _ => null
+            : propertyKey => GetForwardedIdempotencyKey(context, typeof(TInner), propertyKey ?? PipelineHelpers.GetRequestIdempotencyKey(context));
+
+        return this.ForwardCoreAsync<TInner, TResult>(inner, options, credential, forwardedKey, cancellationToken);
     }
 
     /// <summary>
@@ -615,11 +692,15 @@ public class BlueprintHttpClient
     }
 
     /// <summary>
-    /// The credential of a forward from <paramref name="context"/>, which also sends on the idempotency key its caller sent
+    /// The idempotency key a forward from <paramref name="context"/> sends on for the key its caller sent
     /// (#242): the context's own, else its request's <c>Idempotency-Key</c> header. It is added as the request's
-    /// <c>Idempotency-Key</c> with the credential, after the call's <see cref="CallOptions.ModifyRequest"/> and the inner
-    /// operation's own headers, unless either already set one. So a gateway carries the key an inner app's app-wide
+    /// <c>Idempotency-Key</c> before the credential is applied, after the call's <see cref="CallOptions.ModifyRequest"/> and the inner
+    /// operation's own headers, unless the call already set one. So a gateway carries the key an inner app's app-wide
     /// idempotency reads with no property to copy it through, and an inner operation that does not read it is unaffected.
+    /// A key the inner operation's own key property carries, as an <c>[Expose]</c> gateway or an
+    /// <c>[IdempotencyKey(Forwarded = true)]</c> property copies the caller's, is sent in its place, derived the same way
+    /// (#253): a forward may authenticate every caller as one service identity, so a raw key would let two callers who chose
+    /// it share the inner app's record.
     /// </summary>
     /// <remarks>
     /// An inner app scopes a key to the operation and the caller, so a second forward to the same operation from one context
@@ -641,7 +722,20 @@ public class BlueprintHttpClient
     /// <returns>The key to send, or <see langword="null"/> when the caller sent none or has no identity.</returns>
     internal static string? GetForwardedIdempotencyKey(ApiOperationContext context, Type innerType)
     {
-        var sent = PipelineHelpers.GetRequestIdempotencyKey(context);
+        return GetForwardedIdempotencyKey(context, innerType, PipelineHelpers.GetRequestIdempotencyKey(context));
+    }
+
+    /// <summary>
+    /// The key a forward from <paramref name="context"/> sends for <paramref name="sent"/>, derived as
+    /// <see cref="GetForwardedIdempotencyKey(ApiOperationContext, Type)"/> describes: the caller's key, or the one the inner
+    /// operation's own key property carries (#253).
+    /// </summary>
+    /// <param name="context">The operation being served.</param>
+    /// <param name="innerType">The type of the operation being forwarded.</param>
+    /// <param name="sent">The key to derive from, quoted or bare, or <see langword="null"/> for none.</param>
+    /// <returns>The key to send, or <see langword="null"/> when there is no key or the caller has no identity.</returns>
+    internal static string? GetForwardedIdempotencyKey(ApiOperationContext context, Type innerType, string? sent)
+    {
         var caller = GetForwardingCaller(context);
 
         if (caller.Length == 0 || PipelineHelpers.UnquoteIdempotencyKey(sent) is not { Length: > 0 })
@@ -864,9 +958,13 @@ public class BlueprintHttpClient
     /// <param name="inner">The inner operation to send.</param>
     /// <param name="options">Optional per-call request customisation.</param>
     /// <param name="credential">The credential to apply last, or <see langword="null"/> for none.</param>
+    /// <param name="forwardedKey">
+    /// The idempotency key step of a forward that passes its context, or <see langword="null"/> for none; see
+    /// <c>SendCoreAsync</c>.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The upstream outcome.</returns>
-    private Task<TResult> ForwardCoreAsync<TInner, TResult>(TInner inner, CallOptions? options, IUpstreamCredential? credential, CancellationToken cancellationToken)
+    private Task<TResult> ForwardCoreAsync<TInner, TResult>(TInner inner, CallOptions? options, IUpstreamCredential? credential, Func<string?, string?>? forwardedKey, CancellationToken cancellationToken)
         where TInner : class, IOperation, IHttpRequestBuilder<TInner>
     {
         ArgumentNullException.ThrowIfNull(inner);
@@ -878,7 +976,7 @@ public class BlueprintHttpClient
                 nameof(inner));
         }
 
-        return this.SendAsync(
+        return this.SendCoreAsync(
             TInner.GetHttpMethod(),
             TInner.BuildRequestUrl(inner),
             inner,
@@ -888,6 +986,7 @@ public class BlueprintHttpClient
             options,
             AcceptProblemJson,
             credential,
+            forwardedKey,
             cancellationToken);
     }
 

@@ -146,7 +146,7 @@ public static partial class PipelineHelpers
         ArgumentNullException.ThrowIfNull(context);
 
         return CoversAppWideIdempotencyKey(context)
-            && !string.IsNullOrEmpty(UnquoteIdempotencyKey(GetRequestIdempotencyKey(context)));
+            && !string.IsNullOrEmpty(IdempotencyKey.Unquote(GetRequestIdempotencyKey(context)));
     }
 
     /// <summary>
