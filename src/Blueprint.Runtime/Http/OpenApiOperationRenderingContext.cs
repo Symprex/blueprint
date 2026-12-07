@@ -714,8 +714,12 @@ public sealed partial record OpenApiOperationRenderingContext(
                     // validation enforces too, and the store's. A key that is not forced may be left out whatever its
                     // nullability, so the non-nullable rule does not make it required; a [Required] it declares does, as
                     // validation then enforces it.
+                    // A key, an IdempotencyKey (#250), is bounded, with its pattern, under every naming, Legacy included: the
+                    // type is newer than legacy's own document, so nothing that document's readers rely on lacks them.
+                    var isIdempotencyKeyType = clrProperty is not null
+                        && (Nullable.GetUnderlyingType(clrProperty.PropertyType) ?? clrProperty.PropertyType) == typeof(Blueprint.Idempotency.IdempotencyKey);
                     var isIdempotencyKey = clrProperty?.GetCustomAttribute<Blueprint.Idempotency.IdempotencyKeyAttribute>() is not null;
-                    var boundsIdempotencyKey = isIdempotencyKey && naming != OpenApiSchemaNaming.Legacy;
+                    var boundsIdempotencyKey = isIdempotencyKeyType || isIdempotencyKey;
                     var forcesIdempotencyKey = isIdempotencyKey && descriptor.IdempotencyKeyForced;
 
                     parameters.Add(new OpenApiParameterModel(
@@ -731,7 +735,7 @@ public sealed partial record OpenApiOperationRenderingContext(
                         MaxLength = boundsIdempotencyKey
                             ? Math.Min(Blueprint.Runtime.Exec.PipelineHelpers.MaxIdempotencyKeyLength, parameterConstraints.MaxLength ?? int.MaxValue)
                             : parameterConstraints.MaxLength,
-                        Pattern = parameterConstraints.Pattern,
+                        Pattern = boundsIdempotencyKey ? parameterConstraints.Pattern ?? Blueprint.Idempotency.IdempotencyKey.Pattern : parameterConstraints.Pattern,
                         Minimum = parameterConstraints.Minimum,
                         Maximum = parameterConstraints.Maximum,
                         ExclusiveMinimum = parameterConstraints.ExclusiveMinimum,

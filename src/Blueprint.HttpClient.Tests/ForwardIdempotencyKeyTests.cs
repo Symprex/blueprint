@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using Blueprint.Idempotency;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
 using Blueprint.SourceGenerator.Sample.Gateway.Api;
 using FluentAssertions;
@@ -139,10 +140,11 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     [Theory]
     [InlineData("\"   \"")]
     [InlineData("over")]
+    [InlineData("café")]
     public async Task An_invalid_key_is_sent_on_as_it_came_for_the_inner_app_to_refuse(string key)
     {
-        // A whitespace-only or overlong key used to become a valid derived one, so the inner app ran the command rather than
-        // refusing it with a 400.
+        // A whitespace-only or overlong key, or one with a character outside visible ASCII and space (#250), used to become a
+        // valid derived one, so the inner app ran the command rather than refusing it with a 400.
         key = key == "over" ? new string('k', 256) : key;
 
         var sent = await this.ForwardKeysAsync(this.WithHeader(key), "first");
@@ -277,7 +279,7 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
 
         await client.ForwardAsync<StartTemplateExportCommand, ExportJobApiResource>(
             context,
-            new StartTemplateExportCommand { IdempotencyKey = "from-caller", NameFilter = "x" });
+            new StartTemplateExportCommand { IdempotencyKey = IdempotencyKey.Parse("from-caller"), NameFilter = "x" });
 
         sent!.Headers.Contains("Idempotency-Key").Should().BeFalse();
     }
@@ -415,19 +417,9 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
             return Json("""{"jobId":"job-1"}""");
         });
 
-        await client.ForwardAsync<StartTemplateExportCommand, ExportJobApiResource>(new StartTemplateExportCommand { IdempotencyKey = "own-key", NameFilter = "x" });
+        await client.ForwardAsync<StartTemplateExportCommand, ExportJobApiResource>(new StartTemplateExportCommand { IdempotencyKey = IdempotencyKey.Parse("own-key"), NameFilter = "x" });
 
         sent!.Headers.GetValues("Idempotency-Key").Should().Equal("own-key");
-    }
-
-    [Fact]
-    public async Task A_key_property_the_inner_app_would_refuse_is_sent_as_it_came()
-    {
-        var tooLong = new string('k', 256);
-
-        var sent = await this.ForwardExportAsync(static _ => { }, tooLong);
-
-        sent.Headers.GetValues("Idempotency-Key").Should().Equal(tooLong);
     }
 
     [Fact]
@@ -535,7 +527,7 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
 
         await client.ForwardAsync<StartTemplateExportCommand, ExportJobApiResource>(
             context,
-            new StartTemplateExportCommand { IdempotencyKey = key, NameFilter = "x" },
+            new StartTemplateExportCommand { IdempotencyKey = key is null ? null : IdempotencyKey.Parse(key), NameFilter = "x" },
             options);
 
         return sent!;

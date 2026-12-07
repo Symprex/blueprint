@@ -22,7 +22,7 @@ public partial class ForwardServiceTemplateExportCommand : ICommand<ExportJobApi
     /// </summary>
     [IdempotencyKey(Forwarded = true)]
     [Description("A unique key for this request. Repeating the request with the same key returns the first response.")]
-    public string? IdempotencyKey { get; set; }
+    public IdempotencyKey? IdempotencyKey { get; set; }
 
     /// <summary>
     /// An optional name filter to restrict which templates are included in the export.

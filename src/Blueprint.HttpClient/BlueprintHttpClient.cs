@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Blueprint.Http;
 using Blueprint.HttpClient.Readers;
+using Blueprint.Idempotency;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.Runtime.Exec;
@@ -639,7 +640,7 @@ public class BlueprintHttpClient
     /// this context's forwards to the operation under that key. No two of those encodings are alike, so a forward's key is
     /// never another forward's, whatever operation either is to, nor one a forward one hop on derives, and it is 64
     /// characters whatever the caller's length. A retry of the caller's request that forwards in the same order sends the
-    /// same keys again. A key the inner app would refuse, only whitespace or over 255 characters, is sent on as it came, for
+    /// same keys again. A key the inner app would refuse, one <see cref="IdempotencyKey.TryParse(string?, out IdempotencyKey)"/> refuses, is sent on as it came, for
     /// the inner app to refuse with its 400. A caller with no identity is given no key, as callers told apart by nothing but
     /// their keys could be given each other's responses. Nested contexts share their root's data, where the forwards are counted, so the
     /// count is taken under one lock.
@@ -665,16 +666,19 @@ public class BlueprintHttpClient
     {
         var caller = GetForwardingCaller(context);
 
-        if (caller.Length == 0 || PipelineHelpers.UnquoteIdempotencyKey(sent) is not { Length: > 0 } key)
+        // An empty key, bare or quoted, is no key, as the inner app reads it.
+        if (caller.Length == 0 || sent is null or "" or "\"\"")
         {
             return null;
         }
 
-        // A key the inner app would refuse is sent on as it came, for it to refuse with its 400, not made a valid one.
-        if (string.IsNullOrWhiteSpace(key) || key.Length > PipelineHelpers.MaxIdempotencyKeyLength)
+        // A key the inner app would refuse (#250) is sent on as it came, for it to refuse with its 400, not made a valid one.
+        if (!IdempotencyKey.TryParse(sent, out var parsed))
         {
             return sent;
         }
+
+        var key = parsed.Value;
 
         var source = context.Descriptor.OperationType.FullName ?? context.Descriptor.OperationType.Name;
         var operation = innerType.FullName ?? innerType.Name;

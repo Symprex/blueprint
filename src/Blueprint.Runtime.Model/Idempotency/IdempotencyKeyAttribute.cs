@@ -3,8 +3,9 @@ using JetBrains.Annotations;
 namespace Blueprint.Idempotency;
 
 /// <summary>
-/// Marks the one <see cref="string"/> property of an operation that carries the client's idempotency key, so that a repeat
-/// of a request already answered gets the first answer again instead of being run again.
+/// Marks the one property of an operation that carries the client's idempotency key, so that a repeat of a request already
+/// answered gets the first answer again instead of being run again. The property is an <see cref="IdempotencyKey"/>?,
+/// which is only ever a valid key; any other type is refused at compile time (BPP011).
 /// </summary>
 /// <remarks>
 /// <para>
