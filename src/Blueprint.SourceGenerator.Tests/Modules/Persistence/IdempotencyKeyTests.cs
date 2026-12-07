@@ -766,6 +766,25 @@ public class IdempotencyKeyTests
     }
 
     [Theory]
+    [InlineData("[IdempotencyKey]", "[System.ComponentModel.DataAnnotations.StringLength(64, MinimumLength = 16)]")]
+    [InlineData("[IdempotencyKey]", "[System.ComponentModel.DataAnnotations.MaxLength(1000)]")]
+    [InlineData("[IdempotencyKey]", "[System.ComponentModel.DataAnnotations.MinLength(8)]")]
+    [InlineData("[IdempotencyKey(Forwarded = true)]", "[System.ComponentModel.DataAnnotations.StringLength(64)]")]
+    public void When_an_idempotency_key_declares_lengths_of_its_own_then_BPP011(string keyAttribute, string lengthAttribute)
+    {
+        // A key's lengths are IdempotencyKey's, 1 to 255. A length attribute's validation casts the value to a string,
+        // which an IdempotencyKey is not, so it would answer every request with a key with a 500.
+        var result = Generate(Command(
+            resultType: "WidgetApiResource",
+            body: "throw new System.NotImplementedException()",
+            keyAttribute: keyAttribute + "\n" + lengthAttribute,
+            retryAttribute: string.Empty));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP011")
+            .Which.GetMessage().Should().Contain("'IdempotencyKey' has").And.Contain("1 to 255");
+    }
+
+    [Theory]
     [InlineData("[IdempotencyKey]", "public string IdempotencyKey { get; set; } = \"\";")]
     [InlineData("[IdempotencyKey]", "public string? IdempotencyKey { get; set; }")]
     [InlineData("[IdempotencyKey(Forwarded = true)]", "public string? IdempotencyKey { get; set; }")]

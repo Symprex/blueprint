@@ -406,10 +406,13 @@ characters) and not only spaces. `Value` is the unquoted value, and keys compare
   (`IdempotencyKey.Pattern`) under every schema naming, Legacy included.
 - **Declare it nullable.** A non-nullable `IdempotencyKey` key, forwarded or not, is refused with BPP011: a request without a key would leave
   it `default(IdempotencyKey)`, which has no `Value`.
+- **No lengths of its own.** A key's `[StringLength]`, `[MaxLength]` or `[MinLength]`, forwarded or not, is refused with
+  BPP011: its lengths are the type's, 1 to 255.
 
 A key declared as a `string`, as 3.4.0 allowed, is refused with BPP011. To upgrade, declare the property
-`IdempotencyKey?` and set it in process with `IdempotencyKey.Parse` (or `TryParse`); a key sent over HTTP needs no change,
-unless it has a character outside visible ASCII and space, which is now refused.
+`IdempotencyKey?`, remove any length attribute from it, and set it in process with `IdempotencyKey.Parse` (or
+`TryParse`); a key sent over HTTP needs no change, unless it has a character outside visible ASCII and space, which is
+now refused.
 
 #### The key is optional unless you force it
 
@@ -626,7 +629,7 @@ answer by loading the resource again ([Resource events](#resource-events)).
 | --- | --- |
 | [BPP009](diagnostic-reference.md) | `[IdempotencyKey]` on an operation its rerun cannot run: `[DoNotSaveChanges]`, `[NoRebusTransaction]`, a `Stream` property or a background task |
 | [BPP010](diagnostic-reference.md) | `[IdempotencyKey]` on an `[AllowAnonymous]` operation |
-| [BPP011](diagnostic-reference.md) | More than one `[IdempotencyKey]` property, one that is not an `IdempotencyKey?` (a `string` included), one bound from anything but the `Idempotency-Key` header, or a `RetainForHours` outside 1 to 87600 |
+| [BPP011](diagnostic-reference.md) | More than one `[IdempotencyKey]` property, one that is not an `IdempotencyKey?` (a `string` included), one with a length attribute of its own, one bound from anything but the `Idempotency-Key` header, or a `RetainForHours` outside 1 to 87600 |
 | [BPP012](diagnostic-reference.md) | A result that cannot be stored and replayed: a file, stream, proxy or plain-text result, a resource event with no declared resource type (non-generic `ResourceEventResult` or `ResourceEvent`), a self-queried resource event (`DeferredResourceEventResult<T>`, a legacy `ResourceEvent`), content with `Expandable<T>` properties, content that is an abstract class or an interface, or a `Results<>` union of more than one content type |
 | [BPP013](diagnostic-reference.md) | A warning, not a refusal: a `RedirectResult` or another `HttpResult` (not plain text or proxied) is never recorded, so a repeat with the same key runs again |
 

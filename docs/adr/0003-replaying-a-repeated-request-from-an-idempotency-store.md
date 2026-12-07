@@ -168,6 +168,10 @@ forward, a typed client, the OpenAPI document) carries the rules with it.
   type is newer than that document, so nothing it would break relies on their absence.
 - **Nullable only.** A non-nullable `IdempotencyKey` key is BPP011, a forwarded one included: a request without a key
   would leave it `default(IdempotencyKey)`, which has no value.
+- **No lengths of its own (decided 2026-12-07, on review).** A key's `[StringLength]`, `[MaxLength]` or `[MinLength]`,
+  stored or forwarded, is BPP011. Its lengths are `IdempotencyKey`'s, 1 to 255: an attribute would either repeat them or
+  document lengths the type does not enforce, and DataAnnotations' own check casts the value to a `string`, which throws
+  on the struct.
 
 ### Alignment with the IETF draft
 
