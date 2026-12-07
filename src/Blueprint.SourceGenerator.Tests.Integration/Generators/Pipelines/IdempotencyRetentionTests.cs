@@ -75,14 +75,14 @@ public class IdempotencyRetentionTests
 
         var context = new ApiOperationContext(scope.ServiceProvider, app, app.FindOperation(typeof(CreateIdempotentWidgetCommand)), CancellationToken.None)
         {
-            Operation = new CreateIdempotentWidgetCommand { IdempotencyKey = "key-1" },
+            Operation = new CreateIdempotentWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1") },
             HttpContext = new DefaultHttpContext(),
             UserAuthorisationContext = user,
         };
 
         var request = retainForHours == 0
-            ? PipelineHelpers.CreateIdempotentRequest(context, "key-1", "IdempotencyKey")
-            : PipelineHelpers.CreateIdempotentRequest(context, "key-1", "IdempotencyKey", retainForHours);
+            ? PipelineHelpers.CreateIdempotentRequest(context, Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), "IdempotencyKey")
+            : PipelineHelpers.CreateIdempotentRequest(context, Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), "IdempotencyKey", retainForHours);
 
         PipelineHelpers.AddIdempotencyRecord(context, request!, new NoResultOperationResult());
 

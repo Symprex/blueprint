@@ -152,12 +152,12 @@ public class IdempotencyStartupTests
 
         var context = new ApiOperationContext(provider, app, app.FindOperation(typeof(CreateIdempotentWidgetCommand)), CancellationToken.None)
         {
-            Operation = new CreateIdempotentWidgetCommand { IdempotencyKey = "key-1" },
+            Operation = new CreateIdempotentWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1") },
             HttpContext = new DefaultHttpContext(),
             UserAuthorisationContext = user,
         };
 
-        var create = () => PipelineHelpers.CreateIdempotentRequest(context, "key-1", "IdempotencyKey");
+        var create = () => PipelineHelpers.CreateIdempotentRequest(context, Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), "IdempotencyKey");
 
         create.Should().Throw<InvalidOperationException>()
             .WithMessage("*CreateIdempotentWidget*AddMartenIdempotencyStore*AddInMemoryIdempotencyStore*");

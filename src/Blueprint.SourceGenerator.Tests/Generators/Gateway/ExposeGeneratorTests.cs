@@ -820,7 +820,8 @@ public class ExposeGeneratorTests
         var inner = InnerSource.Replace(
             "[FromHeader(\"X-Region\")]",
             "[FromHeader(\"Idempotency-Key\")]\n        " + innerKeyAttribute,
-            StringComparison.Ordinal);
+            StringComparison.Ordinal)
+            .Replace("public string? Region { get; set; }", "public Blueprint.Idempotency.IdempotencyKey? Region { get; set; }", StringComparison.Ordinal);
         var contract = TestHelpers.CreateReferenceFromSource<OperationDescriptorSourceGenerator>(inner, "InnerContract");
 
         var run = RunAllGenerators([ClientSource, GatewaySource, AppSource], contract);
@@ -873,7 +874,8 @@ public class ExposeGeneratorTests
         var inner = InnerSource.Replace(
             "[FromHeader(\"X-Region\")]",
             "[FromHeader(\"Idempotency-Key\")]\n        [Blueprint.Idempotency.IdempotencyKey]",
-            StringComparison.Ordinal);
+            StringComparison.Ordinal)
+            .Replace("public string? Region { get; set; }", "public Blueprint.Idempotency.IdempotencyKey? Region { get; set; }", StringComparison.Ordinal);
         var contract = TestHelpers.CreateReferenceFromSource<OperationDescriptorSourceGenerator>(inner, "InnerContract");
 
         var run = RunAllGenerators([ClientSource, GatewaySource, AppSource], contract);
@@ -900,7 +902,8 @@ public class ExposeGeneratorTests
         var inner = InnerSource.Replace(
             "[FromHeader(\"X-Region\")]",
             "[FromHeader(\"Idempotency-Key\")]\n        [Blueprint.Idempotency.IdempotencyKey]",
-            StringComparison.Ordinal);
+            StringComparison.Ordinal)
+            .Replace("public string? Region { get; set; }", "public Blueprint.Idempotency.IdempotencyKey? Region { get; set; }", StringComparison.Ordinal);
         var contract = TestHelpers.CreateReferenceFromSource<OperationDescriptorSourceGenerator>(inner, "InnerContract");
 
         var run = RunAllGenerators([ClientSource, GatewaySource, AppSource], contract);

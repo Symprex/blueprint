@@ -60,36 +60,8 @@ public static partial class PipelineHelpers
     /// <summary>
     /// Checks the idempotency key of an operation that only forwards it, a key marked <c>Forwarded</c> or one an
     /// <c>[Expose]</c> gateway carries from its inner operation, before anything is forwarded: such an operation stores
-    /// nothing, but refuses what the operation it forwards to would.
-    /// </summary>
-    /// <param name="context">The operation's context.</param>
-    /// <param name="key">The key the caller sent.</param>
-    /// <exception cref="ApiException">
-    /// The key is only whitespace or over 255 characters, or it is missing or empty where it is forced
-    /// (<see cref="ApiOperationDescriptor.IdempotencyKeyForced"/>): a 400.
-    /// </exception>
-    public static void ValidateForwardedIdempotencyKey(ApiOperationContext context, string? key)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-
-        // A string key keeps the rules it had before IdempotencyKey (#250): any characters, so only that fault is passed.
-        switch (IdempotencyKey.Check(key))
-        {
-            case IdempotencyKeyFault.Missing when context.Descriptor.IdempotencyKeyForced:
-                throw IdempotencyKeyInvalid.Create($"{context.Descriptor.Name} needs an idempotency key, and none was sent.");
-
-            case IdempotencyKeyFault.Whitespace:
-                throw IdempotencyKeyInvalid.Create($"{context.Descriptor.Name} was sent an idempotency key of only whitespace.");
-
-            case IdempotencyKeyFault.TooLong:
-                throw IdempotencyKeyInvalid.Create(IdempotencyKey.Describe(IdempotencyKeyFault.TooLong, key));
-        }
-    }
-
-    /// <summary>
-    /// Checks the <see cref="IdempotencyKey"/> of an operation that only forwards it, as
-    /// <see cref="ValidateForwardedIdempotencyKey(ApiOperationContext, string?)"/> checks a <see cref="string"/> one: a key
-    /// that exists is valid, so only a missing one, where it is forced, is refused.
+    /// nothing, but refuses what the operation it forwards to would. A key that exists passed its check when it was made,
+    /// so only a missing one, where it is forced (<see cref="ApiOperationDescriptor.IdempotencyKeyForced"/>), is refused.
     /// </summary>
     /// <param name="context">The operation's context.</param>
     /// <param name="key">The key the caller sent, or <see langword="null"/> for none.</param>
@@ -107,10 +79,10 @@ public static partial class PipelineHelpers
     /// <summary>
     /// Reads an <see cref="IdempotencyKey"/> property's <c>Idempotency-Key</c> header, which the generated binding calls
     /// in place of the parse a value type's header otherwise gets (#250): a header that is not a key is the idempotency
-    /// 400 a <see cref="string"/> key gets, not a binding failure.
+    /// 400, <c>idempotency_key_invalid</c>, not a binding failure.
     /// </summary>
     /// <param name="value">The header's first value.</param>
-    /// <returns>The key, or <see langword="null"/> for an empty header, which is no key, as it is for a string key.</returns>
+    /// <returns>The key, or <see langword="null"/> for an empty header, which is no key.</returns>
     /// <exception cref="ApiException">The header is not a key: a 400 (<c>idempotency_key_invalid</c>) saying why.</exception>
     public static IdempotencyKey? BindIdempotencyKeyHeader(string? value)
     {
@@ -141,45 +113,19 @@ public static partial class PipelineHelpers
     /// </para>
     /// </remarks>
     /// <param name="context">The operation's context.</param>
-    /// <param name="key">The key the caller sent.</param>
+    /// <param name="key">
+    /// The key the caller sent, or <see langword="null"/> for none. A key that exists passed its check when it was made
+    /// (#250), so only a missing one is left to answer.
+    /// </param>
     /// <param name="keyPropertyName">The name of the operation's key property, which is not hashed.</param>
     /// <param name="retainForHours">
     /// The key attribute's <c>RetainForHours</c>, or zero to use <see cref="IdempotencyOptions.Retention"/>.
     /// </param>
     /// <returns>
-    /// The request, or <see langword="null"/> when no key was sent (null or empty) and neither the operation nor its app
-    /// forces one (<see cref="ApiOperationDescriptor.IdempotencyKeyForced"/>): the request then runs as it would without the
-    /// store, with nothing looked up or recorded.
+    /// The request, or <see langword="null"/> when no key was sent and neither the operation nor its app forces one
+    /// (<see cref="ApiOperationDescriptor.IdempotencyKeyForced"/>): the request then runs as it would without the store,
+    /// with nothing looked up or recorded.
     /// </returns>
-    /// <exception cref="InvalidOperationException">
-    /// The context has no authenticated caller to scope the key to, or no unit of work is registered to write the record, or the
-    /// store-wide retention is not positive.
-    /// </exception>
-    /// <exception cref="ApiException">
-    /// The key is only whitespace or over 255 characters, or it is missing or empty where it is forced: a 400.
-    /// </exception>
-    public static IdempotentRequest? CreateIdempotentRequest(ApiOperationContext context, string? key, string keyPropertyName, int retainForHours = 0)
-    {
-        key = UnquoteIdempotencyKey(key);
-
-        // A string key keeps the rules it had before IdempotencyKey (#250): any characters.
-        var fault = IdempotencyKey.Check(key);
-
-        return CreateIdempotentRequest(context, key, fault == IdempotencyKeyFault.DisallowedCharacter ? null : fault, keyPropertyName, retainForHours);
-    }
-
-    /// <summary>
-    /// Makes the <see cref="IdempotentRequest"/> of the context's operation from its <see cref="IdempotencyKey"/> (#250), as
-    /// <see cref="CreateIdempotentRequest(ApiOperationContext, string?, string, int)"/> does from a <see cref="string"/>
-    /// one: a key that exists passed its check when it was made, so only a missing one is left to answer.
-    /// </summary>
-    /// <param name="context">The operation's context.</param>
-    /// <param name="key">The key the caller sent, or <see langword="null"/> for none.</param>
-    /// <param name="keyPropertyName">The name of the operation's key property, which is not hashed.</param>
-    /// <param name="retainForHours">
-    /// The key attribute's <c>RetainForHours</c>, or zero to use <see cref="IdempotencyOptions.Retention"/>.
-    /// </param>
-    /// <returns>The request, or <see langword="null"/> when no key was sent and none is forced.</returns>
     /// <exception cref="InvalidOperationException">
     /// The context has no authenticated caller to scope the key to, or no unit of work is registered to write the record, or the
     /// store-wide retention is not positive.
@@ -187,22 +133,13 @@ public static partial class PipelineHelpers
     /// <exception cref="ApiException">The key is missing where it is forced: a 400.</exception>
     public static IdempotentRequest? CreateIdempotentRequest(ApiOperationContext context, IdempotencyKey? key, string keyPropertyName, int retainForHours = 0)
     {
-        return key is { } sent
-            ? CreateIdempotentRequest(context, sent.Value, null, keyPropertyName, retainForHours)
-            : CreateIdempotentRequest(context, null, IdempotencyKeyFault.Missing, keyPropertyName, retainForHours);
-    }
+        ArgumentNullException.ThrowIfNull(context);
 
-    /// <summary>
-    /// Makes the <see cref="IdempotentRequest"/> of a key already unquoted and checked, with what its check found wrong.
-    /// </summary>
-    private static IdempotentRequest? CreateIdempotentRequest(ApiOperationContext context, string? key, IdempotencyKeyFault? fault, string keyPropertyName, int retainForHours)
-    {
         var name = context.Descriptor.Name;
 
         // The key is optional unless the operation or its app forces it (#213): a request without one runs as it would without
-        // the store, so an older client keeps working. An empty key is no key, as a property that defaults to "" cannot tell
-        // an absent header from an empty one; a key of only whitespace was sent, and is refused below.
-        if (fault == IdempotencyKeyFault.Missing && !context.Descriptor.IdempotencyKeyForced)
+        // the store, so an older client keeps working.
+        if (key is null && !context.Descriptor.IdempotencyKeyForced)
         {
             return null;
         }
@@ -232,16 +169,12 @@ public static partial class PipelineHelpers
                 + "Register one with AddMartenIdempotencyStore() or, in tests, AddInMemoryIdempotencyStore().");
         }
 
-        switch (fault)
+        if (key is not { } sent)
         {
-            case IdempotencyKeyFault.Missing or IdempotencyKeyFault.Whitespace:
-                throw IdempotencyKeyInvalid.Create($"{name} needs an idempotency key, and none was sent.");
-
-            case { } other:
-                throw IdempotencyKeyInvalid.Create(IdempotencyKey.Describe(other, key));
+            throw IdempotencyKeyInvalid.Create($"{name} needs an idempotency key, and none was sent.");
         }
 
-        return new IdempotentRequest(GetIdempotencyScope(context.Descriptor), caller, key!, HashIdempotentRequest(context, keyPropertyName), GetIdempotencyRetention(context, name, retainForHours));
+        return new IdempotentRequest(GetIdempotencyScope(context.Descriptor), caller, sent.Value, HashIdempotentRequest(context, keyPropertyName), GetIdempotencyRetention(context, name, retainForHours));
     }
 
     /// <summary>
@@ -253,18 +186,6 @@ public static partial class PipelineHelpers
     private static string GetIdempotencyScope(ApiOperationDescriptor descriptor)
     {
         return descriptor.OperationType.FullName ?? descriptor.Name;
-    }
-
-    /// <summary>
-    /// Reads a key sent as draft-ietf-httpapi-idempotency-key-header's Structured Field String (RFC 9651 §3.3.3), quoted
-    /// with <c>\"</c> and <c>\\</c> escapes, as its value, so that it is the same key as that value sent bare. A key that
-    /// is not one quoted string is returned as it was sent. <see cref="IdempotencyKey"/> reads its own the same way.
-    /// </summary>
-    /// <param name="key">The key as it was sent.</param>
-    /// <returns>The key.</returns>
-    internal static string? UnquoteIdempotencyKey(string? key)
-    {
-        return IdempotencyKey.Unquote(key);
     }
 
     /// <summary>

@@ -2083,7 +2083,7 @@ public sealed class PropertyOwnershipModule : IBlueprintSourceGeneratorModule, I
         var headerName = entry.BindingName!;
 
         // An IdempotencyKey (#250) is read by the key's own check, which answers a header that is not a key with the
-        // idempotency 400 (idempotency_key_invalid) a string key gets, not a binding failure. An empty header is no key.
+        // idempotency 400 (idempotency_key_invalid), not a binding failure. An empty header is no key.
         if (IdempotencyKeyModule.IsIdempotencyKeyType(entry.TypeSymbol))
         {
             var keyVar = $"_hv_{entry.PropertyName}";

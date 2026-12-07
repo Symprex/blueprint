@@ -56,22 +56,22 @@ public partial class IdempotencyKeyIntegrationTests
         host.ServerErrors.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task Over_http_a_tab_in_the_key_is_refused_for_an_IdempotencyKey_and_still_accepted_for_a_string_key()
+    [Theory]
+    [InlineData("key\t1")]
+    [InlineData("\"   \"")]
+    public async Task Over_http_a_key_with_a_tab_or_of_only_spaces_is_refused_with_the_idempotency_400_before_the_handler_runs(string key)
     {
-        // A string key keeps 3.4.0's rules, any characters; the value type allows only a Structured Field String's.
+        // A key allows only a Structured Field String's characters, and not only spaces; 3.4.0's string key allowed a tab.
         var probe = new IdempotencyProbe();
 
         await using var host = await StartHostAsync(probe);
 
-        var (keyedStatus, keyedBody, _) = await PostAsync(host, "api/idempotency/keyed-widgets", """{"name":"first"}""", key: "key\t1");
-        var (stringStatus, _, _) = await PostAsync(host, "api/idempotency/widgets", """{"name":"first"}""", key: "key\t1");
+        var (status, body, _) = await PostAsync(host, "api/idempotency/widgets", """{"name":"first"}""", key: key);
 
-        keyedStatus.Should().Be(400);
-        using var problem = JsonDocument.Parse(keyedBody);
+        status.Should().Be(400);
+        using var problem = JsonDocument.Parse(body);
         problem.RootElement.GetProperty("type").GetString().Should().Be("idempotency_key_invalid");
-        stringStatus.Should().Be(200);
-        probe.Handled.Should().Be(1);
+        probe.Handled.Should().Be(0);
         host.ServerErrors.Should().BeEmpty();
     }
 

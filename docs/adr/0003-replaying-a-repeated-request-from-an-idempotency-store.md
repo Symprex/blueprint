@@ -24,7 +24,7 @@ because another request wrote first.
 
 ### Opting in
 
-An operation opts in by declaring **one property marked `[IdempotencyKey]`**, a `string` or an `IdempotencyKey?` (see
+An operation opts in by declaring **one property marked `[IdempotencyKey]`**, an `IdempotencyKey?` (see
 [The `IdempotencyKey` type](#the-idempotencykey-type-250)), in `Blueprint.Idempotency`
 (idempotency uses the unit of work, but is not persistence). Blueprint owns the header: the attribute alone binds the
 property from `Idempotency-Key`, so the operation does not name it (decided 2026-12-03). A
@@ -42,7 +42,7 @@ stores nothing and brings no rerun. The generator refuses at compile time:
   (`[DoNotSaveChanges]`, `[NoRebusTransaction]`, streams, background tasks);
 - `[IdempotencyKey]` on an `[AllowAnonymous]` operation — with no caller, the scope cannot keep one client from
   replaying another's result;
-- more than one `[IdempotencyKey]` property, one that is neither a `string` nor an `IdempotencyKey?`, or one bound from anything but the
+- more than one `[IdempotencyKey]` property, one that is not an `IdempotencyKey?` (a `string` included), or one bound from anything but the
   `Idempotency-Key` header (BPP011);
 - an operation whose result cannot be stored and replayed (BPP012): a file, stream, proxy or plain-text result, a
   resource event with no declared resource type, a self-queried resource event, content with `Expandable<T>`
@@ -138,33 +138,30 @@ any other result, with these differences.
 
 ### The `IdempotencyKey` type (#250)
 
-A key can also be declared as an `IdempotencyKey?`, a `readonly struct` that is only ever a valid key (decided
-2026-12-04, on review). It is made only by `Parse` and `TryParse`, which unquote a quoted key and check that its value
+A key is declared as an `IdempotencyKey?`, a `readonly struct` that is only ever a valid key (decided 2026-12-04, on
+review). It is made only by `Parse` and `TryParse`, which unquote a quoted key and check that its value
 is 1 to 255 characters of visible ASCII and space (`%x20-7E`, the characters of the draft's Structured Field String)
 and not only spaces. So a key that breaks the rules cannot exist as one, and every place that carries it (a command, a
 forward, a typed client, the OpenAPI document) carries the rules with it.
 
-- **One check, two types.** `IdempotencyKey` holds the check, and the `string` path calls the same check. A `string` key
-  keeps its 3.4.0 rules exactly: the same lengths and refusal of a key of only whitespace, but any characters, as the
-  character rule is new and would refuse keys an existing client may send in process.
+- **The only key type (decided 2026-12-07, on review).** 3.4.0 declared a key as a `string`. A `string` key is now
+  BPP011, so the runtime has one key type and one check, made where the key is made, and the pipeline only asks
+  whether a key was sent. This is a breaking change: an operation with a `string` key no longer compiles until its
+  property is declared `IdempotencyKey?` and anything that sets it in process calls `IdempotencyKey.Parse`. A key sent
+  over HTTP is unchanged, except that one with a character outside `%x20-7E` is now refused.
 - **Binding.** The generated binding reads the header through the key's check, not a value type's ordinary parse, so a
-  header that is not a key is the same `idempotency_key_invalid` 400 a `string` key gets, never a binding failure. It
-  is answered when the request is bound, before authorisation, as every header that cannot be bound is; a `string`
-  key's 400 still comes after authorisation, from the replay step. An empty header is no key.
+  header that is not a key is the `idempotency_key_invalid` 400, never a binding failure. It is answered when the
+  request is bound, before authorisation, as every header that cannot be bound is. An empty header is no key.
 - **Serialisation.** JSON writes it as a plain string, its value, and a read checks that value without unquoting it,
   failing with a `JsonException`, so a value with its own quotes reads back unchanged. A client and an `[Expose]` gateway
   send it as the header bare, or quoted when its value itself starts and ends with a quote, or starts or ends with a
   space, which HTTP drops from a header value, so the host reads back the same key. A gateway's copy keeps the type, so
   it refuses an invalid key before forwarding.
 - **OpenAPI.** Its header schema is a string with `minLength: 1`, `maxLength: 255` and `IdempotencyKey.Pattern` under every
-  schema naming. Legacy naming writes no keywords for a `string` key's header, as legacy's own document had none; the type
-  is newer than that document, so nothing it would break relies on their absence.
+  schema naming. Legacy naming wrote no keywords for a 3.4.0 `string` key's header, as legacy's own document had none; the
+  type is newer than that document, so nothing it would break relies on their absence.
 - **Nullable only.** A non-nullable `IdempotencyKey` key is BPP011, a forwarded one included: a request without a key
   would leave it `default(IdempotencyKey)`, which has no value.
-- **No diagnostic for a `string` key.** Any diagnostic would fire on every key declared since 3.4.0; an informational
-  one would not fail a `TreatWarningsAsErrors` build, but would add noise to every such app for a change that gains it
-  only the character rule and the Legacy bounds. The docs prefer the type for new keys instead. A diagnostic can follow if
-  a `string` key is ever deprecated.
 
 ### Alignment with the IETF draft
 

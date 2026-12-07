@@ -85,13 +85,13 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         {
             // A key the operation only forwards, its own or one an [Expose] gateway is given: nothing is stored, but a
             // missing forced key, or an invalid one, is refused before anything is forwarded.
-            if (FindNonNullableForwardedKey(operationType) is { } nonNullable)
+            if (FindWrongTypedForwardedKey(operationType) is { } wrongTyped)
             {
-                // A request without the key would reach the handler as default(IdempotencyKey), with no value, unchecked.
+                // A forwarded key is checked before anything is forwarded, which only an IdempotencyKey? can be.
                 context.AddDiagnostic(new DiagnosticInfo(
                     PersistenceDiagnosticDescriptors.IdempotencyKeyPropertyInvalid,
                     LocationInfo.CreateFrom(operationType.Locations.First()),
-                    [operationType.Name, $"'{nonNullable.Name}' is an IdempotencyKey, which a request without a key would leave as default(IdempotencyKey), with no value; declare it IdempotencyKey?"]));
+                    [operationType.Name, DescribeWrongKeyType(wrongTyped)]));
                 return;
             }
 
@@ -205,15 +205,10 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
 
         foreach (var property in keyProperties.Where(static p => !IsKeyType(p.Type)))
         {
-            // A request without a key leaves a non-nullable IdempotencyKey default(IdempotencyKey), which has no value.
-            var reason = IsIdempotencyKeyType(property.Type)
-                ? $"'{property.Name}' is an IdempotencyKey, which a request without a key would leave as default(IdempotencyKey), with no value; declare it IdempotencyKey?"
-                : $"'{property.Name}' is a {property.Type.ToDisplayString()}, and the key must be a string or an IdempotencyKey?";
-
             context.AddDiagnostic(new DiagnosticInfo(
                 PersistenceDiagnosticDescriptors.IdempotencyKeyPropertyInvalid,
                 operationLocation,
-                [operationType.Name, reason]));
+                [operationType.Name, DescribeWrongKeyType(property)]));
             valid = false;
         }
 
@@ -486,17 +481,15 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     }
 
     /// <summary>
-    /// The operation's forwarded key property declared as a non-nullable <c>IdempotencyKey</c>, which BPP011 refuses as it
+    /// The operation's forwarded key property of a type other than <c>IdempotencyKey?</c>, which BPP011 refuses as it
     /// refuses a stored one, or <see langword="null"/> when it has none.
     /// </summary>
-    private static IPropertySymbol? FindNonNullableForwardedKey(INamedTypeSymbol operationType)
+    private static IPropertySymbol? FindWrongTypedForwardedKey(INamedTypeSymbol operationType)
     {
         return OperationPropertyModelBuilder.GetMembersWithContributed(operationType)
             .OfType<IPropertySymbol>()
             .FirstOrDefault(static property => !property.IsStatic
-                && property.Type is { TypeKind: TypeKind.Struct } type
-                && type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T
-                && IsIdempotencyKeyType(type)
+                && !IsKeyType(property.Type)
                 && FindKeyAttribute(property) is not null);
     }
 
@@ -516,13 +509,24 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     }
 
     /// <summary>
-    /// Whether a key property may be of the type: a <see cref="string"/>, as since ADR 0003, or an <c>IdempotencyKey?</c>
-    /// (#250). A non-nullable <c>IdempotencyKey</c> is not one, as a request without a key would leave it with no value.
+    /// Whether a key property may be of the type: an <c>IdempotencyKey?</c> only (#250). A non-nullable
+    /// <c>IdempotencyKey</c> is not one, as a request without a key would leave it with no value, and nor is a
+    /// <see cref="string"/>, which a key was before the type.
     /// </summary>
     private static bool IsKeyType(ITypeSymbol type)
     {
-        return type.SpecialType == SpecialType.System_String
-            || (type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T && IsIdempotencyKeyType(type));
+        return type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T && IsIdempotencyKeyType(type);
+    }
+
+    /// <summary>
+    /// Why a key property's type is not <c>IdempotencyKey?</c>, for BPP011.
+    /// </summary>
+    private static string DescribeWrongKeyType(IPropertySymbol property)
+    {
+        // A request without a key leaves a non-nullable IdempotencyKey default(IdempotencyKey), which has no value.
+        return IsIdempotencyKeyType(property.Type)
+            ? $"'{property.Name}' is an IdempotencyKey, which a request without a key would leave as default(IdempotencyKey), with no value; declare it IdempotencyKey?"
+            : $"'{property.Name}' is a {property.Type.ToDisplayString()}, and the key must be an IdempotencyKey?; declare it IdempotencyKey?";
     }
 
     /// <summary>

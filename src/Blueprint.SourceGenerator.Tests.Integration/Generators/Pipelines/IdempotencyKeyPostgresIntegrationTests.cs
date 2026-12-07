@@ -156,7 +156,7 @@ public partial class IdempotencyKeyPostgresIntegrationTests
 
     private static CreatePostgresIdempotentWidgetCommand Widget(string key, string name = "first")
     {
-        return new CreatePostgresIdempotentWidgetCommand { IdempotencyKey = key, Name = name };
+        return new CreatePostgresIdempotentWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse(key), Name = name };
     }
 
     private static string WidgetId((OperationResult Result, bool Replayed) sent)
@@ -352,7 +352,7 @@ public partial class CreatePostgresIdempotentWidgetCommand : ICommand<OkResult<I
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    public string? IdempotencyKey { get; set; }
+    public IdempotencyKey? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name.</summary>
     public string Name { get; set; } = string.Empty;

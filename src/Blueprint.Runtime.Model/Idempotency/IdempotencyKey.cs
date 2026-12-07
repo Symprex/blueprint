@@ -13,9 +13,9 @@ namespace Blueprint.Idempotency;
 /// </summary>
 /// <remarks>
 /// <para>
-/// An operation declares one as an <c>IdempotencyKey?</c> property marked <see cref="IdempotencyKeyAttribute"/>, as it
-/// can declare a <see cref="string"/> one. The property is bound from the <c>Idempotency-Key</c> header, and a header that
-/// is not a key is answered with the <c>idempotency_key_invalid</c> 400, as a <see cref="string"/> key's is. Its OpenAPI
+/// An operation declares one as an <c>IdempotencyKey?</c> property marked <see cref="IdempotencyKeyAttribute"/>, the only
+/// type a key may have (BPP011). The property is bound from the <c>Idempotency-Key</c> header, and a header that is not a
+/// key is answered with the <c>idempotency_key_invalid</c> 400. Its OpenAPI
 /// schema is a string with the key's length bounds and <see cref="Pattern"/>, whatever the document's schema naming.
 /// </para>
 /// <para>
@@ -28,10 +28,6 @@ namespace Blueprint.Idempotency;
 /// It is written to JSON as its value, a plain string, and a string read from JSON is that value, checked as a header is
 /// but not unquoted: one that is not a key fails the read. <c>default(IdempotencyKey)</c> is the one value not made by a parse; it has no
 /// <see cref="Value"/>, and an operation declares its key nullable so that a request with none is <see langword="null"/>.
-/// </para>
-/// <para>
-/// A <see cref="string"/> key keeps the rules it had before this type: the same lengths and the refusal of a key of only
-/// whitespace, but any characters. The two share the one check, <see cref="Check"/>.
 /// </para>
 /// </remarks>
 [PublicAPI]
@@ -177,10 +173,8 @@ public readonly struct IdempotencyKey : IEquatable<IdempotencyKey>, IParsable<Id
     }
 
     /// <summary>
-    /// The one check of a key's value, already unquoted, that an <see cref="IdempotencyKey"/> and a <see cref="string"/>
-    /// key share: what is wrong with it, or <see langword="null"/> when it is a key. The faults are found in the order
-    /// they are listed, so a <see cref="string"/> key, which allows any characters, can pass
-    /// <see cref="IdempotencyKeyFault.DisallowedCharacter"/> knowing nothing else is wrong.
+    /// The one check of a key's value, already unquoted: what is wrong with it, or <see langword="null"/> when it is a key.
+    /// The faults are found in the order they are listed.
     /// </summary>
     /// <param name="value">The value, unquoted; <see langword="null"/> or empty is no key.</param>
     /// <returns>The fault, or <see langword="null"/>.</returns>
@@ -326,7 +320,7 @@ internal enum IdempotencyKeyFault
     /// <summary>A key over <see cref="IdempotencyKey.MaxLength"/> characters.</summary>
     TooLong,
 
-    /// <summary>A key with a character outside visible ASCII and space, which only a <see cref="string"/> key may have.</summary>
+    /// <summary>A key with a character outside visible ASCII and space.</summary>
     DisallowedCharacter,
 }
 

@@ -37,7 +37,6 @@ public sealed class IdempotencyKeyOpenApiTests
     private const string GatewayPath = "/idempotency/gateway/template-export-jobs";
     private const string ForwardedPath = "/idempotency/forwarded-widgets";
     private const string RequiredPath = "/idempotency/required-widgets";
-    private const string NonNullablePath = "/idempotency/non-nullable-key-widgets";
 
     public static TheoryData<string, OpenApiSchemaNaming> PathsAndNamings => new()
     {
@@ -73,7 +72,7 @@ public sealed class IdempotencyKeyOpenApiTests
         // required by it, so a generated client had to send a key the pipeline lets it leave out.
         using var document = Render(naming, requiredProperties: OpenApiRequiredProperties.NonNullable);
 
-        var header = Header(document, NonNullablePath);
+        var header = Header(document, StoredPath);
 
         (header.TryGetProperty("required", out var required) && required.GetBoolean()).Should().BeFalse();
         Header(document, RequiredPath).GetProperty("required").GetBoolean().Should().BeTrue("a forced key is still required");
@@ -167,8 +166,7 @@ public sealed class IdempotencyKeyOpenApiTests
     [InlineData("/idempotency/forwarded-keyed-widgets", OpenApiSchemaNaming.Legacy)]
     public void An_IdempotencyKey_header_is_a_string_with_the_keys_bounds_and_pattern_under_every_naming(string path, OpenApiSchemaNaming naming)
     {
-        // #250: Legacy naming writes no schema keywords for a string key's header, as legacy's document had none; the value
-        // type is new, so its document carries the rules its parse enforces whatever the naming.
+        // #250: a key is an IdempotencyKey, whose document carries the rules its parse enforces whatever the naming.
         using var document = Render(naming);
 
         var schema = Header(document, path).GetProperty("schema");
@@ -178,18 +176,6 @@ public sealed class IdempotencyKeyOpenApiTests
         schema.GetProperty("minLength").GetInt32().Should().Be(1);
         schema.GetProperty("maxLength").GetInt32().Should().Be(255);
         schema.GetProperty("pattern").GetString().Should().Be("^[ -~]*[!-~][ -~]*$");
-    }
-
-    [Fact]
-    public void Under_legacy_naming_a_string_keys_header_is_still_written_without_bounds_or_a_pattern()
-    {
-        using var document = Render(OpenApiSchemaNaming.Legacy);
-
-        var schema = Header(document, StoredPath).GetProperty("schema");
-
-        schema.TryGetProperty("minLength", out _).Should().BeFalse();
-        schema.TryGetProperty("maxLength", out _).Should().BeFalse();
-        schema.TryGetProperty("pattern", out _).Should().BeFalse();
     }
 
     [Theory]
@@ -371,7 +357,7 @@ public partial class ForwardedIdempotentWidgetCommand : ICommand<OkResult<Idempo
 
     /// <summary>Gets or sets the client's idempotency key, which the forward sends on.</summary>
     [IdempotencyKey(Forwarded = true)]
-    public string? IdempotencyKey { get; set; }
+    public IdempotencyKey? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name, whose validation gives the operation a 422 of its own.</summary>
     [System.ComponentModel.DataAnnotations.Required]
@@ -386,24 +372,6 @@ public partial class ForwardedIdempotentWidgetCommand : ICommand<OkResult<Idempo
     }
 }
 
-/// <summary>Makes a widget, forwarding a key declared as a non-nullable string, which is empty when no header is sent.</summary>
-[RootLink("/idempotency/non-nullable-key-widgets")]
-[HttpPost]
-public partial class NonNullableKeyIdempotentWidgetCommand : ICommand<OkResult<IdempotentWidgetApiResource>>
-{
-    /// <summary>Gets or sets the client's idempotency key.</summary>
-    [IdempotencyKey(Forwarded = true)]
-    public string IdempotencyKey { get; set; } = string.Empty;
-
-    /// <summary>Handles the command.</summary>
-    /// <param name="command">The command.</param>
-    /// <returns>Never: the document is all this fixture is for.</returns>
-    public static Task<OkResult<IdempotentWidgetApiResource>> HandleAsync(NonNullableKeyIdempotentWidgetCommand command)
-    {
-        throw new NotSupportedException();
-    }
-}
-
 /// <summary>Makes a widget, forwarding a key whose own declared lengths are tighter than the store's 1 to 255.</summary>
 [RootLink("/idempotency/bounded-widgets")]
 [HttpPost]
@@ -412,7 +380,7 @@ public partial class BoundedKeyIdempotentWidgetCommand : ICommand<OkResult<Idemp
     /// <summary>Gets or sets the client's idempotency key, between 16 and 64 characters.</summary>
     [IdempotencyKey(Forwarded = true)]
     [System.ComponentModel.DataAnnotations.StringLength(64, MinimumLength = 16)]
-    public string? IdempotencyKey { get; set; }
+    public IdempotencyKey? IdempotencyKey { get; set; }
 
     /// <summary>Handles the command.</summary>
     /// <param name="command">The command.</param>
@@ -431,7 +399,7 @@ public partial class LooseKeyIdempotentWidgetCommand : ICommand<OkResult<Idempot
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey(Forwarded = true)]
     [System.ComponentModel.DataAnnotations.MaxLength(1000)]
-    public string? IdempotencyKey { get; set; }
+    public IdempotencyKey? IdempotencyKey { get; set; }
 
     /// <summary>Handles the command.</summary>
     /// <param name="command">The command.</param>
@@ -449,7 +417,7 @@ public partial class ForwardedRequiredKeyWidgetCommand : ICommand<OkResult<Idemp
 {
     /// <summary>Gets or sets the client's idempotency key, which a request must send and the forward sends on.</summary>
     [IdempotencyKey(Forwarded = true, Required = true)]
-    public string? IdempotencyKey { get; set; }
+    public IdempotencyKey? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name.</summary>
     public string Name { get; set; } = string.Empty;

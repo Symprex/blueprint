@@ -174,7 +174,7 @@ public class IdempotencyKeyTests
                 {
                     [IdempotencyKey]
                     [FromHeader("Idempotency-Key")]
-                    public string IdempotencyKey { get; set; } = "";
+                    public IdempotencyKey? IdempotencyKey { get; set; }
 
                     public static Task HandleAsync(ArchiveWidgetsCommand operation) => Task.CompletedTask;
                 }
@@ -208,7 +208,7 @@ public class IdempotencyKeyTests
                 public partial class ImportWidgetCommand : ICommand
                 {
                     [IdempotencyKey]
-                    public string IdempotencyKey { get; set; } = "";
+                    public IdempotencyKey? IdempotencyKey { get; set; }
 
                     public static Task HandleAsync(ImportWidgetCommand operation) => Task.CompletedTask;
                 }
@@ -244,7 +244,7 @@ public class IdempotencyKeyTests
                 {
                     [IdempotencyKey]
                     [FromHeader("Idempotency-Key")]
-                    public string RequestKey { get; set; } = "";
+                    public IdempotencyKey? RequestKey { get; set; }
                 }
 
                 [RootLink("/widgets/archive")]
@@ -372,7 +372,7 @@ public class IdempotencyKeyTests
         var result = Generate(Command(
                 resultType: "WidgetApiResource",
                 body: "Task.FromResult(new WidgetApiResource())",
-                keyProperty: "public string @event { get; set; } = \"\";")
+                keyProperty: "public IdempotencyKey? @event { get; set; }")
             .Replace("[RootLink(\"/widgets\")]", string.Empty, StringComparison.Ordinal)
             .Replace("[HttpPost]", string.Empty, StringComparison.Ordinal));
 
@@ -424,7 +424,7 @@ public class IdempotencyKeyTests
         var result = Generate(Command(
             resultType: "WidgetApiResource",
             body: "throw new System.NotImplementedException()",
-            members: "[IdempotencyKey] public string OtherKey { get; set; } = \"\";"));
+            members: "[IdempotencyKey] public IdempotencyKey? OtherKey { get; set; }"));
 
         result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP011")
             .Which.GetMessage().Should().Contain("CreateWidgetCommand").And.Contain("more than one");
@@ -471,7 +471,7 @@ public class IdempotencyKeyTests
             keyProperty: "public int IdempotencyKey { get; set; }"));
 
         result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP011")
-            .Which.GetMessage().Should().Contain("IdempotencyKey").And.Contain("string");
+            .Which.GetMessage().Should().Contain("'IdempotencyKey' is a int").And.Contain("IdempotencyKey?");
     }
 
     [Fact]
@@ -746,18 +746,22 @@ public class IdempotencyKeyTests
             .Which.GetMessage().Should().Contain("IdempotencyKey?");
     }
 
-    [Fact]
-    public void A_string_key_is_still_bound_as_a_string_header()
+    [Theory]
+    [InlineData("[IdempotencyKey]", "public string IdempotencyKey { get; set; } = \"\";")]
+    [InlineData("[IdempotencyKey]", "public string? IdempotencyKey { get; set; }")]
+    [InlineData("[IdempotencyKey(Forwarded = true)]", "public string? IdempotencyKey { get; set; }")]
+    public void When_an_idempotency_key_is_a_string_then_BPP011_asks_for_IdempotencyKey_nullable(string keyAttribute, string keyProperty)
     {
-        // #250 adds the value type alongside string; a string key binds exactly as it did in 3.4.0.
+        // A key is an IdempotencyKey? only (#250): a string key, which 3.4.0 allowed, no longer compiles.
         var result = Generate(Command(
             resultType: "WidgetApiResource",
-            body: "Task.FromResult(new WidgetApiResource())",
-            keyProperty: "public string? IdempotencyKey { get; set; }"));
+            body: "throw new System.NotImplementedException()",
+            keyAttribute: keyAttribute,
+            keyProperty: keyProperty,
+            retryAttribute: string.Empty));
 
-        result.Diagnostics.Should().BeEmpty();
-        PipelineSource(result).Should().Contain("operation.IdempotencyKey = _hv_IdempotencyKey[0];")
-            .And.NotContain("BindIdempotencyKeyHeader(");
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP011")
+            .Which.GetMessage().Should().Contain("'IdempotencyKey' is a string").And.Contain("IdempotencyKey?");
     }
 
     private static string Command(
@@ -767,7 +771,7 @@ public class IdempotencyKeyTests
         string operationAttributes = "",
         string retryAttribute = "[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]",
         string members = "",
-        string keyProperty = "public string IdempotencyKey { get; set; } = \"\";",
+        string keyProperty = "public IdempotencyKey? IdempotencyKey { get; set; }",
         string declarations = "",
         string contentMembers = "")
     {
@@ -839,7 +843,7 @@ public class IdempotencyKeyTests
                 {
                     [IdempotencyKey]
                     [FromHeader("Idempotency-Key")]
-                    public string IdempotencyKey { get; set; } = "";
+                    public IdempotencyKey? IdempotencyKey { get; set; }
                 }
 
                 [RootLink("/widgets")]
