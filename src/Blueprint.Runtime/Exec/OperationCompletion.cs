@@ -70,7 +70,9 @@ public readonly struct OperationCompletion
     /// Gets the HTTP status the result is written with, as <see cref="HttpStatusMapping.GetStatusCode"/> maps
     /// it, or <see langword="null"/> when the operation was not executed in an HTTP request, its result writes no status
     /// of its own, or the app has registered an <see cref="IHttpResultWriter"/>, which may write any result with a status of
-    /// its own that cannot be known before it has written it.
+    /// its own that cannot be known before it has written it. A <see cref="ValidationFailedResult"/> or
+    /// <see cref="UnhandledExceptionResult"/> of an operation whose descriptor does not declare that failure outcome is
+    /// <see langword="null"/> too, as the executor writes no response for it.
     /// </summary>
     /// <remarks>
     /// It is mapped from the result rather than read from the response, which is not yet written when observers are told.
@@ -80,5 +82,8 @@ public readonly struct OperationCompletion
     public int? HttpStatusCode =>
         this.Context.HttpContext is null || this.Context.ServiceProvider.GetService(typeof(IHttpResultWriter)) is not null
             ? null
-            : HttpStatusMapping.GetStatusCode(this.Result);
+            : this.Result is ValidationFailedResult or UnhandledExceptionResult
+                && !HttpOperationResultExecutor.DescriptorSupportsFailureResult(this.Context.Descriptor, this.Result)
+                ? null
+                : HttpStatusMapping.GetStatusCode(this.Result);
 }

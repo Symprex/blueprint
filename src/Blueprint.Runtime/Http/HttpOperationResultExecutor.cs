@@ -757,7 +757,14 @@ public class HttpOperationResultExecutor
 
     private static readonly ConcurrentDictionary<Type, FrozenSet<string>> _resultTypeNamesCache = new();
 
-    private static bool DescriptorSupportsFailureResult(ApiOperationDescriptor descriptor, OperationResult result)
+    /// <summary>
+    /// Gets whether <paramref name="descriptor"/> declares the failure outcome <paramref name="result"/> is, without which
+    /// the executor writes no response for a <see cref="ValidationFailedResult"/> or <see cref="UnhandledExceptionResult"/>.
+    /// </summary>
+    /// <param name="descriptor">The operation's descriptor.</param>
+    /// <param name="result">The failure result.</param>
+    /// <returns><see langword="true"/> when the descriptor declares it.</returns>
+    internal static bool DescriptorSupportsFailureResult(ApiOperationDescriptor descriptor, OperationResult result)
     {
         if (descriptor.TryGetFeatureData<OperationFailureOutcomesFeatureData>(out var failureOutcomes) == false)
         {

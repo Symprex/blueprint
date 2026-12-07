@@ -83,6 +83,36 @@ public sealed class HttpStatusMappingTests
         HttpStatusMapping.GetStatusCode(result).Should().Be(418);
     }
 
+    public static TheoryData<OperationResult> FailuresTheExecutorWritesOnlyWhenDeclared()
+    {
+        return new TheoryData<OperationResult>
+        {
+            new ValidationFailedResult([new ValidationResult("bad", ["Name"])]),
+            new UnhandledExceptionResult(new InvalidOperationException("boom")),
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(FailuresTheExecutorWritesOnlyWhenDeclared))]
+    public async Task A_completion_of_an_operation_that_does_not_declare_the_failure_reports_no_status_as_the_executor_writes_none(OperationResult result)
+    {
+        // A completion used to report the 422 or 500 the failure maps to, though the executor writes a failure only for an
+        // operation whose descriptor declares it, and left an undeclared one's response at its default 200.
+        var app = new IntegrationTestBlueprintApp();
+        var descriptor = new ApiOperationDescriptor(typeof(AuditableQuery), nameof(AuditableQuery), "test");
+        var httpContext = new DefaultHttpContext();
+        var context = new ApiOperationContext(new ServiceCollection().BuildServiceProvider(), app, descriptor, CancellationToken.None)
+        {
+            HttpContext = httpContext,
+        };
+
+        var written = await new HttpOperationResultExecutor().TryExecuteAsync(httpContext, context, result);
+
+        written.Should().BeFalse();
+        httpContext.Response.StatusCode.Should().Be(200);
+        new OperationCompletion(context, result, DateTimeOffset.UnixEpoch, TimeSpan.Zero).HttpStatusCode.Should().BeNull();
+    }
+
     [Fact]
     public void GetStatusCode_is_null_for_results_that_write_no_status_of_their_own()
     {
