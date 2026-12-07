@@ -272,7 +272,7 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   derives its key from the root operation, and work started from a request that runs beside it (a `Task.Run`) still
   sees that request and its key.
 - **OpenAPI** documents, for every opted-in eligible command, the `Idempotency-Key` header (optional unless forced, 1 to
-  255 characters; amended 2026-12-07, #250: a header of 1 to 512 characters matching `IdempotencyKey.Pattern`, as a key of 255 may be sent quoted, written under every naming but Legacy) and the 400 and 422, as it does a declared key's. A command the app did not cover gets neither.
+  255 characters; amended 2026-12-07, #250: a header of 1 to 512 characters matching `IdempotencyKey.Pattern`, as a key of 255 may be sent quoted, under every naming, Legacy included, as a declared key's header is (#253 review)) and the 400 and 422, as it does a declared key's. A command the app did not cover gets neither.
 - **Resource events** are recorded and replayed as for a declared key (#213). A command whose event loads its data
   with a self query after the save (a `DeferredResourceEventResult<T>`, a legacy `ResourceEvent`) is skipped, as BPP012
   refuses a declared key on it: the record that save writes cannot hold the data.

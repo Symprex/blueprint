@@ -197,10 +197,10 @@ public sealed partial record OpenApiOperationRenderingContext(
         // App-wide keys (ADR 0003, #242): the command has no key property to describe, so its header is described here as a
         // declared key's is, optional unless the app requires keys, and then required and never null. A command that binds
         // the header to a property of its own already has the parameter, so the key's rules are merged into it: a parameter
-        // listed twice is invalid OpenAPI.
+        // listed twice is invalid OpenAPI. The header is bounded, with its pattern, under every naming, Legacy included, as a
+        // declared key's is: the app-wide key is newer than legacy's own document, so nothing its readers rely on lacks them.
         if (operation.Operation.AppWideIdempotencyKey)
         {
-            var bounded = naming != OpenApiSchemaNaming.Legacy;
             var forced = operation.Operation.IdempotencyKeyForced;
             var existing = parameters.FirstOrDefault(static p =>
                 p.In == "header" && string.Equals(p.Name, Blueprint.Runtime.Exec.PipelineHelpers.IdempotencyKeyHeader, StringComparison.OrdinalIgnoreCase));
@@ -209,11 +209,9 @@ public sealed partial record OpenApiOperationRenderingContext(
                 ? parameters.Replace(existing, existing with
                 {
                     Required = existing.Required || forced,
-                    MinLength = bounded ? Math.Max(1, existing.MinLength ?? 1) : existing.MinLength,
-                    MaxLength = bounded
-                        ? Math.Min(Blueprint.Idempotency.IdempotencyKey.MaxHeaderLength, existing.MaxLength ?? int.MaxValue)
-                        : existing.MaxLength,
-                    Pattern = bounded ? existing.Pattern ?? Blueprint.Idempotency.IdempotencyKey.Pattern : existing.Pattern,
+                    MinLength = Math.Max(1, existing.MinLength ?? 1),
+                    MaxLength = Math.Min(Blueprint.Idempotency.IdempotencyKey.MaxHeaderLength, existing.MaxLength ?? int.MaxValue),
+                    Pattern = existing.Pattern ?? Blueprint.Idempotency.IdempotencyKey.Pattern,
                     IsNullable = existing.IsNullable && !forced,
                 })
                 : parameters.Add(new OpenApiParameterModel(
@@ -224,9 +222,9 @@ public sealed partial record OpenApiOperationRenderingContext(
                     null)
                 {
                     Description = "A key that makes a repeat of this request get the first request's answer again.",
-                    MinLength = bounded ? 1 : null,
-                    MaxLength = bounded ? Blueprint.Idempotency.IdempotencyKey.MaxHeaderLength : null,
-                    Pattern = bounded ? Blueprint.Idempotency.IdempotencyKey.Pattern : null,
+                    MinLength = 1,
+                    MaxLength = Blueprint.Idempotency.IdempotencyKey.MaxHeaderLength,
+                    Pattern = Blueprint.Idempotency.IdempotencyKey.Pattern,
                 });
         }
 
