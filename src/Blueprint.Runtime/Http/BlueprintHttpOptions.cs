@@ -58,17 +58,6 @@ public sealed class BlueprintHttpOptions
     public bool RenderOpenApiDocumentOnFirstRequest { get; set; }
 
     /// <summary>
-    /// Whether each HTTP request's root <see cref="Blueprint.Runtime.Exec.ApiOperationContext"/> is set in the request's
-    /// <see cref="Microsoft.AspNetCore.Http.HttpContext.Features"/>.
-    /// </summary>
-    /// <remarks>
-    /// Code serving the request that is not handed the context finds it there, through <c>IHttpContextAccessor</c>: a Blueprint
-    /// client registered with <c>ForwardIdempotencyKey()</c>, which turns this on, reads the key to send on from it.
-    /// <see langword="false"/> by default, which leaves the request's features as they are.
-    /// </remarks>
-    public bool ExposeOperationContext { get; set; }
-
-    /// <summary>
     /// Gets or sets the optional embedded resource name for the canonical operations manifest that hosted inspection
     /// surfaces should expose. Keeping this explicit avoids introducing a hidden runtime resource-discovery convention
     /// before the manifest emission story is widened deliberately.

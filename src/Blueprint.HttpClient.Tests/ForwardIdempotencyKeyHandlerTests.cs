@@ -181,18 +181,6 @@ public sealed class ForwardIdempotencyKeyHandlerTests : IAsyncLifetime
         this._sent.Should().ContainSingle().Which.Headers.Contains("Idempotency-Key").Should().BeFalse();
     }
 
-    [Fact]
-    public async Task Opting_in_has_the_host_expose_the_operation_context()
-    {
-        await using var optedIn = this.BuildProvider(optIn: true);
-        await using var notOptedIn = this.BuildProvider(optIn: false);
-
-        optedIn.GetRequiredService<Microsoft.Extensions.Options.IOptions<Blueprint.Runtime.Http.BlueprintHttpOptions>>().Value
-            .ExposeOperationContext.Should().BeTrue();
-        notOptedIn.GetService<Microsoft.Extensions.Options.IOptions<Blueprint.Runtime.Http.BlueprintHttpOptions>>()?.Value
-            .ExposeOperationContext.Should().NotBe(true);
-    }
-
     // The gateway's operation being served, with an authenticated caller and, when given, the key its request sent.
     private ApiOperationContext Request(string? key)
     {
@@ -209,7 +197,7 @@ public sealed class ForwardIdempotencyKeyHandlerTests : IAsyncLifetime
         return context;
     }
 
-    // Serves the context's request, as the host does with ExposeOperationContext on.
+    // Serves the context's request, setting it in the request's features as the host does.
     private void Serve(ServiceProvider provider, ApiOperationContext context)
     {
         context.HttpContext!.Features.Set(context);

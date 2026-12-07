@@ -1,4 +1,3 @@
-using Blueprint.Runtime.Http;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -17,8 +16,7 @@ public static class ForwardIdempotencyKeyHttpClientBuilderExtensions
     /// <para>
     /// A forward that passes its context, <c>ForwardAsync(context, …)</c>, sends the key whether or not its client opted
     /// in. This covers the calls that are not handed the context: the operation serving the request is found through
-    /// <see cref="IHttpContextAccessor"/>, as the host sets it in the request's features once a client opts in
-    /// (<see cref="BlueprintHttpOptions.ExposeOperationContext"/>).
+    /// <see cref="IHttpContextAccessor"/>, as the host sets it in every request's features.
     /// </para>
     /// <para>
     /// The key is never the caller's own: it is derived from the operation serving the request, the operation the call
@@ -40,7 +38,6 @@ public static class ForwardIdempotencyKeyHttpClientBuilderExtensions
         ArgumentNullException.ThrowIfNull(builder);
 
         builder.Services.AddHttpContextAccessor();
-        builder.Services.Configure<BlueprintHttpOptions>(static options => options.ExposeOperationContext = true);
 
         return builder.AddHttpMessageHandler(static services => new ForwardIdempotencyKeyHandler(services.GetRequiredService<IHttpContextAccessor>()));
     }
