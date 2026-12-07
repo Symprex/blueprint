@@ -64,7 +64,7 @@ public partial class IdempotencyKeyPostgresIntegrationTests
 
     private static CreatePostgresIdempotentEventWidgetCommand EventWidget(string key)
     {
-        return new CreatePostgresIdempotentEventWidgetCommand { IdempotencyKey = key, Name = "first" };
+        return new CreatePostgresIdempotentEventWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse(key), Name = "first" };
     }
 
     private static string EventWidgetId((OperationResult Result, bool Replayed) sent)
@@ -80,7 +80,7 @@ public partial class CreatePostgresIdempotentEventWidgetCommand : ICommand<Resou
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    public string? IdempotencyKey { get; set; }
+    public IdempotencyKey? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name.</summary>
     public string Name { get; set; } = string.Empty;

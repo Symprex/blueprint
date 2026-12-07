@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-12-01)
 - **Date:** 2026-12-01
-- **Issues:** Symprex/blueprint#203 and #213 (resource events), part of #199. Builds on #200 / #202 (ADR 0001).
+- **Issues:** Symprex/blueprint#203, #213 (resource events) and #250 (the `IdempotencyKey` type), part of #199. Builds on #200 / #202 (ADR 0001).
 
 ## Context
 
@@ -24,7 +24,8 @@ because another request wrote first.
 
 ### Opting in
 
-An operation opts in by declaring **one string property marked `[IdempotencyKey]`**, in `Blueprint.Idempotency`
+An operation opts in by declaring **one property marked `[IdempotencyKey]`**, an `IdempotencyKey?` (see
+[The `IdempotencyKey` type](#the-idempotencykey-type-250)), in `Blueprint.Idempotency`
 (idempotency uses the unit of work, but is not persistence). Blueprint owns the header: the attribute alone binds the
 property from `Idempotency-Key`, so the operation does not name it (decided 2026-12-03). A
 `[FromHeader("Idempotency-Key")]` beside it is accepted but redundant, and any other binding is refused (BPP011). Being a
@@ -41,7 +42,7 @@ stores nothing and brings no rerun. The generator refuses at compile time:
   (`[DoNotSaveChanges]`, `[NoRebusTransaction]`, streams, background tasks);
 - `[IdempotencyKey]` on an `[AllowAnonymous]` operation — with no caller, the scope cannot keep one client from
   replaying another's result;
-- more than one `[IdempotencyKey]` property, one that is not a string, or one bound from anything but the
+- more than one `[IdempotencyKey]` property, one that is not an `IdempotencyKey?` (a `string` included), or one bound from anything but the
   `Idempotency-Key` header (BPP011);
 - an operation whose result cannot be stored and replayed (BPP012): a file, stream, proxy or plain-text result, a
   resource event with no declared resource type, a self-queried resource event, content with `Expandable<T>`
@@ -61,7 +62,7 @@ it shipped, so refusing it would break an existing app's build in a minor releas
 - **The key is optional unless forced** (decided 2026-12-03, #213). A public API cannot make its older clients upgrade, so opting an operation in must not break a client that sends no key. A request without a key (null or
   empty) runs as it would without the store: nothing is looked up or recorded, and a rerun simply runs it again. Forcing is a separate, explicit choice, per operation with `[IdempotencyKey(Required = true)]` or per app with
   `RequireIdempotencyKeys()`, both of which set `ApiOperationDescriptor.IdempotencyKeyForced`; a forced key that is missing
-  is a **400**, and its OpenAPI header is `required`. A key of only whitespace, or over 255 characters, is a **400** either way,
+  is a **400**, and its OpenAPI header is `required`. A key of only whitespace, or over 255 characters, is a **400** either way (amended 2026-12-07, #250: so is a key with a character outside visible ASCII and space),
   so the 400 is listed for every operation with a key.
 
 ### The store
@@ -97,7 +98,7 @@ One Blueprint-owned document, `IdempotencyRecord`:
 After authorisation (the caller is known) and validation, before the unit of work begins:
 
 1. no key (null or empty) → run as without the store, unless the key is forced → 400; a key of only whitespace or over
-   255 characters → 400;
+   255 characters → 400 (amended 2026-12-07, #250: or with a character outside visible ASCII and space; the check is now made when the header is bound, before authorisation);
 2. a live record for scope + caller + key in the tenant:
    - same `RequestHash` → **replay**: rebuild the result from the record, regenerate its links against the current request's base
      URI, restore its status code (and, for a 200, the headers the result set), add `Idempotent-Replayed: true`, and return without running
@@ -141,6 +142,37 @@ any other result, with these differences.
   data has no declared type, and a resource with `Expandable<T>` properties, which a replay would leave unexpanded
   (#243 explores replaying those).
 
+### The `IdempotencyKey` type (#250)
+
+A key is declared as an `IdempotencyKey?`, a `readonly struct` that is only ever a valid key (decided 2026-12-04, on
+review). It is made only by `Parse` and `TryParse`, which unquote a quoted key and check that its value
+is 1 to 255 characters of visible ASCII and space (`%x20-7E`, the characters of the draft's Structured Field String)
+and not only spaces. So a key that breaks the rules cannot exist as one, and every place that carries it (a command, a
+forward, a typed client, the OpenAPI document) carries the rules with it.
+
+- **The only key type (decided 2026-12-07, on review).** 3.4.0 declared a key as a `string`. A `string` key is now
+  BPP011, so the runtime has one key type and one check, made where the key is made, and the pipeline only asks
+  whether a key was sent. This is a breaking change: an operation with a `string` key no longer compiles until its
+  property is declared `IdempotencyKey?` and anything that sets it in process calls `IdempotencyKey.Parse`. A key sent
+  over HTTP is unchanged, except that one with a character outside `%x20-7E` is now refused.
+- **Binding.** The generated binding reads the header through the key's check, not a value type's ordinary parse, so a
+  header that is not a key is the `idempotency_key_invalid` 400, never a binding failure. It is answered when the
+  request is bound, before authorisation, as every header that cannot be bound is. An empty header is no key.
+- **Serialisation.** JSON writes it as a plain string, its value, and a read checks that value without unquoting it,
+  failing with a `JsonException`, so a value with its own quotes reads back unchanged. A client and an `[Expose]` gateway
+  send it as the header bare, or quoted when its value itself starts and ends with a quote, or starts or ends with a
+  space, which HTTP drops from a header value, so the host reads back the same key. A gateway's copy keeps the type, so
+  it refuses an invalid key before forwarding.
+- **OpenAPI.** Its header schema is a string with `minLength: 1`, `maxLength: 512` (`IdempotencyKey.MaxHeaderLength`: the header, not the key, as a key of 255 may be sent quoted with every character escaped) and `IdempotencyKey.Pattern` under every
+  schema naming. Legacy naming wrote no keywords for a 3.4.0 `string` key's header, as legacy's own document had none; the
+  type is newer than that document, so nothing it would break relies on their absence.
+- **Nullable only.** A non-nullable `IdempotencyKey` key is BPP011, a forwarded one included: a request without a key
+  would leave it `default(IdempotencyKey)`, which has no value.
+- **No lengths of its own (decided 2026-12-07, on review).** A key's `[StringLength]`, `[MaxLength]` or `[MinLength]`,
+  stored or forwarded, is BPP011. Its lengths are `IdempotencyKey`'s, 1 to 255: an attribute would either repeat them or
+  document lengths the type does not enforce, and DataAnnotations' own check casts the value to a `string`, which throws
+  on the struct.
+
 ### Alignment with the IETF draft
 
 The header follows draft-ietf-httpapi-idempotency-key-header (-09 when this was decided):
@@ -183,9 +215,10 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   as before. `UseIdempotencyKeys()` sets `AppWideIdempotencyKey` and
   `IdempotencyStoreRequired` on the app's eligible commands as the app is made, so the startup check lists them when no
   store is registered.
-- **The key is read from the request, not a property**: `ApiOperationContext.IdempotencyKey` when the caller set it (an
-  in-process execution, a test), else the request's `Idempotency-Key` header, its first value, read as a declared key is,
-  its quoted Structured Field String form included. A nested execution ignores it, as it ignores a declared key.
+- **The key is read from the request, not a property**: `ApiOperationContext.IdempotencyKey`, an `IdempotencyKey?`, when
+  the caller set it (an in-process execution, a test), else the request's `Idempotency-Key` header, its first value, read
+  through the same check a declared key's header is (#250), its quoted Structured Field String form included: a header
+  that is not a key is the `idempotency_key_invalid` 400. A nested execution ignores it, as it ignores a declared key.
 - **The steps are generated for every eligible command, and dormant** unless its descriptor says the app opted in. The
   lookup, the replay, the 422 and the record are a declared key's; the request hash leaves out no key property, as there
   is none, and the retention is the store-wide one.
@@ -214,7 +247,7 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   The encoding is unambiguous, so no forward's key is another's, one a caller could send, or one a forward a hop on
   derives, and a retry of the caller's request that forwards in the same order sends the same keys. Forwards run in
   parallel may number differently on a retry, which the inner app then refuses with a 422 rather than answering wrongly.
-  A key the inner app would refuse (only whitespace, or over 255 characters) is sent on as it came, for it to refuse.
+  A key the inner app would refuse (only whitespace, or over 255 characters; amended 2026-12-07, #250: any key `IdempotencyKey.TryParse` refuses, a tab or a non-ASCII character included) is sent on as it came, for it to refuse.
 - **A caller with no identity forwards no key.** With no user context id and no authenticated principal carrying either
   claim, callers are told apart by nothing but their keys, so two who picked one key would be given each other's
   responses. A forward from such a context sends none: neither the key its request sent nor one the inner operation's own
@@ -237,7 +270,7 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   derives its key from the root operation, and work started from a request that runs beside it (a `Task.Run`) still
   sees that request and its key.
 - **OpenAPI** documents, for every opted-in eligible command, the `Idempotency-Key` header (optional unless forced, 1 to
-  255 characters) and the 400 and 422, as it does a declared key's. A command the app did not cover gets neither.
+  255 characters; amended 2026-12-07, #250: a header of 1 to 512 characters matching `IdempotencyKey.Pattern`, as a key of 255 may be sent quoted) and the 400 and 422, as it does a declared key's. A command the app did not cover gets neither.
 - **Resource events** are recorded and replayed as for a declared key (#213). A command whose event loads its data
   with a self query after the save (a `DeferredResourceEventResult<T>`, a legacy `ResourceEvent`) is skipped, as BPP012
   refuses a declared key on it: the record that save writes cannot hold the data.

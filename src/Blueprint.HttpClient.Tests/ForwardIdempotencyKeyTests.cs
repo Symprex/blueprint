@@ -43,7 +43,7 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     public async Task A_key_an_in_process_caller_set_on_the_context_is_sent_on_over_the_header()
     {
         var context = this.WithHeader("from-header");
-        context.IdempotencyKey = "from-context";
+        context.IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("from-context");
 
         var sent = await this.ForwardKeysAsync(context, "first");
 
@@ -77,7 +77,7 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
         var sent = await this.ForwardNoteAsync(
             static context => context.HttpContext!.Request.Headers["Idempotency-Key"] = "root-key",
             nested: true,
-            configureNested: static nested => nested.IdempotencyKey = "nested-key");
+            configureNested: static nested => nested.IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("nested-key"));
 
         sent.Headers.GetValues("Idempotency-Key").Should().Equal(await this.ForwardKeysAsync(this.WithContextKey("nested-key"), "first"));
     }
@@ -139,10 +139,12 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     [Theory]
     [InlineData("\"   \"")]
     [InlineData("over")]
+    [InlineData("key\t1")]
+    [InlineData("kéy")]
     public async Task An_invalid_key_is_sent_on_as_it_came_for_the_inner_app_to_refuse(string key)
     {
-        // A whitespace-only or overlong key used to become a valid derived one, so the inner app ran the command rather than
-        // refusing it with a 400.
+        // A whitespace-only, overlong, tabbed or non-ASCII key used to become a valid derived one, so the inner app ran the
+        // command rather than refusing it with a 400.
         key = key == "over" ? new string('k', 256) : key;
 
         var sent = await this.ForwardKeysAsync(this.WithHeader(key), "first");
@@ -176,9 +178,9 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
         // derived key used to leave out the operation forwarding, so both forwarded one key on to the same command, and the
         // second was replayed or refused with a 422.
         var fromNotes = this.ContextFor<AddGatewayTenantNoteCommand>();
-        fromNotes.IdempotencyKey = "key-1";
+        fromNotes.IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1");
         var fromExports = this.ContextFor<StartGatewayTemplateExportCommand>();
-        fromExports.IdempotencyKey = "key-1";
+        fromExports.IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1");
 
         var sent = await this.ForwardKeysAsync(fromNotes, "first");
         sent.AddRange(await this.ForwardKeysAsync(fromExports, "first"));
@@ -196,9 +198,9 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
         {
             var root = this.ContextFor<AddGatewayTenantNoteCommand>();
             var notes = root.CreateNested(new AddGatewayTenantNoteCommand());
-            notes.IdempotencyKey = "shared";
+            notes.IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("shared");
             var exports = root.CreateNested(new StartGatewayTemplateExportCommand());
-            exports.IdempotencyKey = "shared";
+            exports.IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("shared");
 
             if (notesFirst)
             {
@@ -277,7 +279,7 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
 
         await client.ForwardAsync<StartTemplateExportCommand, ExportJobApiResource>(
             context,
-            new StartTemplateExportCommand { IdempotencyKey = "from-caller", NameFilter = "x" });
+            new StartTemplateExportCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("from-caller"), NameFilter = "x" });
 
         sent!.Headers.Contains("Idempotency-Key").Should().BeFalse();
     }
@@ -334,7 +336,7 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
         var siblings = Enumerable.Range(0, 64).Select(_ =>
         {
             var nested = root.CreateNested(new AddGatewayTenantNoteCommand());
-            nested.IdempotencyKey = "shared";
+            nested.IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("shared");
 
             return nested;
         }).ToList();
@@ -371,7 +373,7 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
 
         await client.ForwardAsync<StartTemplateExportCommand, ExportJobApiResource>(
             context,
-            new StartTemplateExportCommand { IdempotencyKey = "own-key", NameFilter = "x" });
+            new StartTemplateExportCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("own-key"), NameFilter = "x" });
 
         sent!.Headers.GetValues("Idempotency-Key").Should().Equal("own-key");
     }
@@ -452,7 +454,7 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     private Blueprint.Runtime.Exec.ApiOperationContext WithContextKey(string key)
     {
         var context = this.ContextFor<AddGatewayTenantNoteCommand>();
-        context.IdempotencyKey = key;
+        context.IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse(key);
 
         return context;
     }
