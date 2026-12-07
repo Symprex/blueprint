@@ -68,13 +68,17 @@ public readonly struct OperationCompletion
 
     /// <summary>
     /// Gets the HTTP status the result is written with, as <see cref="HttpStatusMapping.GetStatusCode"/> maps
-    /// it, or <see langword="null"/> when the operation was not executed in an HTTP request or its result writes no status
-    /// of its own.
+    /// it, or <see langword="null"/> when the operation was not executed in an HTTP request, its result writes no status
+    /// of its own, or the app has registered an <see cref="IHttpResultWriter"/>, which may write any result with a status of
+    /// its own that cannot be known before it has written it.
     /// </summary>
     /// <remarks>
     /// It is mapped from the result rather than read from the response, which is not yet written when observers are told.
     /// A nested execution shares its root's HTTP request, so it has the status its own result maps to, though only the
     /// root's result is written. It is mapped each time it is read, so an observer that never reads it pays nothing for it.
     /// </remarks>
-    public int? HttpStatusCode => this.Context.HttpContext is null ? null : HttpStatusMapping.GetStatusCode(this.Result);
+    public int? HttpStatusCode =>
+        this.Context.HttpContext is null || this.Context.ServiceProvider.GetService(typeof(IHttpResultWriter)) is not null
+            ? null
+            : HttpStatusMapping.GetStatusCode(this.Result);
 }

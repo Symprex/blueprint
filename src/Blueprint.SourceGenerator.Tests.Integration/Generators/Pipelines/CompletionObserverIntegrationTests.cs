@@ -5,6 +5,7 @@ using Blueprint.Auditing;
 using Blueprint.Diagnostics;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
+using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Tenancy;
 using FluentAssertions;
@@ -90,6 +91,22 @@ public class CompletionObserverIntegrationTests
             completion.Elapsed.Should().BeGreaterThanOrEqualTo(Work);
             completion.HttpStatusCode.Should().Be(500, "an exception that is not an ApiException is written as a 500");
         }
+    }
+
+    [Fact]
+    public async Task With_an_app_result_writer_registered_the_HTTP_status_is_unknown_rather_than_the_mapped_one()
+    {
+        // The status used to be mapped as Blueprint writes it, though an app's IHttpResultWriter may write any result with a
+        // status of its own: an exception written as a 400 in a legacy envelope was reported as the 500 Blueprint would write.
+        var observer = new TargetedObserver(appliesTo: null);
+        await using var provider = BuildProvider(
+            services => services.AddSingleton<IOperationCompletionObserver>(observer),
+            static builder => builder.AddHttpResultWriter<DecliningResultWriter>());
+        var (executor, context) = CreateContext(provider, new CompletionObserverQuery { Fail = true }, inRequest: true);
+
+        await executor.ExecuteAsync(context);
+
+        observer.Completions.Should().ContainSingle().Which.HttpStatusCode.Should().BeNull();
     }
 
     [Fact]
@@ -387,6 +404,14 @@ public class CompletionObserverIntegrationTests
         };
 
         return (provider.GetRequiredService<IntegrationTestBlueprintAppExecutor>(), context);
+    }
+
+    private sealed class DecliningResultWriter : IHttpResultWriter
+    {
+        public ValueTask<bool> TryWriteAsync(HttpContext httpContext, ApiOperationContext operationContext, OperationResult result)
+        {
+            return ValueTask.FromResult(false);
+        }
     }
 
     private sealed class RecordingLoggerProvider(ConcurrentQueue<(LogLevel Level, string Message, Exception? Exception)> logged) : ILoggerProvider
