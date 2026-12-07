@@ -15,4 +15,13 @@ public class BlueprintAppScanAttribute : Attribute
     /// If not specified, the assembly containing the method with this attribute will be used.
     /// </summary>
     public Type? FromAssemblyOf { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether this scan may find no operations. When <see langword="false"/>, the
+    /// default, a scan that finds no operations is the error BP003, because it is usually a scan pointed at the wrong
+    /// assembly. Set it for an app that has no operations yet, such as one that only handles bus messages: the app and
+    /// its executor are generated with no operations, so it registers through <c>AddBlueprintApi</c> like any other app
+    /// and its first operation needs no change to that registration.
+    /// </summary>
+    public bool AllowEmpty { get; set; }
 }

@@ -11,6 +11,7 @@ For detailed explanations, see [compile-time-validation.md](compile-time-validat
 |----|----------|-------|
 | BP001 | Warning | Class should be partial for optimized Object property (API resource) |
 | BP002 | Error | Class must be partial (app model) |
+| BP003 | Error | No matching types found: a `[BlueprintAppScan]` found no operations (set `AllowEmpty = true` on a scan of an app with none yet) |
 | BP004 | Error | Cannot parse `[BlueprintAppScan]` attribute |
 | BP005 | Error | Class must be partial (descriptor) |
 | BP006 | Error | Serializer context is missing required response body coverage |

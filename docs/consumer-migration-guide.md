@@ -1117,21 +1117,29 @@ unit of work registered still defers in its message's own transaction, as Rebus 
 - Deferring needs a transport that defers natively, such as Azure Service Bus, or a timeout manager configured with
   `.Timeouts(...)`, as for any Rebus handler.
 
-**A host with no operations.** A host that uses Blueprint only for Rebus — it declares no operations and maps no
-Blueprint routes, as Signature365's GraphProxy does — registers its app directly and does not call `AddBlueprintApi`:
+**A host with no operations.** A host that uses Blueprint only for Rebus — it declares no operations yet and maps no
+Blueprint routes — scans its contract assembly with `AllowEmpty = true` and registers through `AddBlueprintApi` like any
+other app:
 
 ```csharp
-services.AddSingleton<BlueprintApp, GraphProxyBlueprintApp>();
+[BlueprintAppScan(FromAssemblyOf = typeof(SomeContractType), AllowEmpty = true)]
+public partial class MessagingBlueprintApp : BlueprintApp;
+
+services.AddBlueprintApi<MessagingBlueprintApp, MessagingBlueprintAppExecutor>();
 services.AddBlueprintRebusConsumer(_ => { });
 services.AddBlueprintRebus(/* the host's Rebus configuration */);
 ```
 
-`AddBlueprintApi<TApp, TExec>` needs the executor the generator emits for an app with a `[BlueprintAppScan]`, and a scan
-that finds no operations is `BP003`, so such an app has no executor to name. `BlueprintApiActivator` needs only the app,
-plus the `BlueprintRebusConfiguration` that `AddBlueprintRebusConsumer` registers. The executor is needed only to run an
-operation, and this host has none, so it sends, publishes and handles plain `IHandleMessages<T>` messages without one.
-Legacy's activator needed the same. `[BlueprintAppSerializerContext]` does nothing on an app without a
-`[BlueprintAppScan]`.
+A scan that finds no operations is otherwise `BP003`, which catches a scan pointed at the wrong assembly. With
+`AllowEmpty` the generator emits the app and an executor with no operations, so adding the first operation later needs no
+change to registration, and a test fixture that expects every app to have a `BlueprintAppExecutor` keeps working.
+
+An app that hand-registers an empty `BlueprintApp` instead (`services.AddSingleton<BlueprintApp, TApp>()`, with no
+`[BlueprintAppScan]` and no `AddBlueprintApi`) still works: `BlueprintApiActivator` needs only the app, plus the
+`BlueprintRebusConfiguration` that `AddBlueprintRebusConsumer` registers, and the executor only to run an operation. To
+move such an app to `AllowEmpty`, make the class `partial`, add the scan, replace the hand registration with
+`AddBlueprintApi<TApp, TAppExecutor>()`, and drop any fixture special case for an app without an executor.
+`[BlueprintAppSerializerContext]` does nothing on an app without a `[BlueprintAppScan]`.
 
 ### 15. Property population
 
