@@ -40,7 +40,9 @@ public sealed class PipelineServices
         this.TenantAccessor = serviceProvider.GetService<ITenantAccessor>();
         this.TenantResolver = serviceProvider.GetService<ITenantResolver>();
         this.PropertyPopulators = PipelineHelpers.ResolveServiceArray<IPropertyPopulator>(serviceProvider);
+#pragma warning disable CS0618 // Kept, obsolete, for hand-written pipelines until the next major version
         this.AuditSink = serviceProvider.GetService<IAuditSink>();
+#pragma warning restore CS0618
         this.ResourceAuthorizationProviders = PipelineHelpers.ResolveServiceArray<IResourceAuthorizationProvider>(serviceProvider);
         this.ApiAuthorisers = PipelineHelpers.ResolveServiceArray<IApiAuthoriser>(serviceProvider);
         this.OperationAuthorisers = PipelineHelpers.ResolveServiceArray<IOperationAuthoriser>(serviceProvider);
@@ -79,6 +81,7 @@ public sealed class PipelineServices
     public IPropertyPopulator[] PropertyPopulators { get; }
 
     /// <inheritdoc cref="OperationExecutorShell.AuditSink"/>
+    [Obsolete("The completion observer AddBlueprintApi registers calls the IAuditSink for every operation, so a pipeline that calls it as well writes each record twice. Stop calling the sink from the pipeline. AuditSink will be removed in the next major version.")]
     public IAuditSink? AuditSink { get; }
 
     /// <inheritdoc cref="OperationExecutorShell.ResourceAuthorizationProviders"/>

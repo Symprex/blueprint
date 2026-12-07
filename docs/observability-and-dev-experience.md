@@ -229,7 +229,7 @@ it, so it sees operations executed over HTTP, from Rebus messages and as Hangfir
 - **What**: `OnCompletedAsync(OperationCompletion)` receives a `readonly struct` carrying the `Context` (with
   `IsNested`, so telemetry can count root operations only), the `Result`, `StartedAt` (read once from the host's
   `TimeProvider`), `Elapsed` (the monotonic clock's, covering the pipeline but not the HTTP response write), `EndedAt`
-  and `HttpStatusCode`. The status is `HttpOperationResultExecutor.GetStatusCode(Result)`, the mapping the HTTP executor
+  and `HttpStatusCode`. The status is `HttpStatusMapping.GetStatusCode(Result)`, the mapping the HTTP executor
   itself writes from (a `ProxyResult`'s is the downstream response's), or null when the operation was not executed in an
   HTTP request.
 - **Ambient state**: observers run after the pipeline has returned, but are told as it left the operation. The tenant

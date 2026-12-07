@@ -184,8 +184,10 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
     /// <summary>
     /// Gets the audit sink cached at pipeline construction time, or <see langword="null"/> when
     /// auditing is not configured. Generated pipelines no longer read it: the sink is called by the completion
-    /// observer <c>AddBlueprintApi</c> registers (it applies when an <see cref="IAuditSink"/> is registered). It remains for hand-written pipelines.
+    /// observer <c>AddBlueprintApi</c> registers (it applies when an <see cref="IAuditSink"/> is registered), for every
+    /// operation, hand-written pipelines' included, so a pipeline that still calls the sink itself writes a second record.
     /// </summary>
+    [Obsolete("The completion observer AddBlueprintApi registers calls the IAuditSink for every operation, so a pipeline that calls it as well writes each record twice. Stop calling the sink from the pipeline. AuditSink will be removed in the next major version.")]
     protected IAuditSink? AuditSink { get; }
 
     /// <summary>
@@ -408,7 +410,9 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
         this.TenantAccessor = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<ITenantAccessor>(serviceProvider);
         this.TenantResolver = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<ITenantResolver>(serviceProvider);
         this.PropertyPopulators = PipelineHelpers.ResolveServiceArray<IPropertyPopulator>(serviceProvider);
+#pragma warning disable CS0618 // Kept, obsolete, for hand-written pipelines until the next major version
         this.AuditSink = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<IAuditSink>(serviceProvider);
+#pragma warning restore CS0618
         this.ResourceAuthorizationProviders = PipelineHelpers.ResolveServiceArray<IResourceAuthorizationProvider>(serviceProvider);
         this.ApiAuthorisers = PipelineHelpers.ResolveServiceArray<IApiAuthoriser>(serviceProvider);
         this.OperationAuthorisers = PipelineHelpers.ResolveServiceArray<IOperationAuthoriser>(serviceProvider);
@@ -444,7 +448,9 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
         this.TenantAccessor = services.TenantAccessor;
         this.TenantResolver = services.TenantResolver;
         this.PropertyPopulators = services.PropertyPopulators;
+#pragma warning disable CS0618 // Kept, obsolete, for hand-written pipelines until the next major version
         this.AuditSink = services.AuditSink;
+#pragma warning restore CS0618
         this.ResourceAuthorizationProviders = services.ResourceAuthorizationProviders;
         this.ApiAuthorisers = services.ApiAuthorisers;
         this.OperationAuthorisers = services.OperationAuthorisers;

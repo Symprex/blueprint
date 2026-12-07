@@ -13,7 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 
 /// <summary>
-/// Proves <see cref="HttpOperationResultExecutor.GetStatusCode"/> names the status the executor writes for each result,
+/// Proves <see cref="HttpStatusMapping.GetStatusCode"/> names the status the executor writes for each result,
 /// the expected statuses being those the executor's own switch has always written (RFC 9110 numbers, as literals).
 /// </summary>
 public sealed class HttpStatusMappingTests
@@ -61,7 +61,7 @@ public sealed class HttpStatusMappingTests
     [MemberData(nameof(StatusesWrittenByTheExecutor))]
     public void GetStatusCode_gives_the_status_the_executor_writes(OperationResult result, int expected)
     {
-        HttpOperationResultExecutor.GetStatusCode(result).Should().Be(expected);
+        HttpStatusMapping.GetStatusCode(result).Should().Be(expected);
     }
 
     [Fact]
@@ -80,14 +80,14 @@ public sealed class HttpStatusMappingTests
 
         written.Should().BeTrue();
         httpContext.Response.StatusCode.Should().Be(418);
-        HttpOperationResultExecutor.GetStatusCode(result).Should().Be(418);
+        HttpStatusMapping.GetStatusCode(result).Should().Be(418);
     }
 
     [Fact]
     public void GetStatusCode_is_null_for_results_that_write_no_status_of_their_own()
     {
-        HttpOperationResultExecutor.GetStatusCode(new NoResultOperationResult()).Should().BeNull();
-        HttpOperationResultExecutor.GetStatusCode(HttpResponseAlreadyWrittenResult.Instance).Should().BeNull();
-        HttpOperationResultExecutor.GetStatusCode(new HttpPipelineShortCircuitResult()).Should().BeNull();
+        HttpStatusMapping.GetStatusCode(new NoResultOperationResult()).Should().BeNull();
+        HttpStatusMapping.GetStatusCode(HttpResponseAlreadyWrittenResult.Instance).Should().BeNull();
+        HttpStatusMapping.GetStatusCode(new HttpPipelineShortCircuitResult()).Should().BeNull();
     }
 }

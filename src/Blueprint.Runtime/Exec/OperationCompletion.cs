@@ -67,7 +67,7 @@ public readonly struct OperationCompletion
     public DateTimeOffset EndedAt => this.StartedAt + this.Elapsed;
 
     /// <summary>
-    /// Gets the HTTP status the result is written with, as <see cref="HttpOperationResultExecutor.GetStatusCode"/> maps
+    /// Gets the HTTP status the result is written with, as <see cref="HttpStatusMapping.GetStatusCode"/> maps
     /// it, or <see langword="null"/> when the operation was not executed in an HTTP request or its result writes no status
     /// of its own.
     /// </summary>
@@ -76,5 +76,5 @@ public readonly struct OperationCompletion
     /// A nested execution shares its root's HTTP request, so it has the status its own result maps to, though only the
     /// root's result is written. It is mapped each time it is read, so an observer that never reads it pays nothing for it.
     /// </remarks>
-    public int? HttpStatusCode => this.Context.HttpContext is null ? null : HttpOperationResultExecutor.GetStatusCode(this.Result);
+    public int? HttpStatusCode => this.Context.HttpContext is null ? null : HttpStatusMapping.GetStatusCode(this.Result);
 }
