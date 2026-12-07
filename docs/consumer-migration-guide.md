@@ -29,7 +29,7 @@ This guide walks through migrating a legacy Blueprint application (such as a Sig
 | `IApiOperationHandler<T>` | Same interface, same registration | No change |
 | `ICommand` / `IQuery` | Same interfaces | No change |
 | `ValidationException` | `ValidationFailedResult` (no-exception fast path) | Transparent |
-| `IAuditSink` | Same interface, registered via `BlueprintServiceBuilder` | No change |
+| `IAuditSink` | Same interface, registered via `BlueprintServiceBuilder`; called outside the Rebus transaction, for root operations only (see [Migrate auditing](#10-migrate-auditing)) | Behaviour change |
 | `SetTenantMiddleware` | `TenantModule` (compile-time) via `ITenantResolver` + `ITenantAccessor` DI registration, and `[BlueprintAppTenancy(TenantIdType = ...)]` on the app root to fill only legacy's `TenantId` type | Registration change |
 | `StartRebusTransactionScope` | `IMessageOutbox` via `AddMessageOutbox<T>()` | Consumer rewrite |
 | `SaveMartenChanges` middleware | `IUnitOfWork` via `AddUnitOfWork<T>()` | Registration change |
@@ -783,6 +783,19 @@ public partial class LoginCommand : ICommand<OkResult<Token>>
     public string Password { get; set; }
 }
 ```
+
+**Behaviour change for an `IAuditSink`.** The interface is unchanged, but when and for what it is called is not:
+
+- It is called once the pipeline has returned, after its background tasks are flushed and its Rebus transaction is
+  completed, outside that transaction. A message it sends through the bus no longer joins the operation's transaction,
+  and work it stores on the operation's own scoped session is not saved by the operation. Persist through a boundary of
+  its own: save a session of its own, or send outside any transaction of the operation's.
+- Only a root operation is recorded. An operation executed nested in another is part of its root's execution and is not
+  recorded at all.
+- It records what the operation committed. An operation that reached its commit point (after its unit-of-work save and
+  outbox commit) is recorded with the handler's result, even when a later step (the background task flush, a resource
+  expansion, the Rebus transaction's completion) then failed it and the caller got that failure. One that fails before
+  its commit point, or is answered from an idempotency record, is not recorded.
 
 **Behaviour change for a resource-event audit.** An `IResourceEventAuditSink` entry, and the legacy
 `ResourceEvent` handed to an `IResourceEventAuditRepository`, are recorded at the command's commit point: after its unit
