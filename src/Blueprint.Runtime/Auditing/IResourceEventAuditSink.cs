@@ -17,8 +17,9 @@ namespace Blueprint.Auditing;
 /// The generated pipeline records the entry at the operation's commit point: after its unit-of-work save and outbox
 /// commit, where it has them, and before it flushes its background tasks, expands its result or completes its Rebus
 /// transaction. So a step after the commit point that fails does not lose the entry, and the event is given as it was
-/// committed: stamped, with its href and the data its self query loaded, but not yet expanded, so <c>[AlwaysExpand]</c>
-/// data arrives unexpanded. An operation executed nested is not recorded: it is part of its root's execution.
+/// committed: stamped, with its href, before the operation's own pipeline expands it. Data the handler gave the event
+/// itself arrives unexpanded, <c>[AlwaysExpand]</c> properties included; data its self query loaded arrives as that query's
+/// own pipeline returned it, which expands its own resource. An operation executed nested is not recorded: it is part of its root's execution.
 /// </para>
 /// <para>
 /// A message the sink sends through the bus joins the operation's Rebus transaction, which sends it as it completes, or

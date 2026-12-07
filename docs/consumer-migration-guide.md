@@ -803,8 +803,10 @@ of work save and outbox commit, and before its background task flush, its resour
 Rebus transaction. A step after the commit point that fails no longer loses the entry. A sink or repository sees two
 changes:
 
-- The event's data is as its self query loaded it, not yet expanded: `[AlwaysExpand]` data arrives unexpanded. Legacy
-  Blueprint, and earlier versions, audited it expanded. The response is still expanded.
+- The command's own pipeline has not expanded the event yet. Data the handler gave the event itself arrives unexpanded,
+  `[AlwaysExpand]` properties included, where legacy Blueprint, and earlier versions, audited it expanded. Data its self
+  query loaded is unchanged: it arrives as that query's own pipeline returned it, which expands its own resource. The
+  response is still expanded.
 - It runs inside the operation's Rebus transaction. A message it sends through the bus joins the transaction, and goes
   out as it completes, or not at all when a later step fails first; before, it was sent after the transaction had
   completed, where Rebus refused it or dropped it unsent. Work it stores on the operation's own scoped Marten

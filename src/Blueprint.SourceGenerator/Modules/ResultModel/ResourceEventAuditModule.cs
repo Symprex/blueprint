@@ -22,8 +22,9 @@ namespace Blueprint.SourceGenerator.Modules;
 /// (920) and the commit mark (<see cref="AuditingModule"/>, 950), and before <see cref="BackgroundTaskFlushModule"/> (1000)
 /// and <see cref="ResourceExpansionModule"/> (1010). Its step is success-guarded, so it is rendered with theirs, before the
 /// Rebus transaction completes, and a step after the commit that fails, the flush or an expansion, no longer leaves what
-/// was saved unaudited. So the event is stamped, given its href and audited as it was committed: its self query's data
-/// loaded, but not yet expanded. Legacy's <c>ResourceEventHandlerMiddlewareBuilder</c> ran last, after its save,
+/// was saved unaudited. So the event is stamped, given its href and audited as it was committed, before this pipeline
+/// expands it: data the handler gave it unexpanded, and data its self query loaded as that query's own pipeline expanded
+/// it. Legacy's <c>ResourceEventHandlerMiddlewareBuilder</c> ran last, after its save,
 /// background task runner and <c>ResourceExpandMiddleware</c> (Signature365 <c>8b40ecc961</c>,
 /// <c>AzureAdOauthReturnCommandExecutorPipeline.cs:136-149</c>), and so audited the event expanded
 /// (<c>Blueprint.Http/Middleware/ResourceEventHandler.cs:38-39</c>, <c>:54-65</c>, <c>:72-77</c>). That parity no longer

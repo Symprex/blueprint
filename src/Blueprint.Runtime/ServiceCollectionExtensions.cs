@@ -756,7 +756,9 @@ public sealed class BlueprintServiceBuilder
     /// <see cref="Blueprint.Http.IResourceEventAuditRepository.AddAsync"/> at the command's commit point, after its
     /// unit-of-work save and outbox commit and before its background task flush, its resource expansion and the completion
     /// of its Rebus transaction, once the event is stamped with its correlation id and operation and has its href. Its data
-    /// is not yet expanded there, so <c>[AlwaysExpand]</c> data arrives unexpanded. It is called beside any
+    /// is not yet expanded by the command's pipeline there, so data the handler gave the event itself arrives unexpanded,
+    /// <c>[AlwaysExpand]</c> properties included; data its self query loaded arrives as that query's own pipeline expanded
+    /// it. It is called beside any
     /// <see cref="Blueprint.Auditing.IResourceEventAuditSink"/>, not in place of one, and best-effort: a repository that
     /// throws, or cannot be constructed, does not fail the operation, and is logged at Error by the operation's pipeline
     /// logger, as legacy's generated pipeline logged it. An app that registers none audits nothing and is not told, as a

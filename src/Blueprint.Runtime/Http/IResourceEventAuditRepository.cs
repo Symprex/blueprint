@@ -10,8 +10,9 @@ namespace Blueprint.Http;
 /// The generated pipeline calls <see cref="AddAsync"/> for every legacy <see cref="ResourceEvent"/> a command raises,
 /// unless the operation's type carries <c>[DoNotAudit]</c>, at the command's commit point: once the event is stamped and
 /// has its href, after the command's unit-of-work save and outbox commit, and before its background task flush and its
-/// resource expansion. So the event's data arrives as its self query loaded it, unexpanded, <c>[AlwaysExpand]</c>
-/// properties included, where legacy Blueprint's <c>ResourceEventHandler</c> added it last, with its data expanded. It
+/// resource expansion. So data the handler gave the event itself arrives unexpanded, <c>[AlwaysExpand]</c> properties
+/// included, where legacy Blueprint's <c>ResourceEventHandler</c> added it last, with that data expanded; data its self
+/// query loaded arrives as that query's own pipeline returned it, which expands its own resource, as in legacy. It
 /// does not call <see cref="GetCurrentDataAsync"/>, which legacy called for an updated event to fill its changed values.
 /// An operation executed nested is not recorded: it is part of its root's execution.
 /// </para>

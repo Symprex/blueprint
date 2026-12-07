@@ -2307,7 +2307,8 @@ public static partial class PipelineHelpers
     /// The pipeline calls it at the operation's commit point, after its unit-of-work save and outbox commit, where it has
     /// them, and before the background task flush, the resource expansion and the Rebus transaction's completion, so a
     /// failure after the commit point does not leave the event unaudited. Legacy audited the event after expanding its
-    /// data; it is audited unexpanded here, so <c>[AlwaysExpand]</c> data arrives unexpanded. A nested execution's event is stamped and given its href for its caller, but not audited: the nested execution
+    /// data; it is audited before this pipeline's expansion here, so data the handler gave the event itself arrives
+    /// unexpanded, while data its self query loaded arrives as that query's own pipeline expanded it. A nested execution's event is stamped and given its href for its caller, but not audited: the nested execution
     /// is part of its root's.
     /// </para>
     /// </remarks>
