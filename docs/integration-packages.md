@@ -369,11 +369,13 @@ using Blueprint.Idempotency;
 public partial class StartTemplateExportCommand : ICommand<ExportJobApiResource>
 {
     [IdempotencyKey]
-    public string? IdempotencyKey { get; set; }
+    public IdempotencyKey? IdempotencyKey { get; set; }
 }
 ```
 
-One `string` property marked `[IdempotencyKey]` (in `Blueprint.Idempotency`). Blueprint owns the header: the attribute
+One property marked `[IdempotencyKey]` (in `Blueprint.Idempotency`), of the `IdempotencyKey?` value type (see
+[The `IdempotencyKey` type](#the-idempotencykey-type)); any other type, a `string` included, is refused with BPP011.
+Blueprint owns the header: the attribute
 alone binds the property from `Idempotency-Key`, the header of the IETF draft draft-ietf-httpapi-idempotency-key-header,
 so no `[FromHeader]` is needed. A `[FromHeader("Idempotency-Key")]` beside it is accepted but redundant; any other
 binding (`[FromHeader]` of another name, `[FromQuery]`, `[FromBody]`, `[FromCookie]`, `[FromRoute]`,
@@ -384,6 +386,35 @@ in the app's CORS `Access-Control-Allow-Headers`. The key brings the
 which is how a concurrent duplicate ends up replaying the winner, so no `[RetryOn]` is needed; one the operation declares
 anyway keeps its `Times`, and policies it names for anything else run first. The sample app's `StartTemplateExportCommand`
 is a worked example.
+
+#### The `IdempotencyKey` type
+
+`IdempotencyKey` (in `Blueprint.Idempotency`) is a `readonly struct` that is only ever a valid key: it is made by
+`IdempotencyKey.Parse` and `TryParse` (it implements `IParsable<IdempotencyKey>`), which check that the value, once a
+quoted key is unquoted, is 1 to 255 characters of visible ASCII and space (`%x20-7E`, a Structured Field String's
+characters) and not only spaces. `Value` is the unquoted value, and keys compare ordinally, as the store compares them.
+
+- **Binding.** The `Idempotency-Key` header is read by the key's own check, so a header that is not a key is the
+  `idempotency_key_invalid` 400, with a detail saying why, not a binding failure. An empty header is no key (`null`).
+  The 400 is answered when the request is bound, before authorisation, as any other header that cannot be bound is.
+- **JSON.** Written as a plain string, its value; a string read from JSON is that value, not unquoted, and one that is
+  not a key fails the read with a `JsonException`.
+  A source-generated serializer context picks the converter up from the type.
+- **Clients.** A typed client and an `[Expose]` gateway send it as the header, bare, or quoted when its value itself
+  starts and ends with a quote or starts or ends with a space, which HTTP drops from a header value
+  (`IdempotencyKey.ToHeaderValue()`), so the host reads back the same key. A gateway's copy of
+  the property keeps the type, so the gateway refuses a header that is not a key before it forwards anything.
+- **OpenAPI.** Its header is a string with `minLength: 1`, `maxLength: 512` and the pattern `^[ -~]*[!-~][ -~]*$`
+  (`IdempotencyKey.Pattern`) under every schema naming, Legacy included. The 512 bounds the header (`IdempotencyKey.MaxHeaderLength`): a key of 255 may be sent quoted, every character escaped; the key read from it is still at most 255.
+- **Declare it nullable.** A non-nullable `IdempotencyKey` key, forwarded or not, is refused with BPP011: a request without a key would leave
+  it `default(IdempotencyKey)`, which has no `Value`.
+- **No lengths of its own.** A key's `[StringLength]`, `[MaxLength]` or `[MinLength]`, forwarded or not, is refused with
+  BPP011: its lengths are the type's, 1 to 255.
+
+A key declared as a `string`, as 3.4.0 allowed, is refused with BPP011. To upgrade, declare the property
+`IdempotencyKey?`, remove any length attribute from it, and set it in process with `IdempotencyKey.Parse` (or
+`TryParse`); a key sent over HTTP needs no change, unless it has a character outside visible ASCII and space, which is
+now refused.
 
 #### The key is optional unless you force it
 
@@ -404,7 +435,7 @@ Either sets `ApiOperationDescriptor.IdempotencyKeyForced`, which the pipeline an
 key's missing or empty value is a 400, and its header is `required`. An `[Expose]` gateway, and a `Forwarded` key, follow the
 same rules: the gateway copies the inner operation's `Required`, and an app's `RequireIdempotencyKeys()` forces its gateways
 and forwards too. A gateway or forward stores nothing, but checks the key itself before it forwards anything: a missing
-forced key, or one of only whitespace or over 255 characters, is a 400 there, without a round trip.
+forced key, or one `IdempotencyKey` refuses (only whitespace, over 255 characters, or a character outside visible ASCII and space), is a 400 there, without a round trip.
 
 #### Opting a whole app in
 
@@ -415,8 +446,10 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
 ```
 
 Every **eligible** command of that app then reads the key from the request, with no change to the command: the context's
-`ApiOperationContext.IdempotencyKey` when an in-process caller or a test set it, else the `Idempotency-Key` header,
-quoted or bare. The lookup, replay, 422, record, scope and retention are a declared key's. Another `AddBlueprintApi` in
+`ApiOperationContext.IdempotencyKey` (an `IdempotencyKey?`, set with `IdempotencyKey.Parse`) when an in-process caller or
+a test set it, else the `Idempotency-Key` header, quoted or bare, read through the same check as a declared key's, so a
+header that is not a key is the `idempotency_key_invalid` 400. The lookup, replay, 422, record, scope and retention are a
+declared key's. Another `AddBlueprintApi` in
 the same host is left as it is.
 
 | | |
@@ -426,9 +459,9 @@ the same host is left as it is.
 | **Rerun** | The `db-concurrency-conflict` rerun that replays a concurrent duplicate applies only to a request that sent a key to an opted-in app. Any other request runs with the command's own `[RetryOn]` policies, as before |
 | **A declared key** | Wins: a command with its own `[IdempotencyKey]` keeps its property, `Required` and `RetainForHours` |
 | **Forcing** | `RequireIdempotencyKeys()` forces the app-wide key too: a request without one is a 400 |
-| **Forwards** | `BlueprintHttpClient.ForwardAsync(context, …)`, which every `[Expose]` gateway calls, sends the caller's key on as the upstream `Idempotency-Key`, unless the inner operation's own key property or `CallOptions.ModifyRequest` set one. The key is sent derived, one per forward: the SHA-256 hex of the operation forwarding, the operation forwarded to, the caller's id (the user context's, else the name identifier or `sub` claim of the context's principal, which the host copies the request's user into, with the claim's issuer), the caller's key and the forward's ordinal among its context's forwards to that operation, so a second forward to the same operation is not taken for a repeat of the first, no forward's key is one a caller or another hop could send, and a retry forwarding in the same order sends the same keys. A key the inner app would refuse (only whitespace, or over 255 characters) is sent on as it came, for it to refuse with a 400. A caller with no identity forwards no key, neither its own nor one the inner operation's key property carries (an `[Expose]` or `Forwarded = true` copy of the caller's); only one `CallOptions.ModifyRequest` sets is sent. Such callers are told apart by nothing but their keys, and a declared key refuses a request with no caller id; an inner operation with `Required = true` answers a caller-less forward with its 400. A forward that does not pass its context sets the header with `CallOptions.ModifyRequest`, or its client is registered with `ForwardIdempotencyKey()` |
+| **Forwards** | `BlueprintHttpClient.ForwardAsync(context, …)`, which every `[Expose]` gateway calls, sends the caller's key on as the upstream `Idempotency-Key`, unless `CallOptions.ModifyRequest` set one, which is sent as it is. A key the inner operation's own key property carries (an `[Expose]` or `Forwarded = true` copy of the caller's) is sent in its place, derived the same way (#253), so callers an upstream credential authenticates as one service identity never share a record. The key is sent derived, one per forward: the SHA-256 hex of the operation forwarding, the operation forwarded to, the caller's id (the user context's, else the name identifier or `sub` claim of the context's principal, which the host copies the request's user into, with the claim's issuer), the caller's key and the forward's ordinal among its context's forwards to that operation, so a second forward to the same operation is not taken for a repeat of the first, no forward's key is one a caller or another hop could send, and a retry forwarding in the same order sends the same keys. A key the inner app would refuse (one `IdempotencyKey.TryParse` refuses: only whitespace, over 255 characters, or a character outside visible ASCII and space) is sent on as it came, for it to refuse with a 400. A caller with no identity forwards no key, neither its own nor one the inner operation's key property carries (an `[Expose]` or `Forwarded = true` copy of the caller's); only one `CallOptions.ModifyRequest` sets is sent. Such callers are told apart by nothing but their keys, and a declared key refuses a request with no caller id; an inner operation with `Required = true` answers a caller-less forward with its 400. A forward that does not pass its context sets the header with `CallOptions.ModifyRequest`, or its client is registered with `ForwardIdempotencyKey()` |
 | **Typed clients** | Opt in per client registration, `services.AddBlueprintClient<IApi, Api>(…).ForwardIdempotencyKey()` (#251): every call the client makes without a key, such as a typed client's, while a Blueprint operation serves an HTTP request, sends that request's key on, derived exactly as a forward's. A key the call already has wins (`ModifyRequest`, the operation's own key property, a forward's), and a forward that passes its context decides its own, so one from a nested execution stays without a key. Nothing is sent outside an HTTP request (background work, message handlers), for a caller with no identity, or when the request sent no key. The host finds the serving operation for the client by setting each request's root `ApiOperationContext` in its features, so a call from an operation executed in-process derives its key from the root's |
-| **OpenAPI** | A covered command documents the header (optional unless forced, 1 to 255 characters) and the 400 and 422, as a declared key does |
+| **OpenAPI** | A covered command documents the header (optional unless forced, 1 to 512 characters matching `IdempotencyKey.Pattern`, under every naming, Legacy included) and the 400 and 422, as a declared key does |
 | **Store** | Required as for a declared key: the host does not start without one, and the error lists the covered commands |
 
 A command Blueprint.Rebus delivers is marked anonymous, and an anonymous operation never takes the app-wide key, so a
@@ -451,13 +484,13 @@ The document is conjoined (one set of records per tenant) and its schema migrate
   **the host does not start**, and the error lists the operations (`IdempotencyStoreStartupCheck`; test hosts
   included). The first call throws too, for a host that skips hosted services. Running the handler without idempotency
   is never a fallback.
-- A key of **only whitespace**, or **over 255 characters**, is a **400**, forced or not. A **missing** or empty key is a
+- A key of **only whitespace**, **over 255 characters**, or with a **character outside visible ASCII and space**, is a **400**, forced or not. A **missing** or empty key is a
   400 only where the key is forced.
 
 The OpenAPI document says so:
 - the `Idempotency-Key` header is `required` only where the key is forced, and is then never `nullable`; it has
-  `minLength: 1` and `maxLength: 255` either way (the lengths are not written under Legacy naming, which writes no
-  parameter constraints);
+  `minLength: 1`, `maxLength: 512` (a quoted key's header) and `IdempotencyKey.Pattern` either way, under every schema naming, Legacy included, an app-wide key's too, although
+  Legacy writes no other parameter constraints;
 - the 400 is listed for every operation with a key, forced or not, as a key that is sent can always be invalid;
 - the 400 and the 422 below are listed as problem responses, as the `PipelineHelpers.IdempotencyKeyInvalid` and `PipelineHelpers.IdempotencyKeyReused` factories, so under Legacy naming they carry those factories' examples as well. Their problem types are the codes
   `idempotency_key_invalid` and `idempotency_key_reused`, so the Legacy examples are keyed `IdempotencyKeyInvalid` and
@@ -538,9 +571,9 @@ sequenceDiagram
     participant DB as Database (one unit of work)
 
     C->>G: POST with Idempotency-Key header
-    G->>P: Forward, Idempotency-Key header sent on (from its own key property, or the caller's request)
+    G->>P: Forward, Idempotency-Key header sent on derived from the caller (from its own key property, or the caller's request)
     P->>P: Authorise and validate
-    alt Key of only whitespace or over 255 characters, or missing where forced
+    alt Key of only whitespace, over 255 characters or not visible ASCII and space, or missing where forced
         P-->>G: 400 idempotency_key_invalid
     else No key, and the key is not forced
         P->>H: Run the handler, with nothing looked up or recorded
@@ -598,7 +631,7 @@ answer by loading the resource again ([Resource events](#resource-events)).
 | --- | --- |
 | [BPP009](diagnostic-reference.md) | `[IdempotencyKey]` on an operation its rerun cannot run: `[DoNotSaveChanges]`, `[NoRebusTransaction]`, a `Stream` property or a background task |
 | [BPP010](diagnostic-reference.md) | `[IdempotencyKey]` on an `[AllowAnonymous]` operation |
-| [BPP011](diagnostic-reference.md) | More than one `[IdempotencyKey]` property, one that is not a `string`, one bound from anything but the `Idempotency-Key` header, or a `RetainForHours` outside 1 to 87600 |
+| [BPP011](diagnostic-reference.md) | More than one `[IdempotencyKey]` property, one that is not an `IdempotencyKey?` (a `string` included), one with a length attribute of its own, one bound from anything but the `Idempotency-Key` header, or a `RetainForHours` outside 1 to 87600 |
 | [BPP012](diagnostic-reference.md) | A result that cannot be stored and replayed: a file, stream, proxy or plain-text result, a resource event with no declared resource type (non-generic `ResourceEventResult` or `ResourceEvent`), a self-queried resource event (`DeferredResourceEventResult<T>`, a legacy `ResourceEvent`), content with `Expandable<T>` properties, content that is an abstract class or an interface, or a `Results<>` union of more than one content type |
 | [BPP013](diagnostic-reference.md) | A warning, not a refusal: a `RedirectResult` or another `HttpResult` (not plain text or proxied) is never recorded, so a repeat with the same key runs again |
 
@@ -636,7 +669,8 @@ as a singleton or as a scoped decorator over one, with scope validation on.
   BPP012, no lookup or record, and the startup check does not ask for a store. The OpenAPI document describes it as an
   `[Expose]` gateway's: the 400 and 422 listed, and the header required where it is forced, with
   `[IdempotencyKey(Forwarded = true, Required = true)]` or the app's `RequireIdempotencyKeys()`. The forward must send
-  the header on, or a downstream operation that forces its key answers every request with the 400.
+  the header on, or a downstream operation that forces its key answers every request with the 400. A forward that passes
+  its context sends the key derived from the caller, as an `[Expose]` gateway's does (#253).
 - **A strict serializer policy or an AOT app** must register each opted-in operation in its serializer context
   (`[JsonSerializable(typeof(StartTemplateExportCommand))]`), because the request hash falls back to reflection for an
   operation the context does not know.

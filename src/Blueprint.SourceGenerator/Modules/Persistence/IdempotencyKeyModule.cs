@@ -35,6 +35,11 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     /// </summary>
     private const int MaxRetainForHours = 87600;
 
+    /// <summary>
+    /// The most characters a key may be, <c>IdempotencyKey.MaxLength</c>, which the generator cannot reference.
+    /// </summary>
+    private const int IdempotencyKeyMaxLength = 255;
+
     /// <inheritdoc />
     public string ModuleId => nameof(IdempotencyKeyModule);
 
@@ -115,6 +120,17 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         {
             // A key the operation only forwards, its own or one an [Expose] gateway is given: nothing is stored, but a
             // missing forced key, or an invalid one, is refused before anything is forwarded.
+            if (DescribeRefusedForwardedKey(operationType) is { } refusal)
+            {
+                // A forwarded key is checked before anything is forwarded, which only an IdempotencyKey? can be, and
+                // against IdempotencyKey's own lengths.
+                context.AddDiagnostic(new DiagnosticInfo(
+                    PersistenceDiagnosticDescriptors.IdempotencyKeyPropertyInvalid,
+                    LocationInfo.CreateFrom(operationType.Locations.First()),
+                    [operationType.Name, refusal]));
+                return;
+            }
+
             if (FindForwardedKeyName(operationType) is { } forwardedKeyName)
             {
                 var access = Generators.Clients.OperationClientShape.EscapeIdentifier(forwardedKeyName);
@@ -190,7 +206,7 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     /// <summary>
     /// Reports what an <c>[IdempotencyKey]</c> operation cannot honour, as compile errors (ADR 0003): BPP009 for an
     /// operation that cannot be rerun on a refused save, which the key brings with it, BPP010 under <c>[AllowAnonymous]</c>, BPP011 for a key
-    /// property that is not one string, and BPP012 for a declared result a record cannot hold and a replay cannot rebuild.
+    /// property that is not one string or <c>IdempotencyKey?</c>, and BPP012 for a declared result a record cannot hold and a replay cannot rebuild.
     /// </summary>
     /// <returns>Whether the operation can be opted in.</returns>
     private static bool Validate(PipelineContributorContext context, INamedTypeSymbol operationType)
@@ -245,17 +261,26 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             }
         }
 
-        foreach (var property in keyProperties.Where(static p => p.Type.SpecialType != SpecialType.System_String))
+        foreach (var property in keyProperties.Where(static p => !IsKeyType(p.Type)))
         {
             context.AddDiagnostic(new DiagnosticInfo(
                 PersistenceDiagnosticDescriptors.IdempotencyKeyPropertyInvalid,
                 operationLocation,
-                [operationType.Name, $"'{property.Name}' is a {property.Type.ToDisplayString()}, and the key must be a string"]));
+                [operationType.Name, DescribeWrongKeyType(property)]));
             valid = false;
         }
 
         foreach (var property in keyProperties)
         {
+            if (DescribeOwnLengths(property) is { } ownLengths)
+            {
+                context.AddDiagnostic(new DiagnosticInfo(
+                    PersistenceDiagnosticDescriptors.IdempotencyKeyPropertyInvalid,
+                    operationLocation,
+                    [operationType.Name, ownLengths]));
+                valid = false;
+            }
+
             if (GetForeignBinding(property) is { } binding)
             {
                 context.AddDiagnostic(new DiagnosticInfo(
@@ -559,8 +584,98 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             .OfType<IPropertySymbol>()
             .FirstOrDefault(static property => !property.IsStatic
                 && property.GetMethod is not null
-                && property.Type.SpecialType == SpecialType.System_String
+                && IsKeyType(property.Type)
                 && FindKeyAttribute(property) is not null)?.Name;
+    }
+
+    /// <summary>
+    /// The operation's forwarded key property of a type other than <c>IdempotencyKey?</c>, which BPP011 refuses as it
+    /// refuses a stored one, or <see langword="null"/> when it has none.
+    /// </summary>
+    private static IPropertySymbol? FindWrongTypedForwardedKey(INamedTypeSymbol operationType)
+    {
+        return OperationPropertyModelBuilder.GetMembersWithContributed(operationType)
+            .OfType<IPropertySymbol>()
+            .FirstOrDefault(static property => !property.IsStatic
+                && !IsKeyType(property.Type)
+                && FindKeyAttribute(property) is not null);
+    }
+
+    /// <summary>
+    /// Why the operation's forwarded key property is refused, a type other than <c>IdempotencyKey?</c> or lengths of
+    /// its own, or <see langword="null"/> when it has no such property.
+    /// </summary>
+    private static string? DescribeRefusedForwardedKey(INamedTypeSymbol operationType)
+    {
+        if (FindWrongTypedForwardedKey(operationType) is { } wrongTyped)
+        {
+            return DescribeWrongKeyType(wrongTyped);
+        }
+
+        return OperationPropertyModelBuilder.GetMembersWithContributed(operationType)
+            .OfType<IPropertySymbol>()
+            .Where(static property => !property.IsStatic && FindKeyAttribute(property) is not null)
+            .Select(DescribeOwnLengths)
+            .FirstOrDefault(static description => description is not null);
+    }
+
+    /// <summary>
+    /// Why a key property's <c>[StringLength]</c>, <c>[MaxLength]</c> or <c>[MinLength]</c> is refused, for BPP011, or
+    /// <see langword="null"/> when it has none. A key's lengths are <c>IdempotencyKey</c>'s own, so a length attribute
+    /// would either repeat them or document lengths the key never had.
+    /// </summary>
+    private static string? DescribeOwnLengths(IPropertySymbol property)
+    {
+        foreach (var attribute in property.GetAttributes())
+        {
+            var name = ValidationSymbolHelpers.IsStringLengthAttribute(attribute.AttributeClass) ? "StringLength"
+                : ValidationSymbolHelpers.IsMaxLengthAttribute(attribute.AttributeClass) ? "MaxLength"
+                : ValidationSymbolHelpers.IsMinLengthAttribute(attribute.AttributeClass) ? "MinLength"
+                : null;
+
+            if (name is not null)
+            {
+                return $"'{property.Name}' has [{name}], but a key's lengths are IdempotencyKey's own, 1 to {IdempotencyKeyMaxLength} characters; remove [{name}]";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Whether the type is Blueprint's <c>IdempotencyKey</c> value type, or a <c>Nullable</c> of it (#250).
+    /// </summary>
+    /// <param name="type">The type.</param>
+    /// <returns>Whether it is an <c>IdempotencyKey</c>.</returns>
+    internal static bool IsIdempotencyKeyType(ITypeSymbol type)
+    {
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+        {
+            type = nullable.TypeArguments[0];
+        }
+
+        return type is { Name: "IdempotencyKey", TypeKind: TypeKind.Struct } && type.IsInNamespace("Blueprint", "Idempotency");
+    }
+
+    /// <summary>
+    /// Whether a key property may be of the type: an <c>IdempotencyKey?</c> only (#250). A non-nullable
+    /// <c>IdempotencyKey</c> is not one, as a request without a key would leave it with no value, and nor is a
+    /// <see cref="string"/>, which a key was before the type.
+    /// </summary>
+    private static bool IsKeyType(ITypeSymbol type)
+    {
+        return type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T && IsIdempotencyKeyType(type);
+    }
+
+    /// <summary>
+    /// Why a key property's type is not <c>IdempotencyKey?</c>, for BPP011.
+    /// </summary>
+    private static string DescribeWrongKeyType(IPropertySymbol property)
+    {
+        // A request without a key leaves a non-nullable IdempotencyKey default(IdempotencyKey), which has no value.
+        return IsIdempotencyKeyType(property.Type)
+            ? $"'{property.Name}' is an IdempotencyKey, which a request without a key would leave as default(IdempotencyKey), with no value; declare it IdempotencyKey?"
+            : $"'{property.Name}' is a {property.Type.ToDisplayString()}, and the key must be an IdempotencyKey?; declare it IdempotencyKey?";
     }
 
     /// <summary>

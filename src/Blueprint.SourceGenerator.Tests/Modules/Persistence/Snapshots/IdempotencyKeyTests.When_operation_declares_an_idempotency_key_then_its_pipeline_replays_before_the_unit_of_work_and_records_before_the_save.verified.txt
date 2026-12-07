@@ -75,7 +75,7 @@ namespace Blueprint.Generated
                 var _hv_IdempotencyKey = httpContext.Request.Headers["Idempotency-Key"];
                 if (_hv_IdempotencyKey.Count > 0)
                 {
-                    operation.IdempotencyKey = _hv_IdempotencyKey[0];
+                    operation.IdempotencyKey = BindIdempotencyKeyHeader(_hv_IdempotencyKey[0]);
                 }
             }
 

@@ -76,7 +76,7 @@ public partial class IdempotencyKeyIntegrationTests
         await using var provider = BuildProvider();
         var app = new IntegrationTestBlueprintApp();
 
-        await SendAsync(provider, app, new CreateIdempotentEventWidgetCommand { IdempotencyKey = "key-1", Name = "made" });
+        await SendAsync(provider, app, new CreateIdempotentEventWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), Name = "made" });
 
         var record = provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().ContainSingle().Subject;
         record.StatusCode.Should().Be(201);
@@ -101,8 +101,8 @@ public partial class IdempotencyKeyIntegrationTests
         await using var provider = BuildProvider();
         var app = new IntegrationTestBlueprintApp();
 
-        var first = await SendAsync(provider, app, new CreateIdempotentEventWidgetCommand { IdempotencyKey = "key-1", Name = "made" });
-        var replay = await SendAsync(provider, app, new CreateIdempotentEventWidgetCommand { IdempotencyKey = "key-1", Name = "made" });
+        var first = await SendAsync(provider, app, new CreateIdempotentEventWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), Name = "made" });
+        var replay = await SendAsync(provider, app, new CreateIdempotentEventWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), Name = "made" });
 
         provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(1);
         replay.Context.HttpContext!.Response.Headers["Idempotent-Replayed"].ToString().Should().Be("true");
@@ -124,8 +124,8 @@ public partial class IdempotencyKeyIntegrationTests
             .AddSingleton<Blueprint.Auditing.IResourceEventAuditSink>(new RecordingResourceEventAuditSink(audited)));
         var app = new IntegrationTestBlueprintApp();
 
-        await SendAsync(provider, app, new CreateIdempotentEventWidgetCommand { IdempotencyKey = "key-1", Name = "made" });
-        var replay = await SendAsync(provider, app, new CreateIdempotentEventWidgetCommand { IdempotencyKey = "key-1", Name = "made" });
+        await SendAsync(provider, app, new CreateIdempotentEventWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), Name = "made" });
+        var replay = await SendAsync(provider, app, new CreateIdempotentEventWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), Name = "made" });
 
         replay.Context.HttpContext!.Response.Headers["Idempotent-Replayed"].ToString().Should().Be("true");
         audited.Should().Equal("idempotentWidget.created");
@@ -137,8 +137,8 @@ public partial class IdempotencyKeyIntegrationTests
         await using var provider = BuildProvider();
         var app = new IntegrationTestBlueprintApp();
 
-        await SendAsync(provider, app, new DeleteIdempotentWidgetCommand { IdempotencyKey = "key-1", Id = "widget-9" });
-        var replay = await SendAsync(provider, app, new DeleteIdempotentWidgetCommand { IdempotencyKey = "key-1", Id = "widget-9" });
+        await SendAsync(provider, app, new DeleteIdempotentWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), Id = "widget-9" });
+        var replay = await SendAsync(provider, app, new DeleteIdempotentWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), Id = "widget-9" });
 
         var deleted = replay.Result.Should().BeOfType<KeyOnlyResourceEventResult>().Subject;
         deleted.ChangeType.Should().Be(ChangeType.Deleted);
@@ -159,11 +159,11 @@ public partial class IdempotencyKeyIntegrationTests
         probe.OnHandle = () =>
         {
             probe.OnHandle = null;
-            SendAsync(provider, app, new CreateIdempotentEventWidgetCommand { IdempotencyKey = "key-1", Name = "made" }).GetAwaiter().GetResult();
+            SendAsync(provider, app, new CreateIdempotentEventWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), Name = "made" }).GetAwaiter().GetResult();
             winnerSaves = probe.Saves;
         };
 
-        var loser = await SendAsync(provider, app, new CreateIdempotentEventWidgetCommand { IdempotencyKey = "key-1", Name = "made" });
+        var loser = await SendAsync(provider, app, new CreateIdempotentEventWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), Name = "made" });
 
         loser.Context.HttpContext!.Response.Headers["Idempotent-Replayed"].ToString().Should().Be("true");
         ((IdempotentWidgetApiResource)((ResourceEventResult)loser.Result).Content).Id
@@ -191,7 +191,7 @@ public partial class CreateIdempotentEventWidgetCommand : ICommand<ResourceEvent
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    public string? IdempotencyKey { get; set; }
+    public IdempotencyKey? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name.</summary>
     public string Name { get; set; } = string.Empty;
@@ -218,7 +218,7 @@ public partial class DeleteIdempotentWidgetCommand : ICommand<KeyOnlyResourceEve
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    public string? IdempotencyKey { get; set; }
+    public IdempotencyKey? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's id.</summary>
     public string Id { get; set; } = string.Empty;

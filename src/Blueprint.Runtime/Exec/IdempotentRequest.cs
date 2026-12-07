@@ -6,7 +6,7 @@ namespace Blueprint.Runtime.Exec;
 /// of the request from another request sent with the same key.
 /// </summary>
 /// <remarks>
-/// Made once per attempt by <see cref="PipelineHelpers.CreateIdempotentRequest"/>, before the unit of work begins, and
+/// Made once per attempt by <c>PipelineHelpers.CreateIdempotentRequest</c>, before the unit of work begins, and
 /// handed to <see cref="PipelineHelpers.FindIdempotentReplayAsync{TContent}"/> and
 /// <see cref="PipelineHelpers.AddIdempotencyRecord"/>, so the lookup and the record agree on what the request was.
 /// </remarks>

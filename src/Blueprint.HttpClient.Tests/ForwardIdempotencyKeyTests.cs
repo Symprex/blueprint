@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using Blueprint.Idempotency;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
 using Blueprint.SourceGenerator.Sample.Gateway.Api;
 using FluentAssertions;
@@ -43,7 +44,7 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     public async Task A_key_an_in_process_caller_set_on_the_context_is_sent_on_over_the_header()
     {
         var context = this.WithHeader("from-header");
-        context.IdempotencyKey = "from-context";
+        context.IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("from-context");
 
         var sent = await this.ForwardKeysAsync(context, "first");
 
@@ -77,7 +78,7 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
         var sent = await this.ForwardNoteAsync(
             static context => context.HttpContext!.Request.Headers["Idempotency-Key"] = "root-key",
             nested: true,
-            configureNested: static nested => nested.IdempotencyKey = "nested-key");
+            configureNested: static nested => nested.IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("nested-key"));
 
         sent.Headers.GetValues("Idempotency-Key").Should().Equal(await this.ForwardKeysAsync(this.WithContextKey("nested-key"), "first"));
     }
@@ -139,10 +140,12 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     [Theory]
     [InlineData("\"   \"")]
     [InlineData("over")]
+    [InlineData("key\t1")]
+    [InlineData("kéy")]
     public async Task An_invalid_key_is_sent_on_as_it_came_for_the_inner_app_to_refuse(string key)
     {
-        // A whitespace-only or overlong key used to become a valid derived one, so the inner app ran the command rather than
-        // refusing it with a 400.
+        // A whitespace-only, overlong, tabbed or non-ASCII key used to become a valid derived one, so the inner app ran the
+        // command rather than refusing it with a 400.
         key = key == "over" ? new string('k', 256) : key;
 
         var sent = await this.ForwardKeysAsync(this.WithHeader(key), "first");
@@ -176,9 +179,9 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
         // derived key used to leave out the operation forwarding, so both forwarded one key on to the same command, and the
         // second was replayed or refused with a 422.
         var fromNotes = this.ContextFor<AddGatewayTenantNoteCommand>();
-        fromNotes.IdempotencyKey = "key-1";
+        fromNotes.IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1");
         var fromExports = this.ContextFor<StartGatewayTemplateExportCommand>();
-        fromExports.IdempotencyKey = "key-1";
+        fromExports.IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1");
 
         var sent = await this.ForwardKeysAsync(fromNotes, "first");
         sent.AddRange(await this.ForwardKeysAsync(fromExports, "first"));
@@ -196,9 +199,9 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
         {
             var root = this.ContextFor<AddGatewayTenantNoteCommand>();
             var notes = root.CreateNested(new AddGatewayTenantNoteCommand());
-            notes.IdempotencyKey = "shared";
+            notes.IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("shared");
             var exports = root.CreateNested(new StartGatewayTemplateExportCommand());
-            exports.IdempotencyKey = "shared";
+            exports.IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("shared");
 
             if (notesFirst)
             {
@@ -277,7 +280,7 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
 
         await client.ForwardAsync<StartTemplateExportCommand, ExportJobApiResource>(
             context,
-            new StartTemplateExportCommand { IdempotencyKey = "from-caller", NameFilter = "x" });
+            new StartTemplateExportCommand { IdempotencyKey = IdempotencyKey.Parse("from-caller"), NameFilter = "x" });
 
         sent!.Headers.Contains("Idempotency-Key").Should().BeFalse();
     }
@@ -334,7 +337,7 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
         var siblings = Enumerable.Range(0, 64).Select(_ =>
         {
             var nested = root.CreateNested(new AddGatewayTenantNoteCommand());
-            nested.IdempotencyKey = "shared";
+            nested.IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("shared");
 
             return nested;
         }).ToList();
@@ -357,7 +360,162 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_inner_operations_own_key_property_is_sent_once_over_the_callers()
+    public async Task The_inner_operations_own_key_property_is_sent_once_over_the_callers_and_derived()
+    {
+        // #253: the key property's value used to be sent raw. Behind an upstream credential that authenticates every caller
+        // as one service identity, two callers who chose one key then shared the inner app's record.
+        var sent = await this.ForwardExportAsync(
+            static context => context.HttpContext!.Request.Headers["Idempotency-Key"] = "from-caller",
+            "own-key");
+
+        sent.Headers.GetValues("Idempotency-Key").Should().ContainSingle()
+            .Which.Should().NotBe("own-key").And.MatchRegex("^[0-9a-f]{64}$")
+            .And.Be((await this.ForwardExportAsync(static _ => { }, "own-key")).Headers.GetValues("Idempotency-Key").Single(), "the caller's own key does not change the property's");
+    }
+
+    [Fact]
+    public async Task Two_callers_who_put_one_key_in_the_inner_operations_key_property_send_different_keys()
+    {
+        var fromAlice = await this.ForwardExportAsync(context => WithPrincipal(context, "alice"), "key-1");
+        var fromBob = await this.ForwardExportAsync(context => WithPrincipal(context, "bob"), "key-1");
+        var fromAliceAgain = await this.ForwardExportAsync(context => WithPrincipal(context, "alice"), "key-1");
+
+        fromAlice.Headers.GetValues("Idempotency-Key").Should().NotEqual(fromBob.Headers.GetValues("Idempotency-Key"));
+        fromAliceAgain.Headers.GetValues("Idempotency-Key").Should().Equal(fromAlice.Headers.GetValues("Idempotency-Key"), "a retry by the same caller sends the same key");
+    }
+
+    [Fact]
+    public async Task A_key_the_inner_operations_key_property_carries_is_derived_as_the_callers_own_key_would_be()
+    {
+        // An [Expose] gateway copies the caller's key into the property, so whether it travels there or on the context, the
+        // inner app is sent one key for it.
+        var fromProperty = await this.ForwardExportAsync(static _ => { }, "key-1");
+        var fromCaller = await this.ForwardExportAsync(static context => context.HttpContext!.Request.Headers["Idempotency-Key"] = "key-1", key: null);
+
+        fromProperty.Headers.GetValues("Idempotency-Key").Should().Equal(fromCaller.Headers.GetValues("Idempotency-Key"));
+    }
+
+    [Fact]
+    public async Task A_key_ModifyRequest_set_is_kept_over_the_inner_operations_key_property()
+    {
+        var sent = await this.ForwardExportAsync(
+            static _ => { },
+            "own-key",
+            new CallOptions { ModifyRequest = static request => request.Headers.Add("Idempotency-Key", "from-options") });
+
+        sent.Headers.GetValues("Idempotency-Key").Should().Equal("from-options");
+    }
+
+    [Fact]
+    public async Task A_forward_that_does_not_pass_its_context_sends_the_key_property_as_it_is()
+    {
+        // With no context there is no caller to derive from: the call chose the key itself.
+        HttpRequestMessage? sent = null;
+        var client = CreateClient(request =>
+        {
+            sent = request;
+
+            return Json("""{"jobId":"job-1"}""");
+        });
+
+        await client.ForwardAsync<StartTemplateExportCommand, ExportJobApiResource>(new StartTemplateExportCommand { IdempotencyKey = IdempotencyKey.Parse("own-key"), NameFilter = "x" });
+
+        sent!.Headers.GetValues("Idempotency-Key").Should().Equal("own-key");
+    }
+
+    [Fact]
+    public async Task Sibling_contexts_created_in_parallel_from_a_root_with_no_data_yet_each_send_a_key_of_their_own()
+    {
+        // A root's Data was created lazily without synchronisation, so siblings nested from it at the same moment could each
+        // be handed a dictionary of their own, count their forwards apart, and send one key twice.
+        for (var attempt = 0; attempt < 50; attempt++)
+        {
+            var sent = new System.Collections.Concurrent.ConcurrentBag<string>();
+            var client = CreateClient(request =>
+            {
+                sent.Add(request.Headers.GetValues("Idempotency-Key").Single());
+
+                return Json(NoteJson);
+            });
+            var root = this.ContextFor<AddGatewayTenantNoteCommand>();
+            _ = root.HttpContext!.Request.Headers;
+            root.HasData.Should().BeFalse("the race is in creating the root's data");
+
+            using var start = new Barrier(16);
+            await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => Task.Run(async () =>
+            {
+                start.SignalAndWait();
+                var nested = root.CreateNested(new AddGatewayTenantNoteCommand());
+                nested.IdempotencyKey = IdempotencyKey.Parse("shared");
+
+                await client.ForwardAsync<AddTenantNoteCommand, TenantNoteApiResource>(
+                    nested,
+                    new AddTenantNoteCommand { TenantId = "tenant-1", Text = "hello" });
+            })));
+
+            sent.Should().HaveCount(16).And.OnlyHaveUniqueItems();
+        }
+    }
+
+    [Fact]
+    public async Task Overlapping_forwards_keep_their_keys_when_their_credentials_complete_in_another_order_on_a_retry()
+    {
+        // The forward's ordinal used to be taken after its credential was applied, so two overlapping forwards whose
+        // credentials completed in another order on the retry swapped keys, and each was refused as a reused key.
+        var first = await ForwardTwoAsync(this.WithHeader("key-1"), completeSecondFirst: false);
+        var retry = await ForwardTwoAsync(this.WithHeader("key-1"), completeSecondFirst: true);
+
+        first.Values.Should().OnlyHaveUniqueItems();
+        retry.Should().Equal(first);
+
+        // Two forwards from one context, started in order, each authenticated with an upstream credential that completes
+        // when the test says, as a token exchange does. Each request is told apart by the note's text.
+        static async Task<Dictionary<string, string>> ForwardTwoAsync(Blueprint.Runtime.Exec.ApiOperationContext context, bool completeSecondFirst)
+        {
+            var sent = new System.Collections.Concurrent.ConcurrentDictionary<string, string>();
+            var client = CreateClient(request =>
+            {
+                var text = System.Text.Json.JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult())
+                    .RootElement.GetProperty("text").GetString()!;
+                sent[text] = request.Headers.GetValues("Idempotency-Key").Single();
+
+                return Json(NoteJson);
+            });
+
+            var firstGate = new GatedCredential();
+            var secondGate = new GatedCredential();
+
+            var firstSent = client.ForwardAsync<AddTenantNoteCommand, TenantNoteApiResource>(
+                context, new AddTenantNoteCommand { TenantId = "tenant-1", Text = "first" }, firstGate, options: null, CancellationToken.None);
+            var secondSent = client.ForwardAsync<AddTenantNoteCommand, TenantNoteApiResource>(
+                context, new AddTenantNoteCommand { TenantId = "tenant-1", Text = "second" }, secondGate, options: null, CancellationToken.None);
+
+            (completeSecondFirst ? secondGate : firstGate).Complete();
+            await (completeSecondFirst ? secondSent : firstSent);
+            (completeSecondFirst ? firstGate : secondGate).Complete();
+            await Task.WhenAll(firstSent, secondSent);
+
+            return new Dictionary<string, string>(sent);
+        }
+    }
+
+    private sealed class GatedCredential : IUpstreamCredential
+    {
+        private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Complete()
+        {
+            this._gate.SetResult();
+        }
+
+        public async ValueTask ApplyAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await this._gate.Task;
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "exchanged");
+        }
+    }
+
+    private async Task<HttpRequestMessage> ForwardExportAsync(Action<Blueprint.Runtime.Exec.ApiOperationContext> configure, string? key, CallOptions? options = null)
     {
         HttpRequestMessage? sent = null;
         var client = CreateClient(request =>
@@ -367,13 +525,14 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
             return Json("""{"jobId":"job-1"}""");
         });
         var context = this.ContextFor<StartGatewayTemplateExportCommand>();
-        context.HttpContext!.Request.Headers["Idempotency-Key"] = "from-caller";
+        configure(context);
 
         await client.ForwardAsync<StartTemplateExportCommand, ExportJobApiResource>(
             context,
-            new StartTemplateExportCommand { IdempotencyKey = "own-key", NameFilter = "x" });
+            new StartTemplateExportCommand { IdempotencyKey = key is null ? null : IdempotencyKey.Parse(key), NameFilter = "x" },
+            options);
 
-        sent!.Headers.GetValues("Idempotency-Key").Should().Equal("own-key");
+        return sent!;
     }
 
     private static BlueprintHttpClient CreateClient(Func<HttpRequestMessage, HttpResponseMessage> handler)
@@ -452,7 +611,7 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     private Blueprint.Runtime.Exec.ApiOperationContext WithContextKey(string key)
     {
         var context = this.ContextFor<AddGatewayTenantNoteCommand>();
-        context.IdempotencyKey = key;
+        context.IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse(key);
 
         return context;
     }

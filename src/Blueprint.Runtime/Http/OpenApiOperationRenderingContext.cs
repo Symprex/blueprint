@@ -197,10 +197,10 @@ public sealed partial record OpenApiOperationRenderingContext(
         // App-wide keys (ADR 0003, #242): the command has no key property to describe, so its header is described here as a
         // declared key's is, optional unless the app requires keys, and then required and never null. A command that binds
         // the header to a property of its own already has the parameter, so the key's rules are merged into it: a parameter
-        // listed twice is invalid OpenAPI.
+        // listed twice is invalid OpenAPI. The header is bounded, with its pattern, under every naming, Legacy included, as a
+        // declared key's is: the app-wide key is newer than legacy's own document, so nothing its readers rely on lacks them.
         if (operation.Operation.AppWideIdempotencyKey)
         {
-            var bounded = naming != OpenApiSchemaNaming.Legacy;
             var forced = operation.Operation.IdempotencyKeyForced;
             var existing = parameters.FirstOrDefault(static p =>
                 p.In == "header" && string.Equals(p.Name, Blueprint.Runtime.Exec.PipelineHelpers.IdempotencyKeyHeader, StringComparison.OrdinalIgnoreCase));
@@ -209,10 +209,9 @@ public sealed partial record OpenApiOperationRenderingContext(
                 ? parameters.Replace(existing, existing with
                 {
                     Required = existing.Required || forced,
-                    MinLength = bounded ? Math.Max(1, existing.MinLength ?? 1) : existing.MinLength,
-                    MaxLength = bounded
-                        ? Math.Min(Blueprint.Runtime.Exec.PipelineHelpers.MaxIdempotencyKeyLength, existing.MaxLength ?? int.MaxValue)
-                        : existing.MaxLength,
+                    MinLength = Math.Max(1, existing.MinLength ?? 1),
+                    MaxLength = Math.Min(Blueprint.Idempotency.IdempotencyKey.MaxHeaderLength, existing.MaxLength ?? int.MaxValue),
+                    Pattern = existing.Pattern ?? Blueprint.Idempotency.IdempotencyKey.Pattern,
                     IsNullable = existing.IsNullable && !forced,
                 })
                 : parameters.Add(new OpenApiParameterModel(
@@ -223,8 +222,9 @@ public sealed partial record OpenApiOperationRenderingContext(
                     null)
                 {
                     Description = "A key that makes a repeat of this request get the first request's answer again.",
-                    MinLength = bounded ? 1 : null,
-                    MaxLength = bounded ? Blueprint.Runtime.Exec.PipelineHelpers.MaxIdempotencyKeyLength : null,
+                    MinLength = 1,
+                    MaxLength = Blueprint.Idempotency.IdempotencyKey.MaxHeaderLength,
+                    Pattern = Blueprint.Idempotency.IdempotencyKey.Pattern,
                 });
         }
 
@@ -710,12 +710,16 @@ public sealed partial record OpenApiOperationRenderingContext(
                     // never null, as the pipeline answers a request without one with a 400. Sent, it is a bounded string either
                     // way: one of only whitespace or over 255 characters is a 400. A key the operation only forwards, and one an
                     // [Expose] gateway carries from its inner operation, is described the same: the downstream operation answers
-                    // it, and the forward passes the 400 back. Its lengths lie within both the key's own declared ones, which
-                    // validation enforces too, and the store's. A key that is not forced may be left out whatever its
+                    // it, and the forward passes the 400 back. A key that is not forced may be left out whatever its
                     // nullability, so the non-nullable rule does not make it required; a [Required] it declares does, as
                     // validation then enforces it.
+                    // A key, an IdempotencyKey (#250), is bounded, with its pattern, under every naming, Legacy included: the
+                    // type is newer than legacy's own document, so nothing that document's readers rely on lacks them. Its
+                    // maxLength is the header's, not the key's, as a key may be sent quoted, with escapes.
+                    var isIdempotencyKeyType = clrProperty is not null
+                        && (Nullable.GetUnderlyingType(clrProperty.PropertyType) ?? clrProperty.PropertyType) == typeof(Blueprint.Idempotency.IdempotencyKey);
                     var isIdempotencyKey = clrProperty?.GetCustomAttribute<Blueprint.Idempotency.IdempotencyKeyAttribute>() is not null;
-                    var boundsIdempotencyKey = isIdempotencyKey && naming != OpenApiSchemaNaming.Legacy;
+                    var boundsIdempotencyKey = isIdempotencyKeyType || isIdempotencyKey;
                     var forcesIdempotencyKey = isIdempotencyKey && descriptor.IdempotencyKeyForced;
 
                     parameters.Add(new OpenApiParameterModel(
@@ -729,9 +733,9 @@ public sealed partial record OpenApiOperationRenderingContext(
                         ClrPropertyName = entry.PropertyName,
                         MinLength = boundsIdempotencyKey ? Math.Max(1, parameterConstraints.MinLength ?? 1) : parameterConstraints.MinLength,
                         MaxLength = boundsIdempotencyKey
-                            ? Math.Min(Blueprint.Runtime.Exec.PipelineHelpers.MaxIdempotencyKeyLength, parameterConstraints.MaxLength ?? int.MaxValue)
+                            ? Math.Min(Blueprint.Idempotency.IdempotencyKey.MaxHeaderLength, parameterConstraints.MaxLength ?? int.MaxValue)
                             : parameterConstraints.MaxLength,
-                        Pattern = parameterConstraints.Pattern,
+                        Pattern = boundsIdempotencyKey ? parameterConstraints.Pattern ?? Blueprint.Idempotency.IdempotencyKey.Pattern : parameterConstraints.Pattern,
                         Minimum = parameterConstraints.Minimum,
                         Maximum = parameterConstraints.Maximum,
                         ExclusiveMinimum = parameterConstraints.ExclusiveMinimum,

@@ -141,7 +141,7 @@ public partial class IdempotencyKeyIntegrationTests
         await using var provider = BuildProvider(services => services.AddSingleton<TimeProvider>(new FixedTimeProvider(now)));
         var app = new IntegrationTestBlueprintApp();
 
-        await SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = "key-1", Name = "first", OwnerId = "owner-1" });
+        await SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), Name = "first", OwnerId = "owner-1" });
 
         var record = provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().ContainSingle().Subject;
         record.Id.Should().Be("Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines.CreateIdempotentWidgetCommand/user-1/key-1");
@@ -172,8 +172,8 @@ public partial class IdempotencyKeyIntegrationTests
         var app = new IntegrationTestBlueprintApp();
         app.FindOperation(typeof(CreateRequiredKeyWidgetCommand)).Name = app.FindOperation(typeof(CreateIdempotentWidgetCommand)).Name;
 
-        await SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = "key-1", Name = "same", OwnerId = "owner-1" });
-        var second = await SendAsync(provider, app, new CreateRequiredKeyWidgetCommand { IdempotencyKey = "key-1", Name = "same" });
+        await SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), Name = "same", OwnerId = "owner-1" });
+        var second = await SendAsync(provider, app, new CreateRequiredKeyWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), Name = "same" });
 
         provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(2);
         second.Context.HttpContext!.Response.Headers.ContainsKey("Idempotent-Replayed").Should().BeFalse();
@@ -188,9 +188,9 @@ public partial class IdempotencyKeyIntegrationTests
         await using var provider = BuildProvider();
         var app = new IntegrationTestBlueprintApp();
 
-        await SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = "key-1", Name = "first", OwnerId = "owner-1" });
-        await SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = "key-2", Name = "first", OwnerId = "owner-2" });
-        await SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = "key-3", Name = "second", OwnerId = "owner-1" });
+        await SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), Name = "first", OwnerId = "owner-1" });
+        await SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-2"), Name = "first", OwnerId = "owner-2" });
+        await SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-3"), Name = "second", OwnerId = "owner-1" });
 
         var hashes = provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed
             .OrderBy(static r => r.Id, StringComparer.Ordinal)
@@ -208,8 +208,8 @@ public partial class IdempotencyKeyIntegrationTests
         await using var provider = BuildProvider();
         var app = new IntegrationTestBlueprintApp();
 
-        await SendAsync(provider, app, new CreateIdempotentCreatedWidgetCommand { IdempotencyKey = "key-1", Name = "made" });
-        var replay = await SendAsync(provider, app, new CreateIdempotentCreatedWidgetCommand { IdempotencyKey = "key-1", Name = "made" });
+        await SendAsync(provider, app, new CreateIdempotentCreatedWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), Name = "made" });
+        var replay = await SendAsync(provider, app, new CreateIdempotentCreatedWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), Name = "made" });
 
         var widget = replay.Result.Should().BeOfType<CreatedResult<IdempotentWidgetApiResource>>().Subject.Content;
         widget.Id.Should().Be("widget-1");
@@ -223,8 +223,8 @@ public partial class IdempotencyKeyIntegrationTests
         await using var provider = BuildProvider();
         var app = new IntegrationTestBlueprintApp();
 
-        await SendAsync(provider, app, new ArchiveIdempotentWidgetsCommand { IdempotencyKey = "key-1" });
-        var replay = await SendAsync(provider, app, new ArchiveIdempotentWidgetsCommand { IdempotencyKey = "key-1" });
+        await SendAsync(provider, app, new ArchiveIdempotentWidgetsCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1") });
+        var replay = await SendAsync(provider, app, new ArchiveIdempotentWidgetsCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1") });
 
         replay.Result.Should().BeSameAs(NoResultOperationResult.Instance);
         replay.Context.HttpContext!.Response.Headers["Idempotent-Replayed"].ToString().Should().Be("true");
@@ -241,8 +241,8 @@ public partial class IdempotencyKeyIntegrationTests
         await using var provider = BuildProvider();
         var app = new IntegrationTestBlueprintApp();
 
-        await SendAsync(provider, app, new AcceptIdempotentWidgetsCommand { IdempotencyKey = "key-1" });
-        var replay = await SendAsync(provider, app, new AcceptIdempotentWidgetsCommand { IdempotencyKey = "key-1" });
+        await SendAsync(provider, app, new AcceptIdempotentWidgetsCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1") });
+        var replay = await SendAsync(provider, app, new AcceptIdempotentWidgetsCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1") });
 
         replay.Result.Should().BeSameAs(StatusCodeResult.Accepted.Instance);
         provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(1);
@@ -256,8 +256,8 @@ public partial class IdempotencyKeyIntegrationTests
         var app = new IntegrationTestBlueprintApp();
         provider.GetRequiredService<IdempotencyProbe>().Answer = new MultiStatusResult();
 
-        await SendAsync(provider, app, new AcceptIdempotentWidgetsCommand { IdempotencyKey = "key-1" });
-        var replay = await SendAsync(provider, app, new AcceptIdempotentWidgetsCommand { IdempotencyKey = "key-1" });
+        await SendAsync(provider, app, new AcceptIdempotentWidgetsCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1") });
+        var replay = await SendAsync(provider, app, new AcceptIdempotentWidgetsCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1") });
 
         replay.Result.Should().BeAssignableTo<StatusCodeResult>().Which.StatusCode.Should().Be(207);
         provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(1);
@@ -409,7 +409,7 @@ public partial class IdempotencyKeyIntegrationTests
         var app = new IntegrationTestBlueprintApp();
 
         await SendAsync(provider, app, Widget("key-1"));
-        var changed = await SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = "key-1", Name = "second" });
+        var changed = await SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), Name = "second" });
 
         changed.Result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>()
             .Which.HttpStatus.Should().Be(422);
@@ -470,16 +470,13 @@ public partial class IdempotencyKeyIntegrationTests
         host.ServerErrors.Should().BeEmpty();
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    public async Task A_request_without_a_key_runs_its_handler_and_records_nothing(string? key)
+    [Fact]
+    public async Task A_request_without_a_key_runs_its_handler_and_records_nothing()
     {
-        // A property that defaults to "" cannot tell an absent header from an empty one, so both are "no key".
         await using var provider = BuildProvider();
         var app = new IntegrationTestBlueprintApp();
 
-        var answered = await SendAsync(provider, app, Widget(key!));
+        var answered = await SendAsync(provider, app, new CreateIdempotentWidgetCommand { Name = "first" });
 
         answered.Result.Should().BeOfType<OkResult<IdempotentWidgetApiResource>>();
         provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(1);
@@ -487,28 +484,12 @@ public partial class IdempotencyKeyIntegrationTests
     }
 
     [Fact]
-    public async Task A_key_of_only_whitespace_is_refused_with_a_400_though_the_key_is_optional()
+    public async Task An_operation_that_requires_its_key_refuses_a_request_without_one_with_a_400_before_the_handler_runs()
     {
         await using var provider = BuildProvider();
         var app = new IntegrationTestBlueprintApp();
 
-        var refused = await SendAsync(provider, app, Widget("   "));
-
-        refused.Result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>()
-            .Which.HttpStatus.Should().Be(400);
-        provider.GetRequiredService<IdempotencyProbe>().Attempts.Should().Be(0);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task An_operation_that_requires_its_key_refuses_a_request_without_one_with_a_400_before_the_handler_runs(string? key)
-    {
-        await using var provider = BuildProvider();
-        var app = new IntegrationTestBlueprintApp();
-
-        var refused = await SendAsync(provider, app, new CreateRequiredKeyWidgetCommand { IdempotencyKey = key, Name = "first" });
+        var refused = await SendAsync(provider, app, new CreateRequiredKeyWidgetCommand { Name = "first" });
 
         refused.Result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>()
             .Which.HttpStatus.Should().Be(400);
@@ -545,18 +526,6 @@ public partial class IdempotencyKeyIntegrationTests
     }
 
     [Fact]
-    public async Task A_forwarded_key_of_only_whitespace_is_refused_with_a_400_though_the_key_is_optional()
-    {
-        await using var provider = BuildProvider();
-        var app = new IntegrationTestBlueprintApp();
-
-        var refused = await SendAsync(provider, app, new Http.ForwardedIdempotentWidgetCommand { IdempotencyKey = "   ", Name = "first" });
-
-        refused.Result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>()
-            .Which.HttpStatus.Should().Be(400);
-    }
-
-    [Fact]
     public async Task An_app_that_requires_idempotency_keys_refuses_a_request_without_one_with_a_400()
     {
         // The app-wide choice, as AdminPortal makes it, where the client is under the same control as the API.
@@ -566,7 +535,7 @@ public partial class IdempotencyKeyIntegrationTests
         var app = appServices.GetRequiredService<IntegrationTestBlueprintApp>();
         await using var provider = BuildProvider();
 
-        var refused = await SendAsync(provider, app, Widget(null!));
+        var refused = await SendAsync(provider, app, new CreateIdempotentWidgetCommand { Name = "first" });
 
         app.FindOperation(typeof(CreateIdempotentWidgetCommand)).IdempotencyKeyForced.Should().BeTrue();
         refused.Result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>()
@@ -575,18 +544,16 @@ public partial class IdempotencyKeyIntegrationTests
     }
 
     [Fact]
-    public async Task A_key_over_255_characters_is_refused_with_a_400_and_one_of_255_is_accepted()
+    public async Task A_key_of_255_characters_is_recorded()
     {
+        // One of 256 cannot be made in process; over HTTP it is the idempotency 400 (IdempotencyKeyIntegrationTests.ValueType).
         await using var provider = BuildProvider();
         var app = new IntegrationTestBlueprintApp();
 
         var accepted = await SendAsync(provider, app, Widget(new string('k', 255)));
-        var refused = await SendAsync(provider, app, Widget(new string('k', 256)));
 
         accepted.Result.Should().BeOfType<OkResult<IdempotentWidgetApiResource>>();
-        refused.Result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>()
-            .Which.HttpStatus.Should().Be(400);
-        provider.GetRequiredService<IdempotencyProbe>().Attempts.Should().Be(1);
+        provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().ContainSingle();
     }
 
     [Theory]
@@ -604,7 +571,7 @@ public partial class IdempotencyKeyIntegrationTests
         time.Advance(TimeSpan.FromMinutes(minutesLater));
 
         // A changed request would be refused with a 422 were the record still live.
-        var later = await SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = "key-1", Name = "second" });
+        var later = await SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), Name = "second" });
 
         if (minutesLater >= 1440)
         {
@@ -646,7 +613,7 @@ public partial class IdempotencyKeyIntegrationTests
         probe.OnHandle = () =>
         {
             probe.OnHandle = null;
-            SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = "key-1", Name = "another" }).GetAwaiter().GetResult();
+            SendAsync(provider, app, new CreateIdempotentWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), Name = "another" }).GetAwaiter().GetResult();
         };
 
         var rerun = await SendAsync(provider, app, Widget("key-1"));
@@ -725,8 +692,8 @@ public partial class IdempotencyKeyIntegrationTests
         await using var provider = BuildProvider();
         var app = new IntegrationTestBlueprintApp();
 
-        await SendAsync(provider, app, new CreateIdempotentCancellableWidgetCommand { IdempotencyKey = "key-1", Name = "first" });
-        var replay = await SendAsync(provider, app, new CreateIdempotentCancellableWidgetCommand { IdempotencyKey = "key-1", Name = "first", Cancelled = new CancellationTokenSource().Token });
+        await SendAsync(provider, app, new CreateIdempotentCancellableWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), Name = "first" });
+        var replay = await SendAsync(provider, app, new CreateIdempotentCancellableWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), Name = "first", Cancelled = new CancellationTokenSource().Token });
 
         replay.Result.Should().BeOfType<OkResult<IdempotentWidgetApiResource>>();
         provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(1);
@@ -740,9 +707,9 @@ public partial class IdempotencyKeyIntegrationTests
         var probe = provider.GetRequiredService<IdempotencyProbe>();
         probe.Answer = StatusCodeResult.ServiceUnavailable.Instance;
 
-        var first = await SendAsync(provider, app, new AcceptIdempotentWidgetsCommand { IdempotencyKey = "key-1" });
+        var first = await SendAsync(provider, app, new AcceptIdempotentWidgetsCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1") });
         probe.Answer = null;
-        var retry = await SendAsync(provider, app, new AcceptIdempotentWidgetsCommand { IdempotencyKey = "key-1" });
+        var retry = await SendAsync(provider, app, new AcceptIdempotentWidgetsCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1") });
 
         first.Result.Should().BeSameAs(StatusCodeResult.ServiceUnavailable.Instance);
         retry.Result.Should().BeSameAs(StatusCodeResult.Accepted.Instance);
@@ -777,7 +744,7 @@ public partial class IdempotencyKeyIntegrationTests
 
     private static CreateIdempotentWidgetCommand Widget(string key)
     {
-        return new CreateIdempotentWidgetCommand { IdempotencyKey = key, Name = "first" };
+        return new CreateIdempotentWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse(key), Name = "first" };
     }
 
     private static string Sha256Hex(string json)
@@ -1084,7 +1051,7 @@ public partial class CreateIdempotentWidgetCommand : ICommand<OkResult<Idempoten
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    public string? IdempotencyKey { get; set; }
+    public IdempotencyKey? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name.</summary>
     public string Name { get; set; } = string.Empty;
@@ -1113,7 +1080,7 @@ public partial class CreateRequiredKeyWidgetCommand : ICommand<OkResult<Idempote
 {
     /// <summary>Gets or sets the client's idempotency key, which a request must send.</summary>
     [IdempotencyKey(Required = true)]
-    public string? IdempotencyKey { get; set; }
+    public IdempotencyKey? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name.</summary>
     public string Name { get; set; } = string.Empty;
@@ -1136,7 +1103,7 @@ public partial class CreateIdempotentCreatedWidgetCommand : ICommand<CreatedResu
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    public string? IdempotencyKey { get; set; }
+    public IdempotencyKey? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name.</summary>
     public string Name { get; set; } = string.Empty;
@@ -1160,7 +1127,7 @@ public partial class ArchiveIdempotentWidgetsCommand : ICommand
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    public string? IdempotencyKey { get; set; }
+    public IdempotencyKey? IdempotencyKey { get; set; }
 
     /// <summary>Handles the command.</summary>
     /// <param name="command">The command.</param>
@@ -1181,7 +1148,7 @@ public partial class AcceptIdempotentWidgetsCommand : ICommand<StatusCodeResult>
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    public string? IdempotencyKey { get; set; }
+    public IdempotencyKey? IdempotencyKey { get; set; }
 
     /// <summary>Handles the command.</summary>
     /// <param name="command">The command.</param>
@@ -1205,7 +1172,7 @@ public partial class CreateIdempotentCancellableWidgetCommand : ICommand<OkResul
 {
     /// <summary>Gets or sets the client's idempotency key.</summary>
     [IdempotencyKey]
-    public string? IdempotencyKey { get; set; }
+    public IdempotencyKey? IdempotencyKey { get; set; }
 
     /// <summary>Gets or sets the widget's name.</summary>
     public string Name { get; set; } = string.Empty;

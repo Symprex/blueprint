@@ -150,11 +150,12 @@ public sealed class ApiOperationContext : IHttpOperationContext
 
     /// <summary>
     /// Provides a generic means of middleware components or hosts to store data related to an API operation
-    /// to be used throughout the processing pipeline. Lazy-initialized to avoid allocation when not used.
+    /// to be used throughout the processing pipeline. Lazy-initialized to avoid allocation when not used, atomically, so
+    /// nested contexts created from this one in parallel all share the one dictionary.
     /// </summary>
     public Dictionary<string, object> Data
     {
-        get => this._data ??= new Dictionary<string, object>();
+        get => this._data ?? Interlocked.CompareExchange(ref this._data, new Dictionary<string, object>(), null) ?? this._data;
         private set => this._data = value;
     }
 
@@ -180,10 +181,11 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// Gets or sets the idempotency key of this request, for an operation with no key property of its own: one that takes
     /// the app-wide key <c>UseIdempotencyKeys()</c> turns on (#242), and a forward that sends the key on
     /// (<c>BlueprintHttpClient.ForwardAsync</c>). Left unset, the key is the request's <c>Idempotency-Key</c> header, so
-    /// only a caller with no HTTP request (an in-process execution, a test) sets it. A nested context does not take its
-    /// parent's: its root owns the save.
+    /// only a caller with no HTTP request (an in-process execution, a test) sets it, with
+    /// <see cref="Blueprint.Idempotency.IdempotencyKey.Parse(string)"/>. A nested context does not take its parent's: its
+    /// root owns the save.
     /// </summary>
-    public string? IdempotencyKey { get; set; }
+    public Blueprint.Idempotency.IdempotencyKey? IdempotencyKey { get; set; }
 
     /// <summary>
     /// Gets or sets the <see cref="Blueprint.Http.ProxyResult"/> the handler returned outside an HTTP request, which the pipeline disposes
