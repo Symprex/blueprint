@@ -29,7 +29,10 @@ namespace Blueprint.Runtime.Exec;
 /// operation executed outside an HTTP request, with the context's <see cref="ApiOperationContext.ServiceProvider"/> still
 /// the scope of the attempt whose result it is, which is disposed once every observer has been told. Should disposing it
 /// fail, the result returned to the host is that failure, an <see cref="UnhandledExceptionResult"/>, though every observer
-/// was told of the result before it, a success included.
+/// was told of the result before it, a success included. The other way round, should the <c>ITenantAccessor</c> refuse
+/// the tenant as the executor makes it current again, before any observer is told, the result returned is that failure,
+/// an <see cref="UnhandledExceptionResult"/>, and no observer is told of it, though the operation may have succeeded and
+/// committed its change.
 /// </para>
 /// <para>
 /// An observer never changes the outcome. One that throws, from <see cref="AppliesTo"/> or

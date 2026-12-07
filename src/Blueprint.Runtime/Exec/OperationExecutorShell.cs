@@ -46,6 +46,12 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
             new EventId(5, "UnhandledException"),
             "An unhandled exception has occurred with message {ExceptionMessage}");
 
+    private static readonly Action<ILogger, string?, string, Exception?> _logObserverFailed =
+        LoggerMessage.Define<string?, string>(
+            LogLevel.Warning,
+            new EventId(6, "CompletionObserverFailed"),
+            "The completion observer {ObserverType} failed for operation {OperationType}; the operation's result is unchanged");
+
     private readonly ILogger _logger;
     private readonly string _operationTypeName;
     private readonly string _activityName;
@@ -609,6 +615,10 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
 
     private void RecordObserverFailure(Activity? activity, IOperationCompletionObserver observer, Exception exception)
     {
+        // Logged as well as traced, so a host with no listener, or an unsampled trace, still sees it. An AppliesTo that
+        // throws is kept as "does not apply" for the life of the pipeline, so this is the only sign that it was turned off.
+        _logObserverFailed(this._logger, observer.GetType().FullName, this._operationTypeName, exception);
+
         if (activity == null)
         {
             return;

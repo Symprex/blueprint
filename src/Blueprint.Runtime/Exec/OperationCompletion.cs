@@ -35,7 +35,6 @@ public readonly struct OperationCompletion
         this.Result = result;
         this.StartedAt = startedAt;
         this.Elapsed = elapsed;
-        this.HttpStatusCode = context.HttpContext is null ? null : HttpOperationResultExecutor.GetStatusCode(result);
     }
 
     /// <summary>
@@ -75,7 +74,7 @@ public readonly struct OperationCompletion
     /// <remarks>
     /// It is mapped from the result rather than read from the response, which is not yet written when observers are told.
     /// A nested execution shares its root's HTTP request, so it has the status its own result maps to, though only the
-    /// root's result is written.
+    /// root's result is written. It is mapped each time it is read, so an observer that never reads it pays nothing for it.
     /// </remarks>
-    public int? HttpStatusCode { get; }
+    public int? HttpStatusCode => this.Context.HttpContext is null ? null : HttpOperationResultExecutor.GetStatusCode(this.Result);
 }

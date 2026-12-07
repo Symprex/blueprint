@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Claims;
 using Blueprint.Auditing;
@@ -9,6 +10,7 @@ using Blueprint.Tenancy;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
@@ -169,6 +171,28 @@ public class CompletionObserverIntegrationTests
         tags["blueprint.observer.type"].Should().Be(typeof(ThrowingObserver).FullName);
         tags["exception.type"].Should().Be(typeof(InvalidOperationException).FullName);
         tags["exception.message"].Should().Be("The observer failed");
+    }
+
+    [Theory]
+    [InlineData(ThrowsIn.AppliesTo)]
+    [InlineData(ThrowsIn.OnCompletedSynchronously)]
+    [InlineData(ThrowsIn.OnCompletedAsynchronously)]
+    public async Task An_observer_that_throws_with_no_activity_to_record_it_on_is_logged_as_a_warning(ThrowsIn throwsIn)
+    {
+        // A failure used to be recorded only as an activity event, so a host with no listener, or an unsampled trace, lost it
+        var logged = new ConcurrentQueue<(LogLevel Level, string Message, Exception? Exception)>();
+        await using var provider = BuildProvider(services => services
+            .AddSingleton<ILoggerProvider>(new RecordingLoggerProvider(logged))
+            .AddSingleton<IOperationCompletionObserver>(new ThrowingObserver(throwsIn)));
+        var (executor, context) = CreateContext(provider, new CompletionObserverQuery(), inRequest: false);
+
+        Activity.Current = null;
+        var result = await executor.ExecuteAsync(context);
+
+        result.Should().BeOfType<OkResult<string>>();
+        var warning = logged.Should().ContainSingle(static e => e.Level == LogLevel.Warning).Subject;
+        warning.Message.Should().Contain(typeof(ThrowingObserver).FullName).And.Contain("CompletionObserverQuery");
+        warning.Exception.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be("The observer failed");
     }
 
     [Theory]
@@ -363,6 +387,37 @@ public class CompletionObserverIntegrationTests
         };
 
         return (provider.GetRequiredService<IntegrationTestBlueprintAppExecutor>(), context);
+    }
+
+    private sealed class RecordingLoggerProvider(ConcurrentQueue<(LogLevel Level, string Message, Exception? Exception)> logged) : ILoggerProvider
+    {
+        public ILogger CreateLogger(string categoryName)
+        {
+            return new RecordingLogger(logged);
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class RecordingLogger(ConcurrentQueue<(LogLevel Level, string Message, Exception? Exception)> logged) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull
+        {
+            return null;
+        }
+
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            logged.Enqueue((logLevel, formatter(state, exception), exception));
+        }
     }
 
     private sealed class CompletionLog
