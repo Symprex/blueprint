@@ -34,7 +34,8 @@ public static partial class PipelineHelpers
 
     /// <summary>
     /// The problem an operation with an <see cref="IdempotencyKeyAttribute"/> property answers a request with when its key is
-    /// missing, empty, only whitespace or over 255 characters: a 400. Its OpenAPI document lists it.
+    /// missing where forced, or is not an <see cref="IdempotencyKey"/> (only whitespace, over 255 characters, or a character
+    /// outside visible ASCII and space): a 400. Its OpenAPI document lists it.
     /// </summary>
     public static readonly ApiExceptionFactory IdempotencyKeyInvalid = new(
         "Invalid idempotency key",
