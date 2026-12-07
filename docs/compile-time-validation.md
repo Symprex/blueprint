@@ -246,6 +246,11 @@ Retry IDs:
   a resource event's resource included;
   content that is an abstract class or an interface other than a collection, which a replay cannot read back; or a
   `Results<>` union of more than one content type. An `[Expose]` forwarder is not opted in, so none of these apply to one.
+- `BPP013` (warning) reports an `[IdempotencyKey]` operation whose declared result, or a member of its `Results<>`
+  union, is a `RedirectResult` or an `HttpResult` other than a plain text or proxied one. It writes its own response,
+  which a record does not store, so nothing is recorded and a repeat with the same key runs its handler again. Nothing
+  is answered wrongly, which is why it is a warning: the key accepted such a result when it shipped. Suppress it on its
+  own, or return a result with JSON content to have repeats replayed. `UseIdempotencyKeys()` skips such a command.
 
 ### Messaging diagnostics
 

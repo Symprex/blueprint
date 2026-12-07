@@ -23,6 +23,11 @@ public static partial class PipelineHelpers
     private const string IdempotentReplayedHeader = "Idempotent-Replayed";
 
     /// <summary>
+    /// The header a request sends its idempotency key in, draft-ietf-httpapi-idempotency-key-header's.
+    /// </summary>
+    internal const string IdempotencyKeyHeader = "Idempotency-Key";
+
+    /// <summary>
     /// The longest idempotency key a request may send.
     /// </summary>
     internal const int MaxIdempotencyKeyLength = 255;
@@ -94,6 +99,78 @@ public static partial class PipelineHelpers
     }
 
     /// <summary>
+    /// The idempotency key the request sent, for an operation with no key property of its own (#242): the context's
+    /// <see cref="ApiOperationContext.IdempotencyKey"/> when its caller set one, else, for a root execution only, the first
+    /// value of the request's <c>Idempotency-Key</c> header, as it was sent. A nested context shares its root's request, so
+    /// that header is the root's key, not one sent for the nested operation. <see langword="null"/> when there is neither.
+    /// </summary>
+    /// <param name="context">The operation's context.</param>
+    /// <returns>The key, or <see langword="null"/>.</returns>
+    public static string? GetRequestIdempotencyKey(ApiOperationContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        if (context.IdempotencyKey is { } key)
+        {
+            return key;
+        }
+
+        return !context.IsNested && context.HttpContext?.Request.Headers.TryGetValue(IdempotencyKeyHeader, out var values) == true && values.Count > 0
+            ? values[0]
+            : null;
+    }
+
+    /// <summary>
+    /// Whether a root execution of the context's operation answers a repeat by the app-wide key (#242): its app opted in with
+    /// <c>UseIdempotencyKeys()</c>, the operation is eligible, and the request sent a key. The generated pipeline then adds
+    /// the <c>db-concurrency-conflict</c> rerun a key brings; any other request runs with the operation's own policies.
+    /// </summary>
+    /// <param name="context">The operation's context.</param>
+    /// <returns>Whether it does.</returns>
+    public static bool UsesAppWideIdempotencyKey(ApiOperationContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        return CoversAppWideIdempotencyKey(context)
+            && !string.IsNullOrEmpty(UnquoteIdempotencyKey(GetRequestIdempotencyKey(context)));
+    }
+
+    /// <summary>
+    /// Makes the <see cref="IdempotentRequest"/> of an operation that takes the app-wide key (#242), as
+    /// <see cref="CreateIdempotentRequest"/> does a declared key's, from <see cref="GetRequestIdempotencyKey"/> and with the
+    /// store-wide retention. <see langword="null"/>, and the pipeline runs as it would without the store, for a nested
+    /// execution, for an operation its app did not opt in, and for one allowed anonymous access, such as a delivered message.
+    /// </summary>
+    /// <param name="context">The operation's context.</param>
+    /// <param name="headerPropertyNames">
+    /// The properties the operation binds the <c>Idempotency-Key</c> header to itself, if any, which are left out of the
+    /// request hash: each holds the key as sent, quoted or bare, so would make the same key sent both ways two different requests.
+    /// </param>
+    /// <returns>The request, or <see langword="null"/>.</returns>
+    /// <exception cref="ApiException">
+    /// The key is only whitespace or over 255 characters, or it is missing or empty where it is forced: a 400.
+    /// </exception>
+    public static IdempotentRequest? CreateAppWideIdempotentRequest(ApiOperationContext context, params string[] headerPropertyNames)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(headerPropertyNames);
+
+        return !CoversAppWideIdempotencyKey(context)
+            ? null
+            : CreateIdempotentRequestExcluding(context, GetRequestIdempotencyKey(context), headerPropertyNames, retainForHours: 0);
+    }
+
+    // A root execution of an operation its app's UseIdempotencyKeys() covers. Not one allowed anonymous access: a command
+    // Blueprint.Rebus delivers is marked so, at start-up or when it activates the handler, after the app opted its commands
+    // in, and a delivery has neither a key nor a caller to scope one to (the Rebus inbox deduplicates it instead).
+    private static bool CoversAppWideIdempotencyKey(ApiOperationContext context)
+    {
+        return !context.IsNested
+            && context.Descriptor.AppWideIdempotencyKey
+            && !context.Descriptor.AnonymousAccessAllowed;
+    }
+
+    /// <summary>
     /// Makes the <see cref="IdempotentRequest"/> of the context's operation: the operation's full type name and the caller
     /// scope the key, and the request is hashed as the app serialises the operation.
     /// </summary>
@@ -113,7 +190,9 @@ public static partial class PipelineHelpers
     /// </remarks>
     /// <param name="context">The operation's context.</param>
     /// <param name="key">The key the caller sent.</param>
-    /// <param name="keyPropertyName">The name of the operation's key property, which is not hashed.</param>
+    /// <param name="keyPropertyName">
+    /// The name of the operation's key property, which is not hashed, or <see langword="null"/> for an app-wide key, which has none.
+    /// </param>
     /// <param name="retainForHours">
     /// The key attribute's <c>RetainForHours</c>, or zero to use <see cref="IdempotencyOptions.Retention"/>.
     /// </param>
@@ -129,7 +208,13 @@ public static partial class PipelineHelpers
     /// <exception cref="ApiException">
     /// The key is only whitespace or over 255 characters, or it is missing or empty where it is forced: a 400.
     /// </exception>
-    public static IdempotentRequest? CreateIdempotentRequest(ApiOperationContext context, string? key, string keyPropertyName, int retainForHours = 0)
+    public static IdempotentRequest? CreateIdempotentRequest(ApiOperationContext context, string? key, string? keyPropertyName, int retainForHours = 0)
+    {
+        return CreateIdempotentRequestExcluding(context, key, keyPropertyName is null ? [] : [keyPropertyName], retainForHours);
+    }
+
+    // The unhashed property names are constant per operation, as the hash metadata is cached by its descriptor.
+    private static IdempotentRequest? CreateIdempotentRequestExcluding(ApiOperationContext context, string? key, IReadOnlyCollection<string> keyPropertyNames, int retainForHours)
     {
         var name = context.Descriptor.Name;
         key = UnquoteIdempotencyKey(key);
@@ -177,7 +262,7 @@ public static partial class PipelineHelpers
             throw IdempotencyKeyInvalid.Create($"The idempotency key is {key.Length} characters long, and may be at most {MaxIdempotencyKeyLength}.");
         }
 
-        return new IdempotentRequest(GetIdempotencyScope(context.Descriptor), caller, key, HashIdempotentRequest(context, keyPropertyName), GetIdempotencyRetention(context, name, retainForHours));
+        return new IdempotentRequest(GetIdempotencyScope(context.Descriptor), caller, key, HashIdempotentRequest(context, keyPropertyNames), GetIdempotencyRetention(context, name, retainForHours));
     }
 
     /// <summary>
@@ -297,7 +382,7 @@ public static partial class PipelineHelpers
     /// <remarks>
     /// <para>
     /// Called before the save, only for a successful result. Of those it records an <see cref="OkResult"/> (and the headers
-    /// it set), a <see cref="CreatedResult"/>, an <see cref="AcceptedResult"/>, a <see cref="StatusCodeResult"/> and a
+    /// it set), a <see cref="CreatedResult"/>, an <see cref="AcceptedResult"/>, a <see cref="StatusCodeResult"/>, an <see cref="HttpNoContentResult"/>, an <see cref="HttpAcceptedResult"/> and a
     /// <see cref="NoResultOperationResult"/>; any other answer (a 404, a 409, a redirect, a <see cref="StatusCodeResult"/> of 400 or above) is not recorded, and a repeat of
     /// it runs again. The content is written with the app's serializer before the link step, so it holds no links.
     /// </para>
@@ -362,6 +447,15 @@ public static partial class PipelineHelpers
 
             case NoResultOperationResult:
                 statusCode = 200;
+                break;
+
+            // An HTTP host's own bodyless answers, replayed as the StatusCodeResult of their status.
+            case HttpNoContentResult:
+                statusCode = 204;
+                break;
+
+            case HttpAcceptedResult:
+                statusCode = 202;
                 break;
 
             case ResourceEventResult eventResult:
@@ -566,12 +660,12 @@ public static partial class PipelineHelpers
         }
     }
 
-    private static string HashIdempotentRequest(ApiOperationContext context, string keyPropertyName)
+    private static string HashIdempotentRequest(ApiOperationContext context, IReadOnlyCollection<string> keyPropertyNames)
     {
         var operation = context.Operation;
         var typeInfo = _idempotencyHashTypeInfos.GetValue(
             context.Descriptor,
-            _ => CreateHashTypeInfo(context, operation.GetType(), keyPropertyName));
+            _ => CreateHashTypeInfo(context, operation.GetType(), keyPropertyNames));
 
         return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(operation, typeInfo)));
     }
@@ -581,10 +675,10 @@ public static partial class PipelineHelpers
     /// <see cref="GetUnhashedJsonNames"/> names, which are left out of the serialisation rather than filtered from it, as a
     /// property the runtime fills (a <see cref="CancellationToken"/>) is one the serializer cannot write.
     /// </summary>
-    private static JsonTypeInfo CreateHashTypeInfo(ApiOperationContext context, Type operationType, string keyPropertyName)
+    private static JsonTypeInfo CreateHashTypeInfo(ApiOperationContext context, Type operationType, IReadOnlyCollection<string> keyPropertyNames)
     {
         var appInfo = GetIdempotencyTypeInfo(context, operationType);
-        var unhashed = GetUnhashedJsonNames(context.Descriptor, appInfo, keyPropertyName);
+        var unhashed = GetUnhashedJsonNames(context.Descriptor, appInfo, keyPropertyNames);
         var resolver = appInfo.Options.TypeInfoResolver
             ?? throw new InvalidOperationException($"The serializer options of {context.Descriptor.Name} have no type info resolver to hash its request with.");
 
@@ -612,13 +706,13 @@ public static partial class PipelineHelpers
     }
 
     /// <summary>
-    /// The JSON names of the operation's key property and of the properties its binding fills from the caller's auth
+    /// The JSON names of the operation's key properties and of the properties its binding fills from the caller's auth
     /// context or the runtime (as <see cref="OperationPropertyOwnershipFeatureData"/> records them, a route value winning over the auth
     /// context), none of which is hashed.
     /// </summary>
-    private static HashSet<string> GetUnhashedJsonNames(ApiOperationDescriptor descriptor, JsonTypeInfo typeInfo, string keyPropertyName)
+    private static HashSet<string> GetUnhashedJsonNames(ApiOperationDescriptor descriptor, JsonTypeInfo typeInfo, IReadOnlyCollection<string> keyPropertyNames)
     {
-        var unhashed = new HashSet<string>(StringComparer.Ordinal) { keyPropertyName };
+        var unhashed = new HashSet<string>(keyPropertyNames, StringComparer.Ordinal);
 
         if (descriptor.TryGetFeatureData<OperationPropertyOwnershipFeatureData>(out var ownership))
         {

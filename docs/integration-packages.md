@@ -404,6 +404,35 @@ same rules: the gateway copies the inner operation's `Required`, and an app's `R
 and forwards too. A gateway or forward stores nothing, but checks the key itself before it forwards anything: a missing
 forced key, or one of only whitespace or over 255 characters, is a 400 there, without a round trip.
 
+#### Opting a whole app in
+
+An app whose commands declare no key property can take the key for all of them at once (#242):
+
+```csharp
+services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
+```
+
+Every **eligible** command of that app then reads the key from the request, with no change to the command: the context's
+`ApiOperationContext.IdempotencyKey` when an in-process caller or a test set it, else the `Idempotency-Key` header,
+quoted or bare. The lookup, replay, 422, record, scope and retention are a declared key's. Another `AddBlueprintApi` in
+the same host is left as it is.
+
+| | |
+| --- | --- |
+| **Eligible** | An `ICommand<T>` that a declared key would be accepted on (a non-generic `ICommand`'s result is known only at run time, so it is not covered): none of BPP009's refusals, not `[AllowAnonymous]`, a result BPP012 accepts and BPP013 does not warn of (a redirect or another `HttpResult` is never recorded), no `[IdempotencyKey]` of its own, not an `[Expose]` gateway or a declared forward, and no `IFormFile` property, whose bytes the request hash does not cover. `ApiOperationDescriptor.AppWideIdempotencyKeyEligible` says which, and `AppWideIdempotencyKey` which an app covers |
+| **Ineligible** | **Skipped, not refused**: it builds and runs as before, with no key read. A command returning a self-queried resource event (a legacy `ResourceEvent<T>`, a `DeferredResourceEventResult<T>`) is ineligible until it returns a `ResourceEventResult<T>` with its data |
+| **Rerun** | The `db-concurrency-conflict` rerun that replays a concurrent duplicate applies only to a request that sent a key to an opted-in app. Any other request runs with the command's own `[RetryOn]` policies, as before |
+| **A declared key** | Wins: a command with its own `[IdempotencyKey]` keeps its property, `Required` and `RetainForHours` |
+| **Forcing** | `RequireIdempotencyKeys()` forces the app-wide key too: a request without one is a 400 |
+| **Forwards** | `BlueprintHttpClient.ForwardAsync(context, …)`, which every `[Expose]` gateway calls, sends the caller's key on as the upstream `Idempotency-Key`, unless the inner operation's own key property or `CallOptions.ModifyRequest` set one. The key is sent derived, one per forward: the SHA-256 hex of the operation forwarding, the operation forwarded to, the caller's id (the user context's, else the name identifier or `sub` claim of the context's principal, which the host copies the request's user into, with the claim's issuer), the caller's key and the forward's ordinal among its context's forwards to that operation, so a second forward to the same operation is not taken for a repeat of the first, no forward's key is one a caller or another hop could send, and a retry forwarding in the same order sends the same keys. A key the inner app would refuse (only whitespace, or over 255 characters) is sent on as it came, for it to refuse with a 400. A caller with no identity forwards no key, neither its own nor one the inner operation's key property carries (an `[Expose]` or `Forwarded = true` copy of the caller's); only one `CallOptions.ModifyRequest` sets is sent. Such callers are told apart by nothing but their keys, and a declared key refuses a request with no caller id; an inner operation with `Required = true` answers a caller-less forward with its 400. A forward that does not pass its context sets the header with `CallOptions.ModifyRequest`, or its client is registered with `ForwardIdempotencyKey()` |
+| **Typed clients** | Opt in per client registration, `services.AddBlueprintClient<IApi, Api>(…).ForwardIdempotencyKey()` (#251): every call the client makes without a key, such as a typed client's, while a Blueprint operation serves an HTTP request, sends that request's key on, derived exactly as a forward's. A key the call already has wins (`ModifyRequest`, the operation's own key property, a forward's), and a forward that passes its context decides its own, so one from a nested execution stays without a key. Nothing is sent outside an HTTP request (background work, message handlers), for a caller with no identity, or when the request sent no key. The host finds the serving operation for the client by setting each request's root `ApiOperationContext` in its features, so a call from an operation executed in-process derives its key from the root's |
+| **OpenAPI** | A covered command documents the header (optional unless forced, 1 to 255 characters) and the 400 and 422, as a declared key does |
+| **Store** | Required as for a declared key: the host does not start without one, and the error lists the covered commands |
+
+A command Blueprint.Rebus delivers is marked anonymous, and an anonymous operation never takes the app-wide key, so a
+delivery runs as before, even where `RequireIdempotencyKeys()` forces keys; the Rebus inbox (#239) deduplicates
+deliveries by message id on its own.
+
 #### Registration
 
 | Where | Call |
@@ -416,9 +445,10 @@ The document is conjoined (one set of records per tenant) and its schema migrate
 
 #### Failing hard
 
-- An opted-in operation and no `IIdempotencyStore` registered: **the host does not start**, and the error lists the
-  operations (`IdempotencyStoreStartupCheck`; test hosts included). The first call throws too, for a host that skips
-  hosted services. Running the handler without idempotency is never a fallback.
+- An opted-in operation, or a command an app's `UseIdempotencyKeys()` covers, and no `IIdempotencyStore` registered:
+  **the host does not start**, and the error lists the operations (`IdempotencyStoreStartupCheck`; test hosts
+  included). The first call throws too, for a host that skips hosted services. Running the handler without idempotency
+  is never a fallback.
 - A key of **only whitespace**, or **over 255 characters**, is a **400**, forced or not. A **missing** or empty key is a
   400 only where the key is forced.
 
@@ -489,9 +519,10 @@ system is logged.
 
 #### The flow end to end
 
-A request through an `[Expose]` gateway to the operation that holds the store. The gateway stores nothing: it sends the
-`Idempotency-Key` header on, and passes the answer back. A replay, the 400 and the 422 for a reused key come back as they
-were: the 422 keeps its `idempotency_key_reused` problem type through the gateway (#235). A client calling the
+A request through an `[Expose]` gateway to the operation that holds the store, by a declared key or its app's
+`UseIdempotencyKeys()`. The gateway stores nothing: it sends the `Idempotency-Key` header on, whether or not either
+operation has a key property, and passes the answer back. A replay, the 400 and the 422 for a reused key come back as
+they were: the 422 keeps its `idempotency_key_reused` problem type through the gateway (#235). A client calling the
 operation directly skips the gateway's two steps.
 
 ```mermaid
@@ -505,7 +536,7 @@ sequenceDiagram
     participant DB as Database (one unit of work)
 
     C->>G: POST with Idempotency-Key header
-    G->>P: Forward, Idempotency-Key header sent on
+    G->>P: Forward, Idempotency-Key header sent on (from its own key property, or the caller's request)
     P->>P: Authorise and validate
     alt Key of only whitespace or over 255 characters, or missing where forced
         P-->>G: 400 idempotency_key_invalid
@@ -534,7 +565,7 @@ sequenceDiagram
                 P-->>G: Answer
             else Insert refused (a concurrent request with the key won)
                 DB-->>P: Concurrency conflict, rolled back
-                Note over P: The key's db-concurrency-conflict rerun, in a fresh scope
+                Note over P: The key's db-concurrency-conflict rerun, in a fresh scope (an app-wide key: only when one was sent)
                 P->>S: Find the winner's record
                 S-->>P: Winner's record
                 P-->>G: Winner's answer, Idempotent-Replayed true
@@ -567,6 +598,7 @@ answer by loading the resource again ([Resource events](#resource-events)).
 | [BPP010](diagnostic-reference.md) | `[IdempotencyKey]` on an `[AllowAnonymous]` operation |
 | [BPP011](diagnostic-reference.md) | More than one `[IdempotencyKey]` property, one that is not a `string`, one bound from anything but the `Idempotency-Key` header, or a `RetainForHours` outside 1 to 87600 |
 | [BPP012](diagnostic-reference.md) | A result that cannot be stored and replayed: a file, stream, proxy or plain-text result, a resource event with no declared resource type (non-generic `ResourceEventResult` or `ResourceEvent`), a self-queried resource event (`DeferredResourceEventResult<T>`, a legacy `ResourceEvent`), content with `Expandable<T>` properties, content that is an abstract class or an interface, or a `Results<>` union of more than one content type |
+| [BPP013](diagnostic-reference.md) | A warning, not a refusal: a `RedirectResult` or another `HttpResult` (not plain text or proxied) is never recorded, so a repeat with the same key runs again |
 
 The `[RetryOn]` refusals (BPRT001 to BPRT006) apply as well to any `[RetryOn]` the operation declares.
 

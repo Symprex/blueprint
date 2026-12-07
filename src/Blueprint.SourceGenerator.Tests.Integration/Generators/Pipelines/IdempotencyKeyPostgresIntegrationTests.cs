@@ -189,7 +189,7 @@ public partial class IdempotencyKeyPostgresIntegrationTests
 
         public AdjustableTimeProvider Time => (AdjustableTimeProvider)this._provider.GetRequiredService<TimeProvider>();
 
-        public static async Task<IdempotencyDatabase> CreateAsync()
+        public static async Task<IdempotencyDatabase> CreateAsync(bool useAppWideKeys = false)
         {
             var connectionString = await PostgresFactAttribute.GetConnectionStringAsync();
 
@@ -200,7 +200,7 @@ public partial class IdempotencyKeyPostgresIntegrationTests
 
             var services = new ServiceCollection();
             services.AddLogging();
-            services.AddSingleton<IntegrationTestBlueprintApp>();
+            services.AddSingleton(useAppWideKeys ? AppWithAppWideKeys() : new IntegrationTestBlueprintApp());
             services.AddSingleton<BlueprintAppExecutor>(static sp =>
                 new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, sp.GetRequiredService<IntegrationTestBlueprintApp>(), sp));
             services.AddSingleton<IdempotencyProbe>();
@@ -226,6 +226,14 @@ public partial class IdempotencyKeyPostgresIntegrationTests
             return new IdempotencyDatabase(connectionString, schema, provider);
         }
 
+        /// <summary>Builds the test app as <c>AddBlueprintApi(b => b.UseIdempotencyKeys())</c> builds it, its eligible commands covered.</summary>
+        private static IntegrationTestBlueprintApp AppWithAppWideKeys()
+        {
+            using var services = new ServiceCollection().AddLogging().AddIntegrationTestBlueprintApi(static builder => builder.UseIdempotencyKeys()).BuildServiceProvider();
+
+            return services.GetRequiredService<IntegrationTestBlueprintApp>();
+        }
+
         /// <summary>
         /// Holds the next two handler runs until both have started, so both requests have looked their key up, and found no
         /// live record, before either saves.
@@ -246,10 +254,10 @@ public partial class IdempotencyKeyPostgresIntegrationTests
 
         /// <summary>
         /// Runs <paramref name="operation"/>'s generated pipeline in a scope of its own, as <c>user-1</c> of
-        /// <paramref name="tenant"/>, or of no tenant.
+        /// <paramref name="tenant"/>, or of no tenant, sending <paramref name="key"/>, if any, as its <c>Idempotency-Key</c> header.
         /// </summary>
         /// <returns>The result, and whether it was answered from a record.</returns>
-        public async Task<(OperationResult Result, bool Replayed)> SendAsync(IOperation operation, string? tenant = null)
+        public async Task<(OperationResult Result, bool Replayed)> SendAsync(IOperation operation, string? tenant = null, string? key = null)
         {
             // Flows into the pipeline and its rerun, whose sessions are opened for it.
             this._provider.GetRequiredService<ITenantAccessor>().Current = tenant;
@@ -258,6 +266,12 @@ public partial class IdempotencyKeyPostgresIntegrationTests
             var executor = this._provider.GetRequiredService<BlueprintAppExecutor>();
             await using var scope = this._provider.CreateAsyncScope();
             var httpContext = new DefaultHttpContext();
+
+            if (key is not null)
+            {
+                httpContext.Request.Headers["Idempotency-Key"] = key;
+            }
+
             var user = Substitute.For<IUserAuthorisationContext>();
             user.Id.Returns("user-1");
 
