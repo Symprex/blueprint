@@ -93,9 +93,11 @@ public sealed class BlueprintClientStubIdempotencyKeyTests : IAsyncLifetime
     [Theory]
     [InlineData("")]
     [InlineData("\"\"")]
+    [InlineData("   ")]
     public async Task A_call_that_overrides_its_key_with_an_empty_header_shows_none(string header)
     {
-        // The host binds an empty key, bare or quoted, as no key, so the operation's own key is not what it receives.
+        // The host binds an empty key, bare or quoted, as no key, so the operation's own key is not what it receives; a
+        // header of only spaces arrives empty, as HTTP drops the spaces around a header's value.
         await using var provider = BuildProvider(out var upstream, forwardKeys: false);
         var command = new StartTemplateExportCommand { IdempotencyKey = IdempotencyKey.Parse("own-key") };
 
@@ -123,14 +125,29 @@ public sealed class BlueprintClientStubIdempotencyKeyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_call_that_pads_its_key_with_spaces_shows_the_key_the_host_receives()
+    {
+        // HTTP drops the spaces around a header's value, so the host receives the key without them.
+        await using var provider = BuildProvider(out var upstream, forwardKeys: false);
+
+        await provider.GetRequiredService<IStubbedTemplatesApi>().StartTemplateExportAsync(
+            new StartTemplateExportCommand { IdempotencyKey = IdempotencyKey.Parse("own-key") },
+            new CallOptions { ModifyRequest = static request => request.Headers.TryAddWithoutValidation("Idempotency-Key", "  sent-key \t") });
+
+        upstream.Received<StartTemplateExportCommand>().Should().ContainSingle()
+            .Which.IdempotencyKey.Should().Be(IdempotencyKey.Parse("sent-key"));
+    }
+
+    [Fact]
     public async Task A_call_whose_header_is_not_a_key_shows_the_operation_as_built()
     {
+        // Over 255 characters: the host refuses it with a 400, so no key the property could hold was received.
         await using var provider = BuildProvider(out var upstream, forwardKeys: false);
         var command = new StartTemplateExportCommand { IdempotencyKey = IdempotencyKey.Parse("own-key") };
 
         await provider.GetRequiredService<IStubbedTemplatesApi>().StartTemplateExportAsync(
             command,
-            new CallOptions { ModifyRequest = static request => request.Headers.TryAddWithoutValidation("Idempotency-Key", "   ") });
+            new CallOptions { ModifyRequest = static request => request.Headers.TryAddWithoutValidation("Idempotency-Key", new string('k', 256)) });
 
         upstream.Received<StartTemplateExportCommand>().Should().ContainSingle().Which.Should().BeSameAs(command);
     }

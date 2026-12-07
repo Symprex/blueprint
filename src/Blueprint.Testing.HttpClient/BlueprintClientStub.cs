@@ -374,7 +374,7 @@ public sealed class BlueprintClientStub<TClient>
     /// Gets <paramref name="operation"/> as the upstream received it: when its <see cref="IdempotencyKeyAttribute"/> property
     /// does not hold the key the request sent in its <c>Idempotency-Key</c> header, or holds one the request did not send, a
     /// shallow copy whose property does, so the caller's own instance is never changed. The header is bound as the host binds
-    /// it (<see cref="PipelineHelpers.BindIdempotencyKeyHeader"/>), from the one line its values are sent on, so an empty one
+    /// it (<see cref="PipelineHelpers.BindIdempotencyKeyHeader"/>), from the one line its values are sent on, with the spaces and tabs around it dropped, so an empty one
     /// is no key; a header the host would refuse
     /// with a 400 leaves the operation as it was built, as the property can hold only a valid key.
     /// </summary>
@@ -392,8 +392,9 @@ public sealed class BlueprintClientStub<TClient>
             try
             {
                 // Bound as the host binds it: HttpClient sends a custom header's values on one line joined by ", ", which
-                // the host reads as one value, and an empty key, bare or quoted, is no key.
-                sent = PipelineHelpers.BindIdempotencyKeyHeader(string.Join(", ", values));
+                // the host reads as one value with the spaces and tabs around it dropped (RFC 9110's optional whitespace),
+                // and an empty key, bare or quoted, is no key.
+                sent = PipelineHelpers.BindIdempotencyKeyHeader(string.Join(", ", values).Trim(' ', '\t'));
             }
             catch (ApiException)
             {
