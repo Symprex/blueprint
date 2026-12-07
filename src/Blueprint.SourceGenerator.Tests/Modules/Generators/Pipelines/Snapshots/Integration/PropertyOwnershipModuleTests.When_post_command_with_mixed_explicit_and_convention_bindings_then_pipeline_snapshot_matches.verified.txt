@@ -46,14 +46,19 @@ namespace Blueprint.Generated
     internal sealed partial class CreateItemCommandExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "AuthenticationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "LinkGenerationModule", "PipelineReturnModule"];
+            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "AuthenticationModule", "ApiAuthoriserModule", "IdempotencyKeyModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "LinkGenerationModule", "PipelineReturnModule"];
+        readonly Blueprint.Retry.RetryPolicy[] _appWideIdempotencyKeyRetryPolicies;
+        static readonly Blueprint.Retry.RetryPolicyUse[] _appWideIdempotencyKeyRetryPolicyUses =
+            [new("db-concurrency-conflict", 0)];
 
         internal CreateItemCommandExecutorPipeline(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Blueprint.Runtime.Exec.PipelineServices pipelineServices)
             : base(loggerFactory, "CreateItemCommand", pipelineServices)
         {
+            var serviceProvider = pipelineServices.ServiceProvider;
+            this._appWideIdempotencyKeyRetryPolicies = ResolveRetryPolicies(serviceProvider, "CreateItemCommand", _appWideIdempotencyKeyRetryPolicyUses);
         }
 
-        protected override async System.Threading.Tasks.ValueTask<Blueprint.OperationResult> ExecuteCoreAsync(Blueprint.Runtime.Exec.ApiOperationContext context)
+        private async System.Threading.Tasks.ValueTask<Blueprint.OperationResult> ExecuteAttemptAsync(Blueprint.Runtime.Exec.ApiOperationContext context)
         {
             var operation = (global::TestNamespace.CreateItemCommand)context.Operation;
 
@@ -127,12 +132,25 @@ namespace Blueprint.Generated
             }
 
 
+            // App-wide idempotency key (UseIdempotencyKeys()): a repeat of a request already answered is answered again, without running its handler
+            var idempotentRequest = CreateAppWideIdempotentRequest(context);
+            if (idempotentRequest != null && await FindIdempotentReplayAsync<string>(context, idempotentRequest, this.Logger).ConfigureAwait(false) is { } idempotentReplay)
+            {
+                await PopulateHateoasLinksAsync(context.ServiceProvider, context, idempotentReplay).ConfigureAwait(false);
+                return idempotentReplay;
+            }
+
             if (this.HasUnitOfWork)
             {
                 await BeginUnitOfWorkAsync(context).ConfigureAwait(false);
             }
             var handlerResult = (Blueprint.OperationResult)new Blueprint.Runtime.Exec.OkResult<string>(await global::TestNamespace.CreateItemCommand.HandleAsync(operation).ConfigureAwait(false));
 
+
+            if (idempotentRequest != null)
+            {
+                AddIdempotencyRecord(context, idempotentRequest, handlerResult);
+            }
 
             if (this.HasUnitOfWork)
             {
@@ -162,6 +180,16 @@ namespace Blueprint.Generated
             await PopulateHateoasLinksAsync(context.ServiceProvider, context, handlerResult).ConfigureAwait(false);
 
             return handlerResult;
+        }
+
+        protected override System.Threading.Tasks.ValueTask<Blueprint.OperationResult> ExecuteCoreAsync(Blueprint.Runtime.Exec.ApiOperationContext context)
+        {
+            if (UsesAppWideIdempotencyKey(context))
+            {
+                return ExecuteRetryingAsync(this, context, this._appWideIdempotencyKeyRetryPolicies, static (pipeline, attemptContext) => pipeline.ExecuteAttemptAsync(attemptContext), this.Logger);
+            }
+
+            return this.ExecuteAttemptAsync(context);
         }
 
         public static System.Collections.Generic.IReadOnlyList<string> GetAppliedModules()

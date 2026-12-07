@@ -49,6 +49,7 @@ public partial class IntegrationTestBlueprintApp : BlueprintApp;
 [JsonSerializable(typeof(SelfQueryTestApiResource))]
 [JsonSerializable(typeof(SampleWidgetApiResource))]
 [JsonSerializable(typeof(UnexposedFixtureApiResource))]
+[JsonSerializable(typeof(Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines.CreateAppWideRenamedHeaderBoundWidgetCommand))]
 [JsonSerializable(typeof(Http.LegacyShape.LegacyShapeTenantApiResource))]
 [JsonSerializable(typeof(PagedApiResource<Http.LegacyShape.LegacyShapeTenantApiResource>))]
 [JsonSerializable(typeof(Blueprint.Http.ResourceEvent<Http.LegacyShape.LegacyShapeTenantApiResource>))]

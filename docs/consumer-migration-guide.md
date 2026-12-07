@@ -1845,6 +1845,15 @@ legacy Blueprint's client did (`ValidationProblemDetailsJsonConverter`, `ValueTe
 from v1.0.2, where the read was case-insensitive and a missing/`null` `errors` produced a form-level message, a caller
 relying on either must not.
 
+**Behaviour change for a 422 that is not a validation failure (#235).** A 422 whose body has no `errors` member and
+names a `type` is raised as the `BlueprintApiException` it is,
+carrying its `type`, `title`, `detail` and extensions, not as a `ValidationException` with no errors: an operation's
+`ApiExceptionFactory` with status 422, for example, or the idempotency store's `idempotency_key_reused`. A gateway forward
+re-raises it, so the gateway's caller gets the problem's own type. A body with an `errors` member is still a
+`ValidationException` whatever its type, as is one that names no `type`. Every validation problem a host writes has
+`errors`, so a body without them that names a validation type keeps that type too. A caller that caught a `ValidationException`
+for such a problem catches `BlueprintApiException` instead and reads its `Type`.
+
 **Behaviour change for a resource's type name (v1.0.3, all modes).** `ApiResource.GetTypeName`, which names a
 resource event's `eventId` (`<name>.created`) and `resourceObject` and the resource's own `$object`, removes
 `ApiResource`, then `Resource`, then `DTO` from the type's name wherever each occurs (ordinal, case-sensitive), then

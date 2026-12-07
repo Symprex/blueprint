@@ -45,6 +45,16 @@ public class BlueprintHttpClient
     private const string InstanceMemberName = "instance";
 
     /// <summary>
+    /// The <see cref="ApiOperationContext.Data"/> key under which a context counts its forwards to each operation (#242).
+    /// </summary>
+    private const string ForwardCountsKey = "Blueprint.HttpClient.ForwardIdempotencyKeyCounts";
+
+    /// <summary>
+    /// Guards every context's forward counts, which nested contexts share with their root.
+    /// </summary>
+    private static readonly Lock _forwardCountsGate = new();
+
+    /// <summary>
     /// The options derived from each options instance for each context, so that a transient typed client resolved many times
     /// copies its options once. Keyed weakly, so neither the options nor their derivations outlive their users.
     /// </summary>
@@ -143,7 +153,7 @@ public class BlueprintHttpClient
     /// <paramref name="requestModifier"/>, then <paramref name="credential"/> is applied, so the credential wins over anything
     /// either set, before it is sent.
     /// A request that cannot be sent, or answers late, fails as a <see cref="BlueprintApiException"/>, as does any response
-    /// that is not a success; a 422 fails as a <see cref="ValidationException"/>. A reader only ever reads a success.
+    /// that is not a success; a 422 validation problem fails as a <see cref="ValidationException"/>. A reader only ever reads a success.
     /// </para>
     /// <para>
     /// An <see cref="System.Net.Http.HttpClient"/> that answers at the headers
@@ -178,7 +188,7 @@ public class BlueprintHttpClient
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The response, as <paramref name="reader"/> read it.</returns>
     /// <exception cref="BlueprintApiException">The request could not be sent or timed out, or the response was not a success.</exception>
-    /// <exception cref="ValidationException">The response was a 422 Unprocessable Entity.</exception>
+    /// <exception cref="ValidationException">The response was a 422 Unprocessable Entity validation problem.</exception>
     /// <exception cref="InvalidOperationException"><paramref name="url"/> is <see langword="null"/>, or the response could not be read as the declared result.</exception>
     /// <exception cref="ArgumentException">A header property's value has a carriage return, a line feed or a NUL.</exception>
     public async Task<TResult> SendAsync<TOperation, TResult>(
@@ -393,7 +403,7 @@ public class BlueprintHttpClient
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The success response, which the caller owns and must dispose.</returns>
     /// <exception cref="BlueprintApiException">The request could not be sent or timed out, or the response was not a success.</exception>
-    /// <exception cref="ValidationException">The response was a 422 Unprocessable Entity.</exception>
+    /// <exception cref="ValidationException">The response was a 422 Unprocessable Entity validation problem.</exception>
     public async Task<HttpResponseMessage> SendRawAsync(HttpRequestMessage request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -492,7 +502,7 @@ public class BlueprintHttpClient
     /// <returns>The upstream outcome, as <typeparamref name="TResult"/>.</returns>
     /// <exception cref="ArgumentException"><paramref name="inner"/> is an instance of a type derived from <typeparamref name="TInner"/>.</exception>
     /// <exception cref="BlueprintApiException">The request could not be sent or timed out, or the response was a failure no declared member claims.</exception>
-    /// <exception cref="ValidationException">The response was a 422 Unprocessable Entity.</exception>
+    /// <exception cref="ValidationException">The response was a 422 Unprocessable Entity validation problem.</exception>
     /// <exception cref="InvalidOperationException">A route placeholder has no value, or the response could not be read as <typeparamref name="TResult"/>.</exception>
     public Task<TResult> ForwardAsync<TInner, TResult>(TInner inner, CallOptions? options = null, CancellationToken cancellationToken = default)
         where TInner : class, IOperation, IHttpRequestBuilder<TInner>
@@ -542,7 +552,7 @@ public class BlueprintHttpClient
     /// <exception cref="ArgumentException"><paramref name="inner"/> is an instance of a type derived from <typeparamref name="TInner"/>.</exception>
     /// <exception cref="ApiException">The upstream failed with a problem type the gateway operation or its app translates.</exception>
     /// <exception cref="BlueprintApiException">The request could not be sent or timed out, or the response was a failure no declared member claims and nothing translates.</exception>
-    /// <exception cref="ValidationException">The response was a 422 Unprocessable Entity.</exception>
+    /// <exception cref="ValidationException">The response was a 422 Unprocessable Entity validation problem.</exception>
     /// <exception cref="InvalidOperationException">
     /// The gateway operation's credential strategy is not registered, or its attributes are invalid; a route placeholder has
     /// no value; or the response could not be read as <typeparamref name="TResult"/>.
@@ -561,7 +571,14 @@ public class BlueprintHttpClient
 
         try
         {
-            return await this.ForwardCoreAsync<TInner, TResult>(inner, options, credential, cancellationToken).ConfigureAwait(false);
+            // A caller with no identity is told apart from another by nothing but its key, so it forwards none: the key its
+            // request sent and the one the inner operation's own key property carries are both left off, and only one the
+            // call's ModifyRequest sets is sent, as a declared key refuses a request with no caller id.
+            var caller = GetForwardingCaller(context);
+
+            return caller.Length == 0
+                ? await this.ForwardCoreAsync<TInner, TResult>(inner, ForwardedIdempotencyKeyCredential.MarkKeySet(options), new ForwardedIdempotencyKeyCredential(credential, key: null, callerHasIdentity: false), cancellationToken).ConfigureAwait(false)
+                : await this.ForwardCoreAsync<TInner, TResult>(inner, options, new ForwardedIdempotencyKeyCredential(credential, GetForwardedIdempotencyKey(context, typeof(TInner)), callerHasIdentity: true), cancellationToken).ConfigureAwait(false);
         }
         catch (BlueprintApiException e) when (policy.FindTranslation(e.Type) is { } factory)
         {
@@ -595,6 +612,99 @@ public class BlueprintHttpClient
             { } uri => uri.OriginalString,
             null => "the requested resource",
         };
+    }
+
+    /// <summary>
+    /// The credential of a forward from <paramref name="context"/>, which also sends on the idempotency key its caller sent
+    /// (#242): the context's own, else its request's <c>Idempotency-Key</c> header. It is added as the request's
+    /// <c>Idempotency-Key</c> with the credential, after the call's <see cref="CallOptions.ModifyRequest"/> and the inner
+    /// operation's own headers, unless either already set one. So a gateway carries the key an inner app's app-wide
+    /// idempotency reads with no property to copy it through, and an inner operation that does not read it is unaffected.
+    /// </summary>
+    /// <remarks>
+    /// An inner app scopes a key to the operation and the caller, so a second forward to the same operation from one context
+    /// would be taken for a repeat of the first. Every forward therefore sends a key of its own: the lowercase SHA-256 hex of
+    /// the full names of the operation forwarding (a key is scoped to the operation it was sent to, so a caller may send one
+    /// key to two) and of the operation forwarded to, the caller's id (a forward may authenticate as the gateway, so the
+    /// inner app could scope every caller's key to one identity; it is the user context's id, else the name identifier or
+    /// <c>sub</c> claim of the context's principal, with its issuer) and the caller's key, each length-prefixed (the key unquoted), and the forward's ordinal among
+    /// this context's forwards to the operation under that key. No two of those encodings are alike, so a forward's key is
+    /// never another forward's, whatever operation either is to, nor one a forward one hop on derives, and it is 64
+    /// characters whatever the caller's length. A retry of the caller's request that forwards in the same order sends the
+    /// same keys again. A key the inner app would refuse, only whitespace or over 255 characters, is sent on as it came, for
+    /// the inner app to refuse with its 400. A caller with no identity is given no key, as callers told apart by nothing but
+    /// their keys could be given each other's responses. Nested contexts share their root's data, where the forwards are counted, so the
+    /// count is taken under one lock.
+    /// </remarks>
+    /// <param name="context">The operation being served.</param>
+    /// <param name="innerType">The type of the operation being forwarded.</param>
+    /// <returns>The key to send, or <see langword="null"/> when the caller sent none or has no identity.</returns>
+    internal static string? GetForwardedIdempotencyKey(ApiOperationContext context, Type innerType)
+    {
+        var sent = PipelineHelpers.GetRequestIdempotencyKey(context);
+        var caller = GetForwardingCaller(context);
+
+        if (caller.Length == 0 || PipelineHelpers.UnquoteIdempotencyKey(sent) is not { Length: > 0 } key)
+        {
+            return null;
+        }
+
+        // A key the inner app would refuse is sent on as it came, for it to refuse with its 400, not made a valid one.
+        if (string.IsNullOrWhiteSpace(key) || key.Length > PipelineHelpers.MaxIdempotencyKeyLength)
+        {
+            return sent;
+        }
+
+        var source = context.Descriptor.OperationType.FullName ?? context.Descriptor.OperationType.Name;
+        var operation = innerType.FullName ?? innerType.Name;
+
+        // Everything the key is derived from but the ordinal, which counts the forwards that share all of it.
+        var identity = $"{source.Length}:{source}:{operation.Length}:{operation}:{caller.Length}:{caller}:{key.Length}:{key}";
+        var forward = CountForward(context, identity);
+        var derived = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes($"blueprint-forward:{identity}:{forward}")));
+
+        return derived;
+    }
+
+    // Who the forward is for: the user context's id, else the id of the context's principal (the HTTP request's user, which the
+    // host copies in, so a forward running in parallel with others never reads the HTTP context), as a gateway or an
+    // in-process caller may be authenticated without a user context, else empty, when callers are told apart only by their keys.
+    // A subject is scoped by its claim's issuer, as a host trusting more than one issuer may be given one subject by two.
+    // Never the credential itself, which can change between a request and its retry.
+    private static string GetForwardingCaller(ApiOperationContext context)
+    {
+        if (context.UserAuthorisationContext is { IsAnonymous: false, Id: { Length: > 0 } id })
+        {
+            return "user:" + id;
+        }
+
+        return context.UserPrincipal is { Identity.IsAuthenticated: true } principal
+            && (principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier) ?? principal.FindFirst("sub")) is { Value: { Length: > 0 } subject } claim
+            ? $"principal:{claim.Issuer.Length}:{claim.Issuer}:{subject}"
+            : string.Empty;
+    }
+
+    // How many forwards sharing the identity, everything their key is derived from but the ordinal, the context has made,
+    // this one included. Counting by all of it, the forwarding operation included, keeps one sibling's forwards from
+    // numbering another's, so a retry running siblings in another order sends the same keys. Forwards may run in parallel,
+    // from the root or from nested contexts sharing its data, so every count is taken under the one lock.
+    private static int CountForward(ApiOperationContext context, string identity)
+    {
+        lock (_forwardCountsGate)
+        {
+            if (!context.Data.TryGetValue(ForwardCountsKey, out var existing))
+            {
+                existing = new Dictionary<string, int>(StringComparer.Ordinal);
+                context.Data[ForwardCountsKey] = existing;
+            }
+
+            var counts = (Dictionary<string, int>)existing;
+            var count = counts.GetValueOrDefault(identity) + 1;
+            counts[identity] = count;
+
+            return count;
+        }
     }
 
     /// <summary>
@@ -823,8 +933,8 @@ public class BlueprintHttpClient
 
         var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
-        // 422 Unprocessable Entity → ValidationException with field errors
-        if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
+        // 422 Unprocessable Entity → ValidationException with field errors, unless it is a problem of its own
+        if (response.StatusCode == HttpStatusCode.UnprocessableEntity && !this.IsPlainProblem(body))
         {
             throw this.ParseValidationException(response, body);
         }
@@ -1027,6 +1137,50 @@ public class BlueprintHttpClient
     }
 
     /// <summary>
+    /// Whether a 422's body is a problem of its own rather than a validation failure (Symprex/blueprint#235): a JSON object
+    /// with no member named exactly <c>errors</c> that names a <c>type</c>, such as an
+    /// operation's <c>ApiExceptionFactory</c> with status 422. Such a problem is raised as the <see cref="BlueprintApiException"/>
+    /// it is, keeping its type, title, detail and extensions, so that a gateway forward passes it back as it was. Every other
+    /// 422 is read as legacy read one (<see cref="ParseValidationException"/>), so a body with <c>errors</c> is a validation
+    /// failure whatever its type, as is one that names no type. There is no list of validation types: every validation
+    /// problem a host writes has <c>errors</c>, and a body without them that names one keeps it like any other.
+    /// </summary>
+    /// <param name="body">The 422's body.</param>
+    /// <returns><see langword="true"/> when the body is a problem of its own.</returns>
+    private bool IsPlainProblem(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body, this.CreateDocumentOptions());
+            var root = document.RootElement;
+
+            return root.ValueKind == JsonValueKind.Object
+                   && !root.TryGetProperty("errors", out _)
+                   && root.TryGetProperty("type", out var type)
+                   && type.ValueKind == JsonValueKind.String
+                   && type.GetString() is { Length: > 0 };
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Gets the options a failure's body is parsed with: the client's own reading options, as <see cref="ReadProblemDetails"/>
+    /// applies them.
+    /// </summary>
+    private JsonDocumentOptions CreateDocumentOptions()
+    {
+        return new JsonDocumentOptions
+        {
+            AllowTrailingCommas = this._jsonOptions.AllowTrailingCommas,
+            CommentHandling = this._jsonOptions.ReadCommentHandling == JsonCommentHandling.Disallow ? JsonCommentHandling.Disallow : JsonCommentHandling.Skip,
+            MaxDepth = this._jsonOptions.MaxDepth,
+        };
+    }
+
+    /// <summary>
     /// Reads a 422 as legacy's client read one, as a <c>ValidationProblemDetails</c> (Signature365 <c>8b40ecc961</c>,
     /// <c>Common.Core/Api/BlueprintHttpClient.cs:125-135</c>): the errors are the member named exactly <c>errors</c>, the
     /// name the host writes (<c>Blueprint.Http/ValidationProblemDetailsJsonConverter.cs:13</c>, <c>:30</c>), read into a
@@ -1040,13 +1194,7 @@ public class BlueprintHttpClient
     {
         try
         {
-            // The client's own reading options apply, as ReadProblemDetails applies them.
-            using var document = JsonDocument.Parse(body, new JsonDocumentOptions
-            {
-                AllowTrailingCommas = this._jsonOptions.AllowTrailingCommas,
-                CommentHandling = this._jsonOptions.ReadCommentHandling == JsonCommentHandling.Disallow ? JsonCommentHandling.Disallow : JsonCommentHandling.Skip,
-                MaxDepth = this._jsonOptions.MaxDepth,
-            });
+            using var document = JsonDocument.Parse(body, this.CreateDocumentOptions());
             var root = document.RootElement;
 
             if (root.ValueKind == JsonValueKind.Null)
@@ -1162,3 +1310,4 @@ public class BlueprintHttpClient
         public Dictionary<string, JsonElement>? Extensions { get; set; }
     }
 }
+

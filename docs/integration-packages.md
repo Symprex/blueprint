@@ -225,10 +225,16 @@ rerun loads the user's authorisation context again, unless the host supplied one
 makes first counts as the operation's: its refusal, or a transient failure `transient-db` matches, is rerun too (see above). The decision and its reasoning are
 [ADR 0001](adr/0001-rerunning-an-operation-after-a-refused-save.md).
 
-Only the races `MartenUnitOfWork` raises as a concurrency conflict are rerun: a document's or a stream's version, or an
-`Insert` of a document another request inserted first. A race on a unique index (PostgreSQL `23505`, which Marten raises
-as a `MartenCommandException`) is not one of them, so it escapes the save unchanged, as a 500, and is not rerun. A
-find-or-create keyed on a unique index must insert the document by its id instead, or catch that failure itself.
+Only the races `MartenUnitOfWork` raises as a concurrency conflict are rerun: a document's or a stream's version, or a
+document write that another request's write clashes with, on its id or on any unique index. Marten 6.4.2 raises a
+document's unique violation (PostgreSQL `23505`) as a `DocumentAlreadyExistsException`, whichever index it is on, so a
+find-or-create keyed on a natural key held unique by an index (`Schema.For<T>().UniqueIndex(...)`) is rerun like one
+keyed on the id, and its rerun's lookup finds the winner ([ADR 0001](adr/0001-rerunning-an-operation-after-a-refused-save.md),
+*Unique-index violations*). So is a duplicate the handler never looked for: a handler that checks the key first gets its
+own validation error on the rerun, and one that does not gets the 409. A unique violation of SQL queued with
+`QueueSqlCommand` is not a document write: Marten raises it as a `MartenCommandException`, which escapes the save
+unchanged, as a 500, and is not rerun. Nor is a stream started under an id another request started first
+(`ExistingStreamIdCollisionException`).
 
 Don't use it where the caller can force the conflict, such as a write checked against a version or ETag the client
 sent: every attempt then fails the same way, costing up to `Times` + 1 full pipeline runs, with no backoff between them.
@@ -399,6 +405,35 @@ same rules: the gateway copies the inner operation's `Required`, and an app's `R
 and forwards too. A gateway or forward stores nothing, but checks the key itself before it forwards anything: a missing
 forced key, or one of only whitespace or over 255 characters, is a 400 there, without a round trip.
 
+#### Opting a whole app in
+
+An app whose commands declare no key property can take the key for all of them at once (#242):
+
+```csharp
+services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
+```
+
+Every **eligible** command of that app then reads the key from the request, with no change to the command: the context's
+`ApiOperationContext.IdempotencyKey` when an in-process caller or a test set it, else the `Idempotency-Key` header,
+quoted or bare. The lookup, replay, 422, record, scope and retention are a declared key's. Another `AddBlueprintApi` in
+the same host is left as it is.
+
+| | |
+| --- | --- |
+| **Eligible** | An `ICommand<T>` that a declared key would be accepted on (a non-generic `ICommand`'s result is known only at run time, so it is not covered): none of BPP009's refusals, not `[AllowAnonymous]`, a result BPP012 accepts and BPP013 does not warn of (a redirect or another `HttpResult` is never recorded), no `[IdempotencyKey]` of its own, not an `[Expose]` gateway or a declared forward, and no `IFormFile` property, whose bytes the request hash does not cover. `ApiOperationDescriptor.AppWideIdempotencyKeyEligible` says which, and `AppWideIdempotencyKey` which an app covers |
+| **Ineligible** | **Skipped, not refused**: it builds and runs as before, with no key read. A command returning a self-queried resource event (a legacy `ResourceEvent<T>`, a `DeferredResourceEventResult<T>`) is ineligible until it returns a `ResourceEventResult<T>` with its data |
+| **Rerun** | The `db-concurrency-conflict` rerun that replays a concurrent duplicate applies only to a request that sent a key to an opted-in app. Any other request runs with the command's own `[RetryOn]` policies, as before |
+| **A declared key** | Wins: a command with its own `[IdempotencyKey]` keeps its property, `Required` and `RetainForHours` |
+| **Forcing** | `RequireIdempotencyKeys()` forces the app-wide key too: a request without one is a 400 |
+| **Forwards** | `BlueprintHttpClient.ForwardAsync(context, …)`, which every `[Expose]` gateway calls, sends the caller's key on as the upstream `Idempotency-Key`, unless the inner operation's own key property or `CallOptions.ModifyRequest` set one. The key is sent derived, one per forward: the SHA-256 hex of the operation forwarding, the operation forwarded to, the caller's id (the user context's, else the name identifier or `sub` claim of the context's principal, which the host copies the request's user into, with the claim's issuer), the caller's key and the forward's ordinal among its context's forwards to that operation, so a second forward to the same operation is not taken for a repeat of the first, no forward's key is one a caller or another hop could send, and a retry forwarding in the same order sends the same keys. A key the inner app would refuse (only whitespace, or over 255 characters) is sent on as it came, for it to refuse with a 400. A caller with no identity forwards no key, neither its own nor one the inner operation's key property carries (an `[Expose]` or `Forwarded = true` copy of the caller's); only one `CallOptions.ModifyRequest` sets is sent. Such callers are told apart by nothing but their keys, and a declared key refuses a request with no caller id; an inner operation with `Required = true` answers a caller-less forward with its 400. A forward that does not pass its context sets the header with `CallOptions.ModifyRequest`, or its client is registered with `ForwardIdempotencyKey()` |
+| **Typed clients** | Opt in per client registration, `services.AddBlueprintClient<IApi, Api>(…).ForwardIdempotencyKey()` (#251): every call the client makes without a key, such as a typed client's, while a Blueprint operation serves an HTTP request, sends that request's key on, derived exactly as a forward's. A key the call already has wins (`ModifyRequest`, the operation's own key property, a forward's), and a forward that passes its context decides its own, so one from a nested execution stays without a key. Nothing is sent outside an HTTP request (background work, message handlers), for a caller with no identity, or when the request sent no key. The host finds the serving operation for the client by setting each request's root `ApiOperationContext` in its features, so a call from an operation executed in-process derives its key from the root's |
+| **OpenAPI** | A covered command documents the header (optional unless forced, 1 to 255 characters) and the 400 and 422, as a declared key does |
+| **Store** | Required as for a declared key: the host does not start without one, and the error lists the covered commands |
+
+A command Blueprint.Rebus delivers is marked anonymous, and an anonymous operation never takes the app-wide key, so a
+delivery runs as before, even where `RequireIdempotencyKeys()` forces keys; the Rebus inbox (#239) deduplicates
+deliveries by message id on its own.
+
 #### Registration
 
 | Where | Call |
@@ -411,9 +446,10 @@ The document is conjoined (one set of records per tenant) and its schema migrate
 
 #### Failing hard
 
-- An opted-in operation and no `IIdempotencyStore` registered: **the host does not start**, and the error lists the
-  operations (`IdempotencyStoreStartupCheck`; test hosts included). The first call throws too, for a host that skips
-  hosted services. Running the handler without idempotency is never a fallback.
+- An opted-in operation, or a command an app's `UseIdempotencyKeys()` covers, and no `IIdempotencyStore` registered:
+  **the host does not start**, and the error lists the operations (`IdempotencyStoreStartupCheck`; test hosts
+  included). The first call throws too, for a host that skips hosted services. Running the handler without idempotency
+  is never a fallback.
 - A key of **only whitespace**, or **over 255 characters**, is a **400**, forced or not. A **missing** or empty key is a
   400 only where the key is forced.
 
@@ -484,10 +520,11 @@ system is logged.
 
 #### The flow end to end
 
-A request through an `[Expose]` gateway to the operation that holds the store. The gateway stores nothing: it sends the
-`Idempotency-Key` header on, and passes the answer back. A replay and the 400 come back as they were. The 422 for a
-reused key reaches the gateway as a validation failure, so its own client gets a 422 without the
-`idempotency_key_reused` problem type (#235). A client calling the operation directly skips the gateway's two steps.
+A request through an `[Expose]` gateway to the operation that holds the store, by a declared key or its app's
+`UseIdempotencyKeys()`. The gateway stores nothing: it sends the `Idempotency-Key` header on, whether or not either
+operation has a key property, and passes the answer back. A replay, the 400 and the 422 for a reused key come back as
+they were: the 422 keeps its `idempotency_key_reused` problem type through the gateway (#235). A client calling the
+operation directly skips the gateway's two steps.
 
 ```mermaid
 sequenceDiagram
@@ -500,7 +537,7 @@ sequenceDiagram
     participant DB as Database (one unit of work)
 
     C->>G: POST with Idempotency-Key header
-    G->>P: Forward, Idempotency-Key header sent on
+    G->>P: Forward, Idempotency-Key header sent on (from its own key property, or the caller's request)
     P->>P: Authorise and validate
     alt Key of only whitespace or over 255 characters, or missing where forced
         P-->>G: 400 idempotency_key_invalid
@@ -529,14 +566,14 @@ sequenceDiagram
                 P-->>G: Answer
             else Insert refused (a concurrent request with the key won)
                 DB-->>P: Concurrency conflict, rolled back
-                Note over P: The key's db-concurrency-conflict rerun, in a fresh scope
+                Note over P: The key's db-concurrency-conflict rerun, in a fresh scope (an app-wide key: only when one was sent)
                 P->>S: Find the winner's record
                 S-->>P: Winner's record
                 P-->>G: Winner's answer, Idempotent-Replayed true
             end
         end
     end
-    G-->>C: Answer passed back (a reused key's 422 loses its problem type)
+    G-->>C: Answer passed back as it was
 ```
 
 #### Scope
@@ -562,6 +599,7 @@ answer by loading the resource again ([Resource events](#resource-events)).
 | [BPP010](diagnostic-reference.md) | `[IdempotencyKey]` on an `[AllowAnonymous]` operation |
 | [BPP011](diagnostic-reference.md) | More than one `[IdempotencyKey]` property, one that is not a `string`, one bound from anything but the `Idempotency-Key` header, or a `RetainForHours` outside 1 to 87600 |
 | [BPP012](diagnostic-reference.md) | A result that cannot be stored and replayed: a file, stream, proxy or plain-text result, a resource event with no declared resource type (non-generic `ResourceEventResult` or `ResourceEvent`), a self-queried resource event (`DeferredResourceEventResult<T>`, a legacy `ResourceEvent`), content with `Expandable<T>` properties, content that is an abstract class or an interface, or a `Results<>` union of more than one content type |
+| [BPP013](diagnostic-reference.md) | A warning, not a refusal: a `RedirectResult` or another `HttpResult` (not plain text or proxied) is never recorded, so a repeat with the same key runs again |
 
 The `[RetryOn]` refusals (BPRT001 to BPRT006) apply as well to any `[RetryOn]` the operation declares.
 
@@ -811,7 +849,7 @@ public class MyHandler
 4. For GET: remaining properties → query string
 5. For every other method (POST/PUT/PATCH/DELETE): operation serialized as JSON body, as legacy Blueprint's client sent it
 6. `[FromHeader]` and `[FromCookie]` properties → request headers and cookies (see below)
-7. Response: 2xx → deserialize, 422 → `ValidationException`, other → `BlueprintApiException`
+7. Response: 2xx → deserialize, a 422 validation problem → `ValidationException`, other → `BlueprintApiException`. A 422 is a validation problem when it has an `errors` member, which every validation problem a host writes has, or names no `type`. A 422 problem of its own, such as an operation's `ApiExceptionFactory` with status 422, is a `BlueprintApiException` carrying its `type`, `title`, `detail` and extensions (#235)
 
 #### Header and cookie properties
 
@@ -1051,7 +1089,7 @@ public async Task<Results<OkResult<GatewayTemplateResource>, NotFoundResult<Gate
 - **Header and cookie properties go on as headers and cookies.** A `[FromHeader]` property of the inner operation, or an `[IdempotencyKey]` one, which is bound from the `Idempotency-Key` header without saying so, such as the key an `[Expose<TInner>]` gateway binds from its own caller's header, reaches the inner service as that header (see How It Works).
 - **A fresh instance of the exact type.** A forward sends only `TInner`. An instance of a derived type, such as the gateway's own operation, is refused with an `ArgumentException`, because it would be written with every property of its own.
 - **`TResult` is the type read back**: the inner operation's result, or a `Results<…>` of it, read exactly as a typed client reads it. It is not reshaped; map it in the handler.
-- **An upstream 404 becomes the declared `NotFoundResult<T>`** when `TResult` is a `Results<…>` with one, and the upstream wrote it as that result (its content as JSON). Every other failure, a thrown not-found's problem document included (the content type tells them apart: a forward sends `Accept: application/problem+json`, so even a host with `NegotiateErrorContentType` on writes its problems as `application/problem+json`; it replaces any `Accept` the caller sets through `CallOptions.ModifyRequest`), escapes as the `BlueprintApiException` the transport raises (or `ValidationException` for a 422), so the gateway answers the upstream problem unchanged. A typed client's own calls do not do this: there, a 404 always fails.
+- **An upstream 404 becomes the declared `NotFoundResult<T>`** when `TResult` is a `Results<…>` with one, and the upstream wrote it as that result (its content as JSON). Every other failure, a thrown not-found's problem document included (the content type tells them apart: a forward sends `Accept: application/problem+json`, so even a host with `NegotiateErrorContentType` on writes its problems as `application/problem+json`; it replaces any `Accept` the caller sets through `CallOptions.ModifyRequest`), escapes as the `BlueprintApiException` the transport raises (or `ValidationException` for a 422 validation problem), so the gateway answers the upstream problem unchanged: a 422 problem of its own, such as `idempotency_key_reused`, keeps its `type` and `title` through the gateway (#235). A typed client's own calls do not do this: there, a 404 always fails.
 - **Inner `$links` are never forwarded.** `ApiResource.Links` is get-only and marked `JsonObjectCreationHandling.Replace`, so deserialising a forwarded resource, even with options that populate read-only members, drops the inner service's `$links`, which name the inner host. The gateway generates its own links from its own route attributes.
 
 #### Streaming a forward
@@ -1464,7 +1502,7 @@ upstream.Requests.Single().RequestAuthorization.Should().Be(new AuthenticationHe
   | `ResourceEvent<T>` (`ResourceCreated<T>` and the rest) | The event as a 200 JSON body, whatever its change type, read back as the declared event |
   | `ResourceEventResult<T>` | The host's event envelope at 201 (created, with the content's self link as `Location`) or 200 (updated); a deleted one is an empty 204. The envelope carries no `href`, which the host fills from its own app's links |
   | `KeyOnlyResourceEventResult` | Its change type's status alone: 201, 200 or 204 |
-  | `throw new ApiException(…)` | Its problem document, named as the host names it (an extension the client's serializer context does not register is still written), raised as `BlueprintApiException` (or translated by `[TranslateError]`) |
+  | `throw new ApiException(…)` | Its problem document, named as the host names it (an extension the client's serializer context does not register is still written), raised as `BlueprintApiException` (or translated by `[TranslateError]`). A 422 is one only when it names a `type` and has no `errors` extension, as an `ApiExceptionFactory` with status 422 does; one with no `type` (`new ApiException("Locked", 422)`) or an `errors` extension is read as a 422 validation problem and raised as `ValidationException` |
   | `throw new ValidationException(…)` or `ValidationFailedResult` | A 422 whose keys the host's own naming produces (`form` for a form-level error), raised as `ValidationException` |
 
 - **A missing response fails loudly.** An operation with no `Respond<TOp>` fails the call with an `InvalidOperationException` naming the client and the operation. A request the client did not build from an operation is refused in the same way.

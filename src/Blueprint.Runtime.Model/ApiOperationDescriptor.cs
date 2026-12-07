@@ -115,6 +115,23 @@ public class ApiOperationDescriptor
     public bool IdempotencyKeyForced { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether this operation can take the app-wide idempotency key <c>UseIdempotencyKeys()</c>
+    /// turns on (#242). Set to <see langword="true"/> by the generated descriptor for a command that would be accepted with an
+    /// <c>Blueprint.Idempotency.IdempotencyKeyAttribute</c> property and declares none: one that saves and can be rerun, is
+    /// not anonymous, and has a result a record can hold and a replay rebuild.
+    /// </summary>
+    public bool AppWideIdempotencyKeyEligible { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether this operation answers a repeated request from the idempotency store by the
+    /// key the request sends, with no key property (#242). Set to <see langword="true"/> by <c>UseIdempotencyKeys()</c> on
+    /// every operation of its app that is <see cref="AppWideIdempotencyKeyEligible"/>, which also sets
+    /// <see cref="IdempotencyStoreRequired"/>. The key is the context's <c>IdempotencyKey</c>, else the request's
+    /// <c>Idempotency-Key</c> header.
+    /// </summary>
+    public bool AppWideIdempotencyKey { get; set; }
+
+    /// <summary>
     /// Gets or sets an optional compiled factory that creates new instances of the operation type without
     /// <see cref="Activator.CreateInstance(Type)"/> reflection. Source-generated descriptor code sets this
     /// to a <c>static () =&gt; new TOperation()</c> lambda so the per-request allocation avoids the

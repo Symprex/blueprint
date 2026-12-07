@@ -74,14 +74,44 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         {
             context.AddRenderStep(static writer => writer.AppendLine("this.IdempotencyKeyForced = true;"));
         }
+
+        // #242: a command that could declare a key, and does not, takes the app-wide one when its app opts in.
+        if (IsAppWideIdempotencyKeyEligible(operationType, context.FindTypeByMetadataName))
+        {
+            context.AddRenderStep(static writer => writer.AppendLine("this.AppWideIdempotencyKeyEligible = true;"));
+        }
     }
 
     /// <inheritdoc />
     public void ContributeToPipeline(PipelineContributorContext context)
     {
         var operationType = context.Operation.TypeSymbol;
+        string requestExpression;
+        string comment;
 
-        if (FindIdempotencyKeyProperty(operationType) is not { } keyProperty)
+        if (FindIdempotencyKeyProperty(operationType) is { } keyProperty)
+        {
+            if (!Validate(context, operationType))
+            {
+                return;
+            }
+
+            var retainForHours = GetRetainForHours(keyProperty);
+            requestExpression = $"context.IsNested ? null : CreateIdempotentRequest(context, operation.{Generators.Clients.OperationClientShape.EscapeIdentifier(keyProperty.Name)}, \"{keyProperty.Name}\"{(retainForHours is { } hours ? $", {hours}" : string.Empty)})";
+            comment = "// [IdempotencyKey]: a repeat of a request already answered is answered again, without running its handler";
+        }
+        else if (IsAppWideIdempotencyKeyEligible(operationType, context.FindTypeByMetadataName))
+        {
+            // #242: the request's key, read only when the app opted in with UseIdempotencyKeys(); otherwise null, and the
+            // pipeline runs as it would without these steps.
+            // A property the command binds the header to itself holds the key as sent, quoted or not, so is left out of the
+            // request hash as a declared key's property is: otherwise the same key sent quoted then bare would be a 422.
+            requestExpression = "CreateAppWideIdempotentRequest(context"
+                + string.Concat(FindIdempotencyKeyHeaderProperties(operationType).Select(static property => $", \"{property.Name}\""))
+                + ")";
+            comment = "// App-wide idempotency key (UseIdempotencyKeys()): a repeat of a request already answered is answered again, without running its handler";
+        }
+        else
         {
             // A key the operation only forwards, its own or one an [Expose] gateway is given: nothing is stored, but a
             // missing forced key, or an invalid one, is refused before anything is forwarded.
@@ -94,13 +124,6 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             return;
         }
 
-        if (!Validate(context, operationType))
-        {
-            return;
-        }
-
-        var keyPropertyName = keyProperty.Name;
-        var retainForHours = GetRetainForHours(keyProperty);
         var contentTypeName = GetReplayedContentTypeName(context, operationType);
         var makesLinks = HttpHostExposureHelper.HasHttpHostExposure(operationType);
 
@@ -109,8 +132,37 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             new VariableKey(HandlerExecutionModule.HandlerResultTypeName, HandlerExecutionModule.HandlerResultPurpose),
             requiredBy: PipelineStage.PostExecution);
 
-        context.AddRenderStep(PipelineStage.Validation, ctx => RenderReplay(ctx, keyPropertyName, retainForHours, contentTypeName, makesLinks));
+        context.AddRenderStep(PipelineStage.Validation, ctx => RenderReplay(ctx, comment, requestExpression, contentTypeName, makesLinks));
         context.AddSuccessGuardedRenderStep(PipelineStage.PostExecution, RenderRecord);
+    }
+
+    /// <summary>
+    /// Whether the operation takes the app-wide idempotency key <c>UseIdempotencyKeys()</c> turns on (#242): a command that
+    /// would be accepted with an <c>[IdempotencyKey]</c> property, and declares none. It can be rerun on a refused save (none
+    /// of BPP009's refusals), is not <c>[AllowAnonymous]</c> (BPP010), and declares a result a record can hold (BPP012): a
+    /// non-generic <c>ICommand</c>'s result is known only at run time, so could be one no record holds; and it
+    /// declares no key of its own, stored or forwarded, and is not an <c>[Expose]</c> gateway or a declared forward, which
+    /// send the key on rather than store it. It has no <c>IFormFile</c> property either, as the request hash does not cover
+    /// an uploaded file's bytes, so two different uploads could be taken for a repeat. Any other operation is skipped, not
+    /// refused, so an app can opt in with all of its existing commands.
+    /// </summary>
+    /// <param name="operationType">The operation type.</param>
+    /// <param name="findType">Finds a type of the compilation by its metadata name.</param>
+    /// <returns>Whether it is eligible.</returns>
+    internal static bool IsAppWideIdempotencyKeyEligible(INamedTypeSymbol operationType, Func<string, INamedTypeSymbol?> findType)
+    {
+        return UnitOfWorkModule.IsCommand(operationType)
+            && OperationResultContractHelper.GetDeclaredOperationResultType(operationType) is not null
+            && !HasDocumentedIdempotencyKey(operationType)
+            && OperationPropertyModelBuilder.FindExposedType(operationType, out _) is null
+            && Gateway.DeclaredForward.FindForwardedType(operationType, out _) is null
+            && UnitOfWorkModule.GetConcurrencyRerunRefusal(operationType) is null
+            && !HasAttribute(operationType, "AllowAnonymousAttribute", "Blueprint", "Model", "Attributes")
+            && !OperationPropertyModelBuilder.GetMembersWithContributed(operationType)
+                .OfType<IPropertySymbol>()
+                .Any(static p => !p.IsStatic && PropertyOwnershipModule.IsFormFileType(p.Type))
+            && GetResultRefusal(findType, operationType) is null
+            && GetUnrecordedResult(operationType) is null;
     }
 
     /// <summary>
@@ -228,10 +280,15 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             }
         }
 
-        if (GetResultRefusal(context, operationType) is { } refusal)
+        if (GetResultRefusal(context.FindTypeByMetadataName, operationType) is { } refusal)
         {
             context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.IdempotencyKeyResultNotReplayable, operationLocation, [operationType.Name, refusal]));
             valid = false;
+        }
+        else if (GetUnrecordedResult(operationType) is { } unrecorded)
+        {
+            // A warning, not a refusal: the key shipped accepted on such a result, which is safe, only never replayed.
+            context.AddDiagnostic(new DiagnosticInfo(PersistenceDiagnosticDescriptors.IdempotencyKeyResultNeverRecorded, operationLocation, [operationType.Name, unrecorded]));
         }
 
         return valid;
@@ -240,15 +297,15 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     /// <summary>
     /// Why the operation's declared result cannot be stored and replayed, with the fix, or <see langword="null"/> when it can.
     /// </summary>
-    private static string? GetResultRefusal(PipelineContributorContext context, INamedTypeSymbol operationType)
+    private static string? GetResultRefusal(Func<string, INamedTypeSymbol?> findType, INamedTypeSymbol operationType)
     {
         if (OperationResultContractHelper.GetDeclaredOperationResultType(operationType) is not { } declared)
         {
             return null;
         }
 
-        var operationResultType = context.FindTypeByMetadataName("Blueprint.OperationResult");
-        var expandableType = context.FindTypeByMetadataName("Blueprint.Model.Expandable`1");
+        var operationResultType = findType("Blueprint.OperationResult");
+        var expandableType = findType("Blueprint.Model.Expandable`1");
         var members = OperationResultContractHelper.TryGetResultsUnionMembers(declared, out var unionMembers)
             ? unionMembers
             : [declared];
@@ -342,6 +399,42 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
                         return "a proxied downstream response, which has no content to store";
                     case "ResourceEvent":
                         return "a resource event with no declared resource type, whose data a replay cannot read back. Declare ResourceEvent<T>, or one of ResourceCreated<T>, ResourceUpdated<T> and ResourceDeleted<T>";
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// What the operation's declared result, or a member of its <c>Results&lt;&gt;</c> union, is when the record step stores
+    /// nothing for it, so a repeat with the same key runs again: a redirect, or an <c>HttpResult</c> (other than the plain
+    /// text and proxied results BPP012 refuses), which writes its own response. <see langword="null"/> when there is none.
+    /// A declared key on one is a BPP013 warning, as it shipped accepted; the app-wide key skips it.
+    /// </summary>
+    private static string? GetUnrecordedResult(INamedTypeSymbol operationType)
+    {
+        if (OperationResultContractHelper.GetDeclaredOperationResultType(operationType) is not { } declared)
+        {
+            return null;
+        }
+
+        var members = OperationResultContractHelper.TryGetResultsUnionMembers(declared, out var unionMembers)
+            ? unionMembers
+            : [declared];
+
+        foreach (var member in members)
+        {
+            for (var current = member as INamedTypeSymbol; current is not null; current = current.BaseType)
+            {
+                if (current.Name == "RedirectResult" && current.IsInNamespace("Blueprint", "Runtime", "Http"))
+                {
+                    return "is a redirect";
+                }
+
+                if (current.Name == "HttpResult" && current.IsInNamespace("Blueprint", "Http"))
+                {
+                    return "is an HTTP result, which writes its own response";
                 }
             }
         }
@@ -518,6 +611,23 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         return null;
     }
 
+    /// <summary>
+    /// The properties an operation binds the <c>Idempotency-Key</c> header to with <c>[FromHeader]</c>, without
+    /// <c>[IdempotencyKey]</c>, empty when it binds none. Read from the operation's effective properties, so a base's
+    /// header-bound property that a derived one hides with <c>new</c> is not taken for the derived one.
+    /// </summary>
+    private static IPropertySymbol[] FindIdempotencyKeyHeaderProperties(INamedTypeSymbol operationType)
+    {
+        return OperationPropertyModelBuilder.GetProperties(operationType)
+            .Select(static property => property.Member)
+            .Where(static property => property.GetAttributes().Any(static attribute =>
+                attribute.AttributeClass is { Name: "FromHeaderAttribute" } attributeClass
+                && attributeClass.IsInNamespace("Blueprint", "Model", "Attributes")
+                && attribute.ConstructorArguments is [{ Value: string header }]
+                && string.Equals(header, PropertyOwnershipModule.IdempotencyKeyHeaderName, StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+    }
+
     private static AttributeData? FindKeyAttribute(IPropertySymbol property)
     {
         return property.GetAttributes().FirstOrDefault(static attribute =>
@@ -589,11 +699,11 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         return null;
     }
 
-    private static void RenderReplay(PipelineRenderContext context, string keyPropertyName, int? retainForHours, string contentTypeName, bool makesLinks)
+    private static void RenderReplay(PipelineRenderContext context, string comment, string requestExpression, string contentTypeName, bool makesLinks)
     {
         context.WriteBlankLine();
-        context.WriteStatement("// [IdempotencyKey]: a repeat of a request already answered is answered again, without running its handler");
-        context.WriteStatement($"var idempotentRequest = context.IsNested ? null : CreateIdempotentRequest(context, operation.{Generators.Clients.OperationClientShape.EscapeIdentifier(keyPropertyName)}, \"{keyPropertyName}\"{(retainForHours is { } hours ? $", {hours}" : string.Empty)});");
+        context.WriteStatement(comment);
+        context.WriteStatement($"var idempotentRequest = {requestExpression};");
         context.WriteStatement($"if (idempotentRequest != null && await FindIdempotentReplayAsync<{contentTypeName}>(context, idempotentRequest, this.Logger).ConfigureAwait(false) is {{ }} idempotentReplay)");
         context.WriteStatement("{");
 
