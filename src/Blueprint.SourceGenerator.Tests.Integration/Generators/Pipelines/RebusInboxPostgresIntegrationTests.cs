@@ -47,7 +47,7 @@ public class RebusInboxPostgresIntegrationTests
         var messageId = Guid.NewGuid().ToString();
 
         await database.SendAsync(new PostgresInboxRebusCommand { Name = "first" }, messageId);
-        await database.WaitForAsync(() => database.Probe.Committed >= 1);
+        (await database.WaitForAsync(() => database.Probe.Committed >= 1)).Should().BeTrue("the first delivery must have committed");
         await database.SendAsync(new PostgresInboxRebusCommand { Name = "second" }, messageId);
         await database.SendMarkerAndWaitAsync();
 
@@ -151,7 +151,7 @@ public class RebusInboxPostgresIntegrationTests
         var messageId = Guid.NewGuid().ToString();
 
         await database.SendAsync(new PostgresInboxRebusCommand { Name = "first" }, messageId);
-        await database.WaitForAsync(() => database.Probe.Committed >= 1);
+        (await database.WaitForAsync(() => database.Probe.Committed >= 1)).Should().BeTrue("the first delivery must have committed");
 
         database.Time.Advance(TimeSpan.FromHours(1));
         (await database.CleanUpAsync()).Should().Be(1);
@@ -284,7 +284,8 @@ public class RebusInboxPostgresIntegrationTests
             var markers = this.Probe.Markers;
 
             await this._provider.GetRequiredService<IBus>().SendLocal(new PostgresInboxMarkerRebusCommand());
-            await this.WaitForAsync(() => this.Probe.Markers > markers);
+            (await this.WaitForAsync(() => this.Probe.Markers > markers))
+                .Should().BeTrue("the marker, sent after every delivery the test checks, must have been handled ({0} in the error queue)", this._network.GetCount("error"));
         }
 
         /// <summary>Waits until <paramref name="condition"/> holds, a delivery fails, or the limit passes.</summary>

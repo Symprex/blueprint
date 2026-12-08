@@ -140,7 +140,8 @@ public class PlainHandlerInboxPostgresTests
         }
 
         // A wait that ended on its deadline, or on a failed delivery, proves nothing about the deliveries it waited for.
-        condition().Should().BeTrue("every delivery waited for must have completed; error queue: {0}", ErrorDetails(network) ?? "empty");
+        // Counted, not read: reading a failed delivery takes it off the error queue, where the caller asserts there is none.
+        condition().Should().BeTrue("every delivery waited for must have completed ({0} in the error queue)", network.GetCount("error"));
     }
 
     private static async Task<IReadOnlyList<string>> OrderIdsAsync(PostgresTestStore database)

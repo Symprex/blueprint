@@ -159,6 +159,8 @@ public sealed class PlainHandlerInboxTests : IDisposable
 
         await this.Bus.SendLocal(new MarkerMessage());
         await this.WaitForAsync(() => this._log.Entries.Count(static e => e == "marker") > markers);
+
+        this._log.Entries.Count(static e => e == "marker").Should().Be(markers + 1, "the marker, sent after every delivery the test checks, must have been handled");
     }
 
     private async Task WaitForAsync(Func<bool> condition)
