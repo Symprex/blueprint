@@ -40,12 +40,16 @@ public sealed class PipelineServices
         this.TenantAccessor = serviceProvider.GetService<ITenantAccessor>();
         this.TenantResolver = serviceProvider.GetService<ITenantResolver>();
         this.PropertyPopulators = PipelineHelpers.ResolveServiceArray<IPropertyPopulator>(serviceProvider);
+#pragma warning disable CS0618 // Kept, obsolete, for hand-written pipelines until the next major version
         this.AuditSink = serviceProvider.GetService<IAuditSink>();
+#pragma warning restore CS0618
         this.ResourceAuthorizationProviders = PipelineHelpers.ResolveServiceArray<IResourceAuthorizationProvider>(serviceProvider);
         this.ApiAuthorisers = PipelineHelpers.ResolveServiceArray<IApiAuthoriser>(serviceProvider);
         this.OperationAuthorisers = PipelineHelpers.ResolveServiceArray<IOperationAuthoriser>(serviceProvider);
         this.UserAuthorisationContextFactory = serviceProvider.GetService<IUserAuthorisationContextFactory>();
         this.ResourceEventAuditSink = serviceProvider.GetService<IResourceEventAuditSink>();
+        this.CompletionObservers = PipelineHelpers.ResolveServiceArray<IOperationCompletionObserver>(serviceProvider);
+        this.TimeProvider = serviceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
 
         var blueprintJsonOpts = serviceProvider.GetService<IOptions<BlueprintJsonOptions>>();
         this.BodyJsonOptions = blueprintJsonOpts?.Value?.SerializerOptions;
@@ -77,6 +81,7 @@ public sealed class PipelineServices
     public IPropertyPopulator[] PropertyPopulators { get; }
 
     /// <inheritdoc cref="OperationExecutorShell.AuditSink"/>
+    [Obsolete("The completion observer AddBlueprintApi registers calls the IAuditSink for every operation, so a pipeline that calls it as well writes each record twice. Stop calling the sink from the pipeline. AuditSink will be removed in the next major version.")]
     public IAuditSink? AuditSink { get; }
 
     /// <inheritdoc cref="OperationExecutorShell.ResourceAuthorizationProviders"/>
@@ -96,6 +101,18 @@ public sealed class PipelineServices
 
     /// <inheritdoc cref="OperationExecutorShell.BodyJsonOptions"/>
     public System.Text.Json.JsonSerializerOptions? BodyJsonOptions { get; }
+
+    /// <summary>
+    /// Gets every registered <see cref="IOperationCompletionObserver"/>, in registration order, or an empty array when none
+    /// is. The shell filters them per pipeline and tells those that apply; generated code never reads them.
+    /// </summary>
+    internal IOperationCompletionObserver[] CompletionObservers { get; }
+
+    /// <summary>
+    /// Gets the host's <see cref="System.TimeProvider"/>, or the system clock when it has none, from which the shell reads
+    /// an observed execution's start.
+    /// </summary>
+    internal TimeProvider TimeProvider { get; }
 
     /// <summary>
     /// Indicates whether <c>IBackgroundTaskScheduler</c> is registered in the container.

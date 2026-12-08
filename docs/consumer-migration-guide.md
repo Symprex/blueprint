@@ -29,7 +29,7 @@ This guide walks through migrating a legacy Blueprint application (such as a Sig
 | `IApiOperationHandler<T>` | Same interface, same registration | No change |
 | `ICommand` / `IQuery` | Same interfaces | No change |
 | `ValidationException` | `ValidationFailedResult` (no-exception fast path) | Transparent |
-| `IAuditSink` | Same interface, registered via `BlueprintServiceBuilder` | No change |
+| `IAuditSink` | Same interface, registered via `BlueprintServiceBuilder`; called outside the Rebus transaction, for root operations only (see [Migrate auditing](#10-migrate-auditing)) | Behaviour change |
 | `SetTenantMiddleware` | `TenantModule` (compile-time) via `ITenantResolver` + `ITenantAccessor` DI registration, and `[BlueprintAppTenancy(TenantIdType = ...)]` on the app root to fill only legacy's `TenantId` type | Registration change |
 | `StartRebusTransactionScope` | `IMessageOutbox` via `AddMessageOutbox<T>()` | Consumer rewrite |
 | `SaveMartenChanges` middleware | `IUnitOfWork` via `AddUnitOfWork<T>()` | Registration change |
@@ -783,6 +783,42 @@ public partial class LoginCommand : ICommand<OkResult<Token>>
     public string Password { get; set; }
 }
 ```
+
+**Behaviour change for an `IAuditSink`.** The interface is unchanged, but when and for what it is called is not:
+
+- It is called once the pipeline has returned, after its background tasks are flushed and its Rebus transaction is
+  completed, outside that transaction. A message it sends through the bus no longer joins the operation's transaction,
+  and work it stores on the operation's own scoped session is not saved by the operation. Persist through a boundary of
+  its own: save a session of its own, or send outside any transaction of the operation's. An operation delivered as a
+  Rebus message is the exception: there a bus send joins the delivery's own transaction, which is discarded, with the
+  send, when the operation fails after its commit, and the message is redelivered. A sink that audits Rebus-delivered
+  operations and must keep that record writes it to a store of its own.
+- Only a root operation is recorded. An operation executed nested in another is part of its root's execution and is not
+  recorded at all.
+- It records what the operation committed. An operation that reached its commit point (after its unit-of-work save and
+  outbox commit) is recorded with the handler's result, even when a later step (the background task flush, a resource
+  expansion, the Rebus transaction's completion) then failed it and the caller got that failure. One that fails before
+  its commit point, or is answered from an idempotency record, is not recorded.
+
+**Behaviour change for a resource-event audit.** An `IResourceEventAuditSink` entry, and the legacy
+`ResourceEvent` handed to an `IResourceEventAuditRepository`, are recorded at the command's commit point: after its unit
+of work save and outbox commit, and before its background task flush, its resource expansion and the completion of its
+Rebus transaction. A step after the commit point that fails no longer loses the entry. A sink or repository sees two
+changes:
+
+- The command's own pipeline has not expanded the event yet. Data the handler gave the event itself arrives unexpanded,
+  `[AlwaysExpand]` properties included, where legacy Blueprint, and earlier versions, audited it expanded. Data its self
+  query loaded is unchanged: it arrives as that query's own pipeline returned it, which expands its own resource. The
+  response is still expanded.
+- It runs inside the operation's Rebus transaction. A message it sends through the bus joins the transaction, and goes
+  out as it completes, or not at all when a later step fails first; before, it was sent after the transaction had
+  completed, where Rebus refused it or dropped it unsent. Work it stores on the operation's own scoped Marten
+  `IDocumentSession` without saving is still never written, but with an outbox enlisted in the transaction, completing
+  the transaction now fails for it, and so does the operation, after its data has committed. Save a session of its own,
+  or send through the bus.
+
+A nested command's resource event is no longer audited for itself: a root that returns it as its own result has it
+audited.
 
 ### 11. Serializer context (AOT readiness)
 

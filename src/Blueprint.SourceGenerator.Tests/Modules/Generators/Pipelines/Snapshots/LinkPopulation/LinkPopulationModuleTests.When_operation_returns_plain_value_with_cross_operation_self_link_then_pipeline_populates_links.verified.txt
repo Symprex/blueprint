@@ -71,7 +71,7 @@ namespace Blueprint.Generated
             // Tenant resolution (compile-time, no reflection, cached services)
             if (this.TenantResolver != null && this.TenantAccessor != null)
             {
-                ResolveTenant(this.TenantResolver, this.TenantAccessor, context.UserPrincipal);
+                ResolveTenant(context, this.TenantResolver, this.TenantAccessor);
             }
 
             var applicablePopulators = this.GetApplicablePropertyPopulators(context.Descriptor);
@@ -113,12 +113,7 @@ namespace Blueprint.Generated
                 await CommitDeferredMessageOutboxAsync(context).ConfigureAwait(false);
             }
 
-            if (this.AuditSink != null)
-            {
-                await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, "GetWidgetQuery").ConfigureAwait(false);
-            }
-
-            await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+            MarkCommitted(context, handlerResult);
 
             if (this.HasBackgroundTaskScheduler)
             {
@@ -162,7 +157,7 @@ namespace Blueprint.Generated
     internal sealed partial class UpdateWidgetCommandExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "AuthenticationModule", "ApiAuthoriserModule", "IdempotencyKeyModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "ResourceEventAuditModule", "DeferredNestedEffectsModule", "LinkGenerationModule", "PipelineReturnModule"];
+            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "AuthenticationModule", "ApiAuthoriserModule", "IdempotencyKeyModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "ResourceEventAuditModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "LinkGenerationModule", "PipelineReturnModule"];
         readonly Blueprint.Retry.RetryPolicy[] _appWideIdempotencyKeyRetryPolicies;
         static readonly Blueprint.Retry.RetryPolicyUse[] _appWideIdempotencyKeyRetryPolicyUses =
             [new("db-concurrency-conflict", 0)];
@@ -197,7 +192,7 @@ namespace Blueprint.Generated
             // Tenant resolution (compile-time, no reflection, cached services)
             if (this.TenantResolver != null && this.TenantAccessor != null)
             {
-                ResolveTenant(this.TenantResolver, this.TenantAccessor, context.UserPrincipal);
+                ResolveTenant(context, this.TenantResolver, this.TenantAccessor);
             }
 
             var applicablePopulators = this.GetApplicablePropertyPopulators(context.Descriptor);
@@ -254,20 +249,15 @@ namespace Blueprint.Generated
                     await CommitMessageOutboxAsync(context).ConfigureAwait(false);
                 }
 
-                if (this.AuditSink != null)
-                {
-                    await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, "UpdateWidgetCommand").ConfigureAwait(false);
-                }
+                MarkCommitted(context, handlerResult);
 
-                await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+                await ExecuteResourceEventAuditSinkAsync(this.ResourceEventAuditSink, context, handlerResult, this.Logger, "UpdateWidgetCommand").ConfigureAwait(false);
 
                 if (this.HasBackgroundTaskScheduler)
                 {
                     await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
                 }
             }
-
-            await ExecuteResourceEventAuditSinkAsync(this.ResourceEventAuditSink, context, handlerResult, this.Logger, "UpdateWidgetCommand").ConfigureAwait(false);
 
             await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 

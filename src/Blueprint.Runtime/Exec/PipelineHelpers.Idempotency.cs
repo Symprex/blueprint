@@ -344,6 +344,9 @@ public static partial class PipelineHelpers
             httpContext.Response.Headers[IdempotentReplayedHeader] = "true";
         }
 
+        // Audited when its handler ran, a replay is not audited again.
+        context.IsIdempotentReplay = true;
+
         _logIdempotentReplay(logger, context.Descriptor.Name, request.Key, null);
         context.Activity?.AddEvent(new ActivityEvent("blueprint.operation.idempotent_replay"));
 

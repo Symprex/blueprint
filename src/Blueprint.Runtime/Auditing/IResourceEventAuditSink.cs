@@ -14,6 +14,22 @@ namespace Blueprint.Auditing;
 /// a diagnostic activity event but still returns the successful result to the caller.
 /// </para>
 /// <para>
+/// The generated pipeline records the entry at the operation's commit point: after its unit-of-work save and outbox
+/// commit, where it has them, and before it flushes its background tasks, expands its result or completes its Rebus
+/// transaction. So a step after the commit point that fails does not lose the entry, and the event is given as it was
+/// committed: stamped, with its href, before the operation's own pipeline expands it. Data the handler gave the event
+/// itself arrives unexpanded, <c>[AlwaysExpand]</c> properties included; data its self query loaded arrives as that query's
+/// own pipeline returned it, which expands its own resource. An operation executed nested is not recorded: it is part of its root's execution.
+/// </para>
+/// <para>
+/// A message the sink sends through the bus joins the operation's Rebus transaction, which sends it as it completes, or
+/// drops it when a later step fails first. Work the sink queues on the operation's own scoped Marten
+/// <c>IDocumentSession</c> without saving it is never written, as that session has already been saved: with an outbox
+/// enlisted in the transaction, the unit of work's save guard (<c>MartenUnitOfWork.ThrowIfChangedSinceSave</c>) fails
+/// the transaction's completion for it, so the operation fails after its data has been committed. Save a session of the
+/// sink's own, or send through the bus.
+/// </para>
+/// <para>
 /// The <see cref="RecordAsync"/> method receives both the extracted event/resource identity
 /// and the full <see cref="OperationResult"/> so implementations that need the payload
 /// (e.g. to publish the resource body to a message bus) can cast to the concrete type.

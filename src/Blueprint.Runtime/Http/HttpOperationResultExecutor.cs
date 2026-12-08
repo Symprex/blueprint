@@ -91,23 +91,23 @@ public class HttpOperationResultExecutor
                 return _trueTask;
 
             case HttpNoContentResult:
-                httpContext.Response.StatusCode = StatusCodes.Status204NoContent;
+                httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(result)!.Value;
                 return _trueTask;
 
             case HttpAcceptedResult:
-                httpContext.Response.StatusCode = StatusCodes.Status202Accepted;
+                httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(result)!.Value;
                 return _trueTask;
 
-            case KeyOnlyResourceEventResult keyOnlyEvent:
-                httpContext.Response.StatusCode = MapChangeTypeToStatusCode(keyOnlyEvent.ChangeType);
+            case KeyOnlyResourceEventResult:
+                httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(result)!.Value;
                 return _trueTask;
 
-            case StatusCodeResult statusCodeResult:
-                httpContext.Response.StatusCode = statusCodeResult.StatusCode;
+            case StatusCodeResult:
+                httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(result)!.Value;
                 return _trueTask;
 
             case RedirectResult redirectResult:
-                httpContext.Response.StatusCode = redirectResult.StatusCode;
+                httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(result)!.Value;
                 httpContext.Response.Headers["Location"] = redirectResult.Url;
                 return _trueTask;
 
@@ -123,13 +123,13 @@ public class HttpOperationResultExecutor
 
             // A denial with no detail: the backstop for scope pairs with no resource authorization provider to judge them.
             case ForbiddenResult:
-                httpContext.Response.StatusCode = StatusCodes.Status403Forbidden;
+                httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(result)!.Value;
                 httpContext.Response.ContentType = GetErrorContentType(httpContext, httpOptions);
                 httpContext.Response.ContentLength = _forbiddenProblemBytes.Length;
                 return WritePreserializedAndReturnTrue(httpContext, _forbiddenProblemBytes);
 
             case UnsupportedMediaTypeResult:
-                httpContext.Response.StatusCode = StatusCodes.Status415UnsupportedMediaType;
+                httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(result)!.Value;
                 httpContext.Response.ContentType = GetErrorContentType(httpContext, httpOptions);
                 httpContext.Response.ContentLength = _unsupportedMediaTypeProblemBytes.Length;
                 return WritePreserializedAndReturnTrue(httpContext, _unsupportedMediaTypeProblemBytes);
@@ -144,7 +144,7 @@ public class HttpOperationResultExecutor
     {
         if (okResult is INotModifiedResult)
         {
-            httpContext.Response.StatusCode = StatusCodes.Status304NotModified;
+            httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(okResult)!.Value;
             if (okResult.HasHeaders)
             {
                 foreach (var header in okResult.Headers)
@@ -161,7 +161,7 @@ public class HttpOperationResultExecutor
             throw new InvalidOperationException("OkResult must not carry null content when translated by the HTTP executor.");
         }
 
-        httpContext.Response.StatusCode = StatusCodes.Status200OK;
+        httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(okResult)!.Value;
         httpContext.Response.ContentType = JsonContentType;
         if (okResult.HasHeaders)
         {
@@ -290,7 +290,7 @@ public class HttpOperationResultExecutor
                 await WriteValidationFailureAsync(httpContext, operationContext, validationFailedResult, httpOptions).ConfigureAwait(false);
                 return true;
             case BindingFailureResult bindingFailureResult:
-                httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
+                httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(result)!.Value;
                 httpContext.Response.ContentType = GetErrorContentType(httpContext, httpOptions);
                 await WriteJsonAsync(httpContext, operationContext, new MvcProblemDetails
                 {
@@ -301,23 +301,23 @@ public class HttpOperationResultExecutor
                 }).ConfigureAwait(false);
                 return true;
             case CreatedResult createdResult:
-                httpContext.Response.StatusCode = StatusCodes.Status201Created;
+                httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(result)!.Value;
                 httpContext.Response.ContentType = JsonContentType;
                 TrySetLocationHeader(httpContext, createdResult.Content);
                 await WriteJsonAsync(httpContext, operationContext, createdResult.Content).ConfigureAwait(false);
                 return true;
             case AcceptedResult acceptedResult:
-                httpContext.Response.StatusCode = StatusCodes.Status202Accepted;
+                httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(result)!.Value;
                 httpContext.Response.ContentType = JsonContentType;
                 await WriteJsonAsync(httpContext, operationContext, acceptedResult.Content).ConfigureAwait(false);
                 return true;
             case ConflictResult conflictResult:
-                httpContext.Response.StatusCode = StatusCodes.Status409Conflict;
+                httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(result)!.Value;
                 httpContext.Response.ContentType = JsonContentType;
                 await WriteJsonAsync(httpContext, operationContext, conflictResult.Content).ConfigureAwait(false);
                 return true;
             case NotFoundResult notFoundResult:
-                httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
+                httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(result)!.Value;
                 httpContext.Response.ContentType = JsonContentType;
                 await WriteJsonAsync(httpContext, operationContext, notFoundResult.Content).ConfigureAwait(false);
                 return true;
@@ -325,7 +325,7 @@ public class HttpOperationResultExecutor
                 await WriteUnhandledExceptionAsync(httpContext, operationContext, unhandledExceptionResult, httpOptions).ConfigureAwait(false);
                 return true;
             case IDeferredResourceEventResult deferredEvent:
-                httpContext.Response.StatusCode = MapChangeTypeToStatusCode(deferredEvent.ChangeType);
+                httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(result)!.Value;
                 httpContext.Response.ContentType = JsonContentType;
                 if (deferredEvent.ChangeType == ChangeType.Created && deferredEvent.ResolvedContent is not null)
                 {
@@ -335,7 +335,7 @@ public class HttpOperationResultExecutor
                 await WriteDeferredResourceEventEnvelopeAsync(httpContext, operationContext, deferredEvent).ConfigureAwait(false);
                 return true;
             case ResourceEventResult resourceEventResult:
-                httpContext.Response.StatusCode = MapChangeTypeToStatusCode(resourceEventResult.ChangeType);
+                httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(result)!.Value;
                 httpContext.Response.ContentType = JsonContentType;
                 if (resourceEventResult.ChangeType == ChangeType.Created)
                 {
@@ -348,12 +348,12 @@ public class HttpOperationResultExecutor
                 // Written exactly, with no charset appended, as legacy did (Signature365 8b40ecc961,
                 // Blueprint.Http/PlainTextResult.cs:57: response.ContentType = this.ContentType, verbatim, including its
                 // text/plain default).
-                httpContext.Response.StatusCode = (int)plainTextResult.StatusCode;
+                httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(result)!.Value;
                 httpContext.Response.ContentType = plainTextResult.ContentType;
                 await httpContext.Response.WriteAsync(plainTextResult.Content, httpContext.RequestAborted).ConfigureAwait(false);
                 return true;
             case FileStreamResult fileStreamResult:
-                httpContext.Response.StatusCode = StatusCodes.Status200OK;
+                httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(result)!.Value;
                 httpContext.Response.ContentType = fileStreamResult.ContentType;
                 if (fileStreamResult.FileName is not null)
                 {
@@ -365,7 +365,7 @@ public class HttpOperationResultExecutor
             case ResourceEvent resourceEvent:
                 // Whatever its change type, legacy sent a resource event as a 200 with the event and no Location: its
                 // generated pipeline wrapped every returned value that was not an OperationResult in an OkResult.
-                httpContext.Response.StatusCode = StatusCodes.Status200OK;
+                httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(result)!.Value;
                 httpContext.Response.ContentType = JsonContentType;
                 await WriteJsonAsync(httpContext, operationContext, resourceEvent).ConfigureAwait(false);
                 return true;
@@ -392,13 +392,9 @@ public class HttpOperationResultExecutor
     /// <returns><see langword="true"/> when the result must be written as its status alone.</returns>
     private static bool TryGetBodilessStatusCode(OperationResult result, out int statusCode)
     {
-        statusCode = result switch
-        {
-            IDeferredResourceEventResult deferredEvent => MapChangeTypeToStatusCode(deferredEvent.ChangeType),
-            ResourceEventResult resourceEventResult => MapChangeTypeToStatusCode(resourceEventResult.ChangeType),
-            PlainTextResult plainTextResult => (int)plainTextResult.StatusCode,
-            _ => 0,
-        };
+        statusCode = result is IDeferredResourceEventResult or ResourceEventResult or PlainTextResult
+            ? HttpStatusMapping.GetStatusCode(result)!.Value
+            : 0;
 
         return statusCode is StatusCodes.Status204NoContent or StatusCodes.Status205ResetContent or StatusCodes.Status304NotModified;
     }
@@ -761,7 +757,14 @@ public class HttpOperationResultExecutor
 
     private static readonly ConcurrentDictionary<Type, FrozenSet<string>> _resultTypeNamesCache = new();
 
-    private static bool DescriptorSupportsFailureResult(ApiOperationDescriptor descriptor, OperationResult result)
+    /// <summary>
+    /// Gets whether <paramref name="descriptor"/> declares the failure outcome <paramref name="result"/> is, without which
+    /// the executor writes no response for a <see cref="ValidationFailedResult"/> or <see cref="UnhandledExceptionResult"/>.
+    /// </summary>
+    /// <param name="descriptor">The operation's descriptor.</param>
+    /// <param name="result">The failure result.</param>
+    /// <returns><see langword="true"/> when the descriptor declares it.</returns>
+    internal static bool DescriptorSupportsFailureResult(ApiOperationDescriptor descriptor, OperationResult result)
     {
         if (descriptor.TryGetFeatureData<OperationFailureOutcomesFeatureData>(out var failureOutcomes) == false)
         {
@@ -819,12 +822,12 @@ public class HttpOperationResultExecutor
 
         var problemDetails = new MvcValidationProblemDetails(CreateValidationErrors(serializerOptions, validationFailedResult))
         {
-            Status = StatusCodes.Status422UnprocessableEntity,
+            Status = HttpStatusMapping.GetStatusCode(validationFailedResult),
             Title = "One or more validation errors occurred.",
             Type = "https://tools.ietf.org/html/rfc4918#section-11.2",
         };
 
-        httpContext.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
+        httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(validationFailedResult)!.Value;
         httpContext.Response.ContentType = GetErrorContentType(httpContext, httpOptions);
 
         if (serializerOptions?.DictionaryKeyPolicy is null)
@@ -1203,7 +1206,7 @@ public class HttpOperationResultExecutor
         {
             problemDetails = new MvcProblemDetails
             {
-                Status = apiException.HttpStatus,
+                Status = HttpStatusMapping.GetExceptionStatusCode(exception),
                 Title = apiException.Title,
                 Type = apiException.Type,
                 Detail = apiException.Detail,
@@ -1217,7 +1220,7 @@ public class HttpOperationResultExecutor
         {
             problemDetails = new MvcProblemDetails
             {
-                Status = StatusCodes.Status500InternalServerError,
+                Status = HttpStatusMapping.GetExceptionStatusCode(exception),
                 Type = "unknown_error",
                 Title = exposeDetails ? exception.Message : "Something has gone wrong, please try again",
                 Detail = exposeDetails ? exception.StackTrace : null,
@@ -1320,16 +1323,5 @@ public class HttpOperationResultExecutor
         {
             httpContext.Response.Headers.Location = selfLink.Href;
         }
-    }
-
-    private static int MapChangeTypeToStatusCode(ChangeType changeType)
-    {
-        return changeType switch
-        {
-            ChangeType.Created => StatusCodes.Status201Created,
-            ChangeType.Updated => StatusCodes.Status200OK,
-            ChangeType.Deleted => StatusCodes.Status204NoContent,
-            _ => StatusCodes.Status200OK,
-        };
     }
 }

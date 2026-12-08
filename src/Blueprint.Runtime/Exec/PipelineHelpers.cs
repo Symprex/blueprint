@@ -295,8 +295,8 @@ public static partial class PipelineHelpers
 
     /// <summary>
     /// Executes the general audit sink with best-effort semantics: records started/succeeded/failed
-    /// activity events and swallows sink exceptions. When the sink is <c>null</c> (not registered),
-    /// the method returns immediately with no overhead.
+    /// activity events and swallows sink exceptions. When the sink is <c>null</c> (not registered), or the
+    /// execution is nested, which its root is audited for, the method returns immediately with no overhead.
     /// </summary>
     /// <remarks>
     /// Audit tags (<c>blueprint.operation.type</c>) are cached in a shared <see cref="ConcurrentDictionary{TKey,TValue}"/>
@@ -315,15 +315,9 @@ public static partial class PipelineHelpers
         OperationResult handlerResult,
         string operationTypeName)
     {
-        if (auditSink == null)
+        // A nested execution is part of its root's, whose record covers it: it writes none of its own
+        if (auditSink == null || context.IsNested)
         {
-            return Task.CompletedTask;
-        }
-
-        // A nested execution's record is its root's to write, once the root has saved (#204, ADR 0002).
-        if (context.IsNested)
-        {
-            DeferNestedAudit(context, () => ExecuteAuditSinkCoreAsync(auditSink, context, handlerResult, operationTypeName));
             return Task.CompletedTask;
         }
 
@@ -1147,8 +1141,9 @@ public static partial class PipelineHelpers
     /// rerun runs; and its <c>IMessageOutbox</c>, background task scheduler and anything else scoped are left behind
     /// uncommitted, so the rerun gets empty ones. The attempt's Rebus transaction scope is its own, disposed uncompleted by
     /// the failure. The host's scope is never used for an attempt. The last attempt's scope stays the context's for as long
-    /// as the host uses the result: disposed with the HTTP response when there is one; otherwise disposed here, with the
-    /// host's provider put back.
+    /// as the host uses the result: disposed with the HTTP response when there is one; otherwise disposed, with the host's
+    /// provider put back, here or, when the executor shell is to tell completion observers of the execution, by the shell
+    /// once it has told them, so they are told with the services the handler had.
     /// </para>
     /// <para>
     /// Only a failure one of <paramref name="policies"/> matches is rerun, whether the attempt throws it or returns it as an
@@ -1163,9 +1158,9 @@ public static partial class PipelineHelpers
     /// <see cref="SaveUnitOfWorkAsync(IServiceProvider, CancellationToken, ApiExceptionFactory)"/> succeeded, by the root, a
     /// self query or a nested operation, whatever its policies match: what the save wrote is committed, so a rerun would
     /// write it again, and send again what the attempt then commits to its outbox. A generated attempt saves before it
-    /// commits its outbox, audits and flushes its background tasks, so a failure of any of those goes through. A save's own
-    /// failure, refused or transient, is still rerun, even after an earlier save succeeded, as a refused save always was:
-    /// what was saved part-way is the rerun's to tolerate (ADR 0001). Only that exception is, thrown or handed on: a refusal
+    /// commits its outbox, audits its resource event and flushes its background tasks, so a failure of any of those goes
+    /// through. A save's own failure, refused or transient, is still rerun, even after an earlier save succeeded, as a
+    /// refused save always was: what was saved part-way is the rerun's to tolerate (ADR 0001). Only that exception is, thrown or handed on: a refusal
     /// the handler catches frees no later failure to rerun what was committed. A handler's own save, through the unit of work or its
     /// session, is not seen. Nor is anything rerun once the attempt has begun to publish, whatever it saved and whatever
     /// fails, a save's own failure included: as <see cref="CommitMessageOutboxAsync(IServiceProvider, CancellationToken)"/>
@@ -1258,8 +1253,10 @@ public static partial class PipelineHelpers
                     attemptHttpContext.RequestServices = attemptScope.Value.ServiceProvider;
                 }
 
-                // What the refused attempt's nested executions left the root to commit or write went with its refusal.
+                // What the refused attempt's nested executions left the root to commit or flush went with its refusal, and
+                // so did its commit point, if it reached one: a rerun is committed only by its own.
                 context.ResetDeferredNestedEffects();
+                context.CommittedResult = null;
 
                 // Collects what this attempt owns, which RegisterForAttemptDispose records only while the list exists.
                 context.AttemptDisposables = [];
@@ -1382,6 +1379,12 @@ public static partial class PipelineHelpers
                     // The last attempt's scope stays the request's services too while its result is written.
                     httpContext.Response.RegisterForDisposeAsync(last);
                 }
+                else if (context.IsObserved)
+                {
+                    // The completion observers are told with the services the handler had: the executor shell disposes
+                    // them, and puts the host's back, once it has told them.
+                    context.ObservedAttemptScope = (last, hostServices);
+                }
                 else
                 {
                     context.ServiceProvider = hostServices;
@@ -1502,6 +1505,31 @@ public static partial class PipelineHelpers
     }
 
     /// <summary>
+    /// Resolves the current tenant from the caller of <paramref name="context"/> and makes it current in the ambient
+    /// <see cref="Blueprint.Tenancy.ITenantAccessor"/>, as
+    /// <see cref="ResolveTenant(Blueprint.Tenancy.ITenantResolver, Blueprint.Tenancy.ITenantAccessor, ClaimsPrincipal?)"/>
+    /// does, and records it on the context. Called by the generated pipeline's tenant-resolution stage.
+    /// </summary>
+    /// <remarks>
+    /// The accessor is set in the pipeline's own execution context, which does not flow back to the executor shell once
+    /// the pipeline returns, synchronously or not. The shell makes the recorded tenant current again while it tells the
+    /// completion observers, so they, the audit sink among them, see the tenant the operation ran under (#241).
+    /// </remarks>
+    /// <param name="context">The operation's context, whose caller is <see cref="ApiOperationContext.UserPrincipal"/>.</param>
+    /// <param name="tenantResolver">The tenant resolver.</param>
+    /// <param name="tenantAccessor">The tenant accessor.</param>
+    public static void ResolveTenant(
+        ApiOperationContext context,
+        Blueprint.Tenancy.ITenantResolver tenantResolver,
+        Blueprint.Tenancy.ITenantAccessor tenantAccessor)
+    {
+        ResolveTenant(tenantResolver, tenantAccessor, context.UserPrincipal);
+
+        context.ResolvedTenantId = tenantAccessor.Current;
+        context.IsTenantResolved = true;
+    }
+
+    /// <summary>
     /// Resolves the tenant from the operation's scoped service provider, ensuring the
     /// <see cref="Blueprint.Tenancy.ITenantAccessor"/> and <see cref="Blueprint.Tenancy.ITenantResolver"/>
     /// come from the same DI scope as other scoped services (e.g. Marten's <c>IDocumentSession</c>).
@@ -1607,33 +1635,6 @@ public static partial class PipelineHelpers
     }
 
     /// <summary>
-    /// Writes the audit records operations executed nested under <paramref name="context"/> left it
-    /// (<see cref="ExecuteAuditSinkAsync"/>, <see cref="ExecuteResourceEventAuditSinkAsync(IResourceEventAuditSink?, ApiOperationContext, OperationResult, ILogger?, string)"/>),
-    /// in the order they ran, once and only from a root that has succeeded. A nested context writes nothing: its records
-    /// are its root's to write.
-    /// </summary>
-    /// <param name="context">The operation's context.</param>
-    /// <returns>A task that completes when the records are written, or immediately when there are none.</returns>
-    public static Task WriteDeferredNestedAuditsAsync(ApiOperationContext context)
-    {
-        if (context.IsNested || context.DeferredNestedAudits is not { } audits)
-        {
-            return Task.CompletedTask;
-        }
-
-        context.DeferredNestedAudits = null;
-        return WriteDeferredNestedAuditsCoreAsync(audits);
-
-        static async Task WriteDeferredNestedAuditsCoreAsync(List<Func<Task>> audits)
-        {
-            foreach (var audit in audits)
-            {
-                await audit().ConfigureAwait(false);
-            }
-        }
-    }
-
-    /// <summary>
     /// Flushes background tasks, as <see cref="FlushBackgroundTasksAsync(IServiceProvider)"/> does, unless
     /// <paramref name="context"/> is nested: then it leaves the flush of the scheduler it shares to its root (#204, ADR 0002).
     /// </summary>
@@ -1652,22 +1653,40 @@ public static partial class PipelineHelpers
     }
 
     /// <summary>
-    /// Commits, writes and flushes what operations executed nested under a root that has succeeded left it after its own
-    /// outbox commit, audit and task flush had run: those an <c>IResourceExpander</c> or a later step executes. The last
-    /// PostExecution step of every generated pipeline; it does nothing for a nested context, a root that failed, or a root
-    /// that has nothing left.
+    /// Marks <paramref name="context"/>'s execution as having reached its commit point, with <paramref name="handlerResult"/>,
+    /// which completion observers are told of as <see cref="OperationCompletion.CommittedResult"/>, whatever then becomes of
+    /// the execution. Every generated pipeline calls it once its handler has succeeded, after its unit-of-work save and
+    /// outbox commit, where it has them, and before it flushes its background tasks, expands its result or completes its
+    /// Rebus transaction. One with nothing to save, a query's or a <c>[DoNotSaveChanges]</c> operation's, calls it too, so
+    /// such an execution that a later step fails is still marked.
+    /// </summary>
+    /// <param name="context">The operation's context. A nested one is not marked: it is part of its root's execution.</param>
+    /// <param name="handlerResult">The handler's result.</param>
+    public static void MarkCommitted(ApiOperationContext context, OperationResult handlerResult)
+    {
+        if (!context.IsNested)
+        {
+            context.CommittedResult = handlerResult;
+        }
+    }
+
+    /// <summary>
+    /// Commits and flushes what operations executed nested under a root that has succeeded left it after its own outbox
+    /// commit and task flush had run: those an <c>IResourceExpander</c> or a later step executes. The last PostExecution
+    /// step of every generated pipeline; it does nothing for a nested context, a root that failed, or a root that has
+    /// nothing left.
     /// </summary>
     /// <remarks>
     /// The root's own steps are success-guarded and rendered together, before resource expansion, so a nested execution an
-    /// expander makes comes after them. Before #204 such an execution committed, audited and flushed for itself at that
-    /// point; this makes those effects at the same point, once, and only for a root that succeeded.
+    /// expander makes comes after them. Before #204 such an execution committed and flushed for itself at that point; this
+    /// makes those effects at the same point, once, and only for a root that succeeded.
     /// </remarks>
     /// <param name="context">The operation's context.</param>
     /// <param name="handlerResult">The root's result: nothing is done unless it is successful.</param>
     /// <param name="commitMessageOutbox">
     /// <see langword="false"/> for a root whose handler commits its outbox itself (<c>[DoNotPublishMessages]</c>).
     /// </param>
-    /// <returns>A task that completes when what was left has been committed, written and flushed.</returns>
+    /// <returns>A task that completes when what was left has been committed and flushed.</returns>
     public static Task CompleteDeferredNestedEffectsAsync(ApiOperationContext context, OperationResult handlerResult, bool commitMessageOutbox = true)
     {
         if (!commitMessageOutbox)
@@ -1676,7 +1695,7 @@ public static partial class PipelineHelpers
         }
 
         if (context.IsNested
-            || !(context.IsMessageOutboxCommitDeferred || context.DeferredNestedAudits is not null || context.IsBackgroundTaskFlushDeferred)
+            || !(context.IsMessageOutboxCommitDeferred || context.IsBackgroundTaskFlushDeferred)
             || !handlerResult.WasSuccessful)
         {
             return Task.CompletedTask;
@@ -1687,19 +1706,12 @@ public static partial class PipelineHelpers
         static async Task CompleteDeferredNestedEffectsCoreAsync(ApiOperationContext context)
         {
             await CommitDeferredMessageOutboxAsync(context).ConfigureAwait(false);
-            await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
 
             if (context.IsBackgroundTaskFlushDeferred)
             {
                 await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
             }
         }
-    }
-
-    /// <summary>Leaves <paramref name="audit"/> to <paramref name="context"/>'s root to write once it succeeds.</summary>
-    private static void DeferNestedAudit(ApiOperationContext context, Func<Task> audit)
-    {
-        (context.Root.DeferredNestedAudits ??= []).Add(audit);
     }
 
     /// <summary>
@@ -2286,11 +2298,19 @@ public static partial class PipelineHelpers
     /// handed to the <see cref="IResourceEventAuditRepository"/> resolved from the operation's own services, when one is
     /// registered and the operation's type does not carry
     /// <see cref="DoNotAuditAttribute"/>, as legacy Blueprint's <c>ResourceEventHandler</c> handed it
-    /// (<c>ResourceEventHandler.cs:72-77</c> at Signature365 <c>8b40ecc961</c>): stamped, with its href, and after its data
-    /// has been expanded. The repository is called beside the sink, not through it, so registering either never displaces
-    /// the other. Like the sink, it is best-effort: a repository that throws is recorded as a
-    /// <c>blueprint.resource_event_audit.failed</c> activity event rather than failing an operation whose changes are
-    /// already saved, and, through the overload given the pipeline's logger, logged at Error.
+    /// (<c>ResourceEventHandler.cs:72-77</c> at Signature365 <c>8b40ecc961</c>): stamped and with its href. The repository
+    /// is called beside the sink, not through it, so registering either never displaces the other. Like the sink, it is
+    /// best-effort: a repository that throws is recorded as a <c>blueprint.resource_event_audit.failed</c> activity event
+    /// rather than failing an operation whose changes are already saved, and, through the overload given the pipeline's
+    /// logger, logged at Error.
+    /// <para>
+    /// The pipeline calls it at the operation's commit point, after its unit-of-work save and outbox commit, where it has
+    /// them, and before the background task flush, the resource expansion and the Rebus transaction's completion, so a
+    /// failure after the commit point does not leave the event unaudited. Legacy audited the event after expanding its
+    /// data; it is audited before this pipeline's expansion here, so data the handler gave the event itself arrives
+    /// unexpanded, while data its self query loaded arrives as that query's own pipeline expanded it. A nested execution's event is stamped and given its href for its caller, but not audited: the nested execution
+    /// is part of its root's.
+    /// </para>
     /// </remarks>
     /// <param name="auditSink">The resource-event audit sink, or <c>null</c> if none is registered.</param>
     /// <param name="context">The operation context for the current pipeline execution.</param>
@@ -2332,13 +2352,10 @@ public static partial class PipelineHelpers
         StampResourceEvent(context, handlerResult);
         PopulateResourceEventHref(context, handlerResult);
 
-        // The event is stamped and given its href at once, for the nested execution's caller, but audited only once its
-        // root has saved (#204, ADR 0002).
+        // A nested execution's event is stamped and given its href for its caller, which may hand it on as its own, but it
+        // is not audited: the nested execution is part of its root's, whose own event is what is audited.
         if (context.IsNested)
         {
-            // A copy as this execution's stamp leaves it: a nested command that hands this event on as its own stamps it again.
-            var audited = handlerResult is ResourceEvent resourceEvent ? resourceEvent.CopyForDeferredAudit() : handlerResult;
-            DeferNestedAudit(context, () => AuditResourceEventAsync(auditSink, context, audited, logger, operationTypeName));
             return Task.CompletedTask;
         }
 
