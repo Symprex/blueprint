@@ -1,6 +1,6 @@
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Modules;
 using Blueprint.SourceGenerator.Modules.LinkGeneration;
-using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Newtonsoft.Json.Linq;

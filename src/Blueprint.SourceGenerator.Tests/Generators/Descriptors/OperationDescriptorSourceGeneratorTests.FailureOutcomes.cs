@@ -3,7 +3,7 @@ using Blueprint.SourceGenerator.Generators.Descriptors;
 using Blueprint.SourceGenerator.Generators.Pipelines;
 using Blueprint.SourceGenerator.Modules;
 using Blueprint.SourceGenerator.Planning;
-using FluentAssertions;
+using AwesomeAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Generators.OperationDescriptor;
 

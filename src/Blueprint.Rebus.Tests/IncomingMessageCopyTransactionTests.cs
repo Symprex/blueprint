@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Rebus.Messages;
 using Rebus.Pipeline;
 using Rebus.Transport;

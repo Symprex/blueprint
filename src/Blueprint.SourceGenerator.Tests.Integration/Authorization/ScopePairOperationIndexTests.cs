@@ -1,9 +1,9 @@
 using System.Security.Claims;
+using AwesomeAssertions;
 using Blueprint.Authorization;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Authorization;
 

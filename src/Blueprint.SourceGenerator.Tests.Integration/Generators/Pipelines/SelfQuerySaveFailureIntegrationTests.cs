@@ -1,3 +1,4 @@
+using AwesomeAssertions;
 using Blueprint.Http;
 using Blueprint.Marten;
 using Blueprint.Model;
@@ -5,7 +6,6 @@ using Blueprint.Persistence;
 using Blueprint.Retry;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Marten.Exceptions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;

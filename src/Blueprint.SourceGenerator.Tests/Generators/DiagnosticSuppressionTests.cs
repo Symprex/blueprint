@@ -1,9 +1,9 @@
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Generators.ApiResources;
 using Blueprint.SourceGenerator.Generators.App;
 using Blueprint.SourceGenerator.Generators.Descriptors;
 using Blueprint.SourceGenerator.Generators.Pipelines;
 using Blueprint.SourceGenerator.Helpers;
-using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;

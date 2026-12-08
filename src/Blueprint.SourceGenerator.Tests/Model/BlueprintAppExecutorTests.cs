@@ -1,6 +1,6 @@
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Model;
 

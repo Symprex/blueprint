@@ -1,6 +1,6 @@
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 

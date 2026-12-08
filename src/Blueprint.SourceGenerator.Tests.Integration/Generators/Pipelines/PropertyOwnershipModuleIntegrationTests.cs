@@ -1,6 +1,6 @@
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 

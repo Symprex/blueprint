@@ -1,6 +1,6 @@
 using System.Reflection;
+using AwesomeAssertions;
 using Blueprint.Migration.Analyzers;
-using FluentAssertions;
 using Microsoft.CodeAnalysis;
 
 namespace Blueprint.Codemod.Tests;

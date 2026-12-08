@@ -1,8 +1,8 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Text;
+using AwesomeAssertions;
 using Blueprint.Model;
-using FluentAssertions;
 
 namespace Blueprint.HttpClient.Tests;
 

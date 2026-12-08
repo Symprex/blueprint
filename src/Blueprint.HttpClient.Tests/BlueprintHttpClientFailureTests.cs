@@ -2,9 +2,9 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Sample;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
-using FluentAssertions;
 
 namespace Blueprint.HttpClient.Tests;
 

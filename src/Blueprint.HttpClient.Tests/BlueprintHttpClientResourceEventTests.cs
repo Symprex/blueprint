@@ -2,13 +2,13 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using AwesomeAssertions;
 using Blueprint.Http;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Sample;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
-using FluentAssertions;
 
 namespace Blueprint.HttpClient.Tests;
 

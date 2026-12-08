@@ -1,3 +1,4 @@
+using AwesomeAssertions;
 using Blueprint.Auditing;
 using Blueprint.Http;
 using Blueprint.Model;
@@ -5,7 +6,6 @@ using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Expansion;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Tasks;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 

@@ -1,6 +1,6 @@
 using System.Net.Sockets;
+using AwesomeAssertions;
 using Blueprint.Retry;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 

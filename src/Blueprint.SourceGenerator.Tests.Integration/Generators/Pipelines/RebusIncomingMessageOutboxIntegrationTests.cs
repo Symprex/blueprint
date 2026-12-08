@@ -4,7 +4,7 @@ using Blueprint.Model;
 using Blueprint.Persistence;
 using Blueprint.Rebus;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
+using AwesomeAssertions;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;
 using Rebus.Bus;

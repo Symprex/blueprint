@@ -1,5 +1,5 @@
+using AwesomeAssertions;
 using Blueprint.Validation;
-using FluentAssertions;
 using ValidationContext = System.ComponentModel.DataAnnotations.ValidationContext;
 using ValidationResult = System.ComponentModel.DataAnnotations.ValidationResult;
 

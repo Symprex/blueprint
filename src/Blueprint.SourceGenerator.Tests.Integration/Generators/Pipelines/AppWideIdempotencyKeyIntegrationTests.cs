@@ -1,4 +1,5 @@
 using System.Text;
+using AwesomeAssertions;
 using Blueprint.Authorization;
 using Blueprint.Http;
 using Blueprint.Model;
@@ -8,7 +9,6 @@ using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Tenancy;
 using Blueprint.Testing;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;

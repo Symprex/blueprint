@@ -1,10 +1,10 @@
 using System.Collections.Immutable;
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Generators.App;
 using Blueprint.SourceGenerator.Generators.Clients;
 using Blueprint.SourceGenerator.Generators.Descriptors;
 using Blueprint.SourceGenerator.Generators.Pipelines;
 using Blueprint.SourceGenerator.Planning;
-using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 

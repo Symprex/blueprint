@@ -1,9 +1,9 @@
 using System.Net;
 using System.Text;
+using AwesomeAssertions;
 using Blueprint.Idempotency;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
 using Blueprint.SourceGenerator.Sample.Gateway.Api;
-using FluentAssertions;
 
 namespace Blueprint.HttpClient.Tests;
 

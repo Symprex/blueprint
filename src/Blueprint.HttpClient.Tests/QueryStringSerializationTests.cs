@@ -1,8 +1,8 @@
 using System.Collections.Immutable;
 using System.Net;
 using System.Text;
+using AwesomeAssertions;
 using Blueprint.Model;
-using FluentAssertions;
 
 namespace Blueprint.HttpClient.Tests;
 

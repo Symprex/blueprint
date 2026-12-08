@@ -1,9 +1,9 @@
 using System.Globalization;
 using System.Net;
+using AwesomeAssertions;
 using Blueprint.HttpClient;
 using Blueprint.Model;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;

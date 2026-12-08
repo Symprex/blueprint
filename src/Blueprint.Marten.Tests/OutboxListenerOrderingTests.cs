@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Marten;
 using Marten.Services;
 using Microsoft.Extensions.DependencyInjection;

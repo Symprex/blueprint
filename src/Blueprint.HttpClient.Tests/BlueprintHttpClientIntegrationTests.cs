@@ -1,11 +1,11 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.Http;
 using Blueprint.SourceGenerator.Sample;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
 using Blueprint.Validation;
-using FluentAssertions;
 
 namespace Blueprint.HttpClient.Tests;
 

@@ -1,7 +1,7 @@
+using AwesomeAssertions;
 using Blueprint.Http;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Rebus.Config;
 using Rebus.Transport.InMem;
