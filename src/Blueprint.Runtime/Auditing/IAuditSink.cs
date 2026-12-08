@@ -29,6 +29,14 @@ namespace Blueprint.Auditing;
 /// The record is written once the pipeline has returned, after its background tasks are flushed and its Rebus
 /// transaction is completed, outside it: a message the sink sends joins no transaction of the operation's.
 /// </para>
+/// <para>
+/// An operation delivered as a Rebus message is the exception. Its host runs it inside a transaction of the delivery's
+/// own, which is still ambient when the sink is called, so a message the sink sends through the bus joins that
+/// transaction. It goes out when the operation succeeds. When the operation fails after its commit point, the delivery
+/// throws, the transaction is discarded and the message with it, though the sink was called; Rebus then redelivers the
+/// message. A sink that must keep the record for such an operation writes it to a store of its own rather than sending
+/// it.
+/// </para>
 /// </remarks>
 public interface IAuditSink
 {

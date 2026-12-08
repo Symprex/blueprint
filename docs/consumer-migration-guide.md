@@ -789,7 +789,10 @@ public partial class LoginCommand : ICommand<OkResult<Token>>
 - It is called once the pipeline has returned, after its background tasks are flushed and its Rebus transaction is
   completed, outside that transaction. A message it sends through the bus no longer joins the operation's transaction,
   and work it stores on the operation's own scoped session is not saved by the operation. Persist through a boundary of
-  its own: save a session of its own, or send outside any transaction of the operation's.
+  its own: save a session of its own, or send outside any transaction of the operation's. An operation delivered as a
+  Rebus message is the exception: there a bus send joins the delivery's own transaction, which is discarded, with the
+  send, when the operation fails after its commit, and the message is redelivered. A sink that audits Rebus-delivered
+  operations and must keep that record writes it to a store of its own.
 - Only a root operation is recorded. An operation executed nested in another is part of its root's execution and is not
   recorded at all.
 - It records what the operation committed. An operation that reached its commit point (after its unit-of-work save and
