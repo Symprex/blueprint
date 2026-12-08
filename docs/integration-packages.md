@@ -693,6 +693,35 @@ handler. The inbox is its own store, independent of the idempotency store: an en
 and registering `AddMartenIdempotencyStore()` does not turn the inbox on. Reasoning:
 [ADR 0004](adr/0004-dropping-a-redelivered-rebus-message-with-an-inbox.md).
 
+```mermaid
+flowchart LR
+    Q[("Rebus input queue")] -->|"delivery, rbs2-msg-id"| ACT["BlueprintApiActivator"]
+    ACT --> OP["Generated pipeline (operation message)"]
+    ACT --> PH["Plain IHandleMessages#lt;T#gt;"]
+    OP --> LOOK{"RebusInbox: looked up before the handler"}
+    PH --> LOOK
+    LOOK -->|"live entry"| DROP["Acknowledged and dropped: no handler, nothing saved or sent"]
+    LOOK -->|"no entry"| HANDLER["Handler runs"]
+    HANDLER -->|"succeeded"| MARK["RebusInbox marks the message handled"]
+
+    subgraph TX ["One database transaction: the unit of work save"]
+        CHANGE["Handler's change"]
+        ENTRY["MessageInboxEntry: queue + message id, expiry"]
+        OUTBOX["Outbox rows: what the handler sent"]
+    end
+
+    HANDLER --> CHANGE
+    HANDLER -->|"sends"| OUTBOX
+    MARK --> ENTRY
+    TX -->|"committed"| ACK["Acknowledged"]
+
+    LOOK <-->|"HasHandledAsync / MarkHandled"| INBOX[["IMessageInbox (opt in per app)"]]
+    INBOX --- MARTEN["MartenMessageInbox: AddMartenMessageInbox()"]
+    INBOX --- MEMORY["InMemoryMessageInbox: AddInMemoryMessageInbox(), tests"]
+    MARTEN --> DB[("App database: conjoined entries table")]
+    CLEAN["ExpiredMessageInboxEntryCleanupService, hourly"] -->|"deletes expired entries"| DB
+```
+
 **The outbox is required.** Without one, a handler's sends, and what is published during the save, go to the transport
 after the save has committed the inbox record; a send that then failed would leave the retry dropped and the message
 lost. So in a transaction with no enlistment the inbox is off, and a redelivery runs the handler again, as before.
