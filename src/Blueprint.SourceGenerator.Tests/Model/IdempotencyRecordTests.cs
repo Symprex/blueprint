@@ -1,5 +1,5 @@
+using AwesomeAssertions;
 using Blueprint.Idempotency;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Model;
 

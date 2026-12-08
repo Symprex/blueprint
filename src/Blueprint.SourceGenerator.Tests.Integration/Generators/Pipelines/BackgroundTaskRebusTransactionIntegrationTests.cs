@@ -1,8 +1,8 @@
+using AwesomeAssertions;
 using Blueprint.Rebus;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Tasks;
-using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Rebus.Bus;

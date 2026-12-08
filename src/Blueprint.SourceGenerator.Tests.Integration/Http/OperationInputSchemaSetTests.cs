@@ -1,6 +1,6 @@
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.Runtime.Http;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 

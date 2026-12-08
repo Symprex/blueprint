@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AwesomeAssertions;
 using Blueprint.Idempotency;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
@@ -7,7 +8,6 @@ using Blueprint.Retry;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Testing;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;

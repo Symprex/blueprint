@@ -1,4 +1,5 @@
 using System.Net;
+using AwesomeAssertions;
 using Blueprint.Marten;
 using Blueprint.Marten.Tests.Postgres;
 using Blueprint.Model;
@@ -6,7 +7,6 @@ using Blueprint.Persistence;
 using Blueprint.Retry;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;

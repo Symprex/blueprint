@@ -1,7 +1,7 @@
 using System.Net.Http.Headers;
+using AwesomeAssertions;
 using Blueprint.Idempotency;
 using Blueprint.Model;
-using FluentAssertions;
 
 namespace Blueprint.HttpClient.Tests;
 

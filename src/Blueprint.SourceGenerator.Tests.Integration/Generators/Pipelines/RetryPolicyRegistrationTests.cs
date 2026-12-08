@@ -1,6 +1,6 @@
+using AwesomeAssertions;
 using Blueprint.Retry;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;

@@ -1,5 +1,5 @@
+using AwesomeAssertions;
 using Blueprint.Tasks;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;

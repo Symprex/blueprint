@@ -1,6 +1,6 @@
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Generators.Clients;
 using Blueprint.SourceGenerator.Generators.Descriptors;
-using FluentAssertions;
 using Microsoft.CodeAnalysis;
 
 namespace Blueprint.SourceGenerator.Tests.Generators.Clients;

@@ -1,5 +1,5 @@
 using System.Globalization;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.CodeAnalysis;
 
 namespace Blueprint.SourceGenerator.Tests.Generators.AppDataModel;

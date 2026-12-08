@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.HttpClient;
 using Blueprint.Idempotency;
 using Blueprint.Model;
@@ -8,7 +9,6 @@ using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Http;

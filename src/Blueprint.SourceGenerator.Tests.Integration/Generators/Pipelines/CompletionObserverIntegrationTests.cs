@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Claims;
+using AwesomeAssertions;
 using Blueprint.Auditing;
 using Blueprint.Diagnostics;
 using Blueprint.Model;
@@ -10,7 +11,6 @@ using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Tasks;
 using Blueprint.Tenancy;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;

@@ -1,5 +1,5 @@
 using System.Net;
-using FluentAssertions;
+using AwesomeAssertions;
 
 namespace Blueprint.HttpClient.Tests;
 

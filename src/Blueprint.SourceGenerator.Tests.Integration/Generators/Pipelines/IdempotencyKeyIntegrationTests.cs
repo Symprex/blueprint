@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.Auditing;
 using Blueprint.Authorization;
 using Blueprint.Idempotency;
@@ -12,7 +13,6 @@ using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Tenancy;
 using Blueprint.Testing;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;

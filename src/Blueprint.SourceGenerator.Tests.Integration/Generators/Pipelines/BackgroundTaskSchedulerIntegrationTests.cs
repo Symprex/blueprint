@@ -1,7 +1,7 @@
 using System.Diagnostics;
+using AwesomeAssertions;
 using Blueprint.Runtime.Tasks;
 using Blueprint.Tasks;
-using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;

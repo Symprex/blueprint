@@ -22,6 +22,7 @@
       "command": "git",
       "args": [
         "add",
+        "--force",
         "${staged}"
       ],
       "include": [

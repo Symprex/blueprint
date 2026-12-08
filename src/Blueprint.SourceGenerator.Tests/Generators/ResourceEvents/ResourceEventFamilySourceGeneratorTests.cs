@@ -1,5 +1,5 @@
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Generators.ResourceEvents;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Generators.ResourceEvents;
 

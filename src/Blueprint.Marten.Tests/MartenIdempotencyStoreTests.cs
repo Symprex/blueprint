@@ -1,6 +1,6 @@
+using AwesomeAssertions;
 using Blueprint.Idempotency;
 using Blueprint.Marten.Idempotency;
-using FluentAssertions;
 using Marten;
 using Marten.Schema;
 using Marten.Storage;

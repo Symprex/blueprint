@@ -1,13 +1,13 @@
 using System.Collections.Frozen;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Sample;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Validation;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 

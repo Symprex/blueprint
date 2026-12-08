@@ -4,13 +4,13 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using AwesomeAssertions;
 using Blueprint.Http;
 using Blueprint.HttpClient.Readers;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
 using Blueprint.Validation;
-using FluentAssertions;
 
 namespace Blueprint.HttpClient.Tests;
 

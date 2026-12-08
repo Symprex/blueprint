@@ -1,5 +1,5 @@
+using AwesomeAssertions;
 using Blueprint.Persistence;
-using FluentAssertions;
 using Marten;
 using Marten.Exceptions;
 using NSubstitute;

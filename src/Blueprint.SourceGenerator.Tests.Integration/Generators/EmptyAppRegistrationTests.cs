@@ -1,6 +1,6 @@
+using AwesomeAssertions;
 using Blueprint.HttpClient;
 using Blueprint.Model;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators;
