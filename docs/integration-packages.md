@@ -694,7 +694,7 @@ and registering `AddMartenIdempotencyStore()` does not turn the inbox on. Reason
 [ADR 0004](adr/0004-dropping-a-redelivered-rebus-message-with-an-inbox.md).
 
 ```mermaid
-flowchart LR
+flowchart TB
     Q[("Rebus input queue")] -->|"delivery, rbs2-msg-id"| ACT["BlueprintApiActivator"]
     ACT --> OP["Generated pipeline (operation message)"]
     ACT --> PH["Plain IHandleMessages#lt;T#gt;"]
