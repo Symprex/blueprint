@@ -398,6 +398,45 @@ public class OperationExecutorPipelineGeneratorIntegrationTests
     }
 
     [Fact]
+    public async Task App_whose_scan_allows_empty_and_finds_no_operations_gets_an_executor_with_no_pipelines()
+    {
+        const string source = """
+                              using Blueprint;
+                              using Blueprint.Model;
+
+                              namespace TestNamespace;
+
+                              [BlueprintAppScan(AllowEmpty = true)]
+                              public partial class TestApp : BlueprintApp
+                              {
+                              }
+                              """;
+
+        await Compile(source)
+            .VerifySuccessAsync(SnapshotsFolder);
+    }
+
+    [Fact]
+    public void App_whose_scan_finds_no_operations_without_allowing_empty_gets_no_executor()
+    {
+        const string source = """
+                              using Blueprint;
+                              using Blueprint.Model;
+
+                              namespace TestNamespace;
+
+                              [BlueprintAppScan]
+                              public partial class TestApp : BlueprintApp
+                              {
+                              }
+                              """;
+
+        var result = Compile(source);
+
+        result.Output.Should().NotContain(static tree => tree.ToString().Contains("TestAppExecutor"));
+    }
+
+    [Fact]
     public void Generated_outer_exception_shell_uses_canonical_unhandled_exception_result_name()
     {
         const string source = """

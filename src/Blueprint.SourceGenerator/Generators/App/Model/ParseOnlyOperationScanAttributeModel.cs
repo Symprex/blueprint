@@ -9,10 +9,12 @@ namespace Blueprint.SourceGenerator.Generators.App.Model;
 /// <param name="AssemblyOfTypeName">The assembly from which to search for operations.</param>
 /// <param name="Location">The cacheable location of the attribute.</param>
 /// <param name="HasErrors">Whether the attribute has errors.</param>
+/// <param name="AllowEmpty">Whether the scan may find no operations without reporting BP003.</param>
 internal record ParseOnlyOperationScanAttributeModel(
     string? AssemblyOfTypeName,
     Location Location,
-    bool HasErrors)
+    bool HasErrors,
+    bool AllowEmpty = false)
 {
     /// <summary>
     /// Creates a new <see cref="ParseOnlyOperationScanAttributeModel"/> from the given <see cref="AttributeData"/>.
@@ -25,6 +27,8 @@ internal record ParseOnlyOperationScanAttributeModel(
 
         var assemblyOfTypeName = assemblyType?.ToFullMetadataName();
 
+        var allowEmpty = attribute.NamedArguments.FirstOrDefault(static a => a.Key == "AllowEmpty").Value.Value is true;
+
         var syntax = attribute.ApplicationSyntaxReference!.SyntaxTree;
         var textSpan = attribute.ApplicationSyntaxReference.Span;
         var location = Location.Create(syntax, textSpan);
@@ -34,6 +38,7 @@ internal record ParseOnlyOperationScanAttributeModel(
         return new(
             assemblyOfTypeName,
             location,
-            hasError);
+            hasError,
+            allowEmpty);
     }
 }

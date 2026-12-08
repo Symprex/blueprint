@@ -1,4 +1,5 @@
 using Blueprint.SourceGenerator.Generators.App;
+using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Generators.AppDataModel;
 
@@ -27,6 +28,60 @@ public partial class AppDataModelSourceGeneratorTests
                      public class NotAnOperation {}
 
                      [BlueprintAppScan]
+                     public partial class TestBlueprintApp : BlueprintApp
+                     {
+                     }
+                     """;
+
+        await Compile(source)
+            .VerifyCompilationFailedAsync(SnapshotsFolder);
+    }
+
+    [Fact]
+    public async Task When_no_types_found_and_scan_allows_empty_then_generates_app_with_no_operations()
+    {
+        var source = """
+                     public class NotAnOperation {}
+
+                     [BlueprintAppScan(AllowEmpty = true)]
+                     public partial class TestBlueprintApp : BlueprintApp
+                     {
+                     }
+                     """;
+
+        var result = Compile(source);
+
+        result.Diagnostics.Should().BeEmpty();
+        await result.VerifySuccessAsync(SnapshotsFolder);
+    }
+
+    [Fact]
+    public async Task When_scan_allows_empty_and_finds_operations_then_registers_them()
+    {
+        var source = """
+                     public class IncludedOperation : IOperation {
+                        public static ApiOperationDescriptor Configure() => throw new System.NotImplementedException();
+                     }
+
+                     [BlueprintAppScan(AllowEmpty = true)]
+                     public partial class TestBlueprintApp : BlueprintApp
+                     {
+                     }
+                     """;
+
+        await Compile(source)
+            .VerifySuccessAsync(SnapshotsFolder);
+    }
+
+    [Fact]
+    public async Task When_another_scan_allows_empty_then_an_unmarked_scan_that_finds_nothing_still_reports_BP003()
+    {
+        // AllowEmpty belongs to the scan it is set on: it does not excuse a second scan pointed at the wrong assembly.
+        var source = """
+                     public class NotAnOperation {}
+
+                     [BlueprintAppScan(AllowEmpty = true)]
+                     [BlueprintAppScan(FromAssemblyOf = typeof(string))]
                      public partial class TestBlueprintApp : BlueprintApp
                      {
                      }

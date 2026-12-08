@@ -180,7 +180,9 @@ public sealed partial class AppDataModelSourceGenerator
                 }
             }
 
-            if (registrations.Count == 0)
+            // A scan that finds nothing is usually pointed at the wrong assembly, so it is an error unless that scan has
+            // said, with AllowEmpty, that its app has no operations yet.
+            if (registrations.Count == 0 && !attribute.AllowEmpty)
             {
                 return Result<BlueprintAppDataModelCompilationModel>.Failure(
                     new DiagnosticInfo(_noMatchingTypesFound, attribute.Location));

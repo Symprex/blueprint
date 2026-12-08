@@ -60,12 +60,25 @@ public partial class OperationExecutorPipelineSourceGenerator
             EquatableList<OperationHandlerModel>.TakeOwnership(handlers))
         {
             TenantIdTypeName = appInfo.TenantIdTypeName,
+            AllowsEmpty = AnyScanAllowsEmpty(compilation, appInfo.AppType),
         };
 
         // Return success with any warnings
         return diagnostics.Count > 0
             ? new Result<PipelineCompilationModel>(model, EquatableList<DiagnosticInfo>.TakeOwnership(diagnostics))
             : Result.Success(model);
+    }
+
+    /// <summary>
+    /// Whether any of the app's <c>[BlueprintAppScan]</c> declarations sets <c>AllowEmpty</c>.
+    /// </summary>
+    private static bool AnyScanAllowsEmpty(Compilation compilation, INamedTypeSymbol appType)
+    {
+        var scanAttributeType = compilation.GetTypeByMetadataName("Blueprint.Model.BlueprintAppScanAttribute");
+
+        return scanAttributeType is not null && appType.GetAttributes()
+            .Where(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, scanAttributeType))
+            .Any(static attribute => ParseOnlyOperationScanAttributeModel.Create(attribute).AllowEmpty);
     }
 
     /// <summary>
