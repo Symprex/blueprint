@@ -1,8 +1,8 @@
+using AwesomeAssertions;
 using Blueprint.Marten.MessageInbox;
 using Blueprint.Marten.Tests.Postgres;
 using Blueprint.Messaging;
 using Blueprint.Persistence;
-using FluentAssertions;
 using Marten;
 using Marten.Exceptions;
 using Microsoft.Extensions.DependencyInjection;

@@ -1,7 +1,7 @@
+using AwesomeAssertions;
 using Blueprint.Idempotency;
 using Blueprint.Marten.MessageInbox;
 using Blueprint.Messaging;
-using FluentAssertions;
 using Marten;
 using Marten.Storage;
 using Microsoft.Extensions.DependencyInjection;

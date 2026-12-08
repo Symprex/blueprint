@@ -1,9 +1,9 @@
+using AwesomeAssertions;
 using Blueprint.Marten.MessageInbox;
 using Blueprint.Marten.Tests.Postgres;
 using Blueprint.Messaging;
 using Blueprint.Model;
 using Blueprint.Rebus;
-using FluentAssertions;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;
 using Rebus.Bus;

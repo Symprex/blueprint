@@ -1,3 +1,4 @@
+using AwesomeAssertions;
 using Blueprint.Http;
 using Blueprint.Idempotency;
 using Blueprint.Marten;
@@ -10,7 +11,6 @@ using Blueprint.Rebus;
 using Blueprint.Retry;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Tenancy;
-using FluentAssertions;
 using Marten;
 using Marten.Services;
 using Microsoft.Extensions.DependencyInjection;

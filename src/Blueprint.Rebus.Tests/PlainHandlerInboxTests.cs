@@ -1,8 +1,8 @@
+using AwesomeAssertions;
 using Blueprint.Messaging;
 using Blueprint.Model;
 using Blueprint.Persistence;
 using Blueprint.Testing;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Rebus.Bus;
 using Rebus.Handlers;

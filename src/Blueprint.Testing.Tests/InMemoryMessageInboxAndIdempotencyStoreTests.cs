@@ -1,7 +1,7 @@
+using AwesomeAssertions;
 using Blueprint.Idempotency;
 using Blueprint.Messaging;
 using Blueprint.Persistence;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Blueprint.Testing.Tests;
