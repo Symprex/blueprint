@@ -138,6 +138,9 @@ public class PlainHandlerInboxPostgresTests
         {
             await Task.Delay(20);
         }
+
+        // A wait that ended on its deadline, or on a failed delivery, proves nothing about the deliveries it waited for.
+        condition().Should().BeTrue("every delivery waited for must have completed; error queue: {0}", ErrorDetails(network) ?? "empty");
     }
 
     private static async Task<IReadOnlyList<string>> OrderIdsAsync(PostgresTestStore database)

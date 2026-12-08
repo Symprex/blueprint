@@ -12,11 +12,14 @@ namespace Blueprint.Testing;
 /// Everything else goes to the app's unit of work: its begin, its save, and the check Blueprint.Rebus makes after a commit
 /// for work queued once the save has been made, which also reports a record this scope's store holds after the save.
 /// </remarks>
-internal sealed class InMemoryIdempotencyUnitOfWork : IUnitOfWork, IUnitOfWorkSaveGuard
+internal sealed class InMemoryIdempotencyUnitOfWork : IUnitOfWork, IUnitOfWorkSaveGuard, IInMemoryUnitOfWorkWrapper
 {
     private readonly IUnitOfWork _inner;
     private readonly InMemoryIdempotencyStore _store;
     private bool _saved;
+
+    /// <inheritdoc />
+    public IUnitOfWork Inner => this._inner;
 
     /// <summary>
     /// Initialises a new instance of the <see cref="InMemoryIdempotencyUnitOfWork"/> class.

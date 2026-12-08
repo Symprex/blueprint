@@ -7,11 +7,14 @@ namespace Blueprint.Testing;
 /// Wraps an app's <see cref="IUnitOfWork"/> so that its save commits the entries its scope's
 /// <see cref="InMemoryMessageInbox"/> holds, with that save or not at all.
 /// </summary>
-internal sealed class InMemoryMessageInboxUnitOfWork : IUnitOfWork, IUnitOfWorkSaveGuard
+internal sealed class InMemoryMessageInboxUnitOfWork : IUnitOfWork, IUnitOfWorkSaveGuard, IInMemoryUnitOfWorkWrapper
 {
     private readonly IUnitOfWork _inner;
     private readonly InMemoryMessageInbox _inbox;
     private bool _saved;
+
+    /// <inheritdoc />
+    public IUnitOfWork Inner => this._inner;
 
     /// <summary>
     /// Initialises a new instance of the <see cref="InMemoryMessageInboxUnitOfWork"/> class.

@@ -53,7 +53,7 @@ public sealed class InMemoryMessageInbox : IMessageInbox
     {
         ArgumentNullException.ThrowIfNull(entry);
 
-        if (this._services.GetService<IUnitOfWork>() is not InMemoryMessageInboxUnitOfWork)
+        if (!InMemoryUnitOfWorkChain.Contains<InMemoryMessageInboxUnitOfWork>(this._services.GetService<IUnitOfWork>()))
         {
             throw new InvalidOperationException(
                 "A message was marked handled in a scope whose unit of work will not write it: the IUnitOfWork resolved is not "
