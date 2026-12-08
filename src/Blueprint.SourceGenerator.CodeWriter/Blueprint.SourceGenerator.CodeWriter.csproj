@@ -11,6 +11,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Blueprint.SourceGenerator.CodeWriter.Tests" />
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.9.2" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
   </ItemGroup>
 </Project>

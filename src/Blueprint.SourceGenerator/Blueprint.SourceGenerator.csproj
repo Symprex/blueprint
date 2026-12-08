@@ -40,13 +40,13 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="JetBrains.Annotations" Version="2024.3.0" PrivateAssets="all" />
-    <PackageReference Include="Meziantou.Polyfill" Version="1.0.42">
+    <PackageReference Include="JetBrains.Annotations" PrivateAssets="all" />
+    <PackageReference Include="Meziantou.Polyfill">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.9.2" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" Version="3.11.0" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
     <!-- Left as a normal (non-private) reference on purpose, not just by omission: the analyzer
          host never resolves NuGet dependencies at load time (the dll bundled directly into
          analyzers/dotnet/cs below, via GeneratePathProperty, is what actually gets loaded), so
@@ -54,7 +54,7 @@
          <dependencies> group entirely, which fails NuGet's NU5017 pack-time check (see the
          PropertyGroup comment above). Newtonsoft.Json 13.0.3 genuinely exists on nuget.org, so a
          consumer resolving it is harmless dead weight, not a 404. -->
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" GeneratePathProperty="true" />
+    <PackageReference Include="Newtonsoft.Json" GeneratePathProperty="true" />
   </ItemGroup>
 
   <ItemGroup>

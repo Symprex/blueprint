@@ -119,6 +119,8 @@ Repository conventions — scopes, commands, the gate — are in `.symprex/confi
 
 ## Key conventions
 
+- Package versions live in the root `Directory.Packages.props`. A `PackageReference` never carries `Version=`; an exception is a `VersionOverride` with a comment saying why.
+
 - Blueprint apps are `partial` classes marked with `[BlueprintAppScan]`. When operations live in another assembly, the app uses `[BlueprintAppScan(FromAssemblyOf = typeof(...))]` to bring them into the generated registration set.
 
 - Operations are declared in the contract/model layer and implement `ICommand` or `IQuery`, both of which extend `IOperation`. The repo expects operations to expose `static ApiOperationDescriptor Configure()`, usually through generated partial code rather than manual implementations.
