@@ -1,9 +1,9 @@
 using System.Net;
 using System.Net.Http.Headers;
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
-using FluentAssertions;
 
 namespace Blueprint.HttpClient.Tests;
 

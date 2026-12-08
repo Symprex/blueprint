@@ -1,10 +1,9 @@
 using System.Collections.Concurrent;
+using AwesomeAssertions;
 using Blueprint.Marten;
 using Blueprint.Model;
 using Blueprint.Persistence;
 using Blueprint.Rebus;
-using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;
 using Rebus.Bus;

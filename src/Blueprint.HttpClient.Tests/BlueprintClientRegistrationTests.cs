@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
+using AwesomeAssertions;
 using Blueprint.Http;
-using FluentAssertions;
 using Microsoft.Extensions.Options;
 
 namespace Blueprint.HttpClient.Tests;

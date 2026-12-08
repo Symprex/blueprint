@@ -1,9 +1,9 @@
 using System.Net;
+using AwesomeAssertions;
 using Blueprint.Persistence;
 using Blueprint.SourceGenerator.Sample;
 using Blueprint.SourceGenerator.Sample.Api;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 

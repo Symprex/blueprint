@@ -1,7 +1,7 @@
+using AwesomeAssertions;
 using Blueprint.Idempotency;
 using Blueprint.Marten.Idempotency;
 using Blueprint.Marten.Tests.Postgres;
-using FluentAssertions;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;

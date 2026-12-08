@@ -1,6 +1,6 @@
+using AwesomeAssertions;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Sample;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 

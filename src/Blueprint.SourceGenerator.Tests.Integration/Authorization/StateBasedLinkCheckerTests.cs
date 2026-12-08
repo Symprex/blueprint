@@ -1,7 +1,7 @@
+using AwesomeAssertions;
 using Blueprint.Authorization;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Authorization;

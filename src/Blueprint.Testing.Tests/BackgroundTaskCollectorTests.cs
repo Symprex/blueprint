@@ -1,6 +1,6 @@
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
 using Blueprint.Tasks;
-using FluentAssertions;
 
 namespace Blueprint.Testing.Tests;
 

@@ -22,7 +22,7 @@ public sealed class BlueprintTestExecutionException : Exception
 
     /// <summary>
     /// Gets <c>true</c> when the result is a validation failure, enabling quick guard checks
-    /// in FluentAssertions <c>Where</c> clauses without casting.
+    /// in AwesomeAssertions <c>Where</c> clauses without casting.
     /// </summary>
     public bool IsValidationFailure => this.ActualResult is ValidationFailedResult;
 

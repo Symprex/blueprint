@@ -1,7 +1,7 @@
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 using Blueprint.SourceGenerator.Tests.Integration.Http;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.BlueprintAppModel;
 

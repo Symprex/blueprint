@@ -287,7 +287,7 @@ public sealed class TestMessageCollector
     }
 
     /// <summary>
-    /// Returns <c>this</c> collector for FluentAssertions-style chaining, so S365 test code
+    /// Returns <c>this</c> collector for AwesomeAssertions-style chaining, so S365 test code
     /// like <c>api.Bus.Should().HavePublishedSingle&lt;T&gt;()</c> works without modification.
     /// The assertion methods (<see cref="HavePublishedSingle{T}"/>, <see cref="HavePublished{T}"/>,
     /// <see cref="NotHavePublished{T}"/>, etc.) are already defined on this class.

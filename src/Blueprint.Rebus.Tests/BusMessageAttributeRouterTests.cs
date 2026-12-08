@@ -1,5 +1,5 @@
+using AwesomeAssertions;
 using Blueprint.Model.Messaging;
-using FluentAssertions;
 using Rebus.Messages;
 
 namespace Blueprint.Rebus.Tests;

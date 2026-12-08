@@ -1,6 +1,6 @@
+using AwesomeAssertions;
 using Blueprint.Marten.Tests.Postgres;
 using Blueprint.Persistence;
-using FluentAssertions;
 using Marten.Exceptions;
 using Npgsql;
 

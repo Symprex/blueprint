@@ -1,9 +1,9 @@
+using AwesomeAssertions;
 using Blueprint.Idempotency;
 using Blueprint.Model;
 using Blueprint.Persistence;
 using Blueprint.Tenancy;
 using Blueprint.Testing;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Persistence;

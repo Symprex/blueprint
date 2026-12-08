@@ -1,6 +1,6 @@
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Generators.App;
 using Blueprint.SourceGenerator.Generators.Descriptors;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Scale;
 

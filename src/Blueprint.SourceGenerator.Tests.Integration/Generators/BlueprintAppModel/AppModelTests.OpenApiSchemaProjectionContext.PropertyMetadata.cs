@@ -1,8 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Runtime.Http;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.BlueprintAppModel;
 

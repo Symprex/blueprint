@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
+using AwesomeAssertions;
 using Blueprint.Marten.Tests.Postgres;
 using Blueprint.Model;
 using Blueprint.Rebus;
-using FluentAssertions;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;
 using Rebus.Bus;

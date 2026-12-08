@@ -1,13 +1,13 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
 using Blueprint.SourceGenerator.Sample.Gateway;
 using Blueprint.SourceGenerator.Sample.Gateway.Api;
 using Blueprint.SourceGenerator.Sample.Gateway.Contract.Api;
-using FluentAssertions;
 
 namespace Blueprint.HttpClient.Tests;
 

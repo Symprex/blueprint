@@ -1,4 +1,5 @@
 using System.Net;
+using AwesomeAssertions;
 using Blueprint.Auditing;
 using Blueprint.Messaging;
 using Blueprint.Model;
@@ -8,7 +9,6 @@ using Blueprint.Retry;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Tasks;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;

@@ -1,5 +1,5 @@
+using AwesomeAssertions;
 using Blueprint.Marten.Idempotency;
-using FluentAssertions;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;

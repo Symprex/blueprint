@@ -1,3 +1,4 @@
+using AwesomeAssertions;
 using Blueprint.Authorization;
 using Blueprint.Idempotency;
 using Blueprint.Marten;
@@ -8,7 +9,6 @@ using Blueprint.Retry;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Tenancy;
-using FluentAssertions;
 using Marten;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;

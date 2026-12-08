@@ -1,5 +1,5 @@
+using AwesomeAssertions;
 using Blueprint.Marten.Tests.Postgres;
-using FluentAssertions;
 using Marten;
 using Marten.Exceptions;
 

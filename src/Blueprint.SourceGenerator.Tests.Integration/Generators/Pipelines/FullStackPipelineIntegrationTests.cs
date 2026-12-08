@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using AwesomeAssertions;
 using Blueprint.Auditing;
 using Blueprint.Messaging;
 using Blueprint.Model;
@@ -6,7 +7,6 @@ using Blueprint.Persistence;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Tasks;
-using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;

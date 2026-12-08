@@ -3,8 +3,8 @@ using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Text;
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Helpers;
-using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 

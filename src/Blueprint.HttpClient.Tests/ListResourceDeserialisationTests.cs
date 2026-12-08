@@ -1,9 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using AwesomeAssertions;
 using Blueprint.Http;
 using Blueprint.Model;
-using FluentAssertions;
 
 namespace Blueprint.HttpClient.Tests;
 

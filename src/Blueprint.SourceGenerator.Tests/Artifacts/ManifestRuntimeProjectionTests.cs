@@ -1,7 +1,7 @@
 using System.Reflection;
+using AwesomeAssertions;
 using Blueprint.Runtime.Artifacts;
 using Blueprint.SourceGenerator.Artifacts;
-using FluentAssertions;
 using Newtonsoft.Json.Linq;
 
 namespace Blueprint.SourceGenerator.Tests.Artifacts;

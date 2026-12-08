@@ -1,9 +1,9 @@
 using System.Text;
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Generators.Descriptors;
 using Blueprint.SourceGenerator.Generators.Pipelines;
 using Blueprint.SourceGenerator.Modules;
 using Blueprint.SourceGenerator.Planning;
-using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -451,7 +451,7 @@ public class RebusTransactionModuleTests
         result.Diagnostics.Should().BeEmpty("the compilation should have no diagnostics");
 
         var pipelineSources = result.GetGeneratedSources(nameof(RebusCompanionPipelineSourceGenerator));
-        pipelineSources.Should().HaveCountGreaterOrEqualTo(1, "pipeline should be generated with Rebus module");
+        pipelineSources.Should().HaveCountGreaterThanOrEqualTo(1, "pipeline should be generated with Rebus module");
 
         var outputText = new StringBuilder();
         foreach (var s in pipelineSources.OrderBy(static s => s.HintName))

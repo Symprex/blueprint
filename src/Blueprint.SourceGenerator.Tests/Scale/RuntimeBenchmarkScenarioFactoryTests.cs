@@ -1,5 +1,5 @@
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Benchmarks.RuntimeModel;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Scale;
 

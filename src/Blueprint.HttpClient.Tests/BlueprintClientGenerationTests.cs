@@ -3,13 +3,13 @@ using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.Http;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Sample;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
-using FluentAssertions;
 
 #pragma warning disable CS0618 // GetTemplateVersionsQuery is obsolete; a client of the contract still calls it.
 

@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 
 namespace Blueprint.Codemod.Tests;
 

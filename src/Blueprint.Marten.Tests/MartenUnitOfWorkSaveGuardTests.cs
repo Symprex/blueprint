@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Marten;
 using Weasel.Core;
 

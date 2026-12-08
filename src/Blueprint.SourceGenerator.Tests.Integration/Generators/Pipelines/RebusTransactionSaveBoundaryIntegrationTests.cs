@@ -1,3 +1,4 @@
+using AwesomeAssertions;
 using Blueprint.Auditing;
 using Blueprint.Messaging;
 using Blueprint.Persistence;
@@ -5,7 +6,6 @@ using Blueprint.Rebus;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Tasks;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;

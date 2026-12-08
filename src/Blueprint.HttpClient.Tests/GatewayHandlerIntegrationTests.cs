@@ -1,8 +1,8 @@
 using System.Net;
 using System.Text;
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Sample.Gateway.Api;
 using Blueprint.SourceGenerator.Sample.Gateway.Contract.Api;
-using FluentAssertions;
 
 namespace Blueprint.HttpClient.Tests;
 
