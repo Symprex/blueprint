@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using Blueprint.Idempotency;
+using Blueprint.Messaging;
 using Blueprint.Model;
 using Blueprint.Persistence;
 using Blueprint.Rebus;
@@ -8,7 +8,6 @@ using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptor
 using Blueprint.Testing;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Rebus.Bus;
 using Rebus.Messages;
 using Rebus.Retry.Simple;
@@ -20,13 +19,13 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 
 /// <summary>
 /// Issue #206: an operation delivered as a Rebus message is in the inbox of an app that registers an
-/// <see cref="IIdempotencyStore"/>. Its message id is recorded in the store with the pipeline's own save, and a redelivery
+/// <see cref="IMessageInbox"/>. Its message id is recorded in the inbox with the pipeline's own save, and a redelivery
 /// of the same id to the same queue is acknowledged and dropped without running the handler (ADR 0004).
 /// </summary>
 /// <remarks>
 /// Each test runs a real bus on the in-memory transport, through <c>AddBlueprintRebus</c>, the real
 /// <see cref="BlueprintApiActivator"/> and the generated pipelines of <see cref="IntegrationTestBlueprintApp"/>, with the
-/// in-memory store. A redelivery is the same message sent again with the same <c>rbs2-msg-id</c>, as an outbox that sends
+/// in-memory inbox. A redelivery is the same message sent again with the same <c>rbs2-msg-id</c>, as an outbox that sends
 /// a message twice, or a transport that delivers it twice, gives it.
 /// <c>RebusInboxPostgresIntegrationTests</c> proves the same against the Marten store.
 /// </remarks>
@@ -47,7 +46,7 @@ public sealed class RebusInboxIntegrationTests : IDisposable
 
     private IBus Bus => this._services!.GetRequiredService<IBus>();
 
-    private InMemoryIdempotencyRecords Records => this._services!.GetRequiredService<InMemoryIdempotencyRecords>();
+    private InMemoryMessageInboxEntries Records => this._services!.GetRequiredService<InMemoryMessageInboxEntries>();
 
     public void Dispose()
     {
@@ -80,9 +79,8 @@ public sealed class RebusInboxIntegrationTests : IDisposable
         await this.WaitForAsync(() => this._probe.Committed >= 1);
 
         var record = this.Records.Committed.Should().ContainSingle().Subject;
-        record.Id.Should().Be(IdempotencyRecord.CreateId("rebus-inbox", InputQueue, messageId));
-        record.Content.Should().BeNull("an inbox record says only that the message was handled");
-        record.CreatedAt.Should().Be(_start);
+        record.Id.Should().Be(MessageInboxEntry.CreateId(InputQueue, messageId));
+        record.HandledAt.Should().Be(_start);
         record.ExpiresAt.Should().Be(_start.AddDays(7));
     }
 
@@ -126,7 +124,7 @@ public sealed class RebusInboxIntegrationTests : IDisposable
         this._probe.OnHandled = null;
 
         var record = this.Records.Committed.Should().ContainSingle().Subject;
-        record.CreatedAt.Should().Be(_start.AddHours(2));
+        record.HandledAt.Should().Be(_start.AddHours(2));
         record.ExpiresAt.Should().Be(_start.AddHours(3));
 
         await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
@@ -189,9 +187,9 @@ public sealed class RebusInboxIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task An_app_without_an_idempotency_store_has_no_inbox()
+    public async Task An_app_without_a_message_inbox_has_no_inbox()
     {
-        this.StartBus(registerStore: false);
+        this.StartBus(registerInbox: false);
         var messageId = Guid.NewGuid().ToString();
 
         await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
@@ -200,6 +198,20 @@ public sealed class RebusInboxIntegrationTests : IDisposable
 
         (this._network.GetNextOrNull(ErrorQueue)?.Headers.GetValueOrDefault(Headers.ErrorDetails)).Should().BeNull();
         this._probe.Handled.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task An_app_with_an_idempotency_store_but_no_message_inbox_has_no_inbox()
+    {
+        this.StartBus(static services => services.AddInMemoryIdempotencyStore(), registerInbox: false);
+        var messageId = Guid.NewGuid().ToString();
+
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
+        await this.WaitForAsync(() => this._probe.Handled >= 2);
+
+        this._probe.Handled.Should().Be(2, "an idempotency store answers repeated requests; only a message inbox drops a redelivery");
+        this._services!.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().BeEmpty("the store holds no message ids");
     }
 
     [Fact]
@@ -377,7 +389,7 @@ public sealed class RebusInboxIntegrationTests : IDisposable
         this._probe.Markers.Should().Be(markers + 1, "the marker must have been handled for this to prove anything");
     }
 
-    private void StartBus(Action<IServiceCollection>? configure = null, bool registerStore = true, int maxDeliveryAttempts = 1, bool enlistOutbox = true, Action<BlueprintServiceBuilder>? blueprint = null)
+    private void StartBus(Action<IServiceCollection>? configure = null, bool registerInbox = true, int maxDeliveryAttempts = 1, bool enlistOutbox = true, Action<BlueprintServiceBuilder>? blueprint = null)
     {
         var services = new ServiceCollection().AddLogging();
 
@@ -390,9 +402,9 @@ public sealed class RebusInboxIntegrationTests : IDisposable
             services.AddScoped<IRebusTransactionEnlistment, StandInOutbox>();
         }
 
-        if (registerStore)
+        if (registerInbox)
         {
-            services.AddInMemoryIdempotencyStore();
+            services.AddInMemoryMessageInbox();
         }
 
         configure?.Invoke(services);
@@ -409,12 +421,6 @@ public sealed class RebusInboxIntegrationTests : IDisposable
                 o.Decorate<ITransport>(c => new SendFailingTransport(c.Get<ITransport>(), this._probe));
             }));
         services.AddIntegrationTestBlueprintApi(blueprint);
-
-        if (!registerStore)
-        {
-            // The integration host registers a placeholder store so that it starts; this app has none at all.
-            services.RemoveAll<IIdempotencyStore>();
-        }
 
         this._services = services.BuildServiceProvider();
 

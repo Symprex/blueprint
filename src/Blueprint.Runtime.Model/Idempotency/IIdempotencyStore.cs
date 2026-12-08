@@ -40,7 +40,7 @@ public interface IIdempotencyStore
     /// <paramref name="scope"/> names, in the current tenant, whether or not it has expired: the caller decides whether an
     /// expired one still counts.
     /// </summary>
-    /// <param name="scope">The operation type's full name, or <c>rebus-inbox</c> for the Rebus inbox (ADR 0004).</param>
+    /// <param name="scope">The operation type's full name.</param>
     /// <param name="caller">The caller's id.</param>
     /// <param name="key">The key the caller sent.</param>
     /// <param name="cancellationToken">Cancellation token for the read.</param>

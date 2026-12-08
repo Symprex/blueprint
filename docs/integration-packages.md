@@ -72,7 +72,7 @@ Blueprint.Marten does **not** provide built-in multi-tenant document session iso
 | Feature tag | `RebusMessageFeature` | Marks operations as Rebus-sourced in descriptors |
 | Start-up convention | `IOperationDescriptorConvention` registered by `AddBlueprintRebusConsumer` | Marks every subscribed message anonymous and unexposed as the app is made, as legacy's `RebusScannerConvention` did (since v1.0.6) |
 | Opt-out | `[NoRebusTransaction]` | Skips transaction scope for specific handlers |
-| Inbox | `RebusInbox`, `RebusInboxOptions`, `[NoRebusInbox]` | Drops a redelivered message when the app registers an `IIdempotencyStore` ([Rebus inbox](#rebus-inbox)) |
+| Inbox | `RebusInbox`, `RebusInboxOptions`, `[NoRebusInbox]` | Drops a redelivered message when the app registers an `IMessageInbox` ([Rebus inbox](#rebus-inbox)) |
 
 ### Registration
 
@@ -650,10 +650,12 @@ as a singleton or as a scoped decorator over one, with scope validation on.
 
 ### Rebus inbox
 
-Rebus delivers at least once, so a message can arrive again after it was handled. An app that registers an
-`IIdempotencyStore` (`AddMartenIdempotencyStore()`) and an `IUnitOfWork`, and enlists an outbox in its Rebus transactions
-(an `IRebusTransactionEnlistment`), drops such a redelivery: it is acknowledged without running its handler. Nothing to
-opt into. Reasoning: [ADR 0004](adr/0004-dropping-a-redelivered-rebus-message-with-an-inbox.md).
+Rebus delivers at least once, so a message can arrive again after it was handled. An app opts in by registering a
+message inbox, `IMessageInbox` (`AddMartenMessageInbox()`). With an `IUnitOfWork` too, and an outbox enlisted in its Rebus
+transactions (an `IRebusTransactionEnlistment`), it drops such a redelivery: it is acknowledged without running its
+handler. The inbox is its own store, independent of the idempotency store: an entry says only that a message was handled,
+and registering `AddMartenIdempotencyStore()` does not turn the inbox on. Reasoning:
+[ADR 0004](adr/0004-dropping-a-redelivered-rebus-message-with-an-inbox.md).
 
 **The outbox is required.** Without one, a handler's sends, and what is published during the save, go to the transport
 after the save has committed the inbox record; a send that then failed would leave the retry dropped and the message
@@ -661,8 +663,8 @@ lost. So in a transaction with no enlistment the inbox is off, and a redelivery 
 
 #### How it works
 
-1. Before the handler runs, the message id is looked up in the store.
-2. A live record: the delivery is acknowledged and dropped. Nothing is saved, sent, audited or flushed.
+1. Before the handler runs, the message id is looked up in the inbox.
+2. A live entry: the delivery is acknowledged and dropped. Nothing is saved, sent, audited or flushed.
 3. No record: once the handler has succeeded, and straight before the save that commits its change, a record is added to
    the handler's own unit of work and commits with that change. A handler or save that fails commits no record, so
    Rebus's retry runs the handler again. Not before the handler, so a save the handler or a nested command makes on its
@@ -679,11 +681,13 @@ Two deliveries of one message at once both run; the second's save clashes with t
 `[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]` reruns it (so does the rerun an `[IdempotencyKey]` property implies),
 or Rebus retries it, and the rerun is dropped.
 
-| Record part | Value |
+An entry (`MessageInboxEntry`) is its id, when the handler succeeded and when it expires; nothing else. Its id is
+`MessageInboxEntry.CreateId(queue, messageKey)`:
+
+| Id part | Value |
 | --- | --- |
-| scope | `rebus-inbox`, which no operation type's full name (an idempotency key's scope) can be, as a C# type name has no hyphen, so a message id never clashes with a key |
-| caller | the receiving queue's address, so one id published to several queues is handled once by each |
-| key | the `rbs2-msg-id` header, which redelivery, deferral, forwarding and an outbox all keep, with its `%` and `#` escaped; a deferred copy adds `#defer-` and its `rbs2-defer-count`, so it is handled when it comes back, and no message id can be mistaken for a deferred copy's |
+| queue | the receiving queue's address, so one id published to several queues is handled once by each |
+| message key | the `rbs2-msg-id` header, which redelivery, deferral, forwarding and an outbox all keep, with its `%` and `#` escaped; a deferred copy adds `#defer-` and its `rbs2-defer-count`, so it is handled when it comes back, and no message id can be mistaken for a deferred copy's |
 
 It covers both kinds of handler:
 
@@ -700,15 +704,23 @@ It covers both kinds of handler:
 #### Registration and options
 
 ```csharp
-services.AddMartenIdempotencyStore();                               // turns the inbox on
+services.AddMartenMessageInbox();                                   // turns the inbox on
 services.Configure<RebusInboxOptions>(o => o.Retention = TimeSpan.FromDays(14)); // default 7 days
 ```
 
-`AddBlueprintRebus` reads the input queue address from the transport. An app that passes a `BlueprintApiActivator` to
-`Configure.With` itself sets `activator.InputQueueAddress`, or every queue's records share the caller `unknown`.
+| App | Register |
+| --- | --- |
+| An app using `AddMarten()` | `services.AddMartenMessageInbox()`, next to `AddBlueprintMarten()` (or `AddBlueprintMartenWithTenancy()`): entries are inserted into the handler's own `IDocumentSession` and commit with its change; each belongs to the session's tenant |
+| An app that builds its own `StoreOptions` | `options.AddBlueprintMessageInboxEntries()` on them as well; until the document is configured the inbox refuses to look up or mark an entry |
+| Tests | `services.AddInMemoryMessageInbox()` (Blueprint.Testing), after the app's own `IUnitOfWork`; `InMemoryMessageInboxEntries.Committed` shows what was written |
 
-Expired ids are deleted by the store's hosted clean-up with the request records (see
-[Retention and clean-up](#retention-and-clean-up)). A non-positive retention fails the delivery.
+`AddBlueprintRebus` reads the input queue address from the transport. An app that passes a `BlueprintApiActivator` to
+`Configure.With` itself sets `activator.InputQueueAddress`, or every queue's entries share the queue `unknown`.
+
+`AddMartenMessageInbox()` also registers `ExpiredMessageInboxEntryCleanupService`, which deletes expired entries in every
+tenant hourly; configure it, or turn it off, with `ExpiredMessageInboxEntryCleanupOptions` (`Interval`, `BatchSize`,
+`Enabled`). An expired entry never drops a delivery whether or not it has been deleted. A non-positive retention fails
+the delivery.
 
 #### Opting out
 
@@ -716,7 +728,7 @@ Expired ids are deleted by the store's hosted clean-up with the request records 
 message type or any handler resolved for it has the attribute: the handlers share one transaction and one record. Use it
 only for a handler that is safe, and meant, to run again.
 
-Also out: an operation with `[DoNotSaveChanges]` (no save writes the record), and every message of an app with no store.
+Also out: an operation with `[DoNotSaveChanges]` (no save writes the record), and every message of an app with no message inbox registered.
 
 An operation with `[NoRebusTransaction]` is not in the inbox: it opens no Rebus transaction of its own for an outbox to be
 enlisted in.

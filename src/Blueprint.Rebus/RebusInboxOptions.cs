@@ -13,8 +13,8 @@ public sealed class RebusInboxOptions
 {
     /// <summary>
     /// Gets or sets how long a handled message's id is kept, during which a redelivery of it is dropped: seven days by
-    /// default, so it outlasts Rebus's own retries and a replay from the error queue. Must be positive. The idempotency
-    /// store's clean-up deletes the id once it has expired.
+    /// default, so it outlasts Rebus's own retries and a replay from the error queue. Must be positive. The message
+    /// inbox's clean-up deletes the id once it has expired.
     /// </summary>
     public TimeSpan Retention { get; set; } = TimeSpan.FromDays(7);
 }

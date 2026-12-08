@@ -1,6 +1,6 @@
 # ADR 0004: Dropping a redelivered Rebus message with an inbox
 
-- **Status:** Accepted (2026-12-02)
+- **Status:** Accepted (2026-12-02); revised 2026-12-08 to give the inbox a store of its own, opted into per app
 - **Date:** 2026-12-02
 - **Issues:** Symprex/blueprint#206, part of #199. Builds on #203 / #216 (ADR 0003), #202 / #215 (`[RetryOn]`, ADR 0001)
   and #211 (ADR 0002).
@@ -16,26 +16,34 @@ An app can keep its API handlers to its own state: they record intent as documen
 happen instead in Rebus message handlers, sent through the outbox in the same commit. Then the handlers that make the
 outside calls are exactly the ones that run again on a redelivery.
 
-ADR 0003 added an optional `IIdempotencyStore` whose record commits atomically with the operation's unit of work save,
-and shaped its record for an inbox: no content, keyed by message id.
+ADR 0003 added an optional `IIdempotencyStore` whose record commits atomically with the operation's unit of work save.
+Its records answer a repeated request with the response it was first given, so they carry a status, headers, content and
+a request hash. An inbox needs none of that.
 
 ## Decision
 
-### Same store, keyed by message id and queue
+### A store of its own, keyed by message id and queue
 
-The inbox uses the app's `IIdempotencyStore` (`AddMartenIdempotencyStore()`), and nothing else. A handled message is one
-`IdempotencyRecord`:
+The inbox has its own narrow store, `IMessageInbox` (in `Blueprint.Messaging`, beside `IMessageOutbox`), independent of
+`IIdempotencyStore`. It does two things: say whether a live entry records a message as handled, and queue an entry for the
+scope's unit of work save to write. An entry, `MessageInboxEntry`, is an id, when the handler succeeded, and when it
+expires; it stores no result, because a redelivery is acknowledged and dropped, never answered. `AddMartenMessageInbox()`
+registers the Marten one, whose entries are documents of their own in the app's database, and `AddInMemoryMessageInbox()`
+(Blueprint.Testing) an in-memory one. An app may register an inbox, an idempotency store, both or neither.
+
+The entry's id joins two parts, each with its `%` and `/` escaped:
 
 | Part | Value | Why |
 | --- | --- | --- |
-| scope | `rebus-inbox` (`RebusInbox.Scope`) | A C# type name has no hyphen, so this is never an operation type's full name, which scopes an idempotency key (ADR 0003): a message id cannot clash with a key. |
-| caller | the receiving queue's address | One id delivered to several queues, as a published event is to each subscriber, is handled once by **each** (Wolverine's `MessageIdentity.IdAndDestination`). `AddBlueprintRebus` reads it from the transport. |
-| key | the `rbs2-msg-id` header with its `%` and `#` escaped, plus `#defer-{n}` when `rbs2-defer-count` is set | Rebus keeps the id when it redelivers, defers or forwards a message, and an outbox keeps it when it sends. A deferral is the handler asking to be run again, so a deferred copy is a new key. Escaped, no message id can end in what a deferred copy adds: `order#defer-1` and the copy of `order` deferred once are different keys. |
-| content | none, status 0 | It says only that the message was handled. |
-| tenant | the session's, as for any record | An operation message's tenant is resolved before the lookup; a plain handler's session is untenanted, as it always was. |
+| queue | the receiving queue's address | One id delivered to several queues, as a published event is to each subscriber, is handled once by **each** (Wolverine's `MessageIdentity.IdAndDestination`). `AddBlueprintRebus` reads it from the transport. |
+| message key | the `rbs2-msg-id` header with its `%` and `#` escaped, plus `#defer-{n}` when `rbs2-defer-count` is set | Rebus keeps the id when it redelivers, defers or forwards a message, and an outbox keeps it when it sends. A deferral is the handler asking to be run again, so a deferred copy is a new key. Escaped, no message id can end in what a deferred copy adds: `order#defer-1` and the copy of `order` deferred once are different keys. |
 
-ADR 0003 sketched the scope as the handler's name. Keying by queue instead means adding or renaming a handler does not
-reset the inbox, and the handlers of one delivery, which share one transaction, share one record.
+Each entry belongs to the session's tenant: an operation message's tenant is resolved before the lookup; a plain handler's
+session is untenanted, as it always was. The Marten document is conjoined, with its expiry in an indexed column, as the
+idempotency record's is.
+
+Keyed by queue rather than by handler name, adding or renaming a handler does not reset the inbox, and the handlers of one
+delivery, which share one transaction, share one entry.
 
 ### Eager lookup, then an insert that clashes
 
@@ -86,15 +94,16 @@ dropped. Both handlers ran in that race, so their outside calls still need keys 
   does nothing, as Rebus fails a delivery that has no handler, and its commit callback saves and releases nothing: a save
   that failed there would fail a delivery already handled.
 
-### On by default, with an opt-out
+### Opt in per app, opt out per handler
 
-The inbox is on for every message of an app that registers an `IIdempotencyStore` and an `IUnitOfWork`, in a transaction
+An app opts in by registering an `IMessageInbox`. Registering an idempotency store, for repeated HTTP requests, does not
+turn it on. Once registered, the inbox is on for every message of the app that also registers an `IUnitOfWork`, in a transaction
 an outbox is enlisted in: an `IRebusTransactionEnlistment` ran for it, which is that seam's purpose. There what the handler
 sends, and what is published during the save, is written with the save. Without one, sends go to the transport only after
 the save has committed the record, and a send that then failed would leave the retry dropped and the message lost, so
 the inbox is off and a redelivery runs as before. This is the shape the inbox is for: API handlers change our own state,
-and the outside calls happen in message handlers, sent through the outbox in the same commit. An app with no store has no
-inbox either. `[NoRebusInbox]`, named after `[NoRebusTransaction]`, takes out:
+and the outside calls happen in message handlers, sent through the outbox in the same commit. An app with no inbox registered
+has none. `[NoRebusInbox]`, named after `[NoRebusTransaction]`, takes out:
 
 - an operation, at compile time;
 - a plain handler, or a message type: a delivery is out when its message type or **any** of the handlers resolved for it
@@ -107,16 +116,17 @@ An operation with `[DoNotSaveChanges]` has no inbox: no save would write its rec
 ### Retention
 
 `RebusInboxOptions.Retention`, **7 days** by default and configurable, so an id outlasts Rebus's own retries and a replay
-from the error queue. Non-positive fails the delivery. The store's existing hosted clean-up
-(`ExpiredIdempotencyRecordCleanupService`) deletes expired ids with the request records; an expired id is treated as
-absent, and the store replaces it.
+from the error queue. Non-positive fails the delivery. The Marten inbox's hosted clean-up
+(`ExpiredMessageInboxEntryCleanupService`, configured by `ExpiredMessageInboxEntryCleanupOptions`) deletes expired entries
+hourly, in every tenant; an expired entry is treated as absent, and the inbox replaces it.
 
 ### Interplay
 
 - **`[RetryOn]` (ADR 0001, #215):** each attempt looks up and records in its own scope. A refused save from the inbox
   race is rerun and dropped, as above. A `[RetryOn("transient-db")]` rerun after a commit that landed finds the record
-  and is dropped too. An operation with an `[IdempotencyKey]` property gets the `db-concurrency-conflict` rerun without
-  naming it (#216), so the inbox race is settled the same way there, a missing key included.
+  and is dropped too. An operation with an `[IdempotencyKey]` property, in an app that registers both stores, gets the
+  `db-concurrency-conflict` rerun without naming it (#216), so the inbox race is settled the same way there, a missing
+  key included.
 - **Rebus's own retries:** a failed delivery committed nothing, so its retry runs. Second-level retries dispatch in the
   same transaction, where the record is already added, so the activator adds it once.
 - **Resource events (#213):** an operation answering with a self-queried resource event saves before its self query
@@ -150,8 +160,9 @@ places. An app whose code does should write that work through its outbox, in the
 ## Consequences
 
 - A redelivered message no longer runs its handler again, once its first delivery committed.
-- Every delivery of an app with a store costs one indexed read and one insert, in the transaction it already has.
-- Inbox records share the request records' table and clean-up, apart by scope.
+- Every delivery of an app with an inbox costs one indexed read and one insert, in the transaction it already has.
+- Inbox entries have a table and clean-up of their own, apart from the idempotency records, so either can change its
+  storage without the other.
 - An app that configures Rebus with `BlueprintApiActivator` itself, rather than `AddBlueprintRebus`, sets
   `BlueprintApiActivator.InputQueueAddress`, or all its queues key their records under `unknown`.
 - A replay of the error queue for a message that **did** commit is now dropped, as intended; replaying one on purpose
@@ -165,11 +176,12 @@ places. An app whose code does should write that work through its outbox, in the
   several handlers share one transaction anyway.
 - **Key by message id alone.** Rejected: an event published to several subscribers sharing one database would be handled
   by the first only.
-- **A separate inbox table and store.** Rejected: it would duplicate the store's transaction, tenancy, expiry and clean-up
-  for one more document shape.
+- **Reuse the idempotency store**, scoped `rebus-inbox`. The first version did this. Rejected in review: the two have
+  different storage needs (an inbox stores no result), and registering a store for HTTP idempotency keys silently turned
+  message deduplication on for every handler of the app.
 - **Rebus's idempotent sagas** (`EnableIdempotentSagas`). Only for sagas, and they keep outgoing messages in saga data.
-- **Opt in per handler.** Rejected: every handler that makes an outside call needs it, so forgetting one is the likely mistake;
-  the opt-out is the deliberate statement.
+- **Opt in per handler.** Rejected: every handler that makes an outside call needs it, so forgetting one is the likely mistake.
+  An app opts in once by registering an inbox, and the per-handler opt-out is the deliberate statement.
 - **Record without an outbox, or keep `[NoRebusTransaction]` in the inbox.** The first version did both. Rejected: with no
   outbox the handler's sends reach the transport only after the save has committed the record, so a send that failed then
   left the retry dropped and the message lost. Persisting those sends atomically with the record is what an outbox is, so

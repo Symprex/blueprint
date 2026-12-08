@@ -1,8 +1,9 @@
 using Blueprint.Http;
 using Blueprint.Idempotency;
 using Blueprint.Marten;
-using Blueprint.Marten.Idempotency;
+using Blueprint.Marten.MessageInbox;
 using Blueprint.Marten.Tests.Postgres;
+using Blueprint.Messaging;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.Rebus;
@@ -25,11 +26,11 @@ using Weasel.Core;
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 
 /// <summary>
-/// Issue #206, against a real PostgreSQL through the generated pipeline, the Marten idempotency store and a real bus on
+/// Issue #206, against a real PostgreSQL through the generated pipeline, the Marten message inbox and a real bus on
 /// the in-memory transport, registered as an app registers them (<c>AddMarten()</c>, <c>AddBlueprintMartenWithTenancy()</c>,
-/// <c>AddMartenIdempotencyStore()</c>, <c>AddBlueprintRebus()</c>): the message id is inserted into the handler's own session
+/// <c>AddMartenMessageInbox()</c>, <c>AddBlueprintRebus()</c>): the message id is inserted into the handler's own session
 /// and committed with its change, a redelivery is dropped, two deliveries at once commit one change, and the store's
-/// clean-up deletes an expired id (ADR 0004).
+/// inbox's clean-up deletes an expired id (ADR 0004). The idempotency store is registered too, for the keyed operation.
 /// </summary>
 /// <remarks>
 /// These need a database, so they are <see cref="PostgresFactAttribute"/>s. <see cref="RebusInboxIntegrationTests"/> proves
@@ -55,7 +56,7 @@ public class RebusInboxPostgresIntegrationTests
         (await database.WidgetNamesAsync()).Should().Equal("first");
 
         var record = (await database.RecordsAsync()).Should().ContainSingle().Subject;
-        record.Id.Should().Be(IdempotencyRecord.CreateId(RebusInbox.Scope, InputQueue, messageId));
+        record.Id.Should().Be(MessageInboxEntry.CreateId(InputQueue, messageId));
         record.ExpiresAt.Should().Be(InboxDatabase.Start.AddDays(7));
     }
 
@@ -112,7 +113,7 @@ public class RebusInboxPostgresIntegrationTests
         database.Probe.Handled.Should().Be(2);
         (await database.WidgetNamesAsync()).Should().ContainSingle();
         (await database.RecordsAsync()).Should().ContainSingle()
-            .Which.Id.Should().Be(IdempotencyRecord.CreateId(RebusInbox.Scope, InputQueue, messageId));
+            .Which.Id.Should().Be(MessageInboxEntry.CreateId(InputQueue, messageId));
     }
 
     [PostgresFact]
@@ -140,13 +141,11 @@ public class RebusInboxPostgresIntegrationTests
         (await database.WidgetNamesAsync()).Should().Equal("first");
 
         var record = (await database.RecordsAsync()).Should().ContainSingle().Subject;
-        record.Id.Should().Be(IdempotencyRecord.CreateId(RebusInbox.Scope, InputQueue, messageId));
-        record.ResourceEvent.Should().BeNull("an inbox record says only that the message was handled");
-        record.Content.Should().BeNull();
+        record.Id.Should().Be(MessageInboxEntry.CreateId(InputQueue, messageId));
     }
 
     [PostgresFact]
-    public async Task The_stores_clean_up_deletes_an_expired_id_and_a_redelivery_after_it_is_handled_again()
+    public async Task The_inboxs_clean_up_deletes_an_expired_id_and_a_redelivery_after_it_is_handled_again()
     {
         await using var database = await InboxDatabase.CreateAsync(retention: TimeSpan.FromHours(1));
         var messageId = Guid.NewGuid().ToString();
@@ -216,6 +215,7 @@ public class RebusInboxPostgresIntegrationTests
             });
             services.AddBlueprintMartenWithTenancy();
             services.AddMartenIdempotencyStore();
+            services.AddMartenMessageInbox();
             services.AddScoped<IRebusTransactionEnlistment, StandInOutbox>();
 
             if (retention is { } configured)
@@ -246,6 +246,7 @@ public class RebusInboxPostgresIntegrationTests
             {
                 await warm.LoadAsync<InboxWidgetDocument>("warm-up");
                 await warm.LoadAsync<IdempotencyRecord>("warm-up");
+                await warm.LoadAsync<MessageInboxEntry>("warm-up");
             }
 
             provider.GetRequiredService<IntegrationTestBlueprintAppExecutor>();
@@ -307,7 +308,7 @@ public class RebusInboxPostgresIntegrationTests
 
         public Task<int> CleanUpAsync()
         {
-            return this._provider.GetServices<IHostedService>().OfType<ExpiredIdempotencyRecordCleanupService>().Single().CleanUpAsync();
+            return this._provider.GetServices<IHostedService>().OfType<ExpiredMessageInboxEntryCleanupService>().Single().CleanUpAsync();
         }
 
         public async Task<IReadOnlyList<string>> WidgetNamesAsync()
@@ -319,11 +320,11 @@ public class RebusInboxPostgresIntegrationTests
             return widgets.Select(static w => w.Name).ToList();
         }
 
-        public async Task<IReadOnlyList<IdempotencyRecord>> RecordsAsync()
+        public async Task<IReadOnlyList<MessageInboxEntry>> RecordsAsync()
         {
             await using var session = this._provider.GetRequiredService<IDocumentStore>().QuerySession();
 
-            return await session.Query<IdempotencyRecord>().ToListAsync();
+            return await session.Query<MessageInboxEntry>().ToListAsync();
         }
 
         public async ValueTask DisposeAsync()

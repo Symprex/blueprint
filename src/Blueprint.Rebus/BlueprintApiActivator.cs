@@ -69,7 +69,7 @@ public sealed class BlueprintApiActivator : IContainerAdapter
     /// </summary>
     /// <remarks>
     /// <c>AddBlueprintRebus</c> sets it from the bus's transport as the bus is made. A consumer that configures Rebus with
-    /// this activator itself sets it, or every queue's records share one caller, <c>unknown</c>.
+    /// this activator itself sets it, or every queue's records share one queue, <c>unknown</c>.
     /// </remarks>
     public string? InputQueueAddress { get; set; }
 

@@ -11,10 +11,6 @@ namespace Blueprint.Idempotency;
 /// The tenant is not part of the record: the store keeps each tenant's records apart, as Marten's conjoined tenancy does,
 /// so a key is scoped to the operation, the caller and the tenant.
 /// </para>
-/// <para>
-/// The Rebus inbox keeps one too (ADR 0004): scoped <c>rebus-inbox</c>, its caller the receiving queue, keyed by the
-/// message id, with no <see cref="Content"/>, which says only that the message was processed.
-/// </para>
 /// </remarks>
 [PublicAPI]
 public sealed class IdempotencyRecord
@@ -74,7 +70,7 @@ public sealed class IdempotencyRecord
     /// slash (Marten's <c>users/1</c>), so joined as they are the key <c>1/k</c> of caller <c>users</c> would be the key
     /// <c>k</c> of caller <c>users/1</c>, and one caller would be answered with the other's result.
     /// </remarks>
-    /// <param name="scope">The operation type's full name, or <c>rebus-inbox</c> for the Rebus inbox (ADR 0004).</param>
+    /// <param name="scope">The operation type's full name.</param>
     /// <param name="caller">The caller's id.</param>
     /// <param name="key">The key the caller sent.</param>
     /// <returns>The id.</returns>

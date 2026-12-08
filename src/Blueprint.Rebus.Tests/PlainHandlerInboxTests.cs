@@ -1,4 +1,4 @@
-using Blueprint.Idempotency;
+using Blueprint.Messaging;
 using Blueprint.Model;
 using Blueprint.Persistence;
 using Blueprint.Testing;
@@ -15,12 +15,12 @@ namespace Blueprint.Rebus.Tests;
 
 /// <summary>
 /// Issue #206: a message handled by plain <see cref="IHandleMessages{TMessage}"/> is in the inbox of an app that registers
-/// an <see cref="IIdempotencyStore"/>. Its id is recorded with the unit of work save that <see cref="BlueprintApiActivator"/>
+/// an <see cref="IMessageInbox"/>. Its id is recorded with the unit of work save that <see cref="BlueprintApiActivator"/>
 /// makes on commit, and a redelivery of the same id to the same queue is acknowledged without running the handlers
 /// (ADR 0004).
 /// </summary>
 /// <remarks>
-/// A real bus on the in-memory transport, configured through <c>AddBlueprintRebus</c>, with the in-memory store. A
+/// A real bus on the in-memory transport, configured through <c>AddBlueprintRebus</c>, with the in-memory inbox. A
 /// redelivery is the same message sent again with the same <c>rbs2-msg-id</c>.
 /// </remarks>
 public sealed class PlainHandlerInboxTests : IDisposable
@@ -59,8 +59,8 @@ public sealed class PlainHandlerInboxTests : IDisposable
         this._log.Entries.Should().Equal("first", "second", "marker");
         this.ErrorDetails().Should().BeNull("a dropped redelivery is acknowledged, not failed");
 
-        var record = this._services!.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().ContainSingle().Subject;
-        record.Id.Should().Be(IdempotencyRecord.CreateId(RebusInbox.Scope, InputQueue, messageId), "the record is keyed by the queue the message was received from");
+        var record = this._services!.GetRequiredService<InMemoryMessageInboxEntries>().Committed.Should().ContainSingle().Subject;
+        record.Id.Should().Be(MessageInboxEntry.CreateId(InputQueue, messageId), "the record is keyed by the queue the message was received from");
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed class PlainHandlerInboxTests : IDisposable
         await this.SendMarkerAndWaitAsync();
 
         this._log.Entries.Should().Equal("first", "first", "marker");
-        this._services!.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().BeEmpty();
+        this._services!.GetRequiredService<InMemoryMessageInboxEntries>().Committed.Should().BeEmpty();
     }
 
     [Fact]
@@ -181,7 +181,7 @@ public sealed class PlainHandlerInboxTests : IDisposable
         services.AddSingleton(this._log);
         services.AddScoped<HandlerRan>();
         services.AddScoped<IUnitOfWork, NothingToSaveUnitOfWork>();
-        services.AddInMemoryIdempotencyStore();
+        services.AddInMemoryMessageInbox();
 
         // Stands in for an app's outbox, so the inbox is on: these handlers send nothing an outbox would hold.
         if (enlistOutbox)

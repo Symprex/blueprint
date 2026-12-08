@@ -1,4 +1,3 @@
-using Blueprint.Idempotency;
 using Blueprint.Messaging;
 using Blueprint.Persistence;
 using Blueprint.Runtime.Exec;
@@ -14,15 +13,15 @@ namespace Blueprint.Rebus;
 
 /// <summary>
 /// The Rebus inbox: drops a redelivered message rather than handle it again, by recording each handled message's id in the
-/// app's <see cref="IIdempotencyStore"/> with the handler's own save (ADR 0004).
+/// app's <see cref="IMessageInbox"/> with the handler's own save (ADR 0004).
 /// </summary>
 /// <remarks>
 /// <para>
-/// On for every message of an app that registers an <see cref="IIdempotencyStore"/>, an <see cref="IUnitOfWork"/> and an outbox,
-/// except one marked <see cref="NoRebusInboxAttribute"/>. Before the handler runs, the id is looked up: a live record means
-/// the message was handled and committed before, and the delivery is acknowledged without running the handler, saving
-/// nothing. Otherwise, once the handler has succeeded and straight before the save that commits its change, a record is
-/// added to the store, which writes it in that save's transaction. Not before the handler: a save the handler or a nested
+/// Opt-in: on for every message of an app that registers an <see cref="IMessageInbox"/>, an <see cref="IUnitOfWork"/> and an
+/// outbox, except one marked <see cref="NoRebusInboxAttribute"/>; an app's <c>IIdempotencyStore</c> plays no part. Before
+/// the handler runs, the id is looked up: a live record means the message was handled and committed before, and the
+/// delivery is acknowledged without running the handler, saving nothing. Otherwise, once the handler has succeeded and straight before the save that commits its change, a record is
+/// added to the inbox, which writes it in that save's transaction. Not before the handler: a save the handler or a nested
 /// command makes on its own would commit it then, and a failure after that would leave the retry dropped, its work unfinished.
 /// So a delivery whose handler or save fails records nothing, and its retry runs again.
 /// </para>
@@ -45,8 +44,7 @@ namespace Blueprint.Rebus;
 /// Unrecorded, a redelivery runs the handler again, as it would with no inbox. The deferred copy is a delivery of its own.
 /// </para>
 /// <para>
-/// A record is scoped <c>rebus-inbox</c>, which no operation type's full name can be, so a message id never clashes with an
-/// idempotency key. Its caller is the receiving queue's address, so one id delivered to several queues, as a published
+/// A record's queue is the receiving queue's address, so one id delivered to several queues, as a published
 /// event is, is handled once by each. Its key is the <c>rbs2-msg-id</c> header, which Rebus keeps when a message is
 /// redelivered, deferred or forwarded, and which an outbox keeps when it sends, with its <c>%</c> and <c>#</c> escaped; a
 /// deferred copy's key adds <c>#defer-</c> and its <c>rbs2-defer-count</c>, as a deferral is the handler asking to be run
@@ -61,12 +59,6 @@ namespace Blueprint.Rebus;
 [PublicAPI]
 public static class RebusInbox
 {
-    /// <summary>
-    /// The scope of every inbox record. A C# type name has no hyphen, so no operation type's full name, the scope of an
-    /// idempotency key, can be this: a message id never clashes with a key.
-    /// </summary>
-    public const string Scope = "rebus-inbox";
-
     // Where a generated pipeline keeps the record it found none for, from the lookup until the handler has succeeded.
     private const string PendingKey = "Blueprint.Rebus.RebusInbox.Pending";
 
@@ -214,8 +206,8 @@ public static class RebusInbox
         string? inputQueueAddress,
         CancellationToken cancellationToken)
     {
-        // The inbox is on only where both a store and the save that writes its records are registered.
-        if (services.GetService<IIdempotencyStore>() is not { } store || services.GetService<IUnitOfWork>() is null)
+        // The inbox is on only where both an inbox and the save that writes its records are registered.
+        if (services.GetService<IMessageInbox>() is not { } inbox || services.GetService<IUnitOfWork>() is null)
         {
             return default;
         }
@@ -233,21 +225,21 @@ public static class RebusInbox
             throw new InvalidOperationException($"RebusInboxOptions.Retention is {retention}, and must be positive.");
         }
 
-        var caller = string.IsNullOrEmpty(inputQueueAddress) ? "unknown" : inputQueueAddress;
+        var queue = string.IsNullOrEmpty(inputQueueAddress) ? "unknown" : inputQueueAddress;
         var key = CreateKey(messageId, headers.TryGetValue(Headers.DeferCount, out var deferCount) ? deferCount : null);
         var clock = services.GetService<TimeProvider>() ?? TimeProvider.System;
 
-        if (await store.FindAsync(Scope, caller, key, cancellationToken).ConfigureAwait(false) is { } record && record.ExpiresAt > clock.GetUtcNow())
+        if (await inbox.HasHandledAsync(queue, key, cancellationToken).ConfigureAwait(false))
         {
             if (services.GetService<ILoggerFactory>() is { } loggerFactory)
             {
-                _logDropped(loggerFactory.CreateLogger(typeof(RebusInbox)), key, caller, null);
+                _logDropped(loggerFactory.CreateLogger(typeof(RebusInbox)), key, queue, null);
             }
 
             return new Lookup(IsDuplicate: true, Pending: null);
         }
 
-        return new Lookup(IsDuplicate: false, Pending: new PendingRecord(store, IdempotencyRecord.CreateId(Scope, caller, key), retention, clock));
+        return new Lookup(IsDuplicate: false, Pending: new PendingRecord(inbox, MessageInboxEntry.CreateId(queue, key), retention, clock));
     }
 
     /// <summary>
@@ -273,16 +265,16 @@ public static class RebusInbox
     internal readonly record struct Lookup(bool IsDuplicate, PendingRecord? Pending);
 
     /// <summary>
-    /// A record found absent, to add to the store of the scope it was looked up in once the handler has succeeded.
+    /// A record found absent, to add to the inbox of the scope it was looked up in once the handler has succeeded.
     /// </summary>
-    /// <param name="store">The scope's store.</param>
+    /// <param name="inbox">The scope's inbox.</param>
     /// <param name="id">The record's id.</param>
     /// <param name="retention">How long the record is kept.</param>
-    /// <param name="clock">The clock its expiry is judged by.</param>
-    internal sealed class PendingRecord(IIdempotencyStore store, string id, TimeSpan retention, TimeProvider clock)
+    /// <param name="clock">The clock its handling time and expiry are taken from.</param>
+    internal sealed class PendingRecord(IMessageInbox inbox, string id, TimeSpan retention, TimeProvider clock)
     {
         /// <summary>
-        /// Adds the record to the store, for the scope's next save to write. Its retention counts from now, when the handler
+        /// Adds the record to the inbox, for the scope's next save to write. Its retention counts from now, when the handler
         /// has succeeded, not from the lookup before it: a handler slower than the retention would otherwise write a record
         /// that had already expired.
         /// </summary>
@@ -290,10 +282,10 @@ public static class RebusInbox
         {
             var now = clock.GetUtcNow();
 
-            store.Add(new IdempotencyRecord
+            inbox.MarkHandled(new MessageInboxEntry
             {
                 Id = id,
-                CreatedAt = now,
+                HandledAt = now,
                 ExpiresAt = now + retention,
             });
         }

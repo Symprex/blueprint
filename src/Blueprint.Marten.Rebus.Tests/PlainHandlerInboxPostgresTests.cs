@@ -1,6 +1,6 @@
-using Blueprint.Idempotency;
-using Blueprint.Marten.Idempotency;
+using Blueprint.Marten.MessageInbox;
 using Blueprint.Marten.Tests.Postgres;
+using Blueprint.Messaging;
 using Blueprint.Model;
 using Blueprint.Rebus;
 using FluentAssertions;
@@ -42,7 +42,7 @@ public class PlainHandlerInboxPostgresTests
     [PostgresFact]
     public async Task A_redelivered_message_stores_and_sends_nothing_and_its_id_commits_with_the_first_change()
     {
-        await using var database = await PostgresTestStore.CreateAsync(static o => o.AddBlueprintIdempotencyRecords());
+        await using var database = await PostgresTestStore.CreateAsync(static o => o.AddBlueprintMessageInboxEntries());
         var network = new InMemNetwork();
         var recorder = new Recorder();
         database.Store.Options.AddBlueprintOutboxListener(new DrainListener(database.OutboxTable));
@@ -58,13 +58,13 @@ public class PlainHandlerInboxPostgresTests
         recorder.HandlerRuns.Should().Be(1, "the redelivery is dropped before the handler");
         (await database.ReadOutboxIdsAsync()).Should().Equal("ORD-1-placed");
         (await OrderIdsAsync(database)).Should().Equal("ORD-1");
-        (await RecordIdsAsync(database)).Should().Equal(IdempotencyRecord.CreateId(RebusInbox.Scope, QueueA, messageId));
+        (await RecordIdsAsync(database)).Should().Equal(MessageInboxEntry.CreateId(QueueA, messageId));
     }
 
     [PostgresFact]
     public async Task One_id_delivered_to_two_queues_is_handled_once_by_each()
     {
-        await using var database = await PostgresTestStore.CreateAsync(static o => o.AddBlueprintIdempotencyRecords());
+        await using var database = await PostgresTestStore.CreateAsync(static o => o.AddBlueprintMessageInboxEntries());
         var network = new InMemNetwork();
         var recorderA = new Recorder();
         var recorderB = new Recorder();
@@ -82,8 +82,8 @@ public class PlainHandlerInboxPostgresTests
         recorderB.HandlerRuns.Should().Be(1, "the id is keyed by the queue it was received from, as a published event reaches each subscriber");
         (await OrderIdsAsync(database)).Should().Equal("ORD-A", "ORD-B");
         (await RecordIdsAsync(database)).Should().BeEquivalentTo(
-            IdempotencyRecord.CreateId(RebusInbox.Scope, QueueA, messageId),
-            IdempotencyRecord.CreateId(RebusInbox.Scope, QueueB, messageId));
+            MessageInboxEntry.CreateId(QueueA, messageId),
+            MessageInboxEntry.CreateId(QueueB, messageId));
     }
 
     private static Endpoint StartEndpoint(PostgresTestStore database, InMemNetwork network, string queue, Recorder recorder)
@@ -99,7 +99,7 @@ public class PlainHandlerInboxPostgresTests
         services.AddSingleton(TimeProvider.System);
         services.AddBlueprintMarten();
         services.AddScoped<IDocumentSession>(_ => database.Store.LightweightSession());
-        services.AddScoped<IIdempotencyStore, MartenIdempotencyStore>();
+        services.AddScoped<IMessageInbox, MartenMessageInbox>();
         services.AddScoped<EnlistedTransaction>();
         services.AddScoped<IRebusTransactionEnlistment, OutboxEnlistment>();
         services.AddScoped<IHandleMessages<PlaceOrder>, PlaceOrderHandler>();
@@ -153,7 +153,7 @@ public class PlainHandlerInboxPostgresTests
     {
         await using var query = database.Store.QuerySession();
 
-        var records = await query.Query<IdempotencyRecord>().ToListAsync();
+        var records = await query.Query<MessageInboxEntry>().ToListAsync();
 
         return records.Select(static r => r.Id).ToList();
     }
