@@ -110,6 +110,9 @@ public static class RebusInbox
             context.Data[PendingKey] = pending;
         }
 
+        // Audited when its handler ran, a dropped redelivery is not audited again.
+        context.IsDroppedRedelivery = lookup.IsDuplicate;
+
         return lookup.IsDuplicate;
     }
 

@@ -514,6 +514,7 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
         context.IsTenantResolved = false;
         context.ResolvedTenantId = null;
         context.IsIdempotentReplay = false;
+        context.IsDroppedRedelivery = false;
         context.CommittedResult = null;
 
         OperationResult result;

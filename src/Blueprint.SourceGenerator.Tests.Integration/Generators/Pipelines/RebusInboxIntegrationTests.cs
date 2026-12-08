@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using AwesomeAssertions;
+using Blueprint.Auditing;
 using Blueprint.Messaging;
 using Blueprint.Model;
 using Blueprint.Persistence;
@@ -6,7 +8,6 @@ using Blueprint.Rebus;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Testing;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Rebus.Bus;
 using Rebus.Messages;
@@ -67,6 +68,23 @@ public sealed class RebusInboxIntegrationTests : IDisposable
 
         this._probe.Handled.Should().Be(1, "the redelivery is dropped before its handler");
         this._network.GetCount(ErrorQueue).Should().Be(0, "a dropped redelivery is acknowledged, not failed");
+    }
+
+    [Fact]
+    public async Task A_dropped_redelivery_is_not_audited_as_its_handled_delivery_was()
+    {
+        var audit = new CountingAuditSink();
+        this.StartBus(services => services.AddSingleton<IAuditSink>(audit));
+        var messageId = Guid.NewGuid().ToString();
+
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
+        await this.WaitForAsync(() => this._probe.Committed >= 1);
+
+        await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
+        await this.SendMarkerAndWaitAsync();
+
+        this._probe.Handled.Should().Be(1, "the redelivery is dropped before its handler");
+        audit.Recorded(typeof(InboxRebusCommand)).Should().Be(1, "only the delivery that ran the handler is an execution to audit");
     }
 
     [Fact]
@@ -454,6 +472,24 @@ public sealed class RebusInboxIntegrationTests : IDisposable
             {
                 probe.RecordCommit();
             }
+
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>An audit sink that counts the executions it is given, by operation type.</summary>
+    private sealed class CountingAuditSink : IAuditSink
+    {
+        private readonly ConcurrentDictionary<Type, int> _recorded = new();
+
+        public int Recorded(Type operationType)
+        {
+            return this._recorded.GetValueOrDefault(operationType);
+        }
+
+        public Task RecordAsync(ApiOperationContext context, OperationResult result, CancellationToken cancellationToken)
+        {
+            this._recorded.AddOrUpdate(context.Operation.GetType(), 1, static (_, count) => count + 1);
 
             return Task.CompletedTask;
         }

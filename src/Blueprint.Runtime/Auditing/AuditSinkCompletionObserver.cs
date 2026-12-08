@@ -24,7 +24,8 @@ namespace Blueprint.Auditing;
 /// nothing, is still recorded when a later step fails it. An execution with none is recorded only when its final result
 /// is a success, as one of a hand-written pipeline, which marks no commit point, is. So a failure before the commit point
 /// is never recorded, and nor is a result replayed from an idempotency record: the request that ran its handler was
-/// recorded, and a repeat answered with its result is not recorded again. The record is written after the pipeline's
+/// recorded, and a repeat answered with its result is not recorded again. Nor is a Rebus redelivery the inbox dropped
+/// before its handler, as the delivery that ran it was recorded. The record is written after the pipeline's
 /// background tasks are flushed, not before.
 /// </para>
 /// <para>
@@ -68,8 +69,8 @@ internal sealed class AuditSinkCompletionObserver(IAuditSink? auditSink) : IOper
     /// <inheritdoc />
     public ValueTask OnCompletedAsync(OperationCompletion completion)
     {
-        // A result replayed from an idempotency record was audited when its handler made it.
-        if (completion.Context.IsIdempotentReplay)
+        // A replay from an idempotency record, or a redelivery the Rebus inbox dropped, was audited when its handler ran
+        if (completion.Context.IsIdempotentReplay || completion.Context.IsDroppedRedelivery)
         {
             return default;
         }
