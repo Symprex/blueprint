@@ -7,6 +7,9 @@ namespace Blueprint.Http;
 /// Static handler that orchestrates link population on operation results. Resolves
 /// <see cref="IResourceLinkGenerator"/> instances from DI and invokes them on the
 /// operation result, handling both single resources and collections.
+/// The result's content is what is linked: a bare resource or collection, which the pipeline returns in an
+/// <see cref="OkResult"/>, the content of an <see cref="OkResult"/>, <see cref="CreatedResult"/> or
+/// <see cref="AcceptedResult"/> (a union's member included), or a resource event's data.
 /// </summary>
 public static class LinkGeneratorHandler
 {
@@ -28,6 +31,8 @@ public static class LinkGeneratorHandler
         var content = result switch
         {
             OkResult okResult => okResult.Content,
+            CreatedResult createdResult => createdResult.Content,
+            AcceptedResult acceptedResult => acceptedResult.Content,
             ResourceEventResult resourceEventResult => resourceEventResult.Content,
             IDeferredResourceEventResult deferredResourceEventResult => deferredResourceEventResult.ResolvedContent,
             ResourceEvent resourceEvent => resourceEvent.Data,

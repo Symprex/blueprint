@@ -336,6 +336,63 @@ public sealed class GatewayExposeTests(SampleSystemFixture system)
         }
     }
 
+    [Fact]
+    public async Task An_exposed_lone_accepted_result_is_answered_as_the_inner_job_with_202()
+    {
+        // Symprex/blueprint#262: the forward used to read the upstream's 202 body as the AcceptedResult wrapper, not as its
+        // content, so making the result threw and the gateway answered 500.
+        using var caller = system.Gateway.CreateClient(system.CreateCallerToken());
+
+        var response = await caller.PostAsJsonAsync("gateway/templates/exports", new { nameFilter = "x" });
+
+        var text = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.Accepted, text);
+        using var body = JsonDocument.Parse(text);
+        body.RootElement.GetProperty("jobId").GetString().Should().NotBeNullOrEmpty();
+        body.RootElement.GetProperty("estimatedSeconds").GetInt32().Should().Be(30);
+    }
+
+    [Fact]
+    public async Task An_exposed_lone_created_result_is_answered_as_the_inner_copy_with_201_and_gateway_links()
+    {
+        var id = await this.SeedTemplateAsync("Duplicated Template " + Guid.NewGuid().ToString("N"));
+        using var caller = system.Gateway.CreateClient(system.CreateCallerToken());
+
+        var response = await caller.PostAsJsonAsync("gateway/templates/duplicates", new { id });
+
+        var text = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.Created, text);
+        using var body = JsonDocument.Parse(text);
+        var copyId = body.RootElement.GetProperty("id").GetString();
+        copyId.Should().NotBe(id);
+        body.RootElement.GetProperty("name").GetString().Should().StartWith("Duplicated Template ");
+
+        // The link step links a created result's content as it does a bare resource: the gateway's own links, never the
+        // inner service's, which the content arrived with.
+        var links = body.RootElement.GetProperty("$links");
+        links.GetProperty("self").GetProperty("href").GetString()
+            .Should().Be(new Uri(system.Gateway.BaseAddress, $"gateway/templates/{copyId}").ToString());
+        links.EnumerateObject().Select(static link => link.Value.GetProperty("href").GetString())
+            .Should().OnlyContain(href => href!.StartsWith(system.Gateway.BaseAddress + "gateway/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_exposed_lone_ok_result_is_answered_as_the_inner_template_with_200_and_gateway_links()
+    {
+        var name = "Named Template " + Guid.NewGuid().ToString("N");
+        var id = await this.SeedTemplateAsync(name);
+        using var caller = system.Gateway.CreateClient(system.CreateCallerToken());
+
+        var response = await caller.GetAsync($"gateway/templates/by-name?name={Uri.EscapeDataString(name)}");
+
+        var text = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, text);
+        using var body = JsonDocument.Parse(text);
+        body.RootElement.GetProperty("id").GetString().Should().Be(id);
+        body.RootElement.GetProperty("$links").GetProperty("self").GetProperty("href").GetString()
+            .Should().Be(new Uri(system.Gateway.BaseAddress, $"gateway/templates/{id}").ToString());
+    }
+
     /// <summary>
     /// Creates a template directly in the inner app, over its own socket, and returns its id.
     /// </summary>

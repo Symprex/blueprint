@@ -21,8 +21,8 @@ namespace Blueprint.HttpClient.Readers;
 /// <see cref="Blueprint.Runtime.Exec.KeyOnlyResourceEventResult"/>), which a response with no media type is read as.
 /// </para>
 /// <para>
-/// It is not for a result that has a reader of its own: <see cref="Blueprint.Runtime.Exec.OkResult{T}"/> and its siblings in
-/// a union are read from their content only by <see cref="ContentResultResponseReader{TResult, TContent}"/>, and a resource
+/// It is not for a result that has a reader of its own: <see cref="Blueprint.Runtime.Exec.OkResult{T}"/> and its siblings,
+/// alone or in a union, are read from their content by <see cref="ContentResultResponseReader{TResult, TContent}"/>, and a resource
 /// event or <see cref="Blueprint.Runtime.Exec.ResourceEventResult{T}"/> is no JSON System.Text.Json can bind.
 /// </para>
 /// </remarks>
