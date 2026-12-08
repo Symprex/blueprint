@@ -75,14 +75,14 @@ namespace Blueprint.Generated
                 var _hv_IdempotencyKey = httpContext.Request.Headers["Idempotency-Key"];
                 if (_hv_IdempotencyKey.Count > 0)
                 {
-                    operation.IdempotencyKey = _hv_IdempotencyKey[0];
+                    operation.IdempotencyKey = BindIdempotencyKeyHeader(_hv_IdempotencyKey[0]);
                 }
             }
 
             // Tenant resolution (compile-time, no reflection, cached services)
             if (this.TenantResolver != null && this.TenantAccessor != null)
             {
-                ResolveTenant(this.TenantResolver, this.TenantAccessor, context.UserPrincipal);
+                ResolveTenant(context, this.TenantResolver, this.TenantAccessor);
             }
 
             var applicablePopulators = this.GetApplicablePropertyPopulators(context.Descriptor);
@@ -137,12 +137,7 @@ namespace Blueprint.Generated
                 await CommitMessageOutboxAsync(context).ConfigureAwait(false);
             }
 
-            if (this.AuditSink != null)
-            {
-                await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, "CreateWidgetCommand").ConfigureAwait(false);
-            }
-
-            await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+            MarkCommitted(context, handlerResult);
 
             if (this.HasBackgroundTaskScheduler)
             {

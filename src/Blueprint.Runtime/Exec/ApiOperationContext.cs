@@ -94,7 +94,7 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// </summary>
     /// <remarks>
     /// What a nested execution leaves to its root's success (Symprex/blueprint#204, ADR 0002) is kept on the root, which
-    /// the root's generated pipeline commits or writes once its own save has succeeded, and drops with it otherwise.
+    /// the root's generated pipeline commits or flushes once its own save has succeeded, and drops with it otherwise.
     /// </remarks>
     internal ApiOperationContext Root
     {
@@ -118,15 +118,17 @@ public sealed class ApiOperationContext : IHttpOperationContext
     internal bool IsMessageOutboxCommitDeferred { get; set; }
 
     /// <summary>
-    /// Gets or sets the audit records nested executions left this root to write once it succeeds, in the order they ran.
-    /// </summary>
-    internal List<Func<Task>>? DeferredNestedAudits { get; set; }
-
-    /// <summary>
     /// Gets or sets a value indicating whether a nested execution left this root a background task flush it has not made
     /// yet.
     /// </summary>
     internal bool IsBackgroundTaskFlushDeferred { get; set; }
+
+    /// <summary>
+    /// Gets or sets the handler's result as the generated pipeline marked it at its commit point
+    /// (<c>PipelineHelpers.MarkCommitted</c>), which the executor shell tells completion observers of as
+    /// <see cref="OperationCompletion.CommittedResult"/>; otherwise <see langword="null"/>. Only a root execution is marked.
+    /// </summary>
+    internal OperationResult? CommittedResult { get; set; }
 
     /// <summary>
     /// Forgets what nested executions left this root, so that an attempt that reruns it starts with nothing a refused
@@ -135,7 +137,6 @@ public sealed class ApiOperationContext : IHttpOperationContext
     internal void ResetDeferredNestedEffects()
     {
         this.IsMessageOutboxCommitDeferred = false;
-        this.DeferredNestedAudits = null;
         this.IsBackgroundTaskFlushDeferred = false;
     }
 
@@ -149,11 +150,12 @@ public sealed class ApiOperationContext : IHttpOperationContext
 
     /// <summary>
     /// Provides a generic means of middleware components or hosts to store data related to an API operation
-    /// to be used throughout the processing pipeline. Lazy-initialized to avoid allocation when not used.
+    /// to be used throughout the processing pipeline. Lazy-initialized to avoid allocation when not used, atomically, so
+    /// nested contexts created from this one in parallel all share the one dictionary.
     /// </summary>
     public Dictionary<string, object> Data
     {
-        get => this._data ??= new Dictionary<string, object>();
+        get => this._data ?? Interlocked.CompareExchange(ref this._data, new Dictionary<string, object>(), null) ?? this._data;
         private set => this._data = value;
     }
 
@@ -179,10 +181,11 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// Gets or sets the idempotency key of this request, for an operation with no key property of its own: one that takes
     /// the app-wide key <c>UseIdempotencyKeys()</c> turns on (#242), and a forward that sends the key on
     /// (<c>BlueprintHttpClient.ForwardAsync</c>). Left unset, the key is the request's <c>Idempotency-Key</c> header, so
-    /// only a caller with no HTTP request (an in-process execution, a test) sets it. A nested context does not take its
-    /// parent's: its root owns the save.
+    /// only a caller with no HTTP request (an in-process execution, a test) sets it, with
+    /// <see cref="Blueprint.Idempotency.IdempotencyKey.Parse(string)"/>. A nested context does not take its parent's: its
+    /// root owns the save.
     /// </summary>
-    public string? IdempotencyKey { get; set; }
+    public Blueprint.Idempotency.IdempotencyKey? IdempotencyKey { get; set; }
 
     /// <summary>
     /// Gets or sets the <see cref="Blueprint.Http.ProxyResult"/> the handler returned outside an HTTP request, which the pipeline disposes
@@ -215,6 +218,43 @@ public sealed class ApiOperationContext : IHttpOperationContext
 
         root.AttemptDisposables?.Add(disposable);
     }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the executor shell is to tell completion observers of this execution once
+    /// its pipeline returns. Set by the shell only while it runs the pipeline and tells the observers, so that the retry
+    /// wrapper leaves it the last attempt's scope (<see cref="ObservedAttemptScope"/>) rather than dispose it as it
+    /// returns, and disposes it itself when the context is executed again unobserved.
+    /// </summary>
+    internal bool IsObserved { get; set; }
+
+    /// <summary>
+    /// Gets or sets the scope of the last attempt of a <c>[RetryOn]</c> execution outside an HTTP request, still the
+    /// context's services, and the services the host gave the context, which the retry wrapper leaves when the execution
+    /// <see cref="IsObserved"/>. The executor shell puts the host's back and disposes the scope once the observers have
+    /// been told, so they are told with the services the handler had.
+    /// </summary>
+    internal (AsyncServiceScope Scope, IServiceProvider HostServices)? ObservedAttemptScope { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the pipeline's tenant resolution has run for this execution, setting
+    /// <see cref="ResolvedTenantId"/>. The executor shell clears both before an execution it observes, so a context executed
+    /// again carries only that execution's tenant.
+    /// </summary>
+    internal bool IsTenantResolved { get; set; }
+
+    /// <summary>
+    /// Gets or sets the tenant the pipeline's tenant resolution made current for this execution, <see langword="null"/>
+    /// for a caller with none. The pipeline sets the ambient tenant in its own execution context, which does not flow back
+    /// to the executor shell, so the shell makes this one current again while it tells the completion observers.
+    /// </summary>
+    internal string? ResolvedTenantId { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether this execution's result was replayed from an idempotency record rather than
+    /// made by its handler, so the audit-sink observer does not audit it again. The executor shell clears it before an
+    /// execution it observes; unobserved, it is never read.
+    /// </summary>
+    internal bool IsIdempotentReplay { get; set; }
 
     /// <summary>
     /// Gets or sets the <see cref="ClaimsPrincipal"/> representing the authenticated user for this operation.

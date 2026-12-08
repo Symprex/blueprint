@@ -53,7 +53,7 @@ public class TenantModuleTests
         var pipelineSource = string.Join("\n", pipelineSources.Select(static s => s.SourceText));
 
         // Uses cached services from base class (no per-request DI lookup)
-        pipelineSource.Should().Contain("ResolveTenant(this.TenantResolver, this.TenantAccessor, context.UserPrincipal)");
+        pipelineSource.Should().Contain("ResolveTenant(context, this.TenantResolver, this.TenantAccessor)");
 
         // Direct property assignment from cached accessor (no reflection)
         pipelineSource.Should().Contain("operation.TenantId = this.TenantAccessor.Current");
@@ -914,7 +914,7 @@ public class TenantModuleTests
     /// </summary>
     private static void ShouldNotFillTenantId(string pipelineSource)
     {
-        pipelineSource.Should().Contain("ResolveTenant(this.TenantResolver, this.TenantAccessor, context.UserPrincipal)");
+        pipelineSource.Should().Contain("ResolveTenant(context, this.TenantResolver, this.TenantAccessor)");
         pipelineSource.Should().NotContain("operation.TenantId = this.TenantAccessor.Current");
         pipelineSource.Should().NotContain("_parsedTenantId");
         pipelineSource.Should().NotContain("ConvertFromInvariantString(this.TenantAccessor.Current");

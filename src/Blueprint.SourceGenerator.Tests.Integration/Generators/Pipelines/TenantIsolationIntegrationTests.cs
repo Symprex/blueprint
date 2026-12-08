@@ -378,7 +378,7 @@ public class TenantIsolationIntegrationTests
 
     /// <summary>
     /// Test double for <see cref="ITenantResolver"/> — extracts AccountId from the principal's claims.
-    /// <see cref="PipelineHelpers.ResolveTenant"/> feeds this return value into <see cref="ITenantAccessor.Current"/>.
+    /// <see cref="PipelineHelpers.ResolveTenant(ApiOperationContext, ITenantResolver, ITenantAccessor)"/> feeds this return value into <see cref="ITenantAccessor.Current"/>.
     /// </summary>
     private sealed class TestTenantResolver : ITenantResolver
     {

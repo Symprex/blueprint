@@ -39,10 +39,11 @@ public sealed class ResourceExpansionModule : IBlueprintSourceGeneratorModule, I
 
     /// <inheritdoc />
     /// <remarks>
-    /// After <see cref="BackgroundTaskFlushModule"/> (1000) and before <see cref="ResourceEventAuditModule"/> (1020), as
-    /// legacy's <c>ResourceExpandMiddleware</c> ran after its background task runner and before its resource event handler
-    /// (Signature365 <c>8b40ecc961</c>, <c>AzureAdOauthReturnCommandExecutorPipeline.cs:139-149</c>). So a resource event is
-    /// audited with its data expanded.
+    /// After <see cref="BackgroundTaskFlushModule"/> (1000), as legacy's <c>ResourceExpandMiddleware</c> ran after its
+    /// background task runner (Signature365 <c>8b40ecc961</c>, <c>AzureAdOauthReturnCommandExecutorPipeline.cs:139-149</c>).
+    /// Legacy expanded before its resource event handler too, and so audited the event expanded; here
+    /// <see cref="ResourceEventAuditModule"/> (960) audits it at the commit, before it is expanded, so that a failed
+    /// expansion cannot leave it unaudited.
     /// </remarks>
     public int Order => 1010;
 

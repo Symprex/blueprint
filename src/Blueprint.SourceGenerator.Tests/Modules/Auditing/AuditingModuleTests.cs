@@ -51,7 +51,7 @@ public class AuditingModuleTests
     }
 
     [Fact]
-    public void When_operation_has_DoNotAudit_then_pipeline_still_contributes_the_write_of_nested_audits()
+    public void When_operation_has_DoNotAudit_then_pipeline_still_contributes_its_commit_mark()
     {
         var compilation = CreateCompilation(
             """
@@ -82,7 +82,7 @@ public class AuditingModuleTests
         result.Diagnostics.Should().BeEmpty();
         result.Value.Should().NotBeNull();
 
-        // Its own record is not written, but those of operations it ran nested are, once it succeeds (#204).
+        // It is not audited, but its commit is still marked, for any other completion observer to be told of.
         result.Value!.Contributions.Should().Contain(
             static c => c.ContributorId == nameof(AuditingModule));
     }
@@ -123,7 +123,7 @@ public class AuditingModuleTests
     // ── Pipeline snapshot test ────────────────────────────────────────
 
     [Fact]
-    public async Task When_operation_with_handler_then_pipeline_snapshot_includes_audit_sink_call()
+    public async Task When_operation_with_handler_then_pipeline_snapshot_has_no_audit_sink_call()
     {
         const string source = """
             using Blueprint;
@@ -230,7 +230,47 @@ public class AuditingModuleTests
         var fullOutput = outputText.ToString();
         fullOutput.Should().NotContain("auditSink", "DoNotAudit should exclude audit code from the pipeline");
         fullOutput.Should().NotContain("IAuditSink");
-        fullOutput.Should().Contain("await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);", "the records of operations it ran nested are written once it succeeds (#204)");
+        fullOutput.Should().Contain("MarkCommitted(context, handlerResult);", "its commit is marked whether or not it is audited");
+    }
+
+    [Fact]
+    public void When_operation_is_auditable_then_pipeline_does_not_call_the_audit_sink()
+    {
+        // The sink is called by the completion observer AddBlueprintApi registers (#241), not by the pipeline
+        const string source = """
+            using Blueprint;
+            using Blueprint.Model;
+            using System.Threading.Tasks;
+
+            namespace TestNamespace
+            {
+                [BlueprintAppScan]
+                public partial class TestApp : BlueprintApp { }
+
+                public partial class GetOrderQuery : IQuery<string>
+                {
+                    public static Task<string> HandleAsync(GetOrderQuery operation)
+                    {
+                        return Task.FromResult("result");
+                    }
+                }
+            }
+            """;
+
+        var generators = new[]
+        {
+            TestHelpers.CreateTrackedGenerator<OperationDescriptorSourceGenerator>(),
+            TestHelpers.CreateTrackedGenerator<OperationExecutorPipelineSourceGenerator>(),
+        };
+
+        var result = TestHelpers.CompileWithTrackedGenerators(generators, [source], ["Input0.cs"]);
+
+        result.Diagnostics.Should().BeEmpty("the compilation should have no diagnostics");
+
+        var fullOutput = string.Concat(result.GetGeneratedSources(nameof(OperationExecutorPipelineSourceGenerator)).Select(static s => s.SourceText));
+        fullOutput.Should().NotContain("AuditSink", "the audit sink is called by a completion observer, not by the generated pipeline");
+        fullOutput.Should().Contain("MarkCommitted(context, handlerResult);", "the observer audits the result its commit was marked with");
+        fullOutput.Should().NotContain("WriteDeferredNestedAudits", "a nested operation is not audited, so its root has no record of it to write");
     }
 
     // ── Helpers ───────────────────────────────────────────────────────

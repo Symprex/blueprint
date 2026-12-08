@@ -115,6 +115,8 @@ public static class ServiceCollectionExtensions
         // checks every BlueprintApp the provider has.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Microsoft.Extensions.Hosting.IHostedService, Blueprint.Retry.RetryPolicyValidator>());
 
+        Blueprint.Auditing.AuditSinkCompletionObserver.Register(services);
+
         // What configure declares about where the API is mapped and how it is described, for MapBlueprintApi and for the
         // BlueprintEmitOpenApi build target, which runs the app only until its host is built, to write that document.
         services.AddKeyedSingleton<BlueprintApiMapping>(typeof(TApp), builder.Mapping);
@@ -310,12 +312,36 @@ public sealed class BlueprintServiceBuilder
     /// <summary>
     /// Registers a general-purpose audit sink that records completed operation executions.
     /// </summary>
+    /// <remarks>
+    /// The sink is told of each successful execution of an operation not marked
+    /// <see cref="Blueprint.Auditing.DoNotAuditAttribute"/> by the <see cref="Blueprint.Runtime.Exec.IOperationCompletionObserver"/>
+    /// that <c>AddBlueprintApi</c> registers once, however the sink is registered, so after the operation's background
+    /// tasks are flushed, not before.
+    /// </remarks>
     /// <typeparam name="T">The <see cref="Blueprint.Auditing.IAuditSink"/> implementation type.</typeparam>
     /// <returns>This builder for chaining.</returns>
     public BlueprintServiceBuilder AddAuditSink<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>()
         where T : class, Blueprint.Auditing.IAuditSink
     {
         this.Services.AddSingleton<Blueprint.Auditing.IAuditSink, T>();
+        return this;
+    }
+
+    /// <summary>
+    /// Registers an <see cref="Blueprint.Runtime.Exec.IOperationCompletionObserver"/>, as a singleton, to be told of the
+    /// outcome of every execution of the operations it applies to, success or failure. Each call adds an observer; those
+    /// that apply to an operation are told one after another, in registration order.
+    /// </summary>
+    /// <remarks>
+    /// An operation no observer applies to executes exactly as it would with none registered. An observer that throws is
+    /// recorded on the operation's activity and never changes its result.
+    /// </remarks>
+    /// <typeparam name="T">The <see cref="Blueprint.Runtime.Exec.IOperationCompletionObserver"/> implementation type.</typeparam>
+    /// <returns>This builder for chaining.</returns>
+    public BlueprintServiceBuilder AddOperationCompletionObserver<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>()
+        where T : class, Blueprint.Runtime.Exec.IOperationCompletionObserver
+    {
+        this.Services.AddSingleton<Blueprint.Runtime.Exec.IOperationCompletionObserver, T>();
         return this;
     }
 
@@ -727,8 +753,12 @@ public sealed class BlueprintServiceBuilder
     /// </summary>
     /// <remarks>
     /// The repository is registered scoped and resolved from each operation's own services. The generated pipeline calls
-    /// <see cref="Blueprint.Http.IResourceEventAuditRepository.AddAsync"/> last of its post-execution steps, once the event
-    /// is stamped with its correlation id and operation, has its href and has its data expanded. It is called beside any
+    /// <see cref="Blueprint.Http.IResourceEventAuditRepository.AddAsync"/> at the command's commit point, after its
+    /// unit-of-work save and outbox commit and before its background task flush, its resource expansion and the completion
+    /// of its Rebus transaction, once the event is stamped with its correlation id and operation and has its href. Its data
+    /// is not yet expanded by the command's pipeline there, so data the handler gave the event itself arrives unexpanded,
+    /// <c>[AlwaysExpand]</c> properties included; data its self query loaded arrives as that query's own pipeline expanded
+    /// it. It is called beside any
     /// <see cref="Blueprint.Auditing.IResourceEventAuditSink"/>, not in place of one, and best-effort: a repository that
     /// throws, or cannot be constructed, does not fail the operation, and is logged at Error by the operation's pipeline
     /// logger, as legacy's generated pipeline logged it. An app that registers none audits nothing and is not told, as a

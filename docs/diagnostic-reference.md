@@ -11,6 +11,7 @@ For detailed explanations, see [compile-time-validation.md](compile-time-validat
 |----|----------|-------|
 | BP001 | Warning | Class should be partial for optimized Object property (API resource) |
 | BP002 | Error | Class must be partial (app model) |
+| BP003 | Error | No matching types found: a `[BlueprintAppScan]` found no operations (set `AllowEmpty = true` on a scan of an app with none yet) |
 | BP004 | Error | Cannot parse `[BlueprintAppScan]` attribute |
 | BP005 | Error | Class must be partial (descriptor) |
 | BP006 | Error | Serializer context is missing required response body coverage |
@@ -209,7 +210,7 @@ These attributes inspect an item count, so they only make sense on a collection 
 | BPP002 | Error | `[ConcurrencyConflictError]` must name a static `ApiExceptionFactory` field or property of the operation class that the generated pipeline can read |
 | BPP009 | Error | `[IdempotencyKey]` needs an operation its `db-concurrency-conflict` rerun can run: not `[DoNotSaveChanges]` or `[NoRebusTransaction]`, no `Stream` property, not a background task |
 | BPP010 | Error | `[IdempotencyKey]` cannot be used on an `[AllowAnonymous]` operation |
-| BPP011 | Error | `[IdempotencyKey]` must be on one `string` property, bound only from the `Idempotency-Key` header (no other `[FromX]` or `[FromAuthContext]`), with a `RetainForHours` of 1 to 87600 if set |
+| BPP011 | Error | `[IdempotencyKey]` must be on one `IdempotencyKey?` property (not a `string`) with no `[StringLength]`, `[MaxLength]` or `[MinLength]` of its own, bound only from the `Idempotency-Key` header (no other `[FromX]` or `[FromAuthContext]`), with a `RetainForHours` of 1 to 87600 if set |
 | BPP012 | Error | `[IdempotencyKey]` needs a result that can be stored and replayed: not a file, stream, proxied or plain text result, nor a resource event with no declared resource type, nor a self-queried resource event (`DeferredResourceEventResult<T>`, a legacy `ResourceEvent`; return a `ResourceEventResult<T>` with its data), nor content with `Expandable<T>` properties, nor a `Results<>` union of more than one content type |
 | BPP013 | Warning | `[IdempotencyKey]` on a result that is never recorded: a `RedirectResult`, or an `HttpResult` other than a plain text or proxied one, writes its own response, so a repeat with the same key runs again. Return a result with JSON content, or remove the key |
 

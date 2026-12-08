@@ -129,6 +129,9 @@ public static class HttpRequestBodies
         {
             null => null,
             string text => text,
+
+            // A key whose value starts and ends with a quote is written quoted, so the host does not read it unquoted.
+            Blueprint.Idempotency.IdempotencyKey key => key.ToHeaderValue(),
             bool flag => flag ? "true" : "false",
             DateTime dateTime => dateTime.ToString("O", CultureInfo.InvariantCulture),
             DateTimeOffset dateTimeOffset => dateTimeOffset.ToString("O", CultureInfo.InvariantCulture),

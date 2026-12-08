@@ -33,7 +33,7 @@ namespace Blueprint.Generated
             // Tenant resolution (compile-time, no reflection, cached services)
             if (this.TenantResolver != null && this.TenantAccessor != null)
             {
-                ResolveTenant(this.TenantResolver, this.TenantAccessor, context.UserPrincipal);
+                ResolveTenant(context, this.TenantResolver, this.TenantAccessor);
             }
 
             var applicablePopulators = this.GetApplicablePropertyPopulators(context.Descriptor);
@@ -73,12 +73,7 @@ namespace Blueprint.Generated
                     await CommitDeferredMessageOutboxAsync(context).ConfigureAwait(false);
                 }
 
-                if (this.AuditSink != null)
-                {
-                    await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, "TestQuery").ConfigureAwait(false);
-                }
-
-                await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+                MarkCommitted(context, handlerResult);
 
                 if (this.HasBackgroundTaskScheduler)
                 {

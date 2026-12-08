@@ -2,11 +2,13 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Blueprint.Http;
 using Blueprint.HttpClient;
+using Blueprint.Idempotency;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Http;
@@ -39,6 +41,12 @@ namespace Blueprint.Testing;
 /// <see cref="BlueprintApiException"/>. <see langword="null"/> is a 204.
 /// </para>
 /// <para>
+/// An operation is recorded, and handed to its response, with its <see cref="IdempotencyKeyAttribute"/> property holding
+/// the key the upstream received in the <c>Idempotency-Key</c> header, so a test reads what was sent: a forward sends a key
+/// derived from its caller's, not the key the operation was built with. When the two differ, the operation recorded is a
+/// shallow copy, and the one the caller built is left as it was.
+/// </para>
+/// <para>
 /// A request for an operation given no response fails the call with an <see cref="InvalidOperationException"/> naming it,
 /// and is still recorded. Responses and records may be added and read from any thread.
 /// </para>
@@ -48,6 +56,12 @@ public sealed class BlueprintClientStub<TClient>
     where TClient : class, IBlueprintClient<TClient>
 {
     private const string ValidationTitle = "One or more validation errors occurred.";
+    private const string IdempotencyKeyHeader = "Idempotency-Key";
+
+    private static readonly MethodInfo _memberwiseClone =
+        typeof(object).GetMethod(nameof(MemberwiseClone), BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+    private static readonly ConcurrentDictionary<Type, PropertyInfo?> _idempotencyKeyProperties = new();
 
     private readonly ConcurrentDictionary<Type, Func<IOperation, object?>> _responders = new();
     private readonly List<BlueprintClientStubRequest> _requests = [];
@@ -97,7 +111,9 @@ public sealed class BlueprintClientStub<TClient>
     }
 
     /// <summary>
-    /// Gets each <typeparamref name="TOperation"/> sent so far, in order, as the caller built it.
+    /// Gets each <typeparamref name="TOperation"/> sent so far, in order, as the caller built it, except that its
+    /// <see cref="IdempotencyKeyAttribute"/> property holds the key the upstream received: a forward sends a key derived from
+    /// its caller's, so the key the operation was built with is not what the upstream sees.
     /// </summary>
     /// <typeparam name="TOperation">The operation type.</typeparam>
     /// <returns>The operations.</returns>
@@ -354,6 +370,60 @@ public sealed class BlueprintClientStub<TClient>
         return headers;
     }
 
+    /// <summary>
+    /// Gets <paramref name="operation"/> as the upstream received it: when its <see cref="IdempotencyKeyAttribute"/> property
+    /// does not hold the key the request sent in its <c>Idempotency-Key</c> header, or holds one the request did not send, a
+    /// shallow copy whose property does, so the caller's own instance is never changed. The header is bound as the host binds
+    /// it (<see cref="PipelineHelpers.BindIdempotencyKeyHeader"/>), from the one line its values are sent on, with the spaces and tabs around it dropped, so an empty one
+    /// is no key; a header the host would refuse
+    /// with a 400 leaves the operation as it was built, as the property can hold only a valid key.
+    /// </summary>
+    private static IOperation WithSentIdempotencyKey(IOperation operation, Dictionary<string, string[]> headers)
+    {
+        if (_idempotencyKeyProperties.GetOrAdd(operation.GetType(), FindIdempotencyKeyProperty) is not { } property)
+        {
+            return operation;
+        }
+
+        IdempotencyKey? sent = null;
+
+        if (headers.TryGetValue(IdempotencyKeyHeader, out var values))
+        {
+            try
+            {
+                // Bound as the host binds it: HttpClient sends a custom header's values on one line joined by ", ", which
+                // the host reads as one value with the spaces and tabs around it dropped (RFC 9110's optional whitespace),
+                // and an empty key, bare or quoted, is no key.
+                sent = PipelineHelpers.BindIdempotencyKeyHeader(string.Join(", ", values).Trim(' ', '\t'));
+            }
+            catch (ApiException)
+            {
+                return operation;
+            }
+        }
+
+        if (Equals(property.GetValue(operation), sent))
+        {
+            return operation;
+        }
+
+        var copy = (IOperation)_memberwiseClone.Invoke(operation, null)!;
+        property.SetValue(copy, sent);
+
+        return copy;
+    }
+
+    /// <summary>
+    /// Finds the operation's settable <see cref="IdempotencyKeyAttribute"/> property, which the generator allows only as an
+    /// <see cref="IdempotencyKey"/>?.
+    /// </summary>
+    private static PropertyInfo? FindIdempotencyKeyProperty(Type operationType)
+    {
+        return operationType
+            .GetProperties(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(static p => p.PropertyType == typeof(IdempotencyKey?) && p.CanWrite && p.IsDefined(typeof(IdempotencyKeyAttribute), inherit: false));
+    }
+
     private async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, StubHandler handler, CancellationToken cancellationToken)
     {
         if (!request.Options.TryGetValue(BlueprintRequestOptions.Operation, out var operation))
@@ -364,6 +434,8 @@ public sealed class BlueprintClientStub<TClient>
 
         var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         request.Options.TryGetValue(BlueprintRequestOptions.RequestAuthorization, out var requestAuthorization);
+        var headers = SnapshotHeaders(request);
+        operation = WithSentIdempotencyKey(operation, headers);
 
         lock (this._requests)
         {
@@ -371,7 +443,7 @@ public sealed class BlueprintClientStub<TClient>
                 operation,
                 request.Method,
                 request.RequestUri,
-                SnapshotHeaders(request),
+                headers,
                 request.Headers.Authorization,
                 requestAuthorization,
                 body));

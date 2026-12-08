@@ -350,6 +350,26 @@ public class AppWideIdempotencyKeyIntegrationTests
         probe.Handled.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData("key\t1")]
+    [InlineData("\"   \"")]
+    public async Task Over_http_an_app_wide_key_that_is_not_a_key_is_refused_with_the_idempotency_400_before_the_handler_runs(string key)
+    {
+        // #250: the app-wide key is read through the one check a declared key's is, so a tab, which a string key allowed,
+        // is refused as one of only spaces is.
+        var probe = new IdempotencyProbe();
+
+        await using var host = await StartHostAsync(probe, static builder => builder.UseIdempotencyKeys());
+
+        var (status, body, _) = await PostAsync(host, "api/app-wide-idempotency/widgets", """{"name":"first"}""", key: key);
+
+        status.Should().Be(400);
+        using var problem = System.Text.Json.JsonDocument.Parse(body);
+        problem.RootElement.GetProperty("type").GetString().Should().Be("idempotency_key_invalid");
+        probe.Handled.Should().Be(0);
+        host.ServerErrors.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Over_http_an_opted_in_app_replays_a_repeat_by_its_Idempotency_Key_header_quoted_or_bare()
     {
@@ -431,7 +451,7 @@ public class AppWideIdempotencyKeyIntegrationTests
             UserAuthorisationContext = User("user-1"),
 
             // An in-process caller sets the key on the context, as an HTTP request sends it in its header.
-            IdempotencyKey = key,
+            IdempotencyKey = key is null ? null : Blueprint.Idempotency.IdempotencyKey.Parse(key),
         };
 
         if (nested)

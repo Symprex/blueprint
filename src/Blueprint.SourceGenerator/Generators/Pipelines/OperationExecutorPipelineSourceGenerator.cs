@@ -128,7 +128,10 @@ public partial class OperationExecutorPipelineSourceGenerator : IIncrementalGene
                         SourceText.From(pipelineSource, Encoding.UTF8));
                 }
 
-                if (successfulHandlers.Count == 0)
+                // An app with no operations gets an executor only when its scan allows that (AllowEmpty), so it registers
+                // through AddBlueprintApi; otherwise BP003 has already failed the build.
+                var isAllowedEmptyApp = compilationModel.Handlers.Count == 0 && compilationModel.AllowsEmpty;
+                if (successfulHandlers.Count == 0 && !isAllowedEmptyApp)
                 {
                     return;
                 }

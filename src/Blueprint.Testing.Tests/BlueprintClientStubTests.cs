@@ -537,6 +537,7 @@ public sealed class BlueprintClientStubTests
 [BlueprintClientInclude(typeof(CreateTemplateCommand))]
 [BlueprintClientInclude(typeof(ArchiveTemplateCommand))]
 [BlueprintClientInclude(typeof(IssueTemplateKeyCommand))]
+[BlueprintClientInclude(typeof(StartTemplateExportCommand))]
 public partial class StubbedTemplatesApi;
 
 /// <summary>

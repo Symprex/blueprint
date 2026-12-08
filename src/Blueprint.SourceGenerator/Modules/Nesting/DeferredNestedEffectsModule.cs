@@ -5,17 +5,16 @@ using Microsoft.CodeAnalysis;
 namespace Blueprint.SourceGenerator.Modules;
 
 /// <summary>
-/// Contributes the last PostExecution step of every pipeline, which commits, writes and flushes what operations executed
-/// nested left a root that has succeeded after the root's own outbox commit, audit and task flush had run
+/// Contributes the last PostExecution step of every pipeline, which commits and flushes what operations executed nested
+/// left a root that has succeeded after the root's own outbox commit and task flush had run
 /// (<c>PipelineHelpers.CompleteDeferredNestedEffectsAsync</c>).
 /// </summary>
 /// <remarks>
 /// <para>
-/// A nested execution leaves its outbox commit, audit record and task flush to its root (Symprex/blueprint#204, ADR 0002).
-/// The root's own steps for them are success-guarded, and the generator renders every success-guarded step together, where
-/// the first of them falls, so before <see cref="ResourceExpansionModule"/> (1010) and <see cref="ResourceEventAuditModule"/>
-/// (1020). A query an <c>IResourceExpander</c> executes nested comes after them, and without this step what it left would
-/// be dropped.
+/// A nested execution leaves its outbox commit and task flush to its root (Symprex/blueprint#204, ADR 0002), and is not
+/// audited at all. The root's own steps for them are success-guarded, and the generator renders every success-guarded step
+/// together, where the first of them falls, so before <see cref="ResourceExpansionModule"/> (1010). A query an
+/// <c>IResourceExpander</c> executes nested comes after them, and without this step what it left would be dropped.
 /// </para>
 /// <para>
 /// The step is not success-guarded, so that it renders after those steps; the runtime helper checks the result itself. A

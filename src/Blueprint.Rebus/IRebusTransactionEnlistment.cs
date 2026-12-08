@@ -44,8 +44,8 @@ namespace Blueprint.Rebus;
 /// </para>
 /// <list type="bullet">
 /// <item><description>
-/// a generated pipeline commits the <see cref="Messaging.IMessageOutbox"/>, runs the audit sink and flushes the
-/// background tasks after the save and before it completes the scope, so a message any of them sends joins the
+/// a generated pipeline commits the <see cref="Messaging.IMessageOutbox"/>, records the resource-event audit and flushes
+/// the background tasks after the save and before it completes the scope, so a message any of them sends joins the
 /// transaction after the save. Legacy had no such window: it completed its scope before it saved its session, and
 /// flushed and audited after it had completed the scope, which was still ambient until the method returned (legacy
 /// <c>AzureAdOauthReturnCommandExecutorPipeline.cs:117</c>, <c>:133-149</c> at Signature365 <c>8b40ecc961</c>). A send

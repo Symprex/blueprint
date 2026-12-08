@@ -19,6 +19,9 @@ namespace Blueprint;
 /// The shell also resolves and caches common cross-cutting services (tenancy, property population, auditing)
 /// so that every generated pipeline shares the same field layout without per-pipeline field duplication.
 /// Generated code references the protected properties to invoke these services at the correct pipeline stage.
+/// The shell itself tells the <see cref="IOperationCompletionObserver"/>s that apply to the operation of each execution's
+/// final result, after exception translation, so they see every outcome however the operation is hosted. A nested
+/// execution is part of its root's and tells none of them.
 /// </remarks>
 public abstract class OperationExecutorShell : IOperationExecutorPipeline
 {
@@ -44,13 +47,25 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
             new EventId(5, "UnhandledException"),
             "An unhandled exception has occurred with message {ExceptionMessage}");
 
+    private static readonly Action<ILogger, string?, string, Exception?> _logObserverFailed =
+        LoggerMessage.Define<string?, string>(
+            LogLevel.Warning,
+            new EventId(6, "CompletionObserverFailed"),
+            "The completion observer {ObserverType} failed for operation {OperationType}; the operation's result is unchanged");
+
     private readonly ILogger _logger;
     private readonly string _operationTypeName;
     private readonly string _activityName;
     private readonly bool _suppressActivity;
     private readonly IServiceProvider? _rootServiceProvider;
+    private readonly IOperationCompletionObserver[] _completionObservers;
+    private readonly TimeProvider _timeProvider;
     private BlueprintAppExecutor? _executorCached;
     private bool _executorResolved;
+
+    // The completion observers that apply to this pipeline's operation, filtered on its first execution and kept, as the
+    // authoriser arrays are: the answer depends only on the descriptor, so a benign race computes the same array twice.
+    private IOperationCompletionObserver[]? _applicableCompletionObservers;
 
     /// <summary>
     /// Gets the pipeline-scoped logger created from the <see cref="ILoggerFactory"/> supplied at construction time.
@@ -169,9 +184,11 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
 
     /// <summary>
     /// Gets the audit sink cached at pipeline construction time, or <see langword="null"/> when
-    /// auditing is not configured. Generated auditing module code reads this in the PostExecution
-    /// stage to record audit events for successful operations.
+    /// auditing is not configured. Generated pipelines no longer read it: the sink is called by the completion
+    /// observer <c>AddBlueprintApi</c> registers (it applies when an <see cref="IAuditSink"/> is registered), for every
+    /// operation, hand-written pipelines' included, so a pipeline that still calls the sink itself writes a second record.
     /// </summary>
+    [Obsolete("The completion observer AddBlueprintApi registers calls the IAuditSink for every operation, so a pipeline that calls it as well writes each record twice. Stop calling the sink from the pipeline. AuditSink will be removed in the next major version.")]
     protected IAuditSink? AuditSink { get; }
 
     /// <summary>
@@ -364,6 +381,8 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
         this.ResourceAuthorizationProviders = [];
         this.ApiAuthorisers = [];
         this.OperationAuthorisers = [];
+        this._completionObservers = [];
+        this._timeProvider = TimeProvider.System;
     }
 
     /// <summary>
@@ -392,12 +411,16 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
         this.TenantAccessor = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<ITenantAccessor>(serviceProvider);
         this.TenantResolver = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<ITenantResolver>(serviceProvider);
         this.PropertyPopulators = PipelineHelpers.ResolveServiceArray<IPropertyPopulator>(serviceProvider);
+#pragma warning disable CS0618 // Kept, obsolete, for hand-written pipelines until the next major version
         this.AuditSink = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<IAuditSink>(serviceProvider);
+#pragma warning restore CS0618
         this.ResourceAuthorizationProviders = PipelineHelpers.ResolveServiceArray<IResourceAuthorizationProvider>(serviceProvider);
         this.ApiAuthorisers = PipelineHelpers.ResolveServiceArray<IApiAuthoriser>(serviceProvider);
         this.OperationAuthorisers = PipelineHelpers.ResolveServiceArray<IOperationAuthoriser>(serviceProvider);
         this.UserAuthorisationContextFactory = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<IUserAuthorisationContextFactory>(serviceProvider);
         this.ResourceEventAuditSink = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<IResourceEventAuditSink>(serviceProvider);
+        this._completionObservers = PipelineHelpers.ResolveServiceArray<IOperationCompletionObserver>(serviceProvider);
+        this._timeProvider = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<TimeProvider>(serviceProvider) ?? TimeProvider.System;
 
         // Store the root service provider for lazy Executor resolution — see Executor property.
         this._rootServiceProvider = serviceProvider;
@@ -426,7 +449,9 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
         this.TenantAccessor = services.TenantAccessor;
         this.TenantResolver = services.TenantResolver;
         this.PropertyPopulators = services.PropertyPopulators;
+#pragma warning disable CS0618 // Kept, obsolete, for hand-written pipelines until the next major version
         this.AuditSink = services.AuditSink;
+#pragma warning restore CS0618
         this.ResourceAuthorizationProviders = services.ResourceAuthorizationProviders;
         this.ApiAuthorisers = services.ApiAuthorisers;
         this.OperationAuthorisers = services.OperationAuthorisers;
@@ -436,6 +461,8 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
         this.HasBackgroundTaskScheduler = services.HasBackgroundTaskScheduler;
         this.HasUnitOfWork = services.HasUnitOfWork;
         this.HasMessageOutbox = services.HasMessageOutbox;
+        this._completionObservers = services.CompletionObservers;
+        this._timeProvider = services.TimeProvider;
 
         // Store the root service provider for lazy Executor resolution — see Executor property.
         this._rootServiceProvider = services.ServiceProvider;
@@ -443,6 +470,193 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
 
     /// <inheritdoc />
     public ValueTask<OperationResult> ExecuteAsync(ApiOperationContext context)
+    {
+        // A nested execution is part of its root's, which is observed in its place, so no observer is told of it
+        if (context.IsNested)
+        {
+            return this.ExecuteAndTranslateAsync(context);
+        }
+
+        // Only an execution some observer applies to is timed: an operation with none keeps the fast path as it was
+        var observers = this._applicableCompletionObservers ??= this.FilterApplicableCompletionObservers(context);
+
+        return observers.Length == 0
+            ? this.ExecuteAndTranslateAsync(context)
+            : this.ExecuteObservedAsync(context, observers);
+    }
+
+    /// <summary>
+    /// Executes the operation as <see cref="ExecuteAndTranslateAsync"/> does, timed, and once its result is final tells
+    /// each observer in turn. An observer that throws is recorded and passed over; the result is returned as it was.
+    /// </summary>
+    /// <remarks>
+    /// Observers are told as the pipeline left the operation, though they run after it: under the tenant its tenant
+    /// resolution made current, and, for a <c>[RetryOn]</c> operation outside an HTTP request, with the context's services
+    /// still those of the attempt whose result it is, whose scope is disposed, and the host's services put back, once they
+    /// have been told. A failure to dispose it becomes the result, as it did when the retry wrapper disposed it, though the
+    /// observers have been told of the result before it. A failure of the shell's own between the pipeline and the
+    /// observers (a pipeline that returned no result, a tenant accessor that throws) is translated into the result too, and
+    /// that scope is still disposed: nothing is thrown to the host.
+    /// </remarks>
+    private async ValueTask<OperationResult> ExecuteObservedAsync(ApiOperationContext context, IOperationCompletionObserver[] observers)
+    {
+        // The wall clock is read once, for the start; the duration is the monotonic clock's, which no adjustment moves
+        var startedAt = this._timeProvider.GetUtcNow();
+        var started = Stopwatch.GetTimestamp();
+        var hostActivity = Activity.Current;
+
+        // So the retry wrapper leaves the last attempt's scope to be disposed below, once the observers have been told
+        context.IsObserved = true;
+
+        // Only this execution's tenant resolution, replay and commit are carried: a context executed again that fails before
+        // resolving a tenant is observed under the caller's tenant, and one that fails before its commit as uncommitted, not
+        // as its last execution was. Unobserved, none of them is read, so they are not reset.
+        context.IsTenantResolved = false;
+        context.ResolvedTenantId = null;
+        context.IsIdempotentReplay = false;
+        context.CommittedResult = null;
+
+        OperationResult result;
+
+        try
+        {
+            result = await this.ExecuteAndTranslateAsync(context).ConfigureAwait(false);
+
+            // The pipeline's span started in this method's execution context and, when it was awaited, ended in another, so here
+            // it is still current though it has ended: observers run in the span that was current when the operation was entered
+            Activity.Current = hostActivity;
+
+            var completion = new OperationCompletion(context, result, startedAt, Stopwatch.GetElapsedTime(started))
+            {
+                CommittedResult = context.CommittedResult,
+            };
+
+            // The pipeline made its tenant current in its own execution context, which never flows back here, even when it
+            // completed synchronously. Made current again in this async method's own, it never flows back to the caller
+            // either. A pipeline that resolved none leaves the observers the caller's.
+            if (context.IsTenantResolved && this.TenantAccessor is { } tenantAccessor)
+            {
+                tenantAccessor.Current = context.ResolvedTenantId;
+            }
+
+            foreach (var observer in observers)
+            {
+                try
+                {
+                    await observer.OnCompletedAsync(completion).ConfigureAwait(false);
+                }
+                catch (Exception e)
+                {
+                    this.RecordObserverFailure(context.Activity, observer, e);
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            // An observer's own failure is caught above and never changes the result. This is the shell's: a pipeline that
+            // returned no result to make a completion of, or a tenant accessor that refused the tenant. Like any other failure
+            // of the execution it is translated, never thrown to the host.
+            result = this.HandleException(context, e);
+        }
+        finally
+        {
+            // A context the host executes again, unobserved, has its last attempt's scope disposed by the retry wrapper
+            context.IsObserved = false;
+
+            if (context.ObservedAttemptScope is { } attempt)
+            {
+                context.ObservedAttemptScope = null;
+                context.ServiceProvider = attempt.HostServices;
+
+                try
+                {
+                    await attempt.Scope.DisposeAsync().ConfigureAwait(false);
+                }
+                catch (Exception e)
+                {
+                    result = this.HandleException(context, e);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private IOperationCompletionObserver[] FilterApplicableCompletionObservers(ApiOperationContext context)
+    {
+        var all = this._completionObservers;
+
+        if (all.Length == 0)
+        {
+            return all;
+        }
+
+        // One pass, so each observer is asked once and the array holds exactly those that answered yes
+        var applicable = new IOperationCompletionObserver[all.Length];
+        var count = 0;
+
+        foreach (var observer in all)
+        {
+            bool applies;
+
+            try
+            {
+                applies = observer.AppliesTo(context.Descriptor);
+            }
+            catch (Exception e)
+            {
+                // An observer never changes an outcome, so one that cannot say whether it applies does not apply
+                this.RecordObserverFailure(context.Activity, observer, e);
+                applies = false;
+            }
+
+            if (applies)
+            {
+                applicable[count++] = observer;
+            }
+        }
+
+        if (count == all.Length)
+        {
+            return all;
+        }
+
+        if (count == 0)
+        {
+            return [];
+        }
+
+        Array.Resize(ref applicable, count);
+
+        return applicable;
+    }
+
+    private void RecordObserverFailure(Activity? activity, IOperationCompletionObserver observer, Exception exception)
+    {
+        // Logged as well as traced, so a host with no listener, or an unsampled trace, still sees it. An AppliesTo that
+        // throws is kept as "does not apply" for the life of the pipeline, so this is the only sign that it was turned off.
+        _logObserverFailed(this._logger, observer.GetType().FullName, this._operationTypeName, exception);
+
+        if (activity == null)
+        {
+            return;
+        }
+
+        activity.AddEvent(new ActivityEvent("blueprint.observer.failed", default, new ActivityTagsCollection
+        {
+            { "blueprint.operation.type", this._operationTypeName },
+            { "blueprint.observer.type", observer.GetType().FullName },
+            { "exception.type", exception.GetType().FullName },
+            { "exception.message", exception.Message },
+            { "exception.stacktrace", exception.StackTrace },
+        }));
+    }
+
+    /// <summary>
+    /// Executes the operation-specific pipeline inside the operation's activity and translates any exception it throws into
+    /// the result it returns, completing synchronously, with no allocation of its own, when the pipeline does.
+    /// </summary>
+    private ValueTask<OperationResult> ExecuteAndTranslateAsync(ApiOperationContext context)
     {
         var activity = this._suppressActivity
             ? null

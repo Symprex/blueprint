@@ -4,6 +4,7 @@ using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Expansion;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
+using Blueprint.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -28,6 +29,14 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// </remarks>
 public class ResourceEventExpansionIntegrationTests
 {
+    /// <summary>Which step after the commit, if any, fails.</summary>
+    public enum FailingAfterTheCommit
+    {
+        None,
+        Flush,
+        Expansion,
+    }
+
     [Fact]
     public async Task When_resource_event_data_has_an_always_expand_property_then_it_is_expanded_with_the_event_as_the_response()
     {
@@ -125,33 +134,55 @@ public class ResourceEventExpansionIntegrationTests
     }
 
     [Fact]
-    public async Task When_resource_event_data_is_expanded_then_the_resource_event_audit_sink_is_given_it_expanded()
+    public async Task When_resource_event_data_is_expanded_then_the_resource_event_audit_sink_was_given_it_as_committed_before_its_expansion()
     {
-        // Legacy expanded an event before auditing it. In its generated pipeline ResourceExpandMiddleware
-        // (Signature365 8b40ecc961, Portal/.../AzureAdOauthReturnCommandExecutorPipeline.cs:142-144) ran before
-        // ResourceEventHandlerMiddlewareBuilder (:146-149), whose ResourceEventHandler.HandleAsync handed that same event
-        // to IResourceEventAuditRepository.AddAsync (Blueprint.Http/Middleware/ResourceEventHandler.cs:72-77).
-        // Signature365's repository serialises the event's data as it receives it (EventStore.Contract/Messages/
-        // EventMapper.cs:30), so what it is given must already be expanded. The sink copies the value out when it is
-        // called, because the pipeline goes on to mutate the same event object.
+        // Legacy expanded an event before auditing it (Signature365 8b40ecc961, Portal/.../
+        // AzureAdOauthReturnCommandExecutorPipeline.cs:142-149), and the sink used to be given it expanded too. It is
+        // audited at the commit now, before the expansion, so that a failure after the commit cannot leave it unaudited.
+        // The sink copies the value out when it is called, because the pipeline goes on to mutate the same event object.
         var sink = new SnapshottingResourceEventAuditSink();
         var (context, pipeline, _) = Create<UpdateAlwaysExpandEmployeeCommand>(new DefaultHttpContext(), sink);
 
-        await pipeline.ExecuteAsync(context);
+        var result = await pipeline.ExecuteAsync(context);
 
         sink.DepartmentNamesWhenRecorded.Should().Equal(
-            ["Engineering"],
-            "the event is audited once, and after its [AlwaysExpand] data has been expanded");
+            ["(not expanded)"],
+            "the event is audited once, as committed, before its [AlwaysExpand] data is expanded");
+        result.Should().BeOfType<ResourceEvent<AlwaysExpandTestEmployee>>()
+            .Which.Data!.Department.Value!.Name.Should().Be("Engineering", "the event is still answered expanded");
+    }
+
+    [Theory]
+    [InlineData(FailingAfterTheCommit.Flush)]
+    [InlineData(FailingAfterTheCommit.Expansion)]
+    public async Task When_a_step_after_the_commit_fails_then_the_resource_event_has_been_audited(FailingAfterTheCommit failing)
+    {
+        // The audit used to come last, after the background task flush and the expansion, so either failing left the
+        // committed change unaudited
+        var sink = new SnapshottingResourceEventAuditSink();
+        var (context, pipeline, _) = Create<UpdateAlwaysExpandEmployeeCommand>(new DefaultHttpContext(), sink, failing);
+
+        var result = await pipeline.ExecuteAsync(context);
+
+        result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Message.Should().Be($"The {failing} failed");
+        sink.DepartmentNamesWhenRecorded.Should().Equal(["(not expanded)"]);
     }
 
     private static (ApiOperationContext Context, IOperationExecutorPipeline Pipeline, TestDepartmentExpander Expander) Create<TOperation>(
         HttpContext httpContext,
-        IResourceEventAuditSink? resourceEventAuditSink = null)
+        IResourceEventAuditSink? resourceEventAuditSink = null,
+        FailingAfterTheCommit failing = FailingAfterTheCommit.None)
         where TOperation : IOperation
     {
         var app = new IntegrationTestBlueprintApp();
-        var expander = new TestDepartmentExpander();
-        var serviceProvider = new ExpansionServiceProvider(expander, resourceEventAuditSink);
+        var expander = new TestDepartmentExpander
+        {
+            Failure = failing == FailingAfterTheCommit.Expansion ? new InvalidOperationException($"The {failing} failed") : null,
+        };
+        var serviceProvider = new ExpansionServiceProvider(
+            expander,
+            resourceEventAuditSink,
+            failing == FailingAfterTheCommit.Flush ? new FailingScheduler() : null);
         var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, serviceProvider);
         serviceProvider.Executor = executor;
 
@@ -172,7 +203,10 @@ public class ResourceEventExpansionIntegrationTests
         return httpContext;
     }
 
-    private sealed class ExpansionServiceProvider(IResourceExpander expander, IResourceEventAuditSink? resourceEventAuditSink) : IServiceProvider
+    private sealed class ExpansionServiceProvider(
+        IResourceExpander expander,
+        IResourceEventAuditSink? resourceEventAuditSink,
+        IBackgroundTaskScheduler? scheduler) : IServiceProvider
     {
         public BlueprintAppExecutor? Executor { get; set; }
 
@@ -188,7 +222,30 @@ public class ResourceEventExpansionIntegrationTests
                 return resourceEventAuditSink;
             }
 
+            if (serviceType == typeof(IBackgroundTaskScheduler))
+            {
+                return scheduler;
+            }
+
             return serviceType == typeof(BlueprintAppExecutor) ? this.Executor : null;
+        }
+    }
+
+    private sealed class FailingScheduler : IBackgroundTaskScheduler
+    {
+        public IScheduledBackgroundTask Enqueue(IBackgroundTask task)
+        {
+            throw new NotSupportedException();
+        }
+
+        public IScheduledBackgroundTask Schedule(IBackgroundTask task, TimeSpan delay)
+        {
+            throw new NotSupportedException();
+        }
+
+        public ValueTask RunNowAsync()
+        {
+            return ValueTask.FromException(new InvalidOperationException($"The {FailingAfterTheCommit.Flush} failed"));
         }
     }
 
