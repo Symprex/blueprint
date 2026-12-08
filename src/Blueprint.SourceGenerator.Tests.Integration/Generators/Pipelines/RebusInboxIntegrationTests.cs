@@ -95,6 +95,7 @@ public sealed class RebusInboxIntegrationTests : IDisposable
 
         await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
         await this.WaitForAsync(() => this._probe.Committed >= 1);
+        await this.SendMarkerAndWaitAsync();
 
         var record = this.Records.Committed.Should().ContainSingle().Subject;
         record.Id.Should().Be(MessageInboxEntry.CreateId(InputQueue, messageId));
@@ -123,6 +124,7 @@ public sealed class RebusInboxIntegrationTests : IDisposable
         await this.Bus.SendLocal(new NoInboxRebusCommand(), WithMessageId(messageId));
         await this.Bus.SendLocal(new NoInboxRebusCommand(), WithMessageId(messageId));
         await this.WaitForAsync(() => this._probe.Handled >= 2);
+        await this.SendMarkerAndWaitAsync();
 
         this._probe.Handled.Should().Be(2, "the opt-out runs the handler again");
         this.Records.Committed.Should().BeEmpty();
@@ -139,6 +141,7 @@ public sealed class RebusInboxIntegrationTests : IDisposable
 
         await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
         await this.WaitForAsync(() => this._probe.Committed >= 1);
+        await this.SendMarkerAndWaitAsync();
         this._probe.OnHandled = null;
 
         var record = this.Records.Committed.Should().ContainSingle().Subject;
@@ -159,6 +162,7 @@ public sealed class RebusInboxIntegrationTests : IDisposable
 
         await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
         await this.WaitForAsync(() => this._probe.Committed >= 1);
+        await this.SendMarkerAndWaitAsync();
 
         this.Records.Committed.Should().ContainSingle().Which.ExpiresAt.Should().Be(_start.AddHours(1));
 
@@ -171,6 +175,7 @@ public sealed class RebusInboxIntegrationTests : IDisposable
         this._time.Advance(TimeSpan.FromMinutes(1));
         await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
         await this.WaitForAsync(() => this._probe.Committed >= 2);
+        await this.SendMarkerAndWaitAsync();
 
         this._probe.Handled.Should().Be(2, "once the id has expired the message is handled again");
         this.Records.Committed.Should().ContainSingle().Which.ExpiresAt.Should().Be(_start.AddHours(2), "the expired record is replaced");
@@ -185,6 +190,7 @@ public sealed class RebusInboxIntegrationTests : IDisposable
 
         await this.Bus.SendLocal(new InboxRebusCommand(), WithMessageId(messageId));
         await this.WaitForAsync(() => this._probe.Committed >= 1);
+        await this.SendMarkerAndWaitAsync();
 
         this._probe.Handled.Should().Be(2, "Rebus's own retry runs the failed delivery again");
         this._network.GetCount(ErrorQueue).Should().Be(0);
@@ -304,6 +310,7 @@ public sealed class RebusInboxIntegrationTests : IDisposable
 
         await this.Bus.SendLocal(new DeferringInboxRebusCommand(), WithMessageId(messageId));
         await this.WaitForAsync(() => this._probe.Committed >= 2);
+        await this.SendMarkerAndWaitAsync();
 
         this.Records.Committed.Should().ContainSingle("only the deferred copy, which completed the work, is recorded")
             .Which.Id.Should().EndWith("#defer-1");
@@ -326,6 +333,7 @@ public sealed class RebusInboxIntegrationTests : IDisposable
 
         await this.Bus.SendLocal(new SendingInboxRebusCommand(), WithMessageId(messageId));
         await this.WaitForAsync(() => this._probe.Sent >= 1);
+        await this.SendMarkerAndWaitAsync();
 
         this.ErrorDetails().Should().BeNull();
         this._probe.Handled.Should().Be(2, "the retry of the failed send runs the handler again");
@@ -395,7 +403,8 @@ public sealed class RebusInboxIntegrationTests : IDisposable
 
     /// <summary>
     /// Sends a marker after the message under test and waits for it: one worker handles one message at a time, so once the
-    /// marker is handled the message before it has been, or dropped.
+    /// marker is handled the message before it has been, or dropped. Waited for after a save, it is also the point the
+    /// in-memory inbox has committed that save's entries, which it does only once the save returns.
     /// </summary>
     private async Task SendMarkerAndWaitAsync()
     {
