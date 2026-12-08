@@ -38,8 +38,14 @@ public sealed class BlueprintClientStubRequest
     }
 
     /// <summary>
-    /// Gets the operation the request was built from: a typed client's operation, or a forward's inner operation.
+    /// Gets the operation the request was built from: a typed client's operation, or a forward's inner operation, with its
+    /// <see cref="Blueprint.Idempotency.IdempotencyKeyAttribute"/> property holding the key sent in the <c>Idempotency-Key</c>
+    /// header, which a forward derives from its caller's.
     /// </summary>
+    /// <remarks>
+    /// When the key sent differs from the one the operation was built with, this is a shallow copy of it, and the caller's own
+    /// instance is left as it was.
+    /// </remarks>
     public IOperation Operation { get; }
 
     /// <summary>
