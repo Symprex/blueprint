@@ -91,6 +91,30 @@ public class ContentResultUnwrapTests
     }
 
     [Fact]
+    public void A_not_found_result_unwraps_to_its_content_to_itself_and_to_a_union_holding_it()
+    {
+        var notFound = new NotFoundResult<Widget>(new Widget("w-1"));
+
+        notFound.Unwrap<Widget>().Id.Should().Be("w-1");
+        notFound.Unwrap<NotFoundResult<Widget>>().Should().BeSameAs(notFound);
+        var union = notFound.Unwrap<Results<OkResult<Widget>, NotFoundResult<Widget>>>();
+        union.IsT2.Should().BeTrue();
+        union.AsT2.Should().BeSameAs(notFound);
+    }
+
+    [Fact]
+    public void A_conflict_result_unwraps_to_its_content_to_itself_and_to_a_union_holding_it()
+    {
+        var conflict = new ConflictResult<Widget>(new Widget("w-1"));
+
+        conflict.Unwrap<Widget>().Id.Should().Be("w-1");
+        conflict.Unwrap<ConflictResult<Widget>>().Should().BeSameAs(conflict);
+        var union = conflict.Unwrap<Results<OkResult<Widget>, ConflictResult<Widget>>>();
+        union.IsT2.Should().BeTrue();
+        union.AsT2.Should().BeSameAs(conflict);
+    }
+
+    [Fact]
     public void A_wrapper_still_refuses_a_type_it_neither_is_nor_holds_with_an_invalid_cast()
     {
         var accepted = new AcceptedResult<Widget>(new Widget("w-1"));

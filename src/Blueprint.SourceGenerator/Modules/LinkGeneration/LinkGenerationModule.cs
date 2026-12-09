@@ -52,6 +52,13 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    private static readonly string[] _contentResultMetadataNames =
+    [
+        "Blueprint.Runtime.Exec.OkResult`1",
+        "Blueprint.Runtime.Exec.CreatedResult`1",
+        "Blueprint.Runtime.Exec.AcceptedResult`1",
+    ];
+
     private static readonly DiagnosticDescriptor _ambiguousSelfLinkError = new(
         id: "BPLG004",
         title: "Ambiguous self-link declarations",
@@ -1044,13 +1051,10 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
             return declaredResultType.TypeArguments[0] as INamedTypeSymbol;
         }
 
-        // OkResult<T> → T
-        var okResultGeneric = context.FindTypeByMetadataName("Blueprint.Runtime.Exec.OkResult`1");
-        if (okResultGeneric is not null
-            && declaredResultType.IsGenericType
-            && SymbolEqualityComparer.Default.Equals(declaredResultType.OriginalDefinition, okResultGeneric))
+        // OkResult<T>, CreatedResult<T> or AcceptedResult<T> → T, whose content the link step links
+        if (GetContentResultContent(context, declaredResultType) is { } content)
         {
-            return declaredResultType.TypeArguments[0] as INamedTypeSymbol;
+            return content;
         }
 
         // Results<T1, T2> union — check each member for linkable resource
@@ -1099,12 +1103,27 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
             return member.TypeArguments[0] as INamedTypeSymbol;
         }
 
-        var okResultGeneric = context.FindTypeByMetadataName("Blueprint.Runtime.Exec.OkResult`1");
-        if (okResultGeneric is not null
-            && member.IsGenericType
-            && SymbolEqualityComparer.Default.Equals(member.OriginalDefinition, okResultGeneric))
+        return GetContentResultContent(context, member);
+    }
+
+    /// <summary>
+    /// The content type of an <c>OkResult&lt;T&gt;</c>, <c>CreatedResult&lt;T&gt;</c> or <c>AcceptedResult&lt;T&gt;</c>, whose content
+    /// the link step links; otherwise <see langword="null"/>.
+    /// </summary>
+    private static INamedTypeSymbol? GetContentResultContent(PipelineContributorContext context, INamedTypeSymbol type)
+    {
+        if (!type.IsGenericType)
         {
-            return member.TypeArguments[0] as INamedTypeSymbol;
+            return null;
+        }
+
+        foreach (var name in _contentResultMetadataNames)
+        {
+            if (context.FindTypeByMetadataName(name) is { } generic
+                && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, generic))
+            {
+                return type.TypeArguments[0] as INamedTypeSymbol;
+            }
         }
 
         return null;

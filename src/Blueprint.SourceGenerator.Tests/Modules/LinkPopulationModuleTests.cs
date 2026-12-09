@@ -287,6 +287,71 @@ public class LinkPopulationModuleTests
             "ambiguous self-link warning should be emitted when multiple URLs target same resource type");
     }
 
+    [Theory]
+    [InlineData("OkResult<SharedResource>")]
+    [InlineData("CreatedResult<SharedResource>")]
+    [InlineData("AcceptedResult<SharedResource>")]
+    [InlineData("Results<CreatedResult<SharedResource>, NotFoundResult<string>>")]
+    [InlineData("Results<OkResult<SharedResource>, AcceptedResult<SharedResource>>")]
+    public void When_an_operation_returns_its_resource_wrapped_then_BPLG004_is_emitted_for_it(string result)
+    {
+        // The link step links a wrapper's content (Symprex/blueprint#262), so an operation returning a resource in a
+        // CreatedResult or AcceptedResult, alone or as a union's member, owes the ambiguous self-link check as a bare one does.
+        var source = $$"""
+            using Blueprint;
+            using Blueprint.Model;
+            using Blueprint.Model.Attributes;
+            using Blueprint.Runtime.Exec;
+            using System.Threading.Tasks;
+
+            namespace TestNamespace
+            {
+                [BlueprintAppScan]
+                public partial class TestApp : BlueprintApp { }
+
+                public partial class SharedResource : ApiResource
+                {
+                    public override string Object => "shared_resource";
+                    public string Id { get; set; }
+                    public string Slug { get; set; }
+                }
+
+                [SelfLink(typeof(SharedResource), "/resources/{Id}")]
+                public partial class GetResourceByIdQuery : IQuery<SharedResource>
+                {
+                    public string Id { get; set; }
+                    public static Task<SharedResource> HandleAsync(GetResourceByIdQuery op) => throw new System.NotImplementedException();
+                }
+
+                [SelfLink(typeof(SharedResource), "/resources/by-slug/{Slug}")]
+                public partial class GetResourceBySlugQuery : IQuery<SharedResource>
+                {
+                    public string Slug { get; set; }
+                    public static Task<SharedResource> HandleAsync(GetResourceBySlugQuery op) => throw new System.NotImplementedException();
+                }
+
+                [RootLink("/resources")]
+                public partial class MakeResourceCommand : ICommand<{{result}}>
+                {
+                    public static Task<{{result}}> HandleAsync(MakeResourceCommand op) => throw new System.NotImplementedException();
+                }
+            }
+            """;
+
+        var generators = new[]
+        {
+            TestHelpers.CreateTrackedGenerator<OperationDescriptorSourceGenerator>(),
+            TestHelpers.CreateTrackedGenerator<OperationExecutorPipelineSourceGenerator>(),
+        };
+
+        var result1 = TestHelpers.CompileWithTrackedGenerators(generators, [source], ["Input0.cs"]);
+
+        result1.Diagnostics
+            .Where(static d => d.Descriptor.Id == "BPLG004")
+            .Select(static d => d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan))
+            .Should().Contain("MakeResourceCommand", result);
+    }
+
     [Fact]
     public void When_RootLink_has_empty_url_then_BPLG005_is_emitted()
     {
