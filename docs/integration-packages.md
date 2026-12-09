@@ -844,6 +844,10 @@ For a `Results<T1, T2>` response type the client reads the member the host wrote
 wrapped in the result. A response that no member claims, a 204 included, throws `InvalidOperationException`: a default
 union would hold no member at all.
 
+An `OkResult<T>`, `CreatedResult<T>` or `AcceptedResult<T>` declared alone is read the same way, from its content, at any
+2xx with a body: the host writes it as its content, never as the wrapper, so an `[Expose]` gateway or a
+`BlueprintClientStub` answering `new AcceptedResult<T>(content)` gives back the result with that content and status.
+
 A 204 for any other declared result is read by that result's reader, which is chosen once per result type. A result the
 host writes with no body (`StatusCodeResult`, `HttpResult`, `OperationResult`, `object`, `HttpNoContentResult`,
 `NoResultOperationResult`, `HttpAcceptedResult`, `KeyOnlyResourceEventResult`) is the singleton, or status-only result,

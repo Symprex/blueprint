@@ -20,7 +20,7 @@ public class CreatedResult : OperationResult
     /// <summary>
     /// Gets the created payload that host executors can serialize when materializing the semantic result.
     /// </summary>
-    public object Content { get; }
+    public object Content { get; internal set; }
 
     /// <inheritdoc />
     public override Task ExecuteAsync(ApiOperationContext context)
@@ -31,8 +31,15 @@ public class CreatedResult : OperationResult
     /// <inheritdoc />
     public override T Unwrap<T>()
     {
-        return this.Content is T result
-            ? result
+        if (this.Content is T result)
+        {
+            return result;
+        }
+
+        // The declared result itself, or a union holding it: a test that executes an operation in-process unwraps to its
+        // declared result.
+        return this.TryUnwrapResult<T>(out var self)
+            ? self
             : throw new InvalidCastException("Cannot cast created result content of type " + this.Content.GetType().Name + " to " + typeof(T).Name);
     }
 }
