@@ -103,6 +103,22 @@ public class LinkGeneratorHandlerNestedCollectionTests
         accepted.Unwrap<IEnumerable<ChildResource>>().Should().HaveCount(2);
     }
 
+    [Fact]
+    public async Task When_a_result_declares_a_query_then_its_linked_content_is_still_a_query_over_the_linked_items()
+    {
+        // An array of the element type, which the materialised query is, is no IQueryable<T>: a CreatedResult or
+        // AcceptedResult declaring one threw InvalidCastException on its typed Content.
+        var context = CreateContext();
+        var created = new CreatedResult<IQueryable<ChildResource>>(Project("child-1", "child-2"));
+        var accepted = new AcceptedResult<IQueryable<ChildResource>>(Project("child-3"));
+
+        await LinkGeneratorHandler.AddLinksAsync(new StubApiLinkGenerator(), [new ChildResourceLinkGenerator()], context, created);
+        await LinkGeneratorHandler.AddLinksAsync(new StubApiLinkGenerator(), [new ChildResourceLinkGenerator()], context, accepted);
+
+        created.Content.Select(static child => child.Links["self"].Href).ToList().Should().Equal("/children/child-1", "/children/child-2");
+        accepted.Content.Select(static child => child.Links["self"].Href).ToList().Should().Equal("/children/child-3");
+    }
+
     private static ApiOperationContext CreateContext()
     {
         var descriptor = new ApiOperationDescriptor(typeof(NestedCollectionOperation), "NestedCollectionOperation", "test");

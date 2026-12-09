@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
@@ -63,6 +64,13 @@ public static class LinkGeneratorHandler
 
         var enriched = await AddResourceLinksAsync(apiLinkGenerator, registeredGenerators, context, content).ConfigureAwait(false);
 
+        if (enriched is Array linked && !DeclaredContentAccepts(result, linked))
+        {
+            // The wrapper declares a query (CreatedResult<IQueryable<T>>, say), which no array is: it is given a query over
+            // the linked items, which enumerates them, not the source, again.
+            enriched = AsQueryable(linked);
+        }
+
         // A materialised IQueryable replaces the query, so the host writes the linked items rather than enumerating it again.
         if (ReferenceEquals(original, enriched))
         {
@@ -104,6 +112,30 @@ public static class LinkGeneratorHandler
         }
 
         return array;
+    }
+
+    /// <summary>
+    /// Whether the content type a typed <see cref="CreatedResult{T}"/> or <see cref="AcceptedResult{T}"/> declares can hold
+    /// <paramref name="content"/>; an untyped result declares none, so it can.
+    /// </summary>
+    private static bool DeclaredContentAccepts(OperationResult result, object content)
+    {
+        var resultType = result.GetType();
+
+        return !resultType.IsGenericType || resultType.GetGenericArguments()[0].IsInstanceOfType(content);
+    }
+
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2026",
+        Justification = "An in-memory query over an array the link step has just made, of an element type the operation's own result names.")]
+    [UnconditionalSuppressMessage(
+        "AOT",
+        "IL3050",
+        Justification = "Called only for an array of the query's element type, which is made only where dynamic code is supported.")]
+    private static IQueryable AsQueryable(Array linked)
+    {
+        return Queryable.AsQueryable(linked);
     }
 
     private static async ValueTask<object> AddResourceLinksAsync(
