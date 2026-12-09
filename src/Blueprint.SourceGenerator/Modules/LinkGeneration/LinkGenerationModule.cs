@@ -1,6 +1,5 @@
 using System.Text.RegularExpressions;
 using Blueprint.SourceGenerator.CodeWriter;
-using Blueprint.SourceGenerator.Generators.Pipelines.Model;
 using Blueprint.SourceGenerator.Helpers;
 using Blueprint.SourceGenerator.Modules.LinkGeneration;
 using Blueprint.SourceGenerator.Planning;
@@ -138,7 +137,7 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
             return;
         }
 
-        if (ResolveLinkableResourceType(context, handler) is { } resourceType)
+        foreach (var resourceType in ResolveLinkableResourceTypes(context))
         {
             ReportAmbiguousSelfLinks(context, resourceType);
         }
@@ -996,28 +995,43 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
     }
 
     /// <summary>
-    /// Finds the linkable resource type the operation declares it returns, for the ambiguous self link diagnostic.
+    /// Finds the linkable resource types the operation declares it returns, for the ambiguous self link diagnostic: one, or
+    /// each distinct one a union's members carry.
     /// </summary>
-    private static INamedTypeSymbol? ResolveLinkableResourceType(PipelineContributorContext context, OperationHandlerModel handler)
+    private static IEnumerable<INamedTypeSymbol> ResolveLinkableResourceTypes(PipelineContributorContext context)
     {
-        var linkableResourceInterface = context.FindTypeByMetadataName("Blueprint.Model.ILinkableResource");
-        if (linkableResourceInterface is null)
+        if (ExtractContentResourceType(context) is { } resourceType)
         {
-            return null;
+            return IsLinkable(context, resourceType) ? [resourceType] : [];
         }
 
-        var resourceType = ExtractContentResourceType(context, handler);
-        if (resourceType is null)
+        if (OperationResultContractHelper.GetDeclaredOperationResultType(context.Operation.TypeSymbol) is not INamedTypeSymbol declaredResultType
+            || !OperationResultContractHelper.TryGetResultsUnionMembers(declaredResultType, out var unionMembers))
         {
-            return null;
+            return [];
         }
 
-        return resourceType.AllInterfaces.Contains(linkableResourceInterface, SymbolEqualityComparer.Default)
-            ? resourceType
-            : null;
+        // Every member whose content is linkable is checked, not only the first: a union may carry two resource types.
+        var resourceTypes = new List<INamedTypeSymbol>();
+
+        foreach (var member in unionMembers)
+        {
+            if (member is INamedTypeSymbol namedMember
+                && ExtractResourceFromResultMember(context, namedMember) is { } innerResource
+                && IsLinkable(context, innerResource)
+                && !resourceTypes.Contains(innerResource, SymbolEqualityComparer.Default))
+            {
+                resourceTypes.Add(innerResource);
+            }
+        }
+
+        return resourceTypes;
     }
 
-    private static INamedTypeSymbol? ExtractContentResourceType(PipelineContributorContext context, OperationHandlerModel handler)
+    /// <summary>
+    /// The resource type a declared result that is not a union carries, or <see langword="null"/> for a union.
+    /// </summary>
+    private static INamedTypeSymbol? ExtractContentResourceType(PipelineContributorContext context)
     {
         if (OperationResultContractHelper.GetDeclaredOperationResultType(context.Operation.TypeSymbol) is not INamedTypeSymbol declaredResultType)
         {
@@ -1057,22 +1071,10 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
             return content;
         }
 
-        // Results<T1, T2> union — check each member for linkable resource
-        if (OperationResultContractHelper.TryGetResultsUnionMembers(declaredResultType, out var unionMembers))
+        // A Results<T1, T2> union is resolved member by member
+        if (OperationResultContractHelper.TryGetResultsUnionMembers(declaredResultType, out _))
         {
-            foreach (var member in unionMembers)
-            {
-                if (member is INamedTypeSymbol namedMember)
-                {
-                    // A member whose content is not linkable (an AcceptedResult<string>, say) is skipped, so a later
-                    // member's resource is still the one checked.
-                    var innerResource = ExtractResourceFromResultMember(context, namedMember);
-                    if (innerResource is not null && IsLinkable(context, innerResource))
-                    {
-                        return innerResource;
-                    }
-                }
-            }
+            return null;
         }
 
         // Plain T that is itself ILinkableResource
