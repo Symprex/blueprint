@@ -119,6 +119,21 @@ public class LinkGeneratorHandlerNestedCollectionTests
         accepted.Content.Select(static child => child.Links["self"].Href).ToList().Should().Equal("/children/child-3");
     }
 
+    [Fact]
+    public async Task When_a_query_of_bytes_is_linked_then_its_content_is_still_written_as_numbers()
+    {
+        // A byte[] is written as a Base64 string where the query was written as a JSON array of numbers: materialising a
+        // query of bytes into one changed the response a CreatedResult or AcceptedResult wrote.
+        var created = new CreatedResult<IEnumerable<byte>>(new byte[] { 1, 2 }.AsQueryable());
+        var accepted = new AcceptedResult<IEnumerable<byte>>(new byte[] { 3 }.AsQueryable());
+
+        await LinkGeneratorHandler.AddLinksAsync(new StubApiLinkGenerator(), [], CreateContext(), created);
+        await LinkGeneratorHandler.AddLinksAsync(new StubApiLinkGenerator(), [], CreateContext(), accepted);
+
+        System.Text.Json.JsonSerializer.Serialize<object>(created.Content).Should().Be("[1,2]");
+        System.Text.Json.JsonSerializer.Serialize<object>(accepted.Content).Should().Be("[3]");
+    }
+
     private static ApiOperationContext CreateContext()
     {
         var descriptor = new ApiOperationDescriptor(typeof(NestedCollectionOperation), "NestedCollectionOperation", "test");

@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Blueprint.Model;
@@ -54,19 +55,22 @@ public static class LinkGeneratorHandler
         object content)
     {
         var original = content;
+        var materialised = false;
 
         if (result is CreatedResult or AcceptedResult && content is IQueryable query)
         {
-            // Materialised as an array of the query's element type, so the content is still what the typed wrapper
-            // declares (a list of object is no IEnumerable<T>) and is written element by element as the query was.
+            // Materialised as a list of the query's element type, so the content is still what the typed wrapper declares
+            // (a list of object is no IEnumerable<T>) and is written element by element as the query was: a T[] would not
+            // be, as System.Text.Json writes a byte[] as a Base64 string.
             content = MaterialiseQuery(query);
+            materialised = true;
         }
 
         var enriched = await AddResourceLinksAsync(apiLinkGenerator, registeredGenerators, context, content).ConfigureAwait(false);
 
-        if (enriched is Array linked && !DeclaredContentAccepts(result, linked))
+        if (materialised && enriched is IEnumerable linked && !DeclaredContentAccepts(result, linked))
         {
-            // The wrapper declares a query (CreatedResult<IQueryable<T>>, say), which no array is: it is given a query over
+            // The wrapper declares a query (CreatedResult<IQueryable<T>>, say), which no list is: it is given a query over
             // the linked items, which enumerates them, not the source, again.
             enriched = AsQueryable(linked);
         }
@@ -92,8 +96,8 @@ public static class LinkGeneratorHandler
     }
 
     /// <summary>
-    /// Enumerates <paramref name="query"/> once into an array of its element type. Where code cannot be generated at run time
-    /// the array is of <see cref="object"/>, as an <see cref="OkResult"/>'s materialised query is.
+    /// Enumerates <paramref name="query"/> once into a list of its element type. Where code cannot be generated at run time
+    /// the list is of <see cref="object"/>, as an <see cref="OkResult"/>'s materialised query is.
     /// </summary>
     private static object MaterialiseQuery(IQueryable query)
     {
@@ -104,14 +108,14 @@ public static class LinkGeneratorHandler
             return items;
         }
 
-        var array = Array.CreateInstance(query.ElementType, items.Count);
+        var list = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(query.ElementType), items.Count)!;
 
-        for (var i = 0; i < items.Count; i++)
+        foreach (var item in items)
         {
-            array.SetValue(items[i], i);
+            list.Add(item);
         }
 
-        return array;
+        return list;
     }
 
     /// <summary>
@@ -128,12 +132,12 @@ public static class LinkGeneratorHandler
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2026",
-        Justification = "An in-memory query over an array the link step has just made, of an element type the operation's own result names.")]
+        Justification = "An in-memory query over a list the link step has just made, of an element type the operation's own result names.")]
     [UnconditionalSuppressMessage(
         "AOT",
         "IL3050",
-        Justification = "Called only for an array of the query's element type, which is made only where dynamic code is supported.")]
-    private static IQueryable AsQueryable(Array linked)
+        Justification = "Called only for a list of the query's element type, which is made only where dynamic code is supported.")]
+    private static IQueryable AsQueryable(IEnumerable linked)
     {
         return Queryable.AsQueryable(linked);
     }
