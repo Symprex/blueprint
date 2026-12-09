@@ -293,6 +293,8 @@ public class LinkPopulationModuleTests
     [InlineData("AcceptedResult<SharedResource>")]
     [InlineData("Results<CreatedResult<SharedResource>, NotFoundResult<string>>")]
     [InlineData("Results<OkResult<SharedResource>, AcceptedResult<SharedResource>>")]
+    [InlineData("Results<CreatedResult<string>, OkResult<SharedResource>>")]
+    [InlineData("Results<AcceptedResult<string>, OkResult<SharedResource>>")]
     public void When_an_operation_returns_its_resource_wrapped_then_BPLG004_is_emitted_for_it(string result)
     {
         // The link step links a wrapper's content (Symprex/blueprint#262), so an operation returning a resource in a

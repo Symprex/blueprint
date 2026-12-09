@@ -1064,8 +1064,10 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
             {
                 if (member is INamedTypeSymbol namedMember)
                 {
+                    // A member whose content is not linkable (an AcceptedResult<string>, say) is skipped, so a later
+                    // member's resource is still the one checked.
                     var innerResource = ExtractResourceFromResultMember(context, namedMember);
-                    if (innerResource is not null)
+                    if (innerResource is not null && IsLinkable(context, innerResource))
                     {
                         return innerResource;
                     }
@@ -1075,6 +1077,12 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
 
         // Plain T that is itself ILinkableResource
         return declaredResultType;
+    }
+
+    private static bool IsLinkable(PipelineContributorContext context, INamedTypeSymbol type)
+    {
+        return context.FindTypeByMetadataName("Blueprint.Model.ILinkableResource") is { } linkable
+            && type.AllInterfaces.Contains(linkable, SymbolEqualityComparer.Default);
     }
 
     private static INamedTypeSymbol? ExtractResourceFromResultMember(PipelineContributorContext context, INamedTypeSymbol member)
