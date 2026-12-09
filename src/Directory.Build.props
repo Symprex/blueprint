@@ -1,6 +1,14 @@
 <Project>
   <PropertyGroup>
     <OutputType>Library</OutputType>
+    <!-- Defaulted here because this file is imported before the SDK defaults Configuration, so
+         OutputPath below would otherwise read an empty one whenever no Configuration global
+         property is passed. A solution build always passes one; `dotnet format` (the pre-commit
+         hook) and a plain `dotnet build` of a single project do not. Without this they resolved
+         every project's output to bin\<tfm>\ instead of the bin\Debug\<tfm>\ the build wrote, so
+         the format workspace lost the CodeWriter reference and the source generator, and IDE0005
+         then stripped using directives the build needs. -->
+    <Configuration Condition="'$(Configuration)' == ''">Debug</Configuration>
     <OutputPath>bin\$(Configuration)\</OutputPath>
     <MSBuildWarningsAsMessages>NETSDK1069</MSBuildWarningsAsMessages>
 
