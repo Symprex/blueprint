@@ -134,6 +134,22 @@ public class LinkGeneratorHandlerNestedCollectionTests
         System.Text.Json.JsonSerializer.Serialize<object>(accepted.Content).Should().Be("[3]");
     }
 
+    [Fact]
+    public async Task When_a_query_is_linked_then_it_is_run_as_written()
+    {
+        // A provider translates only the operators it knows: a Cast<object> added to the query to enumerate it made such a
+        // provider refuse the query, and the link step fail.
+        var context = CreateContext();
+        var created = new CreatedResult<IEnumerable<ChildResource>>(new CastRefusingQuery<ChildResource>(Project("child-1")));
+        var accepted = new AcceptedResult<IEnumerable<ChildResource>>(new CastRefusingQuery<ChildResource>(Project("child-2")));
+
+        await LinkGeneratorHandler.AddLinksAsync(new StubApiLinkGenerator(), [new ChildResourceLinkGenerator()], context, created);
+        await LinkGeneratorHandler.AddLinksAsync(new StubApiLinkGenerator(), [new ChildResourceLinkGenerator()], context, accepted);
+
+        created.Content.Select(static child => child.Links["self"].Href).Should().Equal("/children/child-1");
+        accepted.Content.Select(static child => child.Links["self"].Href).Should().Equal("/children/child-2");
+    }
+
     private static ApiOperationContext CreateContext()
     {
         var descriptor = new ApiOperationDescriptor(typeof(NestedCollectionOperation), "NestedCollectionOperation", "test");
@@ -198,6 +214,53 @@ public class LinkGeneratorHandlerNestedCollectionTests
         public string CreateUrl(object operation)
         {
             return string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// A query whose provider, like a database's, refuses an operator it does not translate: here <c>Cast</c>.
+    /// </summary>
+    private sealed class CastRefusingQuery<T>(IQueryable<T> inner) : IQueryable<T>, IQueryProvider
+    {
+        public Type ElementType => inner.ElementType;
+
+        public System.Linq.Expressions.Expression Expression => inner.Expression;
+
+        public IQueryProvider Provider => this;
+
+        public IEnumerator<T> GetEnumerator()
+        {
+            return inner.GetEnumerator();
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return this.GetEnumerator();
+        }
+
+        public IQueryable CreateQuery(System.Linq.Expressions.Expression expression)
+        {
+            throw Refuse(expression);
+        }
+
+        public IQueryable<TElement> CreateQuery<TElement>(System.Linq.Expressions.Expression expression)
+        {
+            throw Refuse(expression);
+        }
+
+        public object? Execute(System.Linq.Expressions.Expression expression)
+        {
+            throw Refuse(expression);
+        }
+
+        public TResult Execute<TResult>(System.Linq.Expressions.Expression expression)
+        {
+            throw Refuse(expression);
+        }
+
+        private static NotSupportedException Refuse(System.Linq.Expressions.Expression expression)
+        {
+            return new("The provider cannot translate " + expression);
         }
     }
 

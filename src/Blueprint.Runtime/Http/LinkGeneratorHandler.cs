@@ -101,7 +101,13 @@ public static class LinkGeneratorHandler
     /// </summary>
     private static object MaterialiseQuery(IQueryable query)
     {
-        var items = query.Cast<object>().ToList();
+        // Enumerated as it is, not through Queryable.Cast, which would add an operator a provider may not translate.
+        var items = new List<object>();
+
+        foreach (var item in query)
+        {
+            items.Add(item);
+        }
 
         if (!RuntimeFeature.IsDynamicCodeSupported)
         {
