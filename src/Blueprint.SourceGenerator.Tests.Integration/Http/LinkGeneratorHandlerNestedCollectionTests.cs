@@ -75,6 +75,46 @@ public class LinkGeneratorHandlerNestedCollectionTests
             .Select(static child => child.Links["self"].Href).Should().Equal("/children/child-1", "/children/child-2");
     }
 
+    [Fact]
+    public async Task When_a_typed_created_result_holds_a_projected_query_then_its_linked_content_is_still_its_declared_type()
+    {
+        // A list of object, which the materialised query used to be, is no IEnumerable<ChildResource>: the typed Content and
+        // Unwrap threw InvalidCastException.
+        var context = CreateContext();
+        var created = new CreatedResult<IEnumerable<ChildResource>>(Project("child-1", "child-2"));
+
+        await LinkGeneratorHandler.AddLinksAsync(new StubApiLinkGenerator(), [new ChildResourceLinkGenerator()], context, created);
+
+        created.Content.Should().NotBeAssignableTo<IQueryable>();
+        created.Content.Select(static child => child.Links["self"].Href).Should().Equal("/children/child-1", "/children/child-2");
+        created.Unwrap<IEnumerable<ChildResource>>().Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task When_a_typed_accepted_result_holds_a_projected_query_then_its_linked_content_is_still_its_declared_type()
+    {
+        var context = CreateContext();
+        var accepted = new AcceptedResult<IEnumerable<ChildResource>>(Project("child-1", "child-2"));
+
+        await LinkGeneratorHandler.AddLinksAsync(new StubApiLinkGenerator(), [new ChildResourceLinkGenerator()], context, accepted);
+
+        accepted.Content.Should().NotBeAssignableTo<IQueryable>();
+        accepted.Content.Select(static child => child.Links["self"].Href).Should().Equal("/children/child-1", "/children/child-2");
+        accepted.Unwrap<IEnumerable<ChildResource>>().Should().HaveCount(2);
+    }
+
+    private static ApiOperationContext CreateContext()
+    {
+        var descriptor = new ApiOperationDescriptor(typeof(NestedCollectionOperation), "NestedCollectionOperation", "test");
+
+        return new ApiOperationContext(new EmptyServiceProvider(), new BlueprintApp(), descriptor, CancellationToken.None);
+    }
+
+    private static IQueryable<ChildResource> Project(params string[] ids)
+    {
+        return ids.AsQueryable().Select(static id => new ChildResource { Id = id });
+    }
+
     private sealed class EmptyServiceProvider : IServiceProvider
     {
         public object? GetService(Type serviceType)

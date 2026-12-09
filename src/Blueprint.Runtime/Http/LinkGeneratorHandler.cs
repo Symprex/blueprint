@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 
@@ -51,10 +52,19 @@ public static class LinkGeneratorHandler
         OperationResult result,
         object content)
     {
+        var original = content;
+
+        if (result is CreatedResult or AcceptedResult && content is IQueryable query)
+        {
+            // Materialised as an array of the query's element type, so the content is still what the typed wrapper
+            // declares (a list of object is no IEnumerable<T>) and is written element by element as the query was.
+            content = MaterialiseQuery(query);
+        }
+
         var enriched = await AddResourceLinksAsync(apiLinkGenerator, registeredGenerators, context, content).ConfigureAwait(false);
 
         // A materialised IQueryable replaces the query, so the host writes the linked items rather than enumerating it again.
-        if (ReferenceEquals(content, enriched))
+        if (ReferenceEquals(original, enriched))
         {
             return;
         }
@@ -71,6 +81,29 @@ public static class LinkGeneratorHandler
                 accepted.Content = enriched;
                 break;
         }
+    }
+
+    /// <summary>
+    /// Enumerates <paramref name="query"/> once into an array of its element type. Where code cannot be generated at run time
+    /// the array is of <see cref="object"/>, as an <see cref="OkResult"/>'s materialised query is.
+    /// </summary>
+    private static object MaterialiseQuery(IQueryable query)
+    {
+        var items = query.Cast<object>().ToList();
+
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            return items;
+        }
+
+        var array = Array.CreateInstance(query.ElementType, items.Count);
+
+        for (var i = 0; i < items.Count; i++)
+        {
+            array.SetValue(items[i], i);
+        }
+
+        return array;
     }
 
     private static async ValueTask<object> AddResourceLinksAsync(
