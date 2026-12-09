@@ -20,7 +20,7 @@ public class AcceptedResult : OperationResult
     /// <summary>
     /// Gets the accepted payload that host executors can serialize when materializing the semantic result.
     /// </summary>
-    public object Content { get; }
+    public object Content { get; internal set; }
 
     /// <inheritdoc />
     public override Task ExecuteAsync(ApiOperationContext context)

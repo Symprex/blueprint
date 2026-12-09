@@ -42,6 +42,39 @@ public class LinkGeneratorHandlerNestedCollectionTests
         children[1].Links["self"].Href.Should().Be("/children/child-2");
     }
 
+    public static TheoryData<string> Wrappers => ["ok", "created", "accepted"];
+
+    [Theory]
+    [MemberData(nameof(Wrappers))]
+    public async Task When_a_wrapper_holds_a_projected_query_then_it_keeps_the_linked_list_rather_than_the_query(string wrapper)
+    {
+        // The link step materialises a query to link its items. A CreatedResult or AcceptedResult used to keep the query
+        // (Symprex/blueprint#265), so the host enumerated it again and wrote fresh, unlinked resources.
+        var app = new BlueprintApp();
+        var descriptor = new ApiOperationDescriptor(typeof(NestedCollectionOperation), "NestedCollectionOperation", "test");
+        var context = new ApiOperationContext(new EmptyServiceProvider(), app, descriptor, CancellationToken.None);
+        var projected = new[] { "child-1", "child-2" }.AsQueryable().Select(static id => new ChildResource { Id = id });
+        OperationResult result = wrapper switch
+        {
+            "ok" => new OkResult(projected),
+            "created" => new CreatedResult(projected),
+            _ => new AcceptedResult(projected),
+        };
+
+        await LinkGeneratorHandler.AddLinksAsync(new StubApiLinkGenerator(), [new ChildResourceLinkGenerator()], context, result);
+
+        var content = result switch
+        {
+            OkResult ok => ok.Content,
+            CreatedResult created => created.Content,
+            AcceptedResult accepted => accepted.Content,
+            _ => null,
+        };
+        content.Should().NotBeAssignableTo<IQueryable>(wrapper);
+        content.Should().BeAssignableTo<IEnumerable<object>>().Which.Cast<ChildResource>()
+            .Select(static child => child.Links["self"].Href).Should().Equal("/children/child-1", "/children/child-2");
+    }
+
     private sealed class EmptyServiceProvider : IServiceProvider
     {
         public object? GetService(Type serviceType)

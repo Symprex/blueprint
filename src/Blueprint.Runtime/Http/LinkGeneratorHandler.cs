@@ -53,10 +53,23 @@ public static class LinkGeneratorHandler
     {
         var enriched = await AddResourceLinksAsync(apiLinkGenerator, registeredGenerators, context, content).ConfigureAwait(false);
 
-        // OkResult allows content replacement (e.g. when materialising IQueryable)
-        if (result is OkResult ok && !ReferenceEquals(ok.Content, enriched))
+        // A materialised IQueryable replaces the query, so the host writes the linked items rather than enumerating it again.
+        if (ReferenceEquals(content, enriched))
         {
-            ok.Content = enriched;
+            return;
+        }
+
+        switch (result)
+        {
+            case OkResult ok:
+                ok.Content = enriched;
+                break;
+            case CreatedResult created:
+                created.Content = enriched;
+                break;
+            case AcceptedResult accepted:
+                accepted.Content = enriched;
+                break;
         }
     }
 
