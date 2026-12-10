@@ -8,24 +8,28 @@
     <!-- Not part of this task's shipping set (D2/D6 name nine libraries plus Runtime.Model and
          SourceGenerator); packaging the codemod tool is a decision for a later task. -->
     <IsPackable>false</IsPackable>
+    <!-- Blueprint.Codemod is a workspace host: it must match the MSBuild/Roslyn it loads, so the 4.9.2 analyser
+         floor in Directory.Packages.props does not apply here. Its direct Roslyn references carry VersionOverride,
+         and transitive pinning is off so the rest of the Roslyn graph resolves to 4.14.0 with them. -->
+    <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Build" Version="17.14.28" PrivateAssets="all" ExcludeAssets="runtime" />
-    <PackageReference Include="Microsoft.Build.Framework" Version="17.14.28" PrivateAssets="all" ExcludeAssets="runtime" />
-    <PackageReference Include="Microsoft.Build.Locator" Version="1.11.2" />
-    <PackageReference Include="Microsoft.Build.Tasks.Core" Version="17.14.28" PrivateAssets="all" ExcludeAssets="runtime" />
-    <PackageReference Include="Microsoft.Build.Utilities.Core" Version="17.14.28" PrivateAssets="all" ExcludeAssets="runtime" />
-    <PackageReference Include="Microsoft.NET.StringTools" Version="17.14.28" PrivateAssets="all" ExcludeAssets="runtime" />
-    <PackageReference Include="Microsoft.CodeAnalysis.Common" Version="4.14.0" />
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="4.14.0" />
-    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" Version="4.14.0" />
-    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.12" />
+    <PackageReference Include="Microsoft.Build" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.Build.Framework" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.Build.Locator" />
+    <PackageReference Include="Microsoft.Build.Tasks.Core" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.Build.Utilities.Core" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.NET.StringTools" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Common" VersionOverride="4.14.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" VersionOverride="4.14.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" VersionOverride="4.14.0" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
     <!-- Direct pin overrides the transitive System.Security.Cryptography.Xml 10.0.7 reached via the
          Microsoft.Build/Roslyn workspace packages above, which carries GHSA-23rf-6693-g89p and
          related high-severity advisories (NU1903). Keep this at or above the first patched
          release; NuGetAudit stays enabled repo-wide. -->
-    <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.12" />
+    <PackageReference Include="System.Security.Cryptography.Xml" />
     <ProjectReference Include="..\Blueprint.Migration.Analyzers\Blueprint.Migration.Analyzers.csproj" />
     <ProjectReference Include="..\Blueprint.Migration.Analyzers.CodeFixes\Blueprint.Migration.Analyzers.CodeFixes.csproj" />
   </ItemGroup>
