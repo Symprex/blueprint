@@ -11,7 +11,7 @@ namespace Blueprint.SourceGenerator.CodeWriter
     /// Low-level source writer that tracks indentation, manages nested block writers, and accumulates lines into a renderable string.
     /// Builders obtain an instance via <see cref="CodeBuilder"/> and should not construct one directly.
     /// </summary>
-    internal sealed class CodeWriter : IDisposable, ICodeWriter
+    internal sealed class SourceWriter : IDisposable, ICodeWriter
     {
         // Pre-built indent strings up to depth 16 (covers virtually all generated code).
         // Deeper nesting falls back to on-demand construction.
@@ -24,7 +24,7 @@ namespace Blueprint.SourceGenerator.CodeWriter
 
         private int _indentLevel = 0;
         private int _extraIndent = 0;
-        private readonly List<(StringBuilder? StringBuilder, CodeWriter? Writer)> _blocks = new();
+        private readonly List<(StringBuilder? StringBuilder, SourceWriter? Writer)> _blocks = new();
 
         private static string[] BuildIndentCache(string unit, int maxDepth)
         {
@@ -38,11 +38,11 @@ namespace Blueprint.SourceGenerator.CodeWriter
         }
 
         /// <summary>
-        /// Initializes a new instance of the <see cref="CodeWriter"/> class.
+        /// Initializes a new instance of the <see cref="SourceWriter"/> class.
         /// </summary>
         /// <param name="indentStyle">The indentation style to use when rendering generated lines.</param>
         /// <param name="startingLevel">The initial indentation depth for the writer.</param>
-        public CodeWriter(IndentStyle indentStyle, int startingLevel = 0)
+        public SourceWriter(IndentStyle indentStyle, int startingLevel = 0)
         {
             this._indentStyle = indentStyle;
             this._indentUnit = indentStyle switch
@@ -106,7 +106,7 @@ namespace Blueprint.SourceGenerator.CodeWriter
         /// <returns>A writer that emits inside the requested nested block.</returns>
         public ICodeWriter BlockWriter(string? originalLine)
         {
-            var writer = new CodeWriter(this._indentStyle, this._indentLevel);
+            var writer = new SourceWriter(this._indentStyle, this._indentLevel);
             if (originalLine is { })
             {
                 writer.AppendLine(originalLine);

@@ -327,7 +327,7 @@ namespace Blueprint.SourceGenerator.CodeWriter
         }
 
         /// <inheritdoc/>
-        internal override void Write(in CodeWriter writer)
+        internal override void Write(in SourceWriter writer)
         {
             if (this._xmlDoc is ParameterDocumentationComment parameterDocumentation)
             {

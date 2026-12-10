@@ -230,7 +230,7 @@ public sealed class DelegateBuilder : BuilderBase<DelegateBuilder>, IParameteriz
     }
 
     /// <inheritdoc/>
-    internal override void Write(in CodeWriter writer)
+    internal override void Write(in SourceWriter writer)
     {
         if (this._xmlDoc is ParameterDocumentationComment parameterDocumentation)
         {

@@ -9,6 +9,6 @@ namespace Blueprint.SourceGenerator.CodeWriter
         /// Writes the generated source for this builder to the supplied code writer.
         /// </summary>
         /// <param name="writer">The writer that receives the generated output.</param>
-        void Write(in CodeWriter writer);
+        void Write(in SourceWriter writer);
     }
 }

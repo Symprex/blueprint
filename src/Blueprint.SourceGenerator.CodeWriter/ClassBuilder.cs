@@ -560,7 +560,7 @@ namespace Blueprint.SourceGenerator.CodeWriter
         }
 
         /// <inheritdoc/>
-        internal override void Write(in CodeWriter writer)
+        internal override void Write(in SourceWriter writer)
         {
             this._xmlDoc?.Write(writer);
 
@@ -647,7 +647,7 @@ namespace Blueprint.SourceGenerator.CodeWriter
             }
         }
 
-        private static void WriteClassAttributes(IEnumerable<string> classAttributes, in CodeWriter writer)
+        private static void WriteClassAttributes(IEnumerable<string> classAttributes, in SourceWriter writer)
         {
             foreach (var attr in classAttributes.Distinct().OrderBy(x => x))
             {
@@ -655,7 +655,7 @@ namespace Blueprint.SourceGenerator.CodeWriter
             }
         }
 
-        private static bool InvokeBuilderWrite<T>(IEnumerable<T> builders, ref bool hadOutput, in CodeWriter writer, bool group = false)
+        private static bool InvokeBuilderWrite<T>(IEnumerable<T> builders, ref bool hadOutput, in SourceWriter writer, bool group = false)
             where T : IBuilder
         {
             if (builders is null || !builders.Any())

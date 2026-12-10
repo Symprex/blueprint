@@ -14,7 +14,7 @@ namespace Blueprint.SourceGenerator.CodeWriter
         /// Writes the current documentation model to the supplied code writer.
         /// </summary>
         /// <param name="writer">The writer that receives the XML documentation output.</param>
-        public abstract void Write(in CodeWriter writer);
+        public abstract void Write(in SourceWriter writer);
     }
 
     /// <summary>
@@ -32,7 +32,7 @@ namespace Blueprint.SourceGenerator.CodeWriter
         /// Writes an <c>&lt;inheritdoc/&gt;</c> element to the supplied code writer.
         /// </summary>
         /// <param name="writer">The writer that receives the XML documentation output.</param>
-        public override void Write(in CodeWriter writer)
+        public override void Write(in SourceWriter writer)
         {
             writer.AppendLine($"/// <inheritdoc {(this.InheritFrom is null ? string.Empty : $"cref=\"{this.InheritFrom}\"")}/>");
         }
@@ -52,7 +52,7 @@ namespace Blueprint.SourceGenerator.CodeWriter
         /// Writes a <c>&lt;summary&gt;</c> element to the supplied code writer.
         /// </summary>
         /// <param name="writer">The writer that receives the XML documentation output.</param>
-        public override void Write(in CodeWriter writer)
+        public override void Write(in SourceWriter writer)
         {
             if (this.Summary is null || string.IsNullOrEmpty(this.Summary))
             {
@@ -109,7 +109,7 @@ namespace Blueprint.SourceGenerator.CodeWriter
         /// Writes the summary and parameter documentation to the supplied code writer.
         /// </summary>
         /// <param name="writer">The writer that receives the XML documentation output.</param>
-        public override void Write(in CodeWriter writer)
+        public override void Write(in SourceWriter writer)
         {
             base.Write(writer);
             foreach (var param in this.parameterDocs.OrderBy(x => x.Key))

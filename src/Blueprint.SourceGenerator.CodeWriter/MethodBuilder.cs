@@ -79,7 +79,7 @@ namespace Blueprint.SourceGenerator.CodeWriter
                     return false;
                 }
 
-                var writer = new CodeWriter(IndentStyle.Spaces);
+                var writer = new SourceWriter(IndentStyle.Spaces);
                 this._methodBodyWriter(writer);
                 return !string.IsNullOrEmpty(writer.ToString());
             }
@@ -418,7 +418,7 @@ namespace Blueprint.SourceGenerator.CodeWriter
         }
 
         /// <inheritdoc/>
-        internal override void Write(in CodeWriter writer)
+        internal override void Write(in SourceWriter writer)
         {
             var output = this.ReturnType is null || string.IsNullOrEmpty(this.ReturnType) ? "void" : this.ReturnType.Trim();
             if (this.IsAsync)

@@ -284,7 +284,7 @@ namespace Blueprint.SourceGenerator.CodeWriter
         }
 
         /// <inheritdoc/>
-        internal override void Write(in CodeWriter writer)
+        internal override void Write(in SourceWriter writer)
         {
             var @static = this._static ? "static " : string.Empty;
             var eventDeclaration = $"{this._declaredAccessibility.Code()} {@static}event {this._eventDelegateType} {this.Name}";

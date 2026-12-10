@@ -161,7 +161,7 @@ namespace Blueprint.SourceGenerator.CodeWriter
         }
 
         /// <inheritdoc/>
-        internal override void Write(in CodeWriter writer)
+        internal override void Write(in SourceWriter writer)
         {
             this._xmlDoc?.Write(writer);
 

@@ -38,7 +38,9 @@
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <TreatWarningsAsErrors Condition="'$(IsTestProject)' != 'true' and '$(TreatWarningsAsErrors)' == ''">true</TreatWarningsAsErrors>
 
-    <CodeAnalysisRuleset>$(MSBuildThisFileDirectory)Rules.ruleset</CodeAnalysisRuleset>
+    <!-- CS1591 is raised while the compiler reads documentation comments, which does not consult
+         .editorconfig severities, so the suppression has to be here rather than in src/.editorconfig. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
     <CodeAnalysisDictionary>$(MSBuildThisFileDirectory)CustomDictionary.xml</CodeAnalysisDictionary>
 
     <DefineConstants>$(DefineConstants);JETBRAINS_ANNOTATIONS</DefineConstants>
@@ -75,11 +77,11 @@
     <AdditionalFiles Include="$(MSBuildThisFileDirectory)Stylecop.json">
       <Link>Stylecop.json</Link>
     </AdditionalFiles>
-
-    <AdditionalFiles Include="$(MSBuildThisFileDirectory)Rules.ruleset">
-      <Link>Rules.ruleset</Link>
-    </AdditionalFiles>
   </ItemGroup>
+
+  <PropertyGroup>
+    <StrictAnalysis Condition="'$(StrictAnalysis)' == ''">false</StrictAnalysis>
+  </PropertyGroup>
 
   <!-- Every package carries the same short readme (nuget.org renders it on the package page, and
        its links are absolute because relative ones break there). It also carries the LICENSE and

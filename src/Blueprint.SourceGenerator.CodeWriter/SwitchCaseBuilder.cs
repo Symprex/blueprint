@@ -48,7 +48,7 @@ namespace Blueprint.SourceGenerator.CodeWriter
         }
 
         /// <inheritdoc/>
-        void IBuilder.Write(in CodeWriter writer)
+        void IBuilder.Write(in SourceWriter writer)
         {
             if (this._parent.Expression)
             {
@@ -69,7 +69,7 @@ namespace Blueprint.SourceGenerator.CodeWriter
         /// </summary>
         /// <param name="writer">The code writer to emit to.</param>
         /// <param name="suffix">A trailing suffix such as "," to append after the arm.</param>
-        internal void WriteExpressionArm(CodeWriter writer, string suffix)
+        internal void WriteExpressionArm(SourceWriter writer, string suffix)
         {
             writer.AppendLine($"{this._case} => {this._expressionValue}{suffix}");
         }

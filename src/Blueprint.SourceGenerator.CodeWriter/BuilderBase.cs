@@ -17,10 +17,10 @@ namespace Blueprint.SourceGenerator.CodeWriter
         /// Emits the source for this builder to the supplied writer without pragma wrappers.
         /// </summary>
         /// <param name="writer">The writer that receives the generated output.</param>
-        internal abstract void Write(in CodeWriter writer);
+        internal abstract void Write(in SourceWriter writer);
 
         /// <inheritdoc/>
-        void IBuilder.Write(in CodeWriter writer)
+        void IBuilder.Write(in SourceWriter writer)
         {
             if (this._pragmaWarnings.Count > 0)
             {

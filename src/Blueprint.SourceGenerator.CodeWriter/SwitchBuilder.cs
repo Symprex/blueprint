@@ -52,7 +52,7 @@ namespace Blueprint.SourceGenerator.CodeWriter
             {
                 this.WriterExpressionSwitchCase();
             }
-            else if (this._writer is CodeWriter codeWriter)
+            else if (this._writer is SourceWriter codeWriter)
             {
                 this.WriteClassicSwitchCase(codeWriter);
             }
@@ -60,7 +60,7 @@ namespace Blueprint.SourceGenerator.CodeWriter
             return this._writer;
         }
 
-        private void WriteClassicSwitchCase(CodeWriter writer)
+        private void WriteClassicSwitchCase(SourceWriter writer)
         {
             using (this._writer.Block($"switch({this._switchOn})"))
             {
@@ -73,7 +73,7 @@ namespace Blueprint.SourceGenerator.CodeWriter
 
         private void WriterExpressionSwitchCase()
         {
-            if (this._writer is not CodeWriter codeWriter)
+            if (this._writer is not SourceWriter codeWriter)
             {
                 return;
             }

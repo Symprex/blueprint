@@ -3,7 +3,7 @@ using Xunit;
 namespace Blueprint.SourceGenerator.CodeWriter.Tests;
 
 /// <summary>
-/// Tests for low-level <see cref="CodeWriter"/> rendering and extension helpers.
+/// Tests for low-level <see cref="SourceWriter"/> rendering and extension helpers.
 /// </summary>
 public class CodeWriterTests
 {
@@ -15,7 +15,7 @@ public class CodeWriterTests
     [Fact]
     public void GenerateCodeWriter()
     {
-        var sut = new CodeWriter(IndentStyle.Tabs);
+        var sut = new SourceWriter(IndentStyle.Tabs);
 
         sut.Append("test");
 
@@ -28,7 +28,7 @@ public class CodeWriterTests
     [Fact]
     public void GenerateCodeSubBlock()
     {
-        var sut = new CodeWriter(IndentStyle.Tabs);
+        var sut = new SourceWriter(IndentStyle.Tabs);
 
         var ifBlock = sut.BlockWriter("if (true)");
         var elseBlock = sut.BlockWriter("else");
@@ -54,7 +54,7 @@ public class CodeWriterTests
     [Fact]
     public void GenerateIfElse()
     {
-        var writer = new CodeWriter(IndentStyle.Tabs);
+        var writer = new SourceWriter(IndentStyle.Tabs);
 
         writer.If("true")
             .WithBody(w => w.AppendLine("CrashTheSystem();"))
@@ -80,7 +80,7 @@ public class CodeWriterTests
     [Fact]
     public void GenerateBlockWithCallback()
     {
-        var writer = new CodeWriter(IndentStyle.Tabs);
+        var writer = new SourceWriter(IndentStyle.Tabs);
 
         writer.Block(
             "try",
@@ -117,7 +117,7 @@ public class CodeWriterTests
     [Fact]
     public void SwitchStatement_renders_classic_cases()
     {
-        var writer = new CodeWriter(IndentStyle.Tabs);
+        var writer = new SourceWriter(IndentStyle.Tabs);
 
         writer.Switch("status")
             .AddCase("\"active\"").WithContent(w => w.AppendLine("HandleActive();"))
@@ -143,7 +143,7 @@ public class CodeWriterTests
     [Fact]
     public void SwitchExpression_renders_expression_arms()
     {
-        var writer = new CodeWriter(IndentStyle.Tabs);
+        var writer = new SourceWriter(IndentStyle.Tabs);
 
         writer.SwitchExpression("status")
             .AddCase("\"active\"").WithExpression("1")
