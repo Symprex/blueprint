@@ -226,7 +226,7 @@ dotnet_diagnostic.ca1032.severity = silent
 dotnet_diagnostic.ca1062.severity = silent
 
 # CA1014: Mark assemblies with CLSCompliantAttribute (https://docs.microsoft.com/en-gb/dotnet/fundamentals/code-analysis/quality-rules/ca1014)
-dotnet_diagnostic.ca1014.severity = silent
+dotnet_diagnostic.ca1014.severity = none
 
 # CA1303: Do not pass literals as localized parameters (https://docs.microsoft.com/en-gb/dotnet/fundamentals/code-analysis/quality-rules/ca1303)
 dotnet_diagnostic.ca1303.severity = silent
