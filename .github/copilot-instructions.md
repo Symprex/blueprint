@@ -112,7 +112,7 @@ Repository conventions — scopes, commands, the gate — are in `.symprex/confi
 
 - `Blueprint.SourceGenerator.Sample` and `Blueprint.SourceGenerator.Sample.Contract` are the reference consumers. They reference `Blueprint.SourceGenerator` as an analyzer (`OutputItemType="Analyzer"` and `ReferenceOutputAssembly="false"`), so they are the fastest way to see how generated code is consumed in a real app.
 
-- `src\Blueprint.SourceGenerator\Emit` (namespace `Blueprint.SourceGenerator.Emit`) is the vendored code-emission library used by generator code; every type in it is `internal`. Prefer its builders over ad-hoc string concatenation when changing generator output.
+- `src\Blueprint.SourceGenerator\Emit` (namespace `Blueprint.SourceGenerator.Emit`) is the vendored code-emission library used by generator code. The builder surface that companion generator packages use (`ICodeWriter`, `ClassBuilder` and the other builders and their extension methods) is `public` and covered by `CompanionModulePublicSurfaceTests`, so do not make it `internal`; only the implementation helpers (`SourceWriter` and the former `Internals` helper classes) are `internal`. Prefer its builders over ad-hoc string concatenation when changing generator output.
 
 ## Key conventions
 
