@@ -1,4 +1,4 @@
-
+﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Blueprint.Runtime", "src\Blueprint.Runtime\Blueprint.Runtime.csproj", "{6D8D9B8C-E1EE-4950-A941-1EECF1C80CB4}"
 EndProject
@@ -23,10 +23,6 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "_repo", "_repo", "{35C0E96C
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{6A6D0D4D-3EAE-4F88-94AD-9ABE41050A24}"
-EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Blueprint.SourceGenerator.CodeWriter", "src\Blueprint.SourceGenerator.CodeWriter\Blueprint.SourceGenerator.CodeWriter.csproj", "{AF948AAE-4F61-4D9C-942E-A8F318C61E9D}"
-EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Blueprint.SourceGenerator.CodeWriter.Tests", "src\Blueprint.SourceGenerator.CodeWriter.Tests\Blueprint.SourceGenerator.CodeWriter.Tests.csproj", "{5110151B-C5D0-4FB3-9622-D3426F0ED32C}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Blueprint.SourceGenerator.Benchmarks", "src\Blueprint.SourceGenerator.Benchmarks\Blueprint.SourceGenerator.Benchmarks.csproj", "{9AECA41A-5022-4036-BF52-E8EF5A67F0E1}"
 EndProject
@@ -184,30 +180,6 @@ Global
 		{D9E8CA89-1257-413B-9252-645EE2CBA2F5}.Release|x64.Build.0 = Release|Any CPU
 		{D9E8CA89-1257-413B-9252-645EE2CBA2F5}.Release|x86.ActiveCfg = Release|Any CPU
 		{D9E8CA89-1257-413B-9252-645EE2CBA2F5}.Release|x86.Build.0 = Release|Any CPU
-		{AF948AAE-4F61-4D9C-942E-A8F318C61E9D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{AF948AAE-4F61-4D9C-942E-A8F318C61E9D}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{AF948AAE-4F61-4D9C-942E-A8F318C61E9D}.Debug|x64.ActiveCfg = Debug|Any CPU
-		{AF948AAE-4F61-4D9C-942E-A8F318C61E9D}.Debug|x64.Build.0 = Debug|Any CPU
-		{AF948AAE-4F61-4D9C-942E-A8F318C61E9D}.Debug|x86.ActiveCfg = Debug|Any CPU
-		{AF948AAE-4F61-4D9C-942E-A8F318C61E9D}.Debug|x86.Build.0 = Debug|Any CPU
-		{AF948AAE-4F61-4D9C-942E-A8F318C61E9D}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{AF948AAE-4F61-4D9C-942E-A8F318C61E9D}.Release|Any CPU.Build.0 = Release|Any CPU
-		{AF948AAE-4F61-4D9C-942E-A8F318C61E9D}.Release|x64.ActiveCfg = Release|Any CPU
-		{AF948AAE-4F61-4D9C-942E-A8F318C61E9D}.Release|x64.Build.0 = Release|Any CPU
-		{AF948AAE-4F61-4D9C-942E-A8F318C61E9D}.Release|x86.ActiveCfg = Release|Any CPU
-		{AF948AAE-4F61-4D9C-942E-A8F318C61E9D}.Release|x86.Build.0 = Release|Any CPU
-		{5110151B-C5D0-4FB3-9622-D3426F0ED32C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{5110151B-C5D0-4FB3-9622-D3426F0ED32C}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{5110151B-C5D0-4FB3-9622-D3426F0ED32C}.Debug|x64.ActiveCfg = Debug|Any CPU
-		{5110151B-C5D0-4FB3-9622-D3426F0ED32C}.Debug|x64.Build.0 = Debug|Any CPU
-		{5110151B-C5D0-4FB3-9622-D3426F0ED32C}.Debug|x86.ActiveCfg = Debug|Any CPU
-		{5110151B-C5D0-4FB3-9622-D3426F0ED32C}.Debug|x86.Build.0 = Debug|Any CPU
-		{5110151B-C5D0-4FB3-9622-D3426F0ED32C}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{5110151B-C5D0-4FB3-9622-D3426F0ED32C}.Release|Any CPU.Build.0 = Release|Any CPU
-		{5110151B-C5D0-4FB3-9622-D3426F0ED32C}.Release|x64.ActiveCfg = Release|Any CPU
-		{5110151B-C5D0-4FB3-9622-D3426F0ED32C}.Release|x64.Build.0 = Release|Any CPU
-		{5110151B-C5D0-4FB3-9622-D3426F0ED32C}.Release|x86.ActiveCfg = Release|Any CPU
-		{5110151B-C5D0-4FB3-9622-D3426F0ED32C}.Release|x86.Build.0 = Release|Any CPU
 		{9AECA41A-5022-4036-BF52-E8EF5A67F0E1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{9AECA41A-5022-4036-BF52-E8EF5A67F0E1}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{9AECA41A-5022-4036-BF52-E8EF5A67F0E1}.Debug|x64.ActiveCfg = Debug|Any CPU
@@ -585,8 +557,6 @@ Global
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
-		{AF948AAE-4F61-4D9C-942E-A8F318C61E9D} = {6A6D0D4D-3EAE-4F88-94AD-9ABE41050A24}
-		{5110151B-C5D0-4FB3-9622-D3426F0ED32C} = {6A6D0D4D-3EAE-4F88-94AD-9ABE41050A24}
 		{9AECA41A-5022-4036-BF52-E8EF5A67F0E1} = {6A6D0D4D-3EAE-4F88-94AD-9ABE41050A24}
 		{C187B297-F5BA-4273-87B5-09A8B2CC1B55} = {6A6D0D4D-3EAE-4F88-94AD-9ABE41050A24}
 		{2619C499-B36D-415E-A3CF-B89E62371329} = {6A6D0D4D-3EAE-4F88-94AD-9ABE41050A24}

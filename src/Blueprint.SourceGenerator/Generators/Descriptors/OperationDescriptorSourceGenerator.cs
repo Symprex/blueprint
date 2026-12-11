@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text;
-using Blueprint.SourceGenerator.CodeWriter;
+using Blueprint.SourceGenerator.Emit;
 using Blueprint.SourceGenerator.Generators.ApiResources;
 using Blueprint.SourceGenerator.Generators.Pipelines;
 using Blueprint.SourceGenerator.Helpers;
@@ -352,7 +352,7 @@ public class OperationDescriptorSourceGenerator : IIncrementalGenerator, ITracke
 
         plan.RenderOperationMembers(wrapperClass);
 
-        // Note that we have to hack around Blueprint.SourceGenerator.CodeWriter a little to get a base call without constructor arguments. We
+        // Note that we have to hack around Blueprint.SourceGenerator.Emit a little to get a base call without constructor arguments. We
         // pass in an empty dictionary (as it *immediately* uses that to configure the parameters), and THEN after we
         // populate the dictionary because it uses callbacks to grab those when creating the base call.
         var baseParameters = new Dictionary<string, string>();

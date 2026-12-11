@@ -15,10 +15,7 @@
   Run this after changing C# or MSBuild files so code style is normalized before validation or commit.
 
 - `dotnet test .\src\Blueprint.SourceGenerator.Tests\Blueprint.SourceGenerator.Tests.csproj`  
-  Runs the main unit and snapshot tests for the generators plus runtime-model tests.
-
-- `dotnet test .\src\Blueprint.SourceGenerator.CodeWriter.Tests\Blueprint.SourceGenerator.CodeWriter.Tests.csproj`  
-  Runs the vendored `Blueprint.SourceGenerator.CodeWriter` test suite.
+  Runs the main unit and snapshot tests for the generators plus runtime-model tests, including the vendored code-emission suite under `Emit\` (`Blueprint.SourceGenerator.Tests.Emit`).
 
 - `dotnet test .\src\Blueprint.SourceGenerator.Tests.Integration\Blueprint.SourceGenerator.Tests.Integration.csproj`  
   Runs the integration tests for generated pipelines and sample-style consumption.
@@ -30,7 +27,7 @@
 
 - Single-test examples:
   - `dotnet test .\src\Blueprint.SourceGenerator.Tests\Blueprint.SourceGenerator.Tests.csproj --filter "FullyQualifiedName~AppDataModelSourceGeneratorTests.When_not_partial_then_reports_diagnostic"`
-  - `dotnet test .\src\Blueprint.SourceGenerator.CodeWriter.Tests\Blueprint.SourceGenerator.CodeWriter.Tests.csproj --filter "FullyQualifiedName~CodeWriterTests"`
+  - `dotnet test .\src\Blueprint.SourceGenerator.Tests\Blueprint.SourceGenerator.Tests.csproj --filter "FullyQualifiedName~Blueprint.SourceGenerator.Tests.Emit"`
   - `dotnet format .\Blueprint.sln --no-restore --include src\Blueprint.SourceGenerator\Generators\App\AppDataModelSourceGenerator.cs`
 
 ## Agent skills in this repository
@@ -115,7 +112,7 @@ Repository conventions — scopes, commands, the gate — are in `.symprex/confi
 
 - `Blueprint.SourceGenerator.Sample` and `Blueprint.SourceGenerator.Sample.Contract` are the reference consumers. They reference `Blueprint.SourceGenerator` as an analyzer (`OutputItemType="Analyzer"` and `ReferenceOutputAssembly="false"`), so they are the fastest way to see how generated code is consumed in a real app.
 
-- `Blueprint.SourceGenerator.CodeWriter` is the vendored code-emission library used by generator code. Prefer the local CodeWriter builders over ad-hoc string concatenation when changing generator output.
+- `src\Blueprint.SourceGenerator\Emit` (namespace `Blueprint.SourceGenerator.Emit`) is the vendored code-emission library used by generator code. The builder surface that companion generator packages use (`ICodeWriter`, `ClassBuilder` and the other builders and their extension methods) is `public` and covered by `CompanionModulePublicSurfaceTests`, so do not make it `internal`; only the implementation helpers (`SourceWriter` and the former `Internals` helper classes) are `internal`. Prefer its builders over ad-hoc string concatenation when changing generator output.
 
 ## Key conventions
 

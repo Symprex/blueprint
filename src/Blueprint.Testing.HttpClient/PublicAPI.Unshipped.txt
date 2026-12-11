@@ -1,0 +1,16 @@
+#nullable enable
+Blueprint.Testing.BlueprintClientStub<TClient>
+Blueprint.Testing.BlueprintClientStub<TClient>.Received<TOperation>() -> System.Collections.Generic.IReadOnlyList<TOperation!>!
+Blueprint.Testing.BlueprintClientStub<TClient>.Requests.get -> System.Collections.Generic.IReadOnlyList<Blueprint.Testing.BlueprintClientStubRequest!>!
+Blueprint.Testing.BlueprintClientStub<TClient>.Respond<TOperation>(System.Func<TOperation!, object?>! respond) -> Blueprint.Testing.BlueprintClientStub<TClient!>!
+Blueprint.Testing.BlueprintClientStubRequest
+Blueprint.Testing.BlueprintClientStubRequest.Authorization.get -> System.Net.Http.Headers.AuthenticationHeaderValue?
+Blueprint.Testing.BlueprintClientStubRequest.Body.get -> string?
+Blueprint.Testing.BlueprintClientStubRequest.Headers.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string![]!>!
+Blueprint.Testing.BlueprintClientStubRequest.Method.get -> System.Net.Http.HttpMethod!
+Blueprint.Testing.BlueprintClientStubRequest.Operation.get -> Blueprint.Model.IOperation!
+Blueprint.Testing.BlueprintClientStubRequest.RequestAuthorization.get -> System.Net.Http.Headers.AuthenticationHeaderValue?
+Blueprint.Testing.BlueprintClientStubRequest.RequestUri.get -> System.Uri?
+Blueprint.Testing.BlueprintClientStubServiceCollectionExtensions
+static Blueprint.Testing.BlueprintClientStub<TClient>.DefaultBaseAddress.get -> System.Uri!
+static Blueprint.Testing.BlueprintClientStubServiceCollectionExtensions.StubBlueprintClient<TClient>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Blueprint.Testing.BlueprintClientStub<TClient!>!

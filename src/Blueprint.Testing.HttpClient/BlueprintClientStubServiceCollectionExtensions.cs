@@ -5,20 +5,20 @@ using Microsoft.Extensions.Http;
 namespace Blueprint.Testing;
 
 /// <summary>
-/// Registers a <see cref="BlueprintClientStub{TClient}"/> in place of a <c>[BlueprintClient]</c>'s upstream.
+/// Registers a <see cref="BlueprintClientStub{TClient}"/> in place of a <c language="csharp">[BlueprintClient]</c>'s upstream.
 /// </summary>
 public static class BlueprintClientStubServiceCollectionExtensions
 {
     /// <summary>
     /// Answers every request <typeparamref name="TClient"/>'s named <see cref="System.Net.Http.HttpClient"/> sends from a stub
-    /// keyed by operation type, instead of the network: a typed-client call and an <c>[Expose&lt;TInner&gt;]</c> gateway's
+    /// keyed by operation type, instead of the network: a typed-client call and an <c language="csharp">[Expose&lt;TInner&gt;]</c> gateway's
     /// generated forward alike, as both send through that named client.
     /// </summary>
     /// <remarks>
     /// <para>
     /// The stub replaces the named client's primary handler, after every other configuration whatever the order of
     /// registration, so no request reaches the network; the delegating handlers the app adds still run. When nothing gives
-    /// the named client a base address, as when the app's <c>AddBlueprintClient</c> registration is left out of the test,
+    /// the named client a base address, as when the app's <c language="csharp">AddBlueprintClient</c> registration is left out of the test,
     /// it is given <see cref="BlueprintClientStub{TClient}.DefaultBaseAddress"/>.
     /// </para>
     /// <para>

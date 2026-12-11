@@ -1614,6 +1614,8 @@ public class MartenOutboxModule : IBlueprintSourceGeneratorModule
 
 The `ConsumerModuleCompositionTests` in this repository prove that companion generators can compose custom modules into the pipeline via `BlueprintSourceGenerationConfig`.
 
+> **Migrating existing companion generators.** The code-emission types (`ICodeWriter`, `ClassBuilder` and the other builders) used to live in a separate `Blueprint.SourceGenerator.CodeWriter` assembly and namespace. They now live in the `Blueprint.SourceGenerator` assembly, in the `Blueprint.SourceGenerator.Emit` namespace, and there is no `CodeWriter` assembly any more. Change `using Blueprint.SourceGenerator.CodeWriter;` to `using Blueprint.SourceGenerator.Emit;` and rebuild; a companion compiled against the old assembly will not load until it has been rebuilt. The extension helpers `RoslynExtensions` and `SymbolExtensions` are now `EmitRoslynExtensions` and `EmitSymbolExtensions`. `CompanionModulePublicSurfaceTests` proves this surface compiles from an assembly outside the generator.
+
 ### Rebus messaging
 
 Blueprint includes a built-in `IMessageOutbox` pipeline module that commits enqueued messages after a command or background task succeeds. It does not replace legacy Blueprint's `StartRebusTransactionScopeMiddleware` / `CommitRebusTransactionScopeMiddleware` pair; the generated `RebusTransactionModule` does that, opening and completing a `RebusTransactionScope` itself. `IMessageOutbox` is an additional seam legacy did not have, for example:

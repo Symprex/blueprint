@@ -1,3 +1,4 @@
+using Blueprint.SourceGenerator.Emit;
 using Blueprint.SourceGenerator.Generators.Pipelines.Model;
 using Blueprint.SourceGenerator.Helpers;
 using Microsoft.CodeAnalysis;
@@ -229,11 +230,11 @@ public readonly struct PipelineContributorContext
 
     /// <summary>
     /// Registers a class-level helper method (or other member) on the generated pipeline class.
-    /// The callback is deferred until code generation applies it to the <see cref="CodeWriter.ClassBuilder"/>
+    /// The callback is deferred until code generation applies it to the <see cref="ClassBuilder"/>
     /// before the source is built, so the member is present alongside <c>ExecuteAsync</c>.
     /// </summary>
     /// <param name="configure">A callback that receives the pipeline class builder and adds the member.</param>
-    public void AddDeferredClassMember(Action<CodeWriter.ClassBuilder> configure)
+    public void AddDeferredClassMember(Action<ClassBuilder> configure)
     {
         this._plan.AddDeferredClassMember(configure);
     }
