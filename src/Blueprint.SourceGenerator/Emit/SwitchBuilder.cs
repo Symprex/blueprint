@@ -7,7 +7,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// <summary>
     /// Collects switch cases and writes a switch statement back to an ICodeWriter when the builder is closed.
     /// </summary>
-    internal sealed class SwitchBuilder
+    public sealed class SwitchBuilder
     {
         private ICodeWriter _writer { get; }
         private string _switchOn { get; }

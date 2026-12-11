@@ -56,6 +56,43 @@ public sealed class CompanionModulePublicSurfaceTests
             }
         }
 
+        public static class CompanionSurface
+        {
+            public static void Use(
+                ClassBuilder cls,
+                DescriptorPlan descriptorPlan,
+                PipelinePlan pipelinePlan,
+                PipelineContributorContext pipelineContext,
+                ICodeWriter writer,
+                GeneratorExecutionContext generatorContext,
+                SourceProductionContext productionContext,
+                ITypeSymbol type,
+                AttributeData attribute)
+            {
+                cls.AddMethod("Helper").AddParameter("int", "value").WithBody(body =>
+                {
+                    body.If("value > 0").WithBody(inner => inner.AppendLine("return;"));
+                    _ = body.Switch("value").AddCase("1");
+                    body.ForEach("item", "items");
+                });
+
+                pipelineContext.AddDeferredClassMember(member => member.AddProperty("Deferred"));
+                pipelinePlan.AddDeferredClassMember(member => member.AddProperty("Deferred"));
+                _ = pipelinePlan.DeferredClassMembers;
+                descriptorPlan.Render(writer);
+                descriptorPlan.RenderOperationMembers(cls);
+
+                generatorContext.AddSource(cls);
+                productionContext.AddSource(cls);
+
+                _ = type.GetQualifiedTypeName();
+                _ = type.IsNullable();
+                _ = attribute.GetAttributeValueByName("Name");
+                _ = CompilerWarnings.CS0169;
+                _ = EntityType.Class;
+            }
+        }
+
         public sealed class CompanionTranslator : IPipelineExceptionTranslator
         {
             public string TranslatorId => "companion";

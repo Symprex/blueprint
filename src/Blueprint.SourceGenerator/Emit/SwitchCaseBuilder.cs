@@ -7,7 +7,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// <summary>
     /// Builds the body for a single case within a SwitchBuilder.
     /// </summary>
-    internal sealed class SwitchCaseBuilder : IBuilder
+    public sealed class SwitchCaseBuilder : IBuilder
     {
         private SwitchBuilder _parent { get; }
         private string _case { get; }

@@ -6,7 +6,7 @@ namespace Blueprint.SourceGenerator.Emit;
 /// <summary>
 /// Provides small Roslyn helpers that convert syntax and attribute data into values useful during code generation.
 /// </summary>
-internal static class EmitRoslynExtensions
+public static class EmitRoslynExtensions
 {
     /// <summary>
     /// Resolves the declared symbol for a type declaration syntax node.

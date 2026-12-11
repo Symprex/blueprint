@@ -3,7 +3,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// <summary>
     /// Helps populate loop-style blocks such as for, while, and foreach statements against an ICodeWriter.
     /// </summary>
-    internal sealed class ExpressionBlockBuilder
+    public sealed class ExpressionBlockBuilder
     {
         private ICodeWriter _writer { get; }
         private string _blockCode { get; }

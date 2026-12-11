@@ -7,7 +7,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// <summary>
     /// Builds chained if/else if/else blocks before writing them back to an ICodeWriter.
     /// </summary>
-    internal sealed class LogicalConditionBuilder
+    public sealed class LogicalConditionBuilder
     {
         private ICodeWriter _writer { get; }
         private string? _condition { get; }

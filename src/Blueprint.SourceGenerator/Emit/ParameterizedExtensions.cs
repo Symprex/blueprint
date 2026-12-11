@@ -10,7 +10,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// Adds the common parameter-construction helpers used by fluent builders such as methods, constructors, and delegates.
     /// Prefer these overloads when you want to append parameters quickly without constructing <see cref="ParameterBuilder{T}"/> instances manually.
     /// </summary>
-    internal static class ParameterizedExtensions
+    public static class ParameterizedExtensions
     {
         /// <summary>
         /// Adds a parameter to the current generated signature.

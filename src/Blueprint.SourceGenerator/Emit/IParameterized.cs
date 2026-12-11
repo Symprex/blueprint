@@ -4,7 +4,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// Exposes the parameter collection for builders that can emit method, constructor, or delegate signatures.
     /// </summary>
     /// <typeparam name="T">The concrete builder type returned by fluent configuration methods so call chains stay strongly typed.</typeparam>
-    internal interface IParameterized<T>
+    public interface IParameterized<T>
         where T : BuilderBase<T>
     {
         /// <summary>

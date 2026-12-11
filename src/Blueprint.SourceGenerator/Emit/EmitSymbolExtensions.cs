@@ -5,7 +5,7 @@ namespace Blueprint.SourceGenerator.Emit;
 /// <summary>
 /// Provides Roslyn symbol helpers for turning type information into code-friendly names and nullability metadata.
 /// </summary>
-internal static class EmitSymbolExtensions
+public static class EmitSymbolExtensions
 {
     /// <summary>
     /// Formats a type symbol as a fully qualified name suitable for generated source.

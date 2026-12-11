@@ -3,7 +3,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// <summary>
     /// Provides well-known compiler warning identifiers that generated code may intentionally suppress.
     /// </summary>
-    internal class CompilerWarnings
+    public class CompilerWarnings
     {
         /// <summary>
         /// Warning ID for fields that are declared but never used. Generated backing fields sometimes intentionally trigger this warning.

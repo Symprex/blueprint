@@ -4,7 +4,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// Adds fluent statement and control-flow helpers for use inside <c>WithBody</c> callbacks.
     /// These helpers let generators describe emitted statements in a structured way instead of concatenating raw source fragments by hand.
     /// </summary>
-    internal static class ICodeWriterExtensions
+    public static class ICodeWriterExtensions
     {
         /// <summary>
         /// Starts an if/else chain against the writer so the block can be composed fluently.
