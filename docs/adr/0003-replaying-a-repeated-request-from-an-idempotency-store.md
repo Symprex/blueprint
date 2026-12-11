@@ -276,8 +276,8 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
 - **Resource events** are recorded and replayed as for a declared key (#213). A command whose event loads its data
   with a self query after the save (a `DeferredResourceEventResult<T>`, a legacy `ResourceEvent`) is skipped, as BPP012
   refuses a declared key on it: the record that save writes cannot hold the data.
-- **The Rebus inbox** (#239) is unaffected: it keys a delivered message by its message id under its own scope
-  (`rebus-inbox`). Blueprint.Rebus marks a subscribed command anonymous, and an anonymous operation never takes the app-wide
+- **The Rebus inbox** (#239) is unaffected: it keeps a delivered message's id in a store of its own, `IMessageInbox`
+  (ADR 0004), not in this one. Blueprint.Rebus marks a subscribed command anonymous, and an anonymous operation never takes the app-wide
   key, so a delivery runs as before even where `RequireIdempotencyKeys()` forces keys.
 
 This answers the two objections that first rejected reading the raw header (see Alternatives): a gateway no longer drops

@@ -4,6 +4,7 @@ using Blueprint.Rebus;
 using Rebus.Bus;
 using Rebus.Config;
 using Rebus.Pipeline;
+using Rebus.Transport;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -151,7 +152,18 @@ public static class RebusServiceCollectionExtensions
         services.AddSingleton(s =>
         {
             var blueprintActivator = new BlueprintApiActivator(s);
-            var busStarter = configure(s, Configure.With(blueprintActivator)).Create();
+
+            // The inbox keys a handled message's record by the queue it was received from (RebusInbox), which only the
+            // transport knows. Applied after the consumer's own configuration, so it sees the transport it settled on.
+            var busStarter = configure(s, Configure.With(blueprintActivator))
+                .Options(o => o.Decorate<ITransport>(c =>
+                {
+                    var transport = c.Get<ITransport>();
+                    blueprintActivator.InputQueueAddress = transport.Address;
+
+                    return transport;
+                }))
+                .Create();
 
             return busStarter;
         });

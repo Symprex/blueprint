@@ -61,6 +61,8 @@ public sealed class RebusTransactionModule : IBlueprintSourceGeneratorModule, IP
     private const string RebusTransactionScopeType = "Rebus.Transport.RebusTransactionScope";
     private const string NoRebusTransactionAttributeName = "NoRebusTransactionAttribute";
     private const string RebusTransactionEnlistmentType = "Blueprint.Rebus.RebusTransactionEnlistment";
+    private const string RebusInboxType = "Blueprint.Rebus.RebusInbox";
+    private const string NoRebusInboxAttributeName = "NoRebusInboxAttribute";
 
     /// <inheritdoc />
     public string ModuleId => nameof(RebusTransactionModule);
@@ -89,21 +91,17 @@ public sealed class RebusTransactionModule : IBlueprintSourceGeneratorModule, IP
             return;
         }
 
-        // Skip operations that have opted out of Rebus transaction wrapping
+        // The inbox needs the save that writes its record, and Blueprint.Rebus, which defines it (ADR 0004).
+        var inbox = IsInInbox(context);
+
+        // Skip operations that have opted out of Rebus transaction wrapping. Such an operation has no transaction of its own
+        // for an outbox to be enlisted in, so it is not in the inbox either (IsInInbox).
         if (HasNoRebusTransactionAttribute(context.Operation.TypeSymbol))
         {
             return;
         }
 
-        // Cache a boolean field set at pipeline construction time. When no Rebus IBus is
-        // registered (e.g. integration tests without messaging, or apps that reference
-        // Blueprint.Rebus but only use it in a subset of hosts), the generated pipeline
-        // skips the RebusTransactionScope entirely — avoiding per-request AsyncLocal writes
-        // and TransactionContext allocation.
-        context.CacheService(
-            "_hasRebus",
-            "bool",
-            "Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<global::Rebus.Bus.IBus>(serviceProvider) != null");
+        CacheHasRebus(context);
 
         context.RequireVariable(
             new VariableKey(HandlerExecutionModule.HandlerResultTypeName, HandlerExecutionModule.HandlerResultPurpose),
@@ -120,8 +118,17 @@ public sealed class RebusTransactionModule : IBlueprintSourceGeneratorModule, IP
         // was set, and the operation authorised and validated: an enlistment resolving a tenant-scoped session any earlier
         // gets an untenanted one, which the handler then shares, and a message sent from those steps went out at once. The
         // last Validation step is the same point here, as this module's own Execution step would render after the handler
-        // it depends on. One step for both, because two steps in one stage have no guaranteed order.
-        context.AddRenderStep(PipelineStage.Validation, enlist ? RenderTransactionScopeStartUnlessNestedAndEnlistment : RenderTransactionScopeStartUnlessNested);
+        // it depends on. One step for both, because two steps in one stage have no guaranteed order. The inbox follows the
+        // enlistment in the same step, so the delivery is dropped before the handler and recorded in the attempt's own unit
+        // of work.
+        Action<PipelineRenderContext> start = (enlist, inbox) switch
+        {
+            (true, true) => RenderTransactionScopeStartUnlessNestedAndEnlistmentAndInbox,
+            (true, false) => RenderTransactionScopeStartUnlessNestedAndEnlistment,
+            (false, true) => RenderTransactionScopeStartUnlessNestedAndInbox,
+            _ => RenderTransactionScopeStartUnlessNested,
+        };
+        context.AddRenderStep(PipelineStage.Validation, start);
 
         // PostExecution: complete the transaction on success
         context.AddSuccessGuardedRenderStep(PipelineStage.PostExecution, RenderTransactionScopeComplete);
@@ -143,6 +150,44 @@ public sealed class RebusTransactionModule : IBlueprintSourceGeneratorModule, IP
     {
         RenderTransactionScopeStartUnlessNested(context);
         RenderEnlistment(context);
+    }
+
+    private static void RenderTransactionScopeStartUnlessNestedAndEnlistmentAndInbox(PipelineRenderContext context)
+    {
+        RenderTransactionScopeStartUnlessNested(context);
+        RenderEnlistment(context);
+        RenderInbox(context);
+    }
+
+    private static void RenderTransactionScopeStartUnlessNestedAndInbox(PipelineRenderContext context)
+    {
+        RenderTransactionScopeStartUnlessNested(context);
+        RenderInbox(context);
+    }
+
+    /// <summary>
+    /// Drops a redelivered message before the handler, or records its id for the save to write (ADR 0004). Not for a nested
+    /// context, whose root owns the save, and only with an <c>IUnitOfWork</c> registered, whose save writes the record.
+    /// </summary>
+    private static void RenderInbox(PipelineRenderContext context)
+    {
+        context.WriteStatement($"if (this._hasRebus && !context.IsNested && this.HasUnitOfWork && await global::{RebusInboxType}.IsHandledAsync(context).ConfigureAwait(false))");
+        context.WriteStatement("{");
+        context.WriteStatement($"    return global::{RebusInboxType}.Dropped;");
+        context.WriteStatement("}");
+    }
+
+    private static void CacheHasRebus(PipelineContributorContext context)
+    {
+        // Cache a boolean field set at pipeline construction time. When no Rebus IBus is
+        // registered (e.g. integration tests without messaging, or apps that reference
+        // Blueprint.Rebus but only use it in a subset of hosts), the generated pipeline
+        // skips the RebusTransactionScope entirely — avoiding per-request AsyncLocal writes
+        // and TransactionContext allocation.
+        context.CacheService(
+            "_hasRebus",
+            "bool",
+            "Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<global::Rebus.Bus.IBus>(serviceProvider) != null");
     }
 
     private static void RenderEnlistment(PipelineRenderContext context)
@@ -185,6 +230,35 @@ public sealed class RebusTransactionModule : IBlueprintSourceGeneratorModule, IP
     {
         return operationType.GetAttributes().Any(static attr =>
             attr.AttributeClass?.Name is NoRebusTransactionAttributeName
+            && attr.AttributeClass.IsInNamespace("Blueprint", "Rebus"));
+    }
+
+    /// <summary>
+    /// Whether the operation is in the Rebus inbox: Rebus and Blueprint.Rebus are referenced, it has its own Rebus transaction
+    /// (no <c>[NoRebusTransaction]</c>) for an outbox to be enlisted in, it saves a unit of work, which
+    /// writes its record, and it has no <c>[NoRebusInbox]</c> (ADR 0004). Shared with <see cref="RebusInboxRecordModule"/>,
+    /// which adds the record this module's lookup keeps.
+    /// </summary>
+    /// <param name="context">The operation's contributor context.</param>
+    /// <returns><see langword="true"/> when it is.</returns>
+    internal static bool IsInInbox(PipelineContributorContext context)
+    {
+        return context.FindTypeByMetadataName(RebusTransactionScopeType) is not null
+               && context.FindTypeByMetadataName(RebusInboxType) is not null
+               && UnitOfWorkModule.SavesUnitOfWork(context.Operation.TypeSymbol)
+               && !HasNoRebusInboxAttribute(context.Operation.TypeSymbol)
+               && !HasNoRebusTransactionAttribute(context.Operation.TypeSymbol);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="operationType"/> takes itself out of the Rebus inbox with <c>[NoRebusInbox]</c>.
+    /// </summary>
+    /// <param name="operationType">The operation type.</param>
+    /// <returns><see langword="true"/> when the operation has <c>[NoRebusInbox]</c>.</returns>
+    private static bool HasNoRebusInboxAttribute(INamedTypeSymbol operationType)
+    {
+        return operationType.GetAttributes().Any(static attr =>
+            attr.AttributeClass?.Name is NoRebusInboxAttributeName
             && attr.AttributeClass.IsInNamespace("Blueprint", "Rebus"));
     }
 }

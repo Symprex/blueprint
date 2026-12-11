@@ -63,7 +63,12 @@ public static class InMemoryIdempotencyStoreServiceCollectionExtensions
         return services;
     }
 
-    private static int FindLastUnitOfWork(IServiceCollection services)
+    /// <summary>
+    /// Finds the last unkeyed <see cref="IUnitOfWork"/> registration, the one a scope resolves.
+    /// </summary>
+    /// <param name="services">The collection to search.</param>
+    /// <returns>Its index, or -1 when there is none.</returns>
+    internal static int FindLastUnitOfWork(IServiceCollection services)
     {
         for (var i = services.Count - 1; i >= 0; i--)
         {
@@ -76,7 +81,13 @@ public static class InMemoryIdempotencyStoreServiceCollectionExtensions
         return -1;
     }
 
-    private static ServiceDescriptor WithKey(ServiceDescriptor descriptor, object key)
+    /// <summary>
+    /// Makes a copy of an <see cref="IUnitOfWork"/> registration keyed by <paramref name="key"/>, for a wrapper to resolve.
+    /// </summary>
+    /// <param name="descriptor">The registration to copy.</param>
+    /// <param name="key">The key only the wrapper knows.</param>
+    /// <returns>The keyed registration.</returns>
+    internal static ServiceDescriptor WithKey(ServiceDescriptor descriptor, object key)
     {
         if (descriptor.ImplementationInstance is { } instance)
         {
@@ -92,12 +103,16 @@ public static class InMemoryIdempotencyStoreServiceCollectionExtensions
     }
 
     /// <summary>
-    /// The unit of work of an app that registered none: its save writes nothing but the store's records.
+    /// The unit of work of an app that registered none: its save writes nothing but the store's records, or the inbox's entries.
     /// </summary>
-    private sealed class SavesNothing : IUnitOfWork
+    internal sealed class SavesNothing : IUnitOfWork
     {
+        /// <summary>
+        /// The one instance.
+        /// </summary>
         public static readonly SavesNothing Instance = new();
 
+        /// <inheritdoc />
         public Task SaveChangesAsync(CancellationToken cancellationToken = default)
         {
             return Task.CompletedTask;

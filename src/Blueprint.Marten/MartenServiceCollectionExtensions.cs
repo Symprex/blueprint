@@ -1,4 +1,5 @@
 using Blueprint.Idempotency;
+using Blueprint.Messaging;
 using Blueprint.Tenancy;
 using JetBrains.Annotations;
 using Marten;
@@ -259,6 +260,69 @@ public static class MartenServiceCollectionExtensions
         options.Schema.For<IdempotencyRecord>()
             .MultiTenanted()
             .Duplicate(static record => record.ExpiresAt);
+
+        return options;
+    }
+
+    /// <summary>
+    /// Registers <see cref="MessageInbox.MartenMessageInbox"/> as the app's <see cref="IMessageInbox"/>, which turns the Rebus
+    /// inbox on: a redelivered message is dropped rather than handled again (ADR 0004).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The entries are inserted into the scope's <see cref="IDocumentSession"/>, so they live in the app's own database and
+    /// are committed by the unit of work save that commits the handler's change: register the
+    /// <see cref="Persistence.IUnitOfWork"/> that saves that session too, with <see cref="AddBlueprintMarten"/> or
+    /// <see cref="AddBlueprintMartenWithTenancy"/>. Each entry belongs to the session's tenant. The inbox is independent of
+    /// <see cref="AddMartenIdempotencyStore"/>: an app may register either, both or neither.
+    /// </para>
+    /// <para>
+    /// The document is configured through <c>ConfigureMarten</c>, which only a store configured by <c>AddMarten()</c>
+    /// applies. A consumer that builds <see cref="StoreOptions"/> itself must call <see cref="AddBlueprintMessageInboxEntries"/>
+    /// on them as well; until it does, the inbox refuses to look up or mark an entry.
+    /// </para>
+    /// <para>
+    /// It also registers <see cref="MessageInbox.ExpiredMessageInboxEntryCleanupService"/>, which deletes the entries that have
+    /// expired, in every tenant, hourly. Configure it, or turn it off, with
+    /// <see cref="MessageInbox.ExpiredMessageInboxEntryCleanupOptions"/>; how long an entry lasts is the Rebus inbox's
+    /// <c>RebusInboxOptions.Retention</c>.
+    /// </para>
+    /// </remarks>
+    /// <param name="services">The service collection to configure.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection AddMartenMessageInbox(this IServiceCollection services)
+    {
+        services.TryAddScoped<IMessageInbox>(static sp => new MessageInbox.MartenMessageInbox(
+            sp.GetRequiredService<IDocumentSession>(),
+            sp.GetService<TimeProvider>() ?? TimeProvider.System));
+
+        services.ConfigureMarten(static options => options.AddBlueprintMessageInboxEntries());
+
+        services.AddOptions<MessageInbox.ExpiredMessageInboxEntryCleanupOptions>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, MessageInbox.ExpiredMessageInboxEntryCleanupService>());
+
+        return services;
+    }
+
+    /// <summary>
+    /// Configures the <see cref="MessageInboxEntry"/> document in <paramref name="options"/>: conjoined, so each tenant's
+    /// entries are its own, with its <see cref="MessageInboxEntry.ExpiresAt"/> duplicated into an indexed <c>expires_at</c>
+    /// column, which expired entries are found by.
+    /// </summary>
+    /// <remarks>
+    /// This is how a consumer that builds its own <see cref="StoreOptions"/> gets the document <see cref="AddMartenMessageInbox"/>
+    /// would otherwise configure. Conjoined whatever the options' document policies say, as
+    /// <see cref="AddBlueprintIdempotencyRecords"/> is. It is idempotent.
+    /// </remarks>
+    /// <param name="options">The store options to configure the document in.</param>
+    /// <returns>The same <paramref name="options"/>, for chaining.</returns>
+    public static StoreOptions AddBlueprintMessageInboxEntries(this StoreOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        options.Schema.For<MessageInboxEntry>()
+            .MultiTenanted()
+            .Duplicate(static entry => entry.ExpiresAt);
 
         return options;
     }
