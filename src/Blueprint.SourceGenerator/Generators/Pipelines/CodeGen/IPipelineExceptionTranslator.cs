@@ -1,4 +1,4 @@
-using Blueprint.SourceGenerator.CodeWriter;
+using Blueprint.SourceGenerator.Emit;
 
 namespace Blueprint.SourceGenerator.Generators.Pipelines;
 
@@ -7,7 +7,7 @@ namespace Blueprint.SourceGenerator.Generators.Pipelines;
 /// Translators declare the exception family they own so the policy can keep catch ordering deterministic and reject
 /// accidental overlap before generation continues.
 /// </summary>
-public interface IPipelineExceptionTranslator
+internal interface IPipelineExceptionTranslator
 {
     /// <summary>
     /// Gets the stable identifier used in diagnostics and deterministic ordering.

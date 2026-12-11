@@ -1,3 +1,4 @@
+using Blueprint.SourceGenerator.Emit;
 using Blueprint.SourceGenerator.Helpers;
 using Blueprint.SourceGenerator.Planning;
 using Microsoft.CodeAnalysis;
@@ -168,7 +169,7 @@ public sealed class AuthenticationModule : IBlueprintSourceGeneratorModule, IDes
         });
     }
 
-    private static void RenderAnonymousFeatureData(CodeWriter.ICodeWriter writer)
+    private static void RenderAnonymousFeatureData(ICodeWriter writer)
     {
         writer.AppendLine(
             "this.SetFeatureData(new global::Blueprint.Model.OperationAuthenticationFeatureData(global::Blueprint.Model.AuthenticationRequirement.Anonymous));");
@@ -178,12 +179,12 @@ public sealed class AuthenticationModule : IBlueprintSourceGeneratorModule, IDes
     /// <summary>
     /// Records the access attribute the operation declares, from one of the shared <c>WellKnownFeatureData</c> instances.
     /// </summary>
-    private static void RenderDeclaredAccess(CodeWriter.ICodeWriter writer, string wellKnownAccess)
+    private static void RenderDeclaredAccess(ICodeWriter writer, string wellKnownAccess)
     {
         writer.AppendLine($"this.SetFeatureData(global::Blueprint.Model.WellKnownFeatureData.{wellKnownAccess});");
     }
 
-    private static void RenderAuthenticatedFeatureData(CodeWriter.ICodeWriter writer)
+    private static void RenderAuthenticatedFeatureData(ICodeWriter writer)
     {
         writer.AppendLine(
             "this.SetFeatureData(global::Blueprint.Model.WellKnownFeatureData.RequiresAuthentication);");

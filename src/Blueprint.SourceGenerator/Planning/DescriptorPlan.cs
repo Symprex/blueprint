@@ -1,5 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
-using Blueprint.SourceGenerator.CodeWriter;
+using Blueprint.SourceGenerator.Emit;
 using Blueprint.SourceGenerator.Helpers;
 using JetBrains.Annotations;
 
@@ -103,7 +103,7 @@ public sealed class DescriptorPlan : IEquatable<DescriptorPlan>
     /// Adds a constrained render step used to emit the final descriptor code.
     /// </summary>
     /// <param name="renderStep">The render step.</param>
-    public void AddRenderStep(Action<ICodeWriter> renderStep)
+    internal void AddRenderStep(Action<ICodeWriter> renderStep)
     {
         this._renderSteps.Add(renderStep);
     }
@@ -112,7 +112,7 @@ public sealed class DescriptorPlan : IEquatable<DescriptorPlan>
     /// Adds a step that declares members on the operation's generated partial class, beside <c>Configure()</c>.
     /// </summary>
     /// <param name="memberStep">The step, given the operation's generated class.</param>
-    public void AddOperationMemberStep(Action<ClassBuilder> memberStep)
+    internal void AddOperationMemberStep(Action<ClassBuilder> memberStep)
     {
         this._operationMemberSteps.Add(memberStep);
     }
@@ -121,7 +121,7 @@ public sealed class DescriptorPlan : IEquatable<DescriptorPlan>
     /// Declares the planned operation members on the operation's generated partial class.
     /// </summary>
     /// <param name="operationClass">The operation's generated class.</param>
-    public void RenderOperationMembers(ClassBuilder operationClass)
+    internal void RenderOperationMembers(ClassBuilder operationClass)
     {
         foreach (var memberStep in this._operationMemberSteps)
         {
@@ -133,7 +133,7 @@ public sealed class DescriptorPlan : IEquatable<DescriptorPlan>
     /// Renders the descriptor plan using the supplied writer.
     /// </summary>
     /// <param name="codeWriter">The writer to render to.</param>
-    public void Render(ICodeWriter codeWriter)
+    internal void Render(ICodeWriter codeWriter)
     {
         foreach (var renderStep in this._renderSteps)
         {

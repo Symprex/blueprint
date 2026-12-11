@@ -28,7 +28,7 @@ They are intentionally short and repeatable so future humans and AI agents can u
 - [ ] Prefer real contributor implementations over temporary legacy adapters; add a migration adapter only when another module truly needs staged compatibility scaffolding.
 - [ ] Add or refine diagnostics with stable IDs and actionable messages.
 - [ ] Preserve incremental-generator cacheability and rerun the cache-sensitive test harness.
-- [ ] Prefer CodeWriter helpers over ad-hoc string concatenation.
+- [ ] Prefer the `Emit` builders over ad-hoc string concatenation.
 - [ ] For new planning helpers, registries, or contributor-ordering logic, add tests for happy paths, failure/diagnostic paths, and determinism edge cases.
 - [ ] If the change activates pipeline planning, cover both the missing-required-variable diagnostic path and an ordered shared-variable happy path.
 - [ ] If the change adds or alters pipeline contributor behavior, include all three proof layers: a full pipeline snapshot, compile-time invalid-configuration/diagnostic coverage when the generator can know the contract is wrong, and runtime integration tests that execute the generated pipeline for valid and invalid paths.

@@ -410,7 +410,7 @@ public class OperationDescriptorSourceGeneratorTests
         }
     }
 
-    private sealed class RecordingCodeWriter : Blueprint.SourceGenerator.CodeWriter.ICodeWriter
+    private sealed class RecordingCodeWriter : Blueprint.SourceGenerator.Emit.ICodeWriter
     {
         private readonly List<string> _lines = [];
 
@@ -446,7 +446,7 @@ public class OperationDescriptorSourceGeneratorTests
             throw new NotSupportedException();
         }
 
-        public Blueprint.SourceGenerator.CodeWriter.ICodeWriter BlockWriter(string originalLine)
+        public Blueprint.SourceGenerator.Emit.ICodeWriter BlockWriter(string originalLine)
         {
             throw new NotSupportedException();
         }

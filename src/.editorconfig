@@ -342,6 +342,57 @@ dotnet_diagnostic.SA1601.severity = none
 dotnet_diagnostic.SA1602.severity = none
 
 ###############################
+# Vendored Emit code          #
+###############################
+
+# The code-emission library under Blueprint.SourceGenerator/Emit is vendored with its upstream
+# formatting preserved; these StyleCop rules are switched off for it alone (formerly a project-wide
+# NoWarn on the retired Blueprint.SourceGenerator.CodeWriter project).
+[Blueprint.SourceGenerator/Emit/**.cs]
+dotnet_diagnostic.SA1000.severity = none
+dotnet_diagnostic.SA1005.severity = none
+dotnet_diagnostic.SA1012.severity = none
+dotnet_diagnostic.SA1013.severity = none
+dotnet_diagnostic.SA1025.severity = none
+dotnet_diagnostic.SA1028.severity = none
+dotnet_diagnostic.SA1101.severity = none
+dotnet_diagnostic.SA1110.severity = none
+dotnet_diagnostic.SA1116.severity = none
+dotnet_diagnostic.SA1122.severity = none
+dotnet_diagnostic.SA1201.severity = none
+dotnet_diagnostic.SA1204.severity = none
+dotnet_diagnostic.SA1210.severity = none
+dotnet_diagnostic.SA1214.severity = none
+dotnet_diagnostic.SA1300.severity = none
+dotnet_diagnostic.SA1306.severity = none
+dotnet_diagnostic.SA1312.severity = none
+dotnet_diagnostic.SA1401.severity = none
+dotnet_diagnostic.SA1413.severity = none
+dotnet_diagnostic.SA1500.severity = none
+dotnet_diagnostic.SA1502.severity = none
+dotnet_diagnostic.SA1503.severity = none
+dotnet_diagnostic.SA1507.severity = none
+dotnet_diagnostic.SA1513.severity = none
+dotnet_diagnostic.SA1515.severity = none
+dotnet_diagnostic.SA1516.severity = none
+
+# The tests for that code keep the same preserved formatting (formerly a project-wide NoWarn on the
+# retired Blueprint.SourceGenerator.CodeWriter.Tests project), plus the nullable warnings its
+# fixtures raise.
+[Blueprint.SourceGenerator.Tests/Emit/**.cs]
+dotnet_diagnostic.CS8602.severity = none
+dotnet_diagnostic.CS8604.severity = none
+dotnet_diagnostic.SA1028.severity = none
+dotnet_diagnostic.SA1101.severity = none
+dotnet_diagnostic.SA1111.severity = none
+dotnet_diagnostic.SA1116.severity = none
+dotnet_diagnostic.SA1119.severity = none
+dotnet_diagnostic.SA1128.severity = none
+dotnet_diagnostic.SA1201.severity = none
+dotnet_diagnostic.SA1300.severity = none
+dotnet_diagnostic.SA1400.severity = none
+
+###############################
 # YAML Code Style Rules       #
 ###############################
 
