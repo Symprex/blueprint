@@ -52,9 +52,9 @@ namespace Blueprint.SourceGenerator.CodeWriter
             {
                 this.WriterExpressionSwitchCase();
             }
-            else if (this._writer is SourceWriter codeWriter)
+            else if (this._writer is SourceWriter sourceWriter)
             {
-                this.WriteClassicSwitchCase(codeWriter);
+                this.WriteClassicSwitchCase(sourceWriter);
             }
 
             return this._writer;
@@ -73,24 +73,24 @@ namespace Blueprint.SourceGenerator.CodeWriter
 
         private void WriterExpressionSwitchCase()
         {
-            if (this._writer is not SourceWriter codeWriter)
+            if (this._writer is not SourceWriter sourceWriter)
             {
                 return;
             }
 
-            codeWriter.AppendLine($"{this._switchOn} switch");
-            codeWriter.AppendLine("{");
-            codeWriter.IncreaseIndent();
+            sourceWriter.AppendLine($"{this._switchOn} switch");
+            sourceWriter.AppendLine("{");
+            sourceWriter.IncreaseIndent();
 
             for (var i = 0; i < this._switchCases.Count; i++)
             {
                 var caseBuilder = this._switchCases[i];
                 var suffix = i < this._switchCases.Count - 1 ? "," : string.Empty;
-                caseBuilder.WriteExpressionArm(codeWriter, suffix);
+                caseBuilder.WriteExpressionArm(sourceWriter, suffix);
             }
 
-            codeWriter.DecreaseIndent();
-            codeWriter.AppendLine("}");
+            sourceWriter.DecreaseIndent();
+            sourceWriter.AppendLine("}");
         }
     }
 }

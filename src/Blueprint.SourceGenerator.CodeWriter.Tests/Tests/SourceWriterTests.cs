@@ -5,7 +5,7 @@ namespace Blueprint.SourceGenerator.CodeWriter.Tests;
 /// <summary>
 /// Tests for low-level <see cref="SourceWriter"/> rendering and extension helpers.
 /// </summary>
-public class CodeWriterTests
+public class SourceWriterTests
 {
     private static readonly string NewLine = Environment.NewLine;
 
@@ -13,7 +13,7 @@ public class CodeWriterTests
     /// Verifies that appended text is emitted without additional formatting.
     /// </summary>
     [Fact]
-    public void GenerateCodeWriter()
+    public void GenerateSourceWriter()
     {
         var sut = new SourceWriter(IndentStyle.Tabs);
 
