@@ -10,7 +10,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// Builds a generated method.
     /// Configure the signature first, then use <c>WithBody</c> and the <see cref="ICodeWriterExtensions"/> helpers to describe the emitted statements without hand-writing raw source.
     /// </summary>
-    internal class MethodBuilder : BuilderBase<MethodBuilder>, IBuilder, IParameterized<MethodBuilder>
+    public class MethodBuilder : BuilderBase<MethodBuilder>, IBuilder, IParameterized<MethodBuilder>
     {
         private readonly List<string> _attributes = new List<string>();
         private readonly GenericCollection _generics = new GenericCollection();

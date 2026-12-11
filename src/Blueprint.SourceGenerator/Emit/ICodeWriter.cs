@@ -4,7 +4,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// Defines the low-level text-writing operations that the higher-level builders use to emit formatted C# source.
     /// Most callers encounter this interface inside <c>WithBody</c> callbacks, where it acts as the target for structured body helpers rather than ad-hoc string concatenation.
     /// </summary>
-    internal interface ICodeWriter
+    public interface ICodeWriter
     {
         /// <summary>
         /// Writes text at the current indentation level without finishing the line.

@@ -3,7 +3,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// <summary>
     /// Controls how a generated member should represent its value state when emitted.
     /// </summary>
-    internal enum ValueType
+    public enum ValueType
     {
         /// <summary>
         /// Uses the value exactly as configured by the caller.

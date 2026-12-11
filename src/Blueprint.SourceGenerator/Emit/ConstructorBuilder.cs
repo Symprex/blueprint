@@ -10,7 +10,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// Builds a generated constructor.
     /// Use it to declare parameters, chain to <c>this</c> or <c>base</c> constructors, and describe the emitted body without assembling constructor source by hand.
     /// </summary>
-    internal sealed class ConstructorBuilder : BuilderBase<ConstructorBuilder>, IParameterized<ConstructorBuilder>
+    public sealed class ConstructorBuilder : BuilderBase<ConstructorBuilder>, IParameterized<ConstructorBuilder>
     {
         private readonly List<ParameterBuilder<ConstructorBuilder>> _parameters = new List<ParameterBuilder<ConstructorBuilder>>();
         private readonly List<string> _attributes = new List<string>();

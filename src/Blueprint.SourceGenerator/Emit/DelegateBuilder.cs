@@ -5,7 +5,7 @@ namespace Blueprint.SourceGenerator.Emit;
 /// <summary>
 /// Builds a generated delegate declaration, including parameters, return type, attributes, and XML documentation.
 /// </summary>
-internal sealed class DelegateBuilder : BuilderBase<DelegateBuilder>, IParameterized<DelegateBuilder>
+public sealed class DelegateBuilder : BuilderBase<DelegateBuilder>, IParameterized<DelegateBuilder>
 {
     private ParameterDocumentationComment? _xmlDoc;
     private readonly List<string> _attributes = new List<string>();

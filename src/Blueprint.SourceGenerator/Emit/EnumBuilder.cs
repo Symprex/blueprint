@@ -9,7 +9,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// <summary>
     /// Builds a generated enum declaration and the values that it contains.
     /// </summary>
-    internal class EnumBuilder : IBuilder
+    public class EnumBuilder : IBuilder
     {
         private readonly List<string> _attributes = new List<string>();
         private readonly List<EnumValueBuilder> _values = new List<EnumValueBuilder>();

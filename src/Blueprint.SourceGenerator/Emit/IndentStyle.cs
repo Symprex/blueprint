@@ -3,7 +3,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// <summary>
     /// Controls whether generated code is indented with tabs or spaces.
     /// </summary>
-    internal enum IndentStyle
+    public enum IndentStyle
     {
         /// <summary>
         /// Indents generated lines with tab characters.

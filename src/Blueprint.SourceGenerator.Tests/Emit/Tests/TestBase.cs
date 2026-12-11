@@ -37,7 +37,7 @@ namespace Blueprint.SourceGenerator.Tests.Emit
         /// Compares an emitted enum against the reviewed sample file that defines its expected shape.
         /// </summary>
         /// <param name="builder">The enum builder whose emitted output should match the sample file.</param>
-        private protected void MakeAssertion(EnumBuilder builder)
+        protected void MakeAssertion(EnumBuilder builder)
         {
             this.MakeAssertion(builder.Name, builder.Builder.Build());
         }
@@ -46,7 +46,7 @@ namespace Blueprint.SourceGenerator.Tests.Emit
         /// Compares an emitted class against the reviewed sample file that defines its expected shape.
         /// </summary>
         /// <param name="builder">The class builder whose emitted output should match the sample file.</param>
-        private protected void MakeAssertion(ClassBuilder builder)
+        protected void MakeAssertion(ClassBuilder builder)
         {
             this.MakeAssertion(builder.Name, builder.Builder.Build());
         }
@@ -55,7 +55,7 @@ namespace Blueprint.SourceGenerator.Tests.Emit
         /// Compares an emitted record against the reviewed sample file that defines its expected shape.
         /// </summary>
         /// <param name="builder">The record builder whose emitted output should match the sample file.</param>
-        private protected void MakeAssertion(RecordBuilder builder)
+        protected void MakeAssertion(RecordBuilder builder)
         {
             this.MakeAssertion(builder.Name, builder.Builder.Build());
         }
@@ -64,7 +64,7 @@ namespace Blueprint.SourceGenerator.Tests.Emit
         /// Compares an emitted delegate against the reviewed sample file that defines its expected shape.
         /// </summary>
         /// <param name="builder">The delegate builder whose emitted output should match the sample file.</param>
-        private protected void MakeAssertion(DelegateBuilder builder)
+        protected void MakeAssertion(DelegateBuilder builder)
         {
             this.MakeAssertion(builder.Name, builder.Builder.Build());
         }
@@ -74,7 +74,7 @@ namespace Blueprint.SourceGenerator.Tests.Emit
         /// </summary>
         /// <param name="builder">The code builder whose emitted output should match the sample file.</param>
         /// <param name="fileName">The sample file name to compare against.</param>
-        private protected void MakeAssertion(CodeBuilder builder, string fileName)
+        protected void MakeAssertion(CodeBuilder builder, string fileName)
         {
             this.MakeAssertion(fileName, builder.Build());
         }

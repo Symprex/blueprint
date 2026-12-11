@@ -13,7 +13,7 @@ public sealed class ExceptionTranslationContributorContext
     /// Adds one exception translator to the active contribution set.
     /// </summary>
     /// <param name="translator">The translator to add.</param>
-    internal void AddTranslator(IPipelineExceptionTranslator translator)
+    public void AddTranslator(IPipelineExceptionTranslator translator)
     {
         if (translator is null)
         {
@@ -27,7 +27,7 @@ public sealed class ExceptionTranslationContributorContext
     /// Adds several exception translators to the active contribution set.
     /// </summary>
     /// <param name="translators">The translators to add.</param>
-    internal void AddTranslators(IEnumerable<IPipelineExceptionTranslator> translators)
+    public void AddTranslators(IEnumerable<IPipelineExceptionTranslator> translators)
     {
         if (translators is null)
         {
@@ -44,7 +44,7 @@ public sealed class ExceptionTranslationContributorContext
     /// Returns the contributed translators in contribution order so the policy can apply its own deterministic sorting.
     /// </summary>
     /// <returns>The contributed translators.</returns>
-    internal IReadOnlyList<IPipelineExceptionTranslator> GetTranslators()
+    public IReadOnlyList<IPipelineExceptionTranslator> GetTranslators()
     {
         return this._translators;
     }

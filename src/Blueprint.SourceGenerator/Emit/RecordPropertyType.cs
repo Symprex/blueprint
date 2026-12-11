@@ -3,7 +3,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// <summary>
     /// Controls whether a generated record emits positional properties or init-only properties.
     /// </summary>
-    internal enum RecordPropertyType
+    public enum RecordPropertyType
     {
         /// <summary>
         /// Emits record properties as positional constructor parameters.

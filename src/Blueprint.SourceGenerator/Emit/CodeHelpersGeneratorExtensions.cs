@@ -8,8 +8,93 @@ namespace Microsoft.CodeAnalysis;
 /// <summary>
 /// Adds Roslyn source-generator helpers for rendering Emit builders and adding the results to a generation context.
 /// </summary>
-internal static class CodeHelpersGeneratorExtensions
+public static class CodeHelpersGeneratorExtensions
 {
+    // RS1035 bans GeneratorExecutionContext in analyzers because it is the non-incremental generator API. These
+    // overloads are kept as public surface for companion packages that still drive a non-incremental generator;
+    // nothing in this assembly calls them, so the finding is suppressed for just these members.
+#pragma warning disable RS1035
+    /// <summary>
+    /// Renders the supplied builder and adds the generated source to the Roslyn generation context.
+    /// </summary>
+    /// <param name="context">The Roslyn generation context that should receive the generated source.</param>
+    /// <param name="builder">The builder whose output should be rendered or added to the Roslyn context.</param>
+    public static void AddSource(this GeneratorExecutionContext context, CodeBuilder builder)
+    {
+        if (string.IsNullOrEmpty(builder.Namespace) || builder.Namespace is null)
+        {
+            return;
+        }
+
+        if (builder.Classes.Count == 1 && builder.Enums.Count == 0 && builder.Records.Count == 0)
+        {
+            context.AddSource(builder.Classes.First());
+            return;
+        }
+        else if (builder.Classes.Count == 0 && builder.Enums.Count == 1 && builder.Records.Count == 0)
+        {
+            context.AddSource(builder.Enums.First());
+            return;
+        }
+        else if (builder.Classes.Count == 0 && builder.Enums.Count == 0 && builder.Records.Count == 1)
+        {
+            context.AddSource(builder.Records.First());
+            return;
+        }
+
+        foreach (var @class in builder.Classes)
+        {
+            context.AddSource(CodeBuilder.Create(builder.Namespace)
+                .AddClass(@class));
+        }
+
+        foreach (var @enum in builder.Enums)
+        {
+            context.AddSource(CodeBuilder.Create(builder.Namespace)
+                .AddEnum(@enum));
+        }
+
+        foreach (var @record in builder.Records)
+        {
+            context.AddSource(CodeBuilder.Create(builder.Namespace)
+                .AddRecord(@record));
+        }
+    }
+
+    /// <summary>
+    /// Renders the supplied builder and adds the generated source to the Roslyn generation context.
+    /// </summary>
+    /// <param name="context">The Roslyn generation context that should receive the generated source.</param>
+    /// <param name="builder">The builder whose output should be rendered or added to the Roslyn context.</param>
+    public static void AddSource(this GeneratorExecutionContext context, ClassBuilder builder)
+    {
+        var source = SourceText(builder.Builder, context.ParseOptions);
+        context.AddSource($"{builder.FullyQualifiedName}.g.cs", source);
+    }
+
+    /// <summary>
+    /// Renders the supplied builder and adds the generated source to the Roslyn generation context.
+    /// </summary>
+    /// <param name="context">The Roslyn generation context that should receive the generated source.</param>
+    /// <param name="builder">The builder whose output should be rendered or added to the Roslyn context.</param>
+    public static void AddSource(this GeneratorExecutionContext context, EnumBuilder builder)
+    {
+        var source = SourceText(builder.Builder, context.ParseOptions);
+        context.AddSource($"{builder.FullyQualifiedName}.g.cs", source);
+    }
+
+    /// <summary>
+    /// Renders the supplied builder and adds the generated source to the Roslyn generation context.
+    /// </summary>
+    /// <param name="context">The Roslyn generation context that should receive the generated source.</param>
+    /// <param name="builder">The builder whose output should be rendered or added to the Roslyn context.</param>
+    public static void AddSource(this GeneratorExecutionContext context, RecordBuilder builder)
+    {
+        var source = SourceText(builder.Builder, context.ParseOptions);
+        context.AddSource($"{builder.FullyQualifiedName}.g.cs", source);
+    }
+#pragma warning restore RS1035
+
     /// <summary>
     /// Renders the supplied builder and adds the generated source to the Roslyn generation context.
     /// </summary>

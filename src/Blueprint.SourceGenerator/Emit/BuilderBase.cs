@@ -6,7 +6,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// <summary>
     /// Provides the rendering infrastructure shared by builders that need pragma warning suppression around emitted source.
     /// </summary>
-    internal abstract class BuilderBase : IBuilder
+    public abstract class BuilderBase : IBuilder
     {
         /// <summary>
         /// Holds the list of compiler warning codes that will be suppressed around this builder's emitted output.

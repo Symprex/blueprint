@@ -12,7 +12,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// Builds a generated class or struct.
     /// Create it from <see cref="CodeBuilder"/>, then attach members, inheritance, and XML documentation before rendering the owning file.
     /// </summary>
-    internal sealed class ClassBuilder : BuilderBase<ClassBuilder>
+    public sealed class ClassBuilder : BuilderBase<ClassBuilder>
     {
         private readonly List<string> _attributes = new List<string>();
         private readonly List<string> _interfaces = new List<string>();

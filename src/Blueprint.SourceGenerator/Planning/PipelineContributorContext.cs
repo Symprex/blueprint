@@ -234,7 +234,7 @@ public readonly struct PipelineContributorContext
     /// before the source is built, so the member is present alongside <c>ExecuteAsync</c>.
     /// </summary>
     /// <param name="configure">A callback that receives the pipeline class builder and adds the member.</param>
-    internal void AddDeferredClassMember(Action<ClassBuilder> configure)
+    public void AddDeferredClassMember(Action<ClassBuilder> configure)
     {
         this._plan.AddDeferredClassMember(configure);
     }

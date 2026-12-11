@@ -9,7 +9,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// <summary>
     /// Builds a generated event declaration, including delegate type, accessibility, and custom add/remove behavior.
     /// </summary>
-    internal class EventBuilder : BuilderBase<EventBuilder>
+    public class EventBuilder : BuilderBase<EventBuilder>
     {
         private Accessibility _declaredAccessibility = Accessibility.Public;
         private string? _explicitImplementation = null;

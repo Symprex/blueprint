@@ -10,7 +10,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// Builds a generated property or field declaration.
     /// Use the value and accessor helpers to decide whether the member is emitted as an auto-property, a backed property, a readonly field, or a const field.
     /// </summary>
-    internal class PropertyBuilder : IBuilder
+    public class PropertyBuilder : IBuilder
     {
         /// <summary>
         /// Distinguishes the different member shapes that <see cref="PropertyBuilder"/> can emit.

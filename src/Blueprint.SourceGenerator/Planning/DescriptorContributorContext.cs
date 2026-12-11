@@ -119,7 +119,7 @@ public sealed class DescriptorContributorContext
     /// Adds a constrained render step used to emit descriptor code.
     /// </summary>
     /// <param name="renderStep">The render step callback.</param>
-    internal void AddRenderStep(Action<ICodeWriter> renderStep)
+    public void AddRenderStep(Action<ICodeWriter> renderStep)
     {
         this._plan.AddRenderStep(renderStep);
     }
@@ -128,7 +128,7 @@ public sealed class DescriptorContributorContext
     /// Adds a step that declares members on the operation's generated partial class, beside <c>Configure()</c>.
     /// </summary>
     /// <param name="memberStep">The step, given the operation's generated class.</param>
-    internal void AddOperationMemberStep(Action<ClassBuilder> memberStep)
+    public void AddOperationMemberStep(Action<ClassBuilder> memberStep)
     {
         this._plan.AddOperationMemberStep(memberStep);
     }

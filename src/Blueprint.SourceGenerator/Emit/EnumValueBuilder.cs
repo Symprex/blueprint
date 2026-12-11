@@ -7,7 +7,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// <summary>
     /// Builds a single enum value within an EnumBuilder.
     /// </summary>
-    internal class EnumValueBuilder : IBuilder
+    public class EnumValueBuilder : IBuilder
     {
         private readonly List<string> _attributes = new List<string>();
         private DocumentationComment? _xmlDoc;

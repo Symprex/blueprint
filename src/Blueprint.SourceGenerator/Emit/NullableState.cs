@@ -3,7 +3,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// <summary>
     /// Controls which nullable directive is emitted near the top of the generated file.
     /// </summary>
-    internal enum NullableState
+    public enum NullableState
     {
         /// <summary>
         /// Leaves nullable directives unchanged in the generated file.

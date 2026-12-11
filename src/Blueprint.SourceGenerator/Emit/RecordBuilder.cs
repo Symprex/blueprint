@@ -9,7 +9,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// <summary>
     /// Builds a generated record declaration and the properties that it emits.
     /// </summary>
-    internal sealed class RecordBuilder : BuilderBase<RecordBuilder>
+    public sealed class RecordBuilder : BuilderBase<RecordBuilder>
     {
         private readonly List<RecordPropertyBuilder> _properties = new List<RecordPropertyBuilder>();
         private readonly List<string> _attributes = new List<string>();

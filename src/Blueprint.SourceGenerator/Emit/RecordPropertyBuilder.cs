@@ -9,7 +9,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// <summary>
     /// Builds a single property emitted by a generated record.
     /// </summary>
-    internal class RecordPropertyBuilder
+    public class RecordPropertyBuilder
     {
         /// <summary>
         /// Gets the property type that will be emitted for the generated record property.

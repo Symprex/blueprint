@@ -3,7 +3,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// <summary>
     /// Builds generic parameter constraints so declarations can emit valid where clauses.
     /// </summary>
-    internal sealed class GenericBuilder
+    public sealed class GenericBuilder
     {
         private List<string> _constraints { get; }
         private bool _isClass;

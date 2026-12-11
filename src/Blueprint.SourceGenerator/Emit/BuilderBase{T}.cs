@@ -7,7 +7,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// Provides the rendering infrastructure shared by builders that need pragma warning suppression around emitted source.
     /// </summary>
     /// <typeparam name="T">The concrete builder type returned by fluent configuration methods so call chains stay strongly typed.</typeparam>
-    internal abstract class BuilderBase<T> : BuilderBase
+    public abstract class BuilderBase<T> : BuilderBase
         where T : BuilderBase
     {
         /// <summary>

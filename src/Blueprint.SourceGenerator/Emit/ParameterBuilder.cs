@@ -10,7 +10,7 @@ namespace Blueprint.SourceGenerator.Emit
     /// Builds a single parameter within a generated signature, including its type, name, and optional default value.
     /// </summary>
     /// <typeparam name="T">The concrete builder that owns this parameter so the fluent API can return the correct type.</typeparam>
-    internal class ParameterBuilder<T>
+    public class ParameterBuilder<T>
         where T : BuilderBase<T>
     {
         /// <summary>

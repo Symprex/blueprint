@@ -241,7 +241,7 @@ public sealed record PipelinePlan(OperationModel Operation, VariableRegistry Var
     /// class builder has already materialised its member list at that point.
     /// </summary>
     /// <param name="configure">A callback that receives the pipeline <see cref="ClassBuilder"/> and adds the member.</param>
-    internal void AddDeferredClassMember(Action<ClassBuilder> configure)
+    public void AddDeferredClassMember(Action<ClassBuilder> configure)
     {
         this._deferredClassMembers.Add(configure);
     }
@@ -249,7 +249,7 @@ public sealed record PipelinePlan(OperationModel Operation, VariableRegistry Var
     /// <summary>
     /// Gets the deferred class member registrations.
     /// </summary>
-    internal IReadOnlyList<Action<ClassBuilder>> DeferredClassMembers => this._deferredClassMembers;
+    public IReadOnlyList<Action<ClassBuilder>> DeferredClassMembers => this._deferredClassMembers;
 }
 
 /// <summary>
@@ -270,7 +270,7 @@ public readonly struct PipelineRenderContext
     /// <param name="writer">The writer receiving generated source.</param>
     /// <param name="handler">The resolved handler metadata for the operation.</param>
     /// <param name="plan">The pipeline plan being rendered.</param>
-    internal PipelineRenderContext(
+    public PipelineRenderContext(
         ICodeWriter writer,
         OperationHandlerModel handler,
         PipelinePlan plan)
