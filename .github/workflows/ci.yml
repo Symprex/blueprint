@@ -101,3 +101,25 @@ jobs:
           name: test-results
           path: ${{ runner.temp }}/test-results
           if-no-files-found: ignore
+
+  # Placeholder, disabled until Blueprint.DocumentStore has a stryker-config.json. Enabling it is
+  # deleting the `if: false` line and replacing the step with the Stryker run. A separate job, not a
+  # step in Build and test, so enabling it later cannot alter the required check.
+  stryker:
+    name: Mutation tests
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pending
+        run: echo "Mutation tests are pending a stryker-config.json for Blueprint.DocumentStore."
+
+  # Placeholder, disabled until the ADR immutability check script exists. Enabling it is deleting
+  # the `if: false` line and replacing the step with a call to that script. Separate from Build and
+  # test for the same reason as the mutation tests above.
+  adr-immutability:
+    name: ADR immutability
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pending
+        run: echo "The ADR immutability check is pending its check script."
