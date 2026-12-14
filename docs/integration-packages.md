@@ -166,7 +166,7 @@ already acknowledged it, so Rebus logs the failure and does not redeliver.
 When another request wrote first, Marten fails the save with a `ConcurrencyException` (optimistic
 concurrency, or an event stream's expected version), a `DocumentAlreadyExistsException` (an `Insert` that lost a race),
 or an `AggregateException` of only those, or with a unique violation of queued SQL on a constraint the application names
-with `TreatUniqueViolationAsConcurrencyConflict` (below). `MartenUnitOfWork` raises any of them as a concurrency conflict, a
+with `BlueprintMartenOptions.TreatUniqueViolationAsConcurrencyConflict` (below). `MartenUnitOfWork` raises any of them as a concurrency conflict, a
 `Blueprint.Persistence.ConcurrencyConflictException`, with Marten's as its inner
 exception. A generated pipeline answers it with a 409: the factory the operation names with `[ConcurrencyConflictError]`, or
 `ConcurrencyConflictErrors.Default` (`concurrency-conflict`). Any other failure of the save escapes unchanged.
@@ -243,9 +243,11 @@ key `(stream_id, version)` refuses the second writer at the same version. Name t
 the save is a concurrency conflict, rerun by `db-concurrency-conflict` and otherwise answered with the 409:
 
 ```csharp
-services.AddBlueprintMarten();
-services.TreatUniqueViolationAsConcurrencyConflict("stream_events_pkey");         // in any schema
-services.TreatUniqueViolationAsConcurrencyConflict("ledger", "other_events_pkey"); // in the ledger schema only
+services.AddBlueprintMarten(marten =>
+{
+    marten.TreatUniqueViolationAsConcurrencyConflict("stream_events_pkey");              // in any schema
+    marten.TreatUniqueViolationAsConcurrencyConflict("ledger", "other_events_pkey");    // in the ledger schema only
+});
 ```
 
 The schema and the constraint are each compared whole and exactly, as PostgreSQL reports them; a dot in either is part

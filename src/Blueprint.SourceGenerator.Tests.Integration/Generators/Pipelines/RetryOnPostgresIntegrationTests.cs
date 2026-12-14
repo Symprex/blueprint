@@ -150,9 +150,8 @@ public class RetryOnPostgresIntegrationTests
             services.AddSingleton<ClaimRace>();
             services.AddSingleton<KeyedClaimRace>();
             services.AddSingleton(new StreamEventRace(connectionString, schema));
-            services.TreatUniqueViolationAsConcurrencyConflict(StreamEventRace.Table + "_pkey");
             services.AddScoped<IDocumentSession>(_ => store.LightweightSession());
-            services.AddScoped<IUnitOfWork>(static sp => new MartenUnitOfWork(sp.GetRequiredService<IDocumentSession>(), sp));
+            services.AddBlueprintMarten(static marten => marten.TreatUniqueViolationAsConcurrencyConflict(StreamEventRace.Table + "_pkey"));
 
             return new RaceDatabase(connectionString, schema, store, services.BuildServiceProvider());
         }

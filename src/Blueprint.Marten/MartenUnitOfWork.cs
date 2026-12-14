@@ -79,7 +79,7 @@ public sealed class MartenUnitOfWork : Persistence.IUnitOfWork, Persistence.IUni
 
         this._session = session;
         this._services = services;
-        this._conflictConstraints = services.GetService<IOptions<MartenConcurrencyConflictOptions>>()?.Value.UniqueConstraints ?? NoConstraints;
+        this._conflictConstraints = services.GetService<IOptions<BlueprintMartenOptions>>()?.Value.ConcurrencyConflictConstraints ?? NoConstraints;
     }
 
     /// <inheritdoc />
@@ -134,7 +134,7 @@ public sealed class MartenUnitOfWork : Persistence.IUnitOfWork, Persistence.IUni
     /// document write refused as a duplicate, on the document's id or on any unique index: Marten 6.4.2 raises every such
     /// <c>23505</c> so). A unique violation of SQL queued with <see cref="IDocumentOperations.QueueSqlCommand"/> is a
     /// <see cref="MartenCommandException"/> around the <see cref="PostgresException"/>, and is one only when its constraint
-    /// is one the app named with <c>TreatUniqueViolationAsConcurrencyConflict</c>.
+    /// is one the app named with <see cref="BlueprintMartenOptions.TreatUniqueViolationAsConcurrencyConflict(string)"/>.
     /// Marten raises an <see cref="AggregateException"/> when more than one operation of the batch fails, which is a
     /// concurrency conflict only when every one of them is.
     /// </summary>

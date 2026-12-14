@@ -94,7 +94,7 @@ public class MartenUnitOfWorkConcurrencyConflictTests
         var failure = new PostgresException("refused", "ERROR", "ERROR", sqlState, schemaName: "ledger", constraintName: constraint);
         var session = Substitute.For<IDocumentSession>();
         session.SaveChangesAsync(Arg.Any<CancellationToken>()).ThrowsAsync(failure);
-        var services = new ServiceCollection().TreatUniqueViolationAsConcurrencyConflict("events_pkey").BuildServiceProvider();
+        var services = new ServiceCollection().AddBlueprintMarten(static marten => marten.TreatUniqueViolationAsConcurrencyConflict("events_pkey")).BuildServiceProvider();
 
         var save = () => new MartenUnitOfWork(session, services).SaveChangesAsync();
 
@@ -121,7 +121,7 @@ public class MartenUnitOfWorkConcurrencyConflictTests
         var failure = new PostgresException("refused", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation, schemaName: schema, constraintName: constraint);
         var session = Substitute.For<IDocumentSession>();
         session.SaveChangesAsync(Arg.Any<CancellationToken>()).ThrowsAsync(failure);
-        var services = new ServiceCollection().TreatUniqueViolationAsConcurrencyConflict("ledger", "events.pkey").BuildServiceProvider();
+        var services = new ServiceCollection().AddBlueprintMarten(static marten => marten.TreatUniqueViolationAsConcurrencyConflict("ledger", "events.pkey")).BuildServiceProvider();
 
         var save = () => new MartenUnitOfWork(session, services).SaveChangesAsync();
 
@@ -144,7 +144,7 @@ public class MartenUnitOfWorkConcurrencyConflictTests
         var failure = new PostgresException("refused", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation, schemaName: schema, constraintName: constraint);
         var session = Substitute.For<IDocumentSession>();
         session.SaveChangesAsync(Arg.Any<CancellationToken>()).ThrowsAsync(failure);
-        var services = new ServiceCollection().TreatUniqueViolationAsConcurrencyConflict("ledger.events_pkey").BuildServiceProvider();
+        var services = new ServiceCollection().AddBlueprintMarten(static marten => marten.TreatUniqueViolationAsConcurrencyConflict("ledger.events_pkey")).BuildServiceProvider();
 
         var save = () => new MartenUnitOfWork(session, services).SaveChangesAsync();
 
@@ -170,13 +170,28 @@ public class MartenUnitOfWorkConcurrencyConflictTests
         await save.Should().ThrowExactlyAsync<PostgresException>();
     }
 
+    [Fact]
+    public async Task The_tenancy_registration_takes_the_same_constraints()
+    {
+        var failure = new PostgresException("refused", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation, schemaName: "ledger", constraintName: "events_pkey");
+        var session = Substitute.For<IDocumentSession>();
+        session.SaveChangesAsync(Arg.Any<CancellationToken>()).ThrowsAsync(failure);
+        var services = new ServiceCollection()
+            .AddBlueprintMartenWithTenancy(static marten => marten.TreatUniqueViolationAsConcurrencyConflict("events_pkey"))
+            .BuildServiceProvider();
+
+        var save = () => new MartenUnitOfWork(session, services).SaveChangesAsync();
+
+        await save.Should().ThrowExactlyAsync<ConcurrencyConflictException>();
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData(" ")]
     public void A_blank_constraint_name_is_refused(string name)
     {
-        var register = () => new ServiceCollection().TreatUniqueViolationAsConcurrencyConflict(name);
-        var registerInSchema = () => new ServiceCollection().TreatUniqueViolationAsConcurrencyConflict("ledger", name);
+        var register = () => new BlueprintMartenOptions().TreatUniqueViolationAsConcurrencyConflict(name);
+        var registerInSchema = () => new BlueprintMartenOptions().TreatUniqueViolationAsConcurrencyConflict("ledger", name);
 
         register.Should().Throw<ArgumentException>();
         registerInSchema.Should().Throw<ArgumentException>();
@@ -187,7 +202,7 @@ public class MartenUnitOfWorkConcurrencyConflictTests
     [InlineData(" ")]
     public void A_blank_schema_name_is_refused(string schema)
     {
-        var register = () => new ServiceCollection().TreatUniqueViolationAsConcurrencyConflict(schema, "events_pkey");
+        var register = () => new BlueprintMartenOptions().TreatUniqueViolationAsConcurrencyConflict(schema, "events_pkey");
 
         register.Should().Throw<ArgumentException>();
     }

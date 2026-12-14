@@ -54,64 +54,20 @@ public static class MartenServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Makes a violation of the unique or primary-key constraint <paramref name="constraintName"/> (PostgreSQL
-    /// <c>23505</c>) by SQL the save runs, such as SQL queued with <see cref="IDocumentOperations.QueueSqlCommand"/>, a
-    /// concurrency conflict: <see cref="MartenUnitOfWork"/> raises it as a <see cref="Persistence.ConcurrencyConflictException"/>,
-    /// so <c>[RetryOn("db-concurrency-conflict")]</c> reruns the operation and, without it, the answer is a 409.
+    /// Registers Blueprint's Marten integration, as <see cref="AddBlueprintMarten(IServiceCollection)"/> does, and configures
+    /// it with <paramref name="configure"/>: for example, which unique violations of SQL the save runs are concurrency
+    /// conflicts (<see cref="BlueprintMartenOptions.TreatUniqueViolationAsConcurrencyConflict(string)"/>).
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Name a constraint whose violation means another request wrote first, so that a rerun gets past it: a table whose key
-    /// is an expected-version check, such as <c>(stream_id, version)</c>, whose losing writer is refused on that key. Do not
-    /// name one a rerun meets again, such as a key the request itself supplies twice. A unique violation of any constraint
-    /// not named escapes the save unchanged, as a 500. A document write's unique violation is a conflict whatever its index,
-    /// with no name needed (ADR 0001, <i>Unique-index violations</i>).
-    /// </para>
-    /// <para>
-    /// This matches the constraint in any schema; to match it in one schema only, name the schema too with
-    /// <see cref="TreatUniqueViolationAsConcurrencyConflict(IServiceCollection, string, string)"/>. The name is compared
-    /// whole and exactly, as PostgreSQL reports it: a dot in it is part of the name, never a schema. Call it once for each
-    /// constraint. It needs the <see cref="MartenUnitOfWork"/> that <see cref="AddBlueprintMarten"/> or
-    /// <see cref="AddBlueprintMartenWithTenancy"/> registers, or one constructed with the scope's service provider.
-    /// </para>
-    /// </remarks>
     /// <param name="services">The service collection to configure.</param>
-    /// <param name="constraintName">The constraint's name.</param>
+    /// <param name="configure">Configures the integration's options.</param>
     /// <returns>The service collection for chaining.</returns>
-    public static IServiceCollection TreatUniqueViolationAsConcurrencyConflict(this IServiceCollection services, string constraintName)
+    public static IServiceCollection AddBlueprintMarten(this IServiceCollection services, Action<BlueprintMartenOptions> configure)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(constraintName);
+        ArgumentNullException.ThrowIfNull(configure);
 
-        return services.AddConcurrencyConflictConstraint(new UniqueConstraint(null, constraintName));
-    }
+        services.Configure(configure);
 
-    /// <summary>
-    /// Makes a violation of the unique or primary-key constraint <paramref name="constraintName"/> on a table in the schema
-    /// <paramref name="schemaName"/> (PostgreSQL <c>23505</c>) by SQL the save runs a concurrency conflict, as
-    /// <see cref="TreatUniqueViolationAsConcurrencyConflict(IServiceCollection, string)"/> does for the constraint in any
-    /// schema.
-    /// </summary>
-    /// <remarks>
-    /// The schema and the constraint are compared each on its own, exactly, as PostgreSQL reports them, so a dot in either
-    /// is part of that name.
-    /// </remarks>
-    /// <param name="services">The service collection to configure.</param>
-    /// <param name="schemaName">The schema of the constraint's table.</param>
-    /// <param name="constraintName">The constraint's name.</param>
-    /// <returns>The service collection for chaining.</returns>
-    public static IServiceCollection TreatUniqueViolationAsConcurrencyConflict(this IServiceCollection services, string schemaName, string constraintName)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(schemaName);
-        ArgumentException.ThrowIfNullOrWhiteSpace(constraintName);
-
-        return services.AddConcurrencyConflictConstraint(new UniqueConstraint(schemaName, constraintName));
-    }
-
-    private static IServiceCollection AddConcurrencyConflictConstraint(this IServiceCollection services, UniqueConstraint constraint)
-    {
-        services.Configure<MartenConcurrencyConflictOptions>(options => options.UniqueConstraints.Add(constraint));
-
-        return services;
+        return services.AddBlueprintMarten();
     }
 
     /// <summary>
@@ -122,12 +78,12 @@ public static class MartenServiceCollectionExtensions
     /// <para>
     /// This is how a consumer that builds its own <see cref="StoreOptions"/> — registering them as a singleton, or
     /// subclassing them, rather than configuring the store through <c>AddMarten()</c> — gets the listener that
-    /// <see cref="AddBlueprintMarten"/> and <see cref="AddBlueprintMartenWithTenancy"/> would otherwise attach, since the
+    /// <see cref="AddBlueprintMarten(IServiceCollection)"/> and <see cref="AddBlueprintMartenWithTenancy(IServiceCollection)"/> would otherwise attach, since the
     /// <c>ConfigureMarten</c> callback those register is never applied to options Marten did not build.
     /// </para>
     /// <para>
     /// It is idempotent, so a consumer may call it and also go through <c>AddMarten()</c> with
-    /// <see cref="AddBlueprintMarten"/> without an event being dispatched or published twice.
+    /// <see cref="AddBlueprintMarten(IServiceCollection)"/> without an event being dispatched or published twice.
     /// </para>
     /// </remarks>
     /// <param name="options">The store options to add the listener to.</param>
@@ -162,7 +118,7 @@ public static class MartenServiceCollectionExtensions
     /// </para>
     /// <para>
     /// Adding the listener to <see cref="StoreOptions.Listeners"/> directly gets that order wrong wherever the options
-    /// are configured before the <c>ConfigureMarten</c> callback of <see cref="AddBlueprintMarten"/> runs — in the
+    /// are configured before the <c>ConfigureMarten</c> callback of <see cref="AddBlueprintMarten(IServiceCollection)"/> runs — in the
     /// <c>AddMarten(options =&gt; ...)</c> callback, for one — because that callback appends the dispatching listener
     /// after it. This method adds the dispatching listener first, which that callback then leaves alone, and moves a
     /// listener that is already in the list to after it.
@@ -249,6 +205,24 @@ public static class MartenServiceCollectionExtensions
     }
 
     /// <summary>
+    /// Registers Blueprint's Marten integration with per-tenant sessions, as
+    /// <see cref="AddBlueprintMartenWithTenancy(IServiceCollection)"/> does, and configures it with
+    /// <paramref name="configure"/>, as <see cref="AddBlueprintMarten(IServiceCollection, Action{BlueprintMartenOptions})"/>
+    /// does.
+    /// </summary>
+    /// <param name="services">The service collection to configure.</param>
+    /// <param name="configure">Configures the integration's options.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection AddBlueprintMartenWithTenancy(this IServiceCollection services, Action<BlueprintMartenOptions> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+
+        services.Configure(configure);
+
+        return services.AddBlueprintMartenWithTenancy();
+    }
+
+    /// <summary>
     /// Registers <see cref="Idempotency.MartenIdempotencyStore"/> as the <see cref="IIdempotencyStore"/> that
     /// answers a repeat of a request to an operation with an <see cref="IdempotencyKeyAttribute"/> property
     /// from its record (ADR 0003), and configures the <see cref="IdempotencyRecord"/> document with
@@ -258,8 +232,8 @@ public static class MartenServiceCollectionExtensions
     /// <para>
     /// The records are inserted into the scope's <see cref="IDocumentSession"/>, so they live in the app's own database and
     /// are committed by the unit of work save that commits the operation's change: register the
-    /// <see cref="Persistence.IUnitOfWork"/> that saves that session too, with <see cref="AddBlueprintMarten"/> or
-    /// <see cref="AddBlueprintMartenWithTenancy"/>. Each record belongs to the session's tenant.
+    /// <see cref="Persistence.IUnitOfWork"/> that saves that session too, with <see cref="AddBlueprintMarten(IServiceCollection)"/> or
+    /// <see cref="AddBlueprintMartenWithTenancy(IServiceCollection)"/>. Each record belongs to the session's tenant.
     /// </para>
     /// <para>
     /// The document is configured through <c>ConfigureMarten</c>, which only a store configured by <c>AddMarten()</c>

@@ -366,8 +366,10 @@ twice by mistake, is a genuine duplicate that every rerun meets again.
 ### Decision
 
 **A unique violation of SQL the save runs is a concurrency conflict only when its constraint is one the application
-names.** `services.TreatUniqueViolationAsConcurrencyConflict("stream_events_pkey")` adds the name to
-`MartenConcurrencyConflictOptions.UniqueConstraints`, and `MartenUnitOfWork` raises a `23505` on it as a
+names.** The application names it where it registers the integration,
+`services.AddBlueprintMarten(marten => marten.TreatUniqueViolationAsConcurrencyConflict("stream_events_pkey"))` (or
+`AddBlueprintMartenWithTenancy`), on `BlueprintMartenOptions`,
+and `MartenUnitOfWork` raises a `23505` on it as a
 `ConcurrencyConflictException`, keeping the store's exception as the cause. So `[RetryOn("db-concurrency-conflict")]`
 reruns the operation, whose rerun reads the winner's row and appends after it, and without the attribute the answer is
 the operation's 409 (`RetryOnPostgresIntegrationTests`). Every other `23505` of queued SQL escapes as before, as a 500.
@@ -402,6 +404,11 @@ names.
   policy. A constraint is a race or not wherever it is written, so it is named once, at registration.
 - **Name the table rather than the constraint.** Rejected: a table can carry more than one unique constraint, and only
   the expected-version key is a race.
+- **A standalone `services.TreatUniqueViolationAsConcurrencyConflict(...)` extension.** Rejected in review: the
+  integration's settings belong where it is registered, `AddBlueprintMarten`, as Blueprint's other settings are given
+  to `AddBlueprintApi`'s builder, not on a loose extension a reader has to know to look for.
+- **One `schema.constraint` string.** Rejected in review: PostgreSQL allows a dot in a quoted name, so the string is
+  ambiguous (see above).
 
 ## Later
 

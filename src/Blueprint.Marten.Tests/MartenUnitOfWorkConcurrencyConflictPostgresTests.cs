@@ -169,10 +169,12 @@ public class MartenUnitOfWorkConcurrencyConflictPostgresTests
 
     private static MartenUnitOfWork UnitOfWorkNaming(IDocumentSession session, string? schema, string constraint)
     {
-        var services = new ServiceCollection();
-        _ = schema is null
-            ? services.TreatUniqueViolationAsConcurrencyConflict(constraint)
-            : services.TreatUniqueViolationAsConcurrencyConflict(schema, constraint);
+        var services = new ServiceCollection().AddBlueprintMarten(marten =>
+        {
+            _ = schema is null
+                ? marten.TreatUniqueViolationAsConcurrencyConflict(constraint)
+                : marten.TreatUniqueViolationAsConcurrencyConflict(schema, constraint);
+        });
 
         return new MartenUnitOfWork(session, services.BuildServiceProvider());
     }
