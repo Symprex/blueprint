@@ -88,6 +88,20 @@ If a change affects:
 
 then the relevant `/docs` file should be updated in the same change.
 
+## Test suites
+
+`AGENTS.md` lists the commands. This is what each suite needs and covers.
+
+- `Blueprint.SourceGenerator.Tests`: the main unit and snapshot tests for the generators and the runtime model, including the code-emission suite under `Emit\` (`Blueprint.SourceGenerator.Tests.Emit`). `TestHelpers.cs` compiles in-memory source, runs the incremental generator twice and asserts that the second run is fully cached.
+- `Blueprint.SourceGenerator.Tests.Integration`: integration tests for generated pipelines and sample-style consumption.
+- `Blueprint.EndToEnd.Tests`: the cross-service suite. The sample inner app and the sample gateway each run through their real `Startup` on real Kestrel at an ephemeral loopback port, trusting one in-process test JWT issuer. It is the default seam for behaviour that crosses the gateway-to-inner hop. New scenarios join the `SampleSystemCollection` fixture; a further app is started through `MultiAppHost.StartAsync<TStartup>` and pointed at its upstream by configuration.
+- PostgreSQL tests are `[PostgresFact]` (`src\Blueprint.Marten.Tests\Postgres\`). With Docker running they need no setup: the first one in a test process starts a throwaway `postgres:17` container with Testcontainers, which every later one in that process shares and Testcontainers removes when the process exits. Each test works in a schema of its own that it drops. When Docker is not running they fail, saying so, rather than skip. `BLUEPRINT_TEST_POSTGRES` points them at an existing database by connection string instead, and then no container starts. CI runs on Linux, where they start their container the same way, so these tests run on every PR.
+- Single tests and single files:
+  - `dotnet test .\src\Blueprint.SourceGenerator.Tests\Blueprint.SourceGenerator.Tests.csproj --filter "FullyQualifiedName~AppDataModelSourceGeneratorTests.When_not_partial_then_reports_diagnostic"`
+  - `dotnet test .\src\Blueprint.SourceGenerator.Tests\Blueprint.SourceGenerator.Tests.csproj --filter "FullyQualifiedName~Blueprint.SourceGenerator.Tests.Emit"`
+  - `dotnet format .\Blueprint.sln --no-restore --include src\Blueprint.SourceGenerator\Generators\App\AppDataModelSourceGenerator.cs`
+- To inspect generated files in the sample consumers, use the commented `EmitCompilerGeneratedFiles` and `CompilerGeneratedFilesOutputPath` settings already in the sample `.csproj` files.
+
 ## Repo-specific working loop
 
 ### Before you change code
