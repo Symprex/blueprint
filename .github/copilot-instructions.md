@@ -144,6 +144,8 @@ Repository conventions — scopes, commands, the gate — are in `.symprex/confi
 - Prefer `static` lambdas in LINQ and similar delegate-heavy code whenever the lambda does not need to capture local state.
 - Keep module-specific tests in module-specific test files. Do not keep growing shared catch-all test files with cases that only exercise one module.
 
+- A new setting goes on its package's registration entry point, as an options callback: `services.AddBlueprintMarten(marten => marten.TreatUniqueViolationAsConcurrencyConflict(...))`, or a `ConfigureX(Action<XOptions>)` on `AddBlueprintApi`'s builder. Do not add a loose `services.X(...)` extension beside it; if the entry point takes no options yet, add the `Action<...Options>` overload. Write the consumer's registration snippet before the API and check it reads like the package's others. Pass separate values as separate arguments, never one string the code must split or join (such as `"schema.constraint"`).
+
 - Prefer compile-time validation over runtime repair. `LinkGenerationModule` and the BP/BPLG diagnostics are the pattern to follow. When a string literal or declarative contract can be proven at build time, surface it as a diagnostic.
 
 - This repo uses Husky.NET to run `dotnet format Blueprint.sln --no-restore --include ${staged}` on staged `.cs` files during `pre-commit` once hooks are installed, then re-stages the formatted files before the commit continues.
