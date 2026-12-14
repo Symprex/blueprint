@@ -134,13 +134,13 @@ public class MartenUnitOfWorkConcurrencyConflictPostgresTests
         // writer of a race with a 23505 on that key. The app names the constraint, so a violation of it is a conflict.
         await using var database = await PostgresTestStore.CreateAsync();
         await database.InsertOutboxRowAsync("MSG-1");
-        var constraint = qualified ? database.Schema + ".test_outbox_pkey" : "test_outbox_pkey";
+        var schema = qualified ? database.Schema : null;
 
         await using var session = database.Store.LightweightSession();
         session.QueueSqlCommand($"insert into {database.OutboxTable} (id, body) values ('MSG-2', 'written first')");
         session.QueueSqlCommand($"insert into {database.OutboxTable} (id, body) values ('MSG-1', 'loser')");
 
-        var save = () => UnitOfWorkNaming(session, constraint).SaveChangesAsync();
+        var save = () => UnitOfWorkNaming(session, schema, "test_outbox_pkey").SaveChangesAsync();
 
         (await save.Should().ThrowExactlyAsync<ConcurrencyConflictException>())
             .Which.InnerException.Should().BeOfType<MartenCommandException>()
@@ -152,9 +152,9 @@ public class MartenUnitOfWorkConcurrencyConflictPostgresTests
     }
 
     [Theory]
-    [InlineData("other_pkey")]
-    [InlineData("other_schema.test_outbox_pkey")]
-    public async Task A_unique_violation_of_queued_sql_on_a_constraint_the_app_does_not_name_is_not_a_concurrency_conflict(string named)
+    [InlineData(null, "other_pkey")]
+    [InlineData("other_schema", "test_outbox_pkey")]
+    public async Task A_unique_violation_of_queued_sql_on_a_constraint_the_app_does_not_name_is_not_a_concurrency_conflict(string? schema, string constraint)
     {
         await using var database = await PostgresTestStore.CreateAsync();
         await database.InsertOutboxRowAsync("MSG-1");
@@ -162,16 +162,19 @@ public class MartenUnitOfWorkConcurrencyConflictPostgresTests
         await using var session = database.Store.LightweightSession();
         session.QueueSqlCommand($"insert into {database.OutboxTable} (id, body) values ('MSG-1', 'loser')");
 
-        var save = () => UnitOfWorkNaming(session, named).SaveChangesAsync();
+        var save = () => UnitOfWorkNaming(session, schema, constraint).SaveChangesAsync();
 
         await save.Should().ThrowExactlyAsync<MartenCommandException>();
     }
 
-    private static MartenUnitOfWork UnitOfWorkNaming(IDocumentSession session, string constraint)
+    private static MartenUnitOfWork UnitOfWorkNaming(IDocumentSession session, string? schema, string constraint)
     {
-        var services = new ServiceCollection().TreatUniqueViolationAsConcurrencyConflict(constraint).BuildServiceProvider();
+        var services = new ServiceCollection();
+        _ = schema is null
+            ? services.TreatUniqueViolationAsConcurrencyConflict(constraint)
+            : services.TreatUniqueViolationAsConcurrencyConflict(schema, constraint);
 
-        return new MartenUnitOfWork(session, services);
+        return new MartenUnitOfWork(session, services.BuildServiceProvider());
     }
 
     private static async Task StoreAsync<T>(PostgresTestStore database, params T[] documents)

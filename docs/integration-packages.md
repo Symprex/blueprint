@@ -245,10 +245,11 @@ the save is a concurrency conflict, rerun by `db-concurrency-conflict` and other
 ```csharp
 services.AddBlueprintMarten();
 services.TreatUniqueViolationAsConcurrencyConflict("stream_events_pkey");         // in any schema
-services.TreatUniqueViolationAsConcurrencyConflict("ledger.other_events_pkey");   // in the ledger schema only
+services.TreatUniqueViolationAsConcurrencyConflict("ledger", "other_events_pkey"); // in the ledger schema only
 ```
 
-A name with a dot is read as `schema.constraint`. It covers a `23505` raised by SQL the save runs: SQL queued with `QueueSqlCommand`, or a command the save runs on the
+The schema and the constraint are each compared whole and exactly, as PostgreSQL reports them; a dot in either is part
+of that name. It covers a `23505` raised by SQL the save runs: SQL queued with `QueueSqlCommand`, or a command the save runs on the
 session's connection. A command the handler runs itself, before the save, fails in the handler and is not mapped. Name
 only a constraint whose violation means another request wrote first, so that the rerun's read finds the winner; a key the
 request supplies twice is met again by every rerun. Every other unique violation of queued SQL stays a 500

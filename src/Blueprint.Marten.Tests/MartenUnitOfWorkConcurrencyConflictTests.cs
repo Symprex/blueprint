@@ -109,13 +109,38 @@ public class MartenUnitOfWorkConcurrencyConflictTests
     }
 
     [Theory]
-    [InlineData("ledger", "events_pkey", true)]
-    [InlineData("audit", "ledger.events_pkey", false)]
-    [InlineData("audit", "events_pkey", false)]
-    public async Task A_qualified_name_matches_only_its_schema_and_constraint(string schema, string constraint, bool conflict)
+    [InlineData("ledger", "events.pkey", true)]
+    [InlineData("ledger.events", "pkey", false)]
+    [InlineData("audit", "ledger.events.pkey", false)]
+    [InlineData("audit", "events.pkey", false)]
+    public async Task A_constraint_named_with_its_schema_matches_only_that_schema_and_constraint(string schema, string constraint, bool conflict)
     {
-        // A qualified registration used to be looked up as a bare name too, so a quoted constraint whose own name held
-        // the dot, in another schema, matched it.
+        // A schema-qualified registration used to be a "schema.constraint" string compared with the two joined by a dot,
+        // so it matched another schema whose name and constraint's name joined the same way, such as
+        // "ledger.events" + "pkey" for "ledger" + "events.pkey".
+        var failure = new PostgresException("refused", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation, schemaName: schema, constraintName: constraint);
+        var session = Substitute.For<IDocumentSession>();
+        session.SaveChangesAsync(Arg.Any<CancellationToken>()).ThrowsAsync(failure);
+        var services = new ServiceCollection().TreatUniqueViolationAsConcurrencyConflict("ledger", "events.pkey").BuildServiceProvider();
+
+        var save = () => new MartenUnitOfWork(session, services).SaveChangesAsync();
+
+        if (conflict)
+        {
+            await save.Should().ThrowExactlyAsync<ConcurrencyConflictException>();
+        }
+        else
+        {
+            (await save.Should().ThrowExactlyAsync<PostgresException>()).Which.Should().BeSameAs(failure);
+        }
+    }
+
+    [Theory]
+    [InlineData("audit", "ledger.events_pkey", true)]
+    [InlineData("ledger", "events_pkey", false)]
+    public async Task A_constraint_named_alone_is_matched_by_its_whole_name_in_any_schema(string schema, string constraint, bool conflict)
+    {
+        // A dot in a name given alone is part of the constraint's name, never a schema.
         var failure = new PostgresException("refused", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation, schemaName: schema, constraintName: constraint);
         var session = Substitute.For<IDocumentSession>();
         session.SaveChangesAsync(Arg.Any<CancellationToken>()).ThrowsAsync(failure);
@@ -151,6 +176,18 @@ public class MartenUnitOfWorkConcurrencyConflictTests
     public void A_blank_constraint_name_is_refused(string name)
     {
         var register = () => new ServiceCollection().TreatUniqueViolationAsConcurrencyConflict(name);
+        var registerInSchema = () => new ServiceCollection().TreatUniqueViolationAsConcurrencyConflict("ledger", name);
+
+        register.Should().Throw<ArgumentException>();
+        registerInSchema.Should().Throw<ArgumentException>();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void A_blank_schema_name_is_refused(string schema)
+    {
+        var register = () => new ServiceCollection().TreatUniqueViolationAsConcurrencyConflict(schema, "events_pkey");
 
         register.Should().Throw<ArgumentException>();
     }

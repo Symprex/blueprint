@@ -68,21 +68,48 @@ public static class MartenServiceCollectionExtensions
     /// with no name needed (ADR 0001, <i>Unique-index violations</i>).
     /// </para>
     /// <para>
-    /// A name on its own matches the constraint in any schema; one qualified by its schema, <c>schema.constraint</c>, only
-    /// in that schema. A name with a dot is read as qualified, so a constraint whose own name holds a dot is named with its
-    /// schema. Call it once for each constraint. It needs the <see cref="MartenUnitOfWork"/> that
-    /// <see cref="AddBlueprintMarten"/> or <see cref="AddBlueprintMartenWithTenancy"/> registers, or one constructed with
-    /// the scope's service provider.
+    /// This matches the constraint in any schema; to match it in one schema only, name the schema too with
+    /// <see cref="TreatUniqueViolationAsConcurrencyConflict(IServiceCollection, string, string)"/>. The name is compared
+    /// whole and exactly, as PostgreSQL reports it: a dot in it is part of the name, never a schema. Call it once for each
+    /// constraint. It needs the <see cref="MartenUnitOfWork"/> that <see cref="AddBlueprintMarten"/> or
+    /// <see cref="AddBlueprintMartenWithTenancy"/> registers, or one constructed with the scope's service provider.
     /// </para>
     /// </remarks>
     /// <param name="services">The service collection to configure.</param>
-    /// <param name="constraintName">The constraint's name, optionally qualified by its schema.</param>
+    /// <param name="constraintName">The constraint's name.</param>
     /// <returns>The service collection for chaining.</returns>
     public static IServiceCollection TreatUniqueViolationAsConcurrencyConflict(this IServiceCollection services, string constraintName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(constraintName);
 
-        services.Configure<MartenConcurrencyConflictOptions>(options => options.UniqueConstraints.Add(constraintName));
+        return services.AddConcurrencyConflictConstraint(new UniqueConstraint(null, constraintName));
+    }
+
+    /// <summary>
+    /// Makes a violation of the unique or primary-key constraint <paramref name="constraintName"/> on a table in the schema
+    /// <paramref name="schemaName"/> (PostgreSQL <c>23505</c>) by SQL the save runs a concurrency conflict, as
+    /// <see cref="TreatUniqueViolationAsConcurrencyConflict(IServiceCollection, string)"/> does for the constraint in any
+    /// schema.
+    /// </summary>
+    /// <remarks>
+    /// The schema and the constraint are compared each on its own, exactly, as PostgreSQL reports them, so a dot in either
+    /// is part of that name.
+    /// </remarks>
+    /// <param name="services">The service collection to configure.</param>
+    /// <param name="schemaName">The schema of the constraint's table.</param>
+    /// <param name="constraintName">The constraint's name.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection TreatUniqueViolationAsConcurrencyConflict(this IServiceCollection services, string schemaName, string constraintName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(schemaName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(constraintName);
+
+        return services.AddConcurrencyConflictConstraint(new UniqueConstraint(schemaName, constraintName));
+    }
+
+    private static IServiceCollection AddConcurrencyConflictConstraint(this IServiceCollection services, UniqueConstraint constraint)
+    {
+        services.Configure<MartenConcurrencyConflictOptions>(options => options.UniqueConstraints.Add(constraint));
 
         return services;
     }

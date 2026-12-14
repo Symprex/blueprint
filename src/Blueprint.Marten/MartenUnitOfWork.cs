@@ -48,11 +48,11 @@ public sealed class MartenUnitOfWork : Persistence.IUnitOfWork, Persistence.IUni
     /// </summary>
     internal const string DrainTriggerSql = "DO $$BEGIN END$$";
 
-    private static readonly ISet<string> NoConstraints = new HashSet<string>(StringComparer.Ordinal);
+    private static readonly ISet<UniqueConstraint> NoConstraints = new HashSet<UniqueConstraint>();
 
     private readonly IDocumentSession _session;
     private readonly IServiceProvider? _services;
-    private readonly ISet<string> _conflictConstraints;
+    private readonly ISet<UniqueConstraint> _conflictConstraints;
 
     private bool _saved;
 
@@ -134,7 +134,7 @@ public sealed class MartenUnitOfWork : Persistence.IUnitOfWork, Persistence.IUni
     /// document write refused as a duplicate, on the document's id or on any unique index: Marten 6.4.2 raises every such
     /// <c>23505</c> so). A unique violation of SQL queued with <see cref="IDocumentOperations.QueueSqlCommand"/> is a
     /// <see cref="MartenCommandException"/> around the <see cref="PostgresException"/>, and is one only when its constraint
-    /// is one the app named with <see cref="MartenServiceCollectionExtensions.TreatUniqueViolationAsConcurrencyConflict"/>.
+    /// is one the app named with <c>TreatUniqueViolationAsConcurrencyConflict</c>.
     /// Marten raises an <see cref="AggregateException"/> when more than one operation of the batch fails, which is a
     /// concurrency conflict only when every one of them is.
     /// </summary>
@@ -159,8 +159,9 @@ public sealed class MartenUnitOfWork : Persistence.IUnitOfWork, Persistence.IUni
     }
 
     /// <summary>
-    /// Whether <paramref name="postgres"/> is a unique violation of a constraint the app named, on its own or qualified by
-    /// its schema.
+    /// Whether <paramref name="postgres"/> is a unique violation of a constraint the app named, in any schema or in its
+    /// table's. The schema and the constraint are compared each on its own, never joined, so a dot in either cannot make
+    /// another pair match.
     /// </summary>
     private bool IsNamedUniqueViolation(PostgresException postgres)
     {
@@ -169,11 +170,8 @@ public sealed class MartenUnitOfWork : Persistence.IUnitOfWork, Persistence.IUni
             return false;
         }
 
-        // A registered name with a dot is qualified by its schema, so a bare constraint name matches only a registration
-        // without one: otherwise a quoted constraint whose own name holds a dot would match a qualified registration made
-        // for another schema.
-        return (!constraint.Contains('.', StringComparison.Ordinal) && this._conflictConstraints.Contains(constraint))
-               || (postgres.SchemaName is { } schema && this._conflictConstraints.Contains(schema + "." + constraint));
+        return this._conflictConstraints.Contains(new UniqueConstraint(null, constraint))
+               || (postgres.SchemaName is { } schema && this._conflictConstraints.Contains(new UniqueConstraint(schema, constraint)));
     }
 
     /// <summary>

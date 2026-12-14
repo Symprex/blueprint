@@ -372,9 +372,11 @@ names.** `services.TreatUniqueViolationAsConcurrencyConflict("stream_events_pkey
 reruns the operation, whose rerun reads the winner's row and appends after it, and without the attribute the answer is
 the operation's 409 (`RetryOnPostgresIntegrationTests`). Every other `23505` of queued SQL escapes as before, as a 500.
 
-- A name on its own matches the constraint in any schema; `schema.constraint` only in that schema. Names are matched
-  exactly as PostgreSQL reports them, with no case folding. A name with a dot is read as qualified, so it never matches
-  a constraint whose own name holds the dot in another schema; such a constraint is named with its schema.
+- `TreatUniqueViolationAsConcurrencyConflict(constraint)` matches the constraint in any schema;
+  `TreatUniqueViolationAsConcurrencyConflict(schema, constraint)` only on a table in that schema. The schema and the
+  constraint are compared each on its own, exactly as PostgreSQL reports them, with no case folding, and never joined:
+  a `schema.constraint` string would be ambiguous, since PostgreSQL allows a dot in a quoted name, so `ledger.events.pkey`
+  could be schema `ledger` with constraint `events.pkey` or schema `ledger.events` with constraint `pkey`.
 - The `PostgresException` is recognised as Marten raises it, inside a `MartenCommandException`, or bare, as a command on
   the session's connection that the save runs raises it. In an `AggregateException` every failure must be a conflict, as
   before.
