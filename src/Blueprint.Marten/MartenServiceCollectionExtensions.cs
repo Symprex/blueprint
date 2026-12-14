@@ -54,6 +54,39 @@ public static class MartenServiceCollectionExtensions
     }
 
     /// <summary>
+    /// Makes a violation of the unique or primary-key constraint <paramref name="constraintName"/> (PostgreSQL
+    /// <c>23505</c>) by SQL the save runs, such as SQL queued with <see cref="IDocumentOperations.QueueSqlCommand"/>, a
+    /// concurrency conflict: <see cref="MartenUnitOfWork"/> raises it as a <see cref="Persistence.ConcurrencyConflictException"/>,
+    /// so <c>[RetryOn("db-concurrency-conflict")]</c> reruns the operation and, without it, the answer is a 409.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Name a constraint whose violation means another request wrote first, so that a rerun gets past it: a table whose key
+    /// is an expected-version check, such as <c>(stream_id, version)</c>, whose losing writer is refused on that key. Do not
+    /// name one a rerun meets again, such as a key the request itself supplies twice. A unique violation of any constraint
+    /// not named escapes the save unchanged, as a 500. A document write's unique violation is a conflict whatever its index,
+    /// with no name needed (ADR 0001, <i>Unique-index violations</i>).
+    /// </para>
+    /// <para>
+    /// A name on its own matches the constraint in any schema; one qualified by its schema, <c>schema.constraint</c>, only
+    /// in that schema. Call it once for each constraint. It needs the <see cref="MartenUnitOfWork"/> that
+    /// <see cref="AddBlueprintMarten"/> or <see cref="AddBlueprintMartenWithTenancy"/> registers, or one constructed with
+    /// the scope's service provider.
+    /// </para>
+    /// </remarks>
+    /// <param name="services">The service collection to configure.</param>
+    /// <param name="constraintName">The constraint's name, optionally qualified by its schema.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection TreatUniqueViolationAsConcurrencyConflict(this IServiceCollection services, string constraintName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(constraintName);
+
+        services.Configure<MartenConcurrencyConflictOptions>(options => options.UniqueConstraints.Add(constraintName));
+
+        return services;
+    }
+
+    /// <summary>
     /// Adds the session listener that dispatches and publishes the domain events of entities implementing
     /// <see cref="IHaveDomainEvents"/> to <paramref name="options"/>, unless it is already there.
     /// </summary>

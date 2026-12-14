@@ -2,6 +2,8 @@ using AwesomeAssertions;
 using Blueprint.Persistence;
 using Marten;
 using Marten.Exceptions;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 
@@ -80,6 +82,52 @@ public class MartenUnitOfWorkConcurrencyConflictTests
         var save = () => new MartenUnitOfWork(session).SaveChangesAsync();
 
         (await save.Should().ThrowAsync<AggregateException>()).Which.Should().BeSameAs(failures);
+    }
+
+    [Theory]
+    [InlineData(PostgresErrorCodes.UniqueViolation, "events_pkey", true)]
+    [InlineData(PostgresErrorCodes.UniqueViolation, "other_pkey", false)]
+    [InlineData(PostgresErrorCodes.ForeignKeyViolation, "events_pkey", false)]
+    public async Task A_bare_unique_violation_of_a_named_constraint_is_a_concurrency_conflict(string sqlState, string constraint, bool conflict)
+    {
+        // Raised by a command the save runs on the session's connection, rather than by Marten's batch.
+        var failure = new PostgresException("refused", "ERROR", "ERROR", sqlState, schemaName: "ledger", constraintName: constraint);
+        var session = Substitute.For<IDocumentSession>();
+        session.SaveChangesAsync(Arg.Any<CancellationToken>()).ThrowsAsync(failure);
+        var services = new ServiceCollection().TreatUniqueViolationAsConcurrencyConflict("events_pkey").BuildServiceProvider();
+
+        var save = () => new MartenUnitOfWork(session, services).SaveChangesAsync();
+
+        if (conflict)
+        {
+            (await save.Should().ThrowExactlyAsync<ConcurrencyConflictException>()).Which.InnerException.Should().BeSameAs(failure);
+        }
+        else
+        {
+            (await save.Should().ThrowExactlyAsync<PostgresException>()).Which.Should().BeSameAs(failure);
+        }
+    }
+
+    [Fact]
+    public async Task A_unique_violation_is_no_concurrency_conflict_for_a_unit_of_work_made_without_services()
+    {
+        var failure = new PostgresException("refused", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation, constraintName: "events_pkey");
+        var session = Substitute.For<IDocumentSession>();
+        session.SaveChangesAsync(Arg.Any<CancellationToken>()).ThrowsAsync(failure);
+
+        var save = () => new MartenUnitOfWork(session).SaveChangesAsync();
+
+        await save.Should().ThrowExactlyAsync<PostgresException>();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void A_blank_constraint_name_is_refused(string name)
+    {
+        var register = () => new ServiceCollection().TreatUniqueViolationAsConcurrencyConflict(name);
+
+        register.Should().Throw<ArgumentException>();
     }
 
     /// <summary>A document type the conflicts name.</summary>

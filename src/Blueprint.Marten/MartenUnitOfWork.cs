@@ -1,6 +1,9 @@
 using Blueprint.Persistence;
 using Marten;
 using Marten.Exceptions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Npgsql;
 
 namespace Blueprint.Marten;
 
@@ -45,8 +48,11 @@ public sealed class MartenUnitOfWork : Persistence.IUnitOfWork, Persistence.IUni
     /// </summary>
     internal const string DrainTriggerSql = "DO $$BEGIN END$$";
 
+    private static readonly ISet<string> NoConstraints = new HashSet<string>(StringComparer.Ordinal);
+
     private readonly IDocumentSession _session;
     private readonly IServiceProvider? _services;
+    private readonly ISet<string> _conflictConstraints;
 
     private bool _saved;
 
@@ -58,6 +64,7 @@ public sealed class MartenUnitOfWork : Persistence.IUnitOfWork, Persistence.IUni
     public MartenUnitOfWork(IDocumentSession session)
     {
         this._session = session;
+        this._conflictConstraints = NoConstraints;
     }
 
     /// <summary>
@@ -72,6 +79,7 @@ public sealed class MartenUnitOfWork : Persistence.IUnitOfWork, Persistence.IUni
 
         this._session = session;
         this._services = services;
+        this._conflictConstraints = services.GetService<IOptions<MartenConcurrencyConflictOptions>>()?.Value.UniqueConstraints ?? NoConstraints;
     }
 
     /// <inheritdoc />
@@ -96,7 +104,7 @@ public sealed class MartenUnitOfWork : Persistence.IUnitOfWork, Persistence.IUni
         {
             await this._session.SaveChangesAsync(cancellationToken);
         }
-        catch (Exception e) when (IsConcurrencyConflict(e))
+        catch (Exception e) when (this.IsConcurrencyConflict(e))
         {
             throw new ConcurrencyConflictException(
                 "The resource has been modified since it was retrieved. Refresh the resource and retry the operation.",
@@ -125,18 +133,44 @@ public sealed class MartenUnitOfWork : Persistence.IUnitOfWork, Persistence.IUni
     /// <see cref="EventStreamUnexpectedMaxEventIdException"/>), or a <see cref="DocumentAlreadyExistsException"/> (a
     /// document write refused as a duplicate, on the document's id or on any unique index: Marten 6.4.2 raises every such
     /// <c>23505</c> so). A unique violation of SQL queued with <see cref="IDocumentOperations.QueueSqlCommand"/> is a
-    /// <see cref="MartenCommandException"/>, and is not one. Marten raises an <see cref="AggregateException"/> when
-    /// more than one operation of the batch fails, which is a concurrency conflict only when every one of them is.
+    /// <see cref="MartenCommandException"/> around the <see cref="PostgresException"/>, and is one only when its constraint
+    /// is one the app named with <see cref="MartenServiceCollectionExtensions.TreatUniqueViolationAsConcurrencyConflict"/>.
+    /// Marten raises an <see cref="AggregateException"/> when more than one operation of the batch fails, which is a
+    /// concurrency conflict only when every one of them is.
     /// </summary>
-    private static bool IsConcurrencyConflict(Exception exception)
+    private bool IsConcurrencyConflict(Exception exception)
+    {
+        return exception switch
+        {
+            AggregateException { InnerExceptions.Count: > 0 } aggregate => aggregate.InnerExceptions.All(this.IsSingleConflict),
+            _ => this.IsSingleConflict(exception),
+        };
+    }
+
+    private bool IsSingleConflict(Exception exception)
     {
         return exception switch
         {
             ConcurrencyException or DocumentAlreadyExistsException => true,
-            AggregateException { InnerExceptions.Count: > 0 } aggregate =>
-                aggregate.InnerExceptions.All(static inner => inner is ConcurrencyException or DocumentAlreadyExistsException),
+            MartenCommandException { InnerException: PostgresException postgres } => this.IsNamedUniqueViolation(postgres),
+            PostgresException postgres => this.IsNamedUniqueViolation(postgres),
             _ => false,
         };
+    }
+
+    /// <summary>
+    /// Whether <paramref name="postgres"/> is a unique violation of a constraint the app named, on its own or qualified by
+    /// its schema.
+    /// </summary>
+    private bool IsNamedUniqueViolation(PostgresException postgres)
+    {
+        if (postgres.SqlState != PostgresErrorCodes.UniqueViolation || postgres.ConstraintName is not { } constraint || this._conflictConstraints.Count == 0)
+        {
+            return false;
+        }
+
+        return this._conflictConstraints.Contains(constraint)
+               || (postgres.SchemaName is { } schema && this._conflictConstraints.Contains(schema + "." + constraint));
     }
 
     /// <summary>
