@@ -53,7 +53,7 @@ If guidance matters for future work, it belongs in the repository.
 For this repo that means:
 
 - `/docs` is the detailed source of truth
-- `README.md` and `.github/copilot-instructions.md` should point into `/docs`
+- `README.md` and `AGENTS.md` should point into `/docs`; `AGENTS.md` is the one agent-instruction file, and `.github/copilot-instructions.md` only points to it
 - architecture, diagnostics, observability expectations, and implementation checklists should not live only in chat history
 - for migration-plan work, durable sequencing or review decisions belong in `migration\plan.md` and the relevant `migration\...\plan.md` file, not only in session-local state such as chat, SQL todos, or the session `plan.md`
 - for migration orchestration, `migration\progress.json` is the single source of truth for live migration state and must stay aligned with the current next-ready slice, active workstream, last completed slice, and open review gate; the markdown plans are reference material for ordering, rationale, and acceptance criteria, not competing live trackers
