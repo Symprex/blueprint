@@ -248,7 +248,7 @@ services.TreatUniqueViolationAsConcurrencyConflict("stream_events_pkey");       
 services.TreatUniqueViolationAsConcurrencyConflict("ledger.other_events_pkey");   // in the ledger schema only
 ```
 
-It covers a `23505` raised by SQL the save runs: SQL queued with `QueueSqlCommand`, or a command the save runs on the
+A name with a dot is read as `schema.constraint`. It covers a `23505` raised by SQL the save runs: SQL queued with `QueueSqlCommand`, or a command the save runs on the
 session's connection. A command the handler runs itself, before the save, fails in the handler and is not mapped. Name
 only a constraint whose violation means another request wrote first, so that the rerun's read finds the winner; a key the
 request supplies twice is met again by every rerun. Every other unique violation of queued SQL stays a 500

@@ -169,7 +169,10 @@ public sealed class MartenUnitOfWork : Persistence.IUnitOfWork, Persistence.IUni
             return false;
         }
 
-        return this._conflictConstraints.Contains(constraint)
+        // A registered name with a dot is qualified by its schema, so a bare constraint name matches only a registration
+        // without one: otherwise a quoted constraint whose own name holds a dot would match a qualified registration made
+        // for another schema.
+        return (!constraint.Contains('.', StringComparison.Ordinal) && this._conflictConstraints.Contains(constraint))
                || (postgres.SchemaName is { } schema && this._conflictConstraints.Contains(schema + "." + constraint));
     }
 

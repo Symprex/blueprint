@@ -69,7 +69,8 @@ public static class MartenServiceCollectionExtensions
     /// </para>
     /// <para>
     /// A name on its own matches the constraint in any schema; one qualified by its schema, <c>schema.constraint</c>, only
-    /// in that schema. Call it once for each constraint. It needs the <see cref="MartenUnitOfWork"/> that
+    /// in that schema. A name with a dot is read as qualified, so a constraint whose own name holds a dot is named with its
+    /// schema. Call it once for each constraint. It needs the <see cref="MartenUnitOfWork"/> that
     /// <see cref="AddBlueprintMarten"/> or <see cref="AddBlueprintMartenWithTenancy"/> registers, or one constructed with
     /// the scope's service provider.
     /// </para>
