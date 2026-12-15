@@ -110,7 +110,7 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// <summary>
     /// Gets or sets the handler's result as the generated pipeline marked it at its commit point
     /// (<c>PipelineHelpers.MarkCommitted</c>), which the executor shell tells completion observers of as
-    /// <see cref="OperationCompletion.CommittedResult"/>; otherwise <see langword="null"/>. Only a root execution is marked.
+    /// <see cref="OperationCompletion.CommittedResult"/>; otherwise <see langword="null"/>.
     /// </summary>
     internal OperationResult? CommittedResult { get; set; }
 
@@ -156,8 +156,7 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// the app-wide key <c>UseIdempotencyKeys()</c> turns on (#242), and a forward that sends the key on
     /// (<c>BlueprintHttpClient.ForwardAsync</c>). Left unset, the key is the request's <c>Idempotency-Key</c> header, so
     /// only a caller with no HTTP request (an in-process execution, a test) sets it, with
-    /// <see cref="Blueprint.Idempotency.IdempotencyKey.Parse(string)"/>. A nested context does not take its parent's: its
-    /// root owns the save.
+    /// <see cref="Blueprint.Idempotency.IdempotencyKey.Parse(string)"/>.
     /// </summary>
     public Blueprint.Idempotency.IdempotencyKey? IdempotencyKey { get; set; }
 
@@ -169,28 +168,20 @@ public sealed class ApiOperationContext : IHttpOperationContext
     internal Blueprint.Http.ProxyResult? UnownedProxyResult { get; set; }
 
     /// <summary>
-    /// Gets or sets what the current attempt of a <c>[RetryOn]</c> root execution owns, its own and its nested executions',
-    /// which the retry wrapper disposes as soon as the attempt fails in a way it reruns, rather than leave it open until the
-    /// request ends. Kept on the root context, and set only while such an attempt runs; see
-    /// <see cref="RegisterForAttemptDispose"/>.
+    /// Gets or sets what the current attempt of a <c>[RetryOn]</c> execution owns, which the retry wrapper disposes as soon
+    /// as the attempt fails in a way it reruns, rather than leave it open until the request ends. Set only while such an
+    /// attempt runs; see <see cref="RegisterForAttemptDispose"/>.
     /// </summary>
     internal List<IDisposable>? AttemptDisposables { get; set; }
 
     /// <summary>
-    /// Registers <paramref name="disposable"/> to be disposed if the current attempt of a <c>[RetryOn]</c> root execution
+    /// Registers <paramref name="disposable"/> to be disposed if the current attempt of a <c>[RetryOn]</c> execution
     /// fails and is rerun. Does nothing outside such an attempt, where whoever owns it disposes it as before.
     /// </summary>
     /// <param name="disposable">What the attempt owns.</param>
     internal void RegisterForAttemptDispose(IDisposable disposable)
     {
-        var root = this;
-
-        while (root.Parent is { } parent)
-        {
-            root = parent;
-        }
-
-        root.AttemptDisposables?.Add(disposable);
+        this.AttemptDisposables?.Add(disposable);
     }
 
     /// <summary>

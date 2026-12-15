@@ -19,7 +19,7 @@ namespace Blueprint.SourceGenerator.Modules;
 /// </para>
 /// <para>
 /// The record is added ahead of <see cref="UnitOfWorkModule"/>'s save, inside the same success guard, so it is written by
-/// that save, with the change, and only for a successful result. A nested execution does neither: its root owns the save.
+/// that save, with the change, and only for a successful result.
 /// </para>
 /// <para>
 /// The key is a property the operation, or a base of it, declares in source. A property an <c>[Expose&lt;TInner&gt;]</c>

@@ -38,8 +38,7 @@ public readonly struct OperationCompletion
     }
 
     /// <summary>
-    /// Gets the context the operation executed with: its descriptor, operation and caller. The executor shell tells no
-    /// observer of an operation executed nested, so of a root's only.
+    /// Gets the context the operation executed with: its descriptor, operation and caller.
     /// </summary>
     public ApiOperationContext Context { get; }
 

@@ -14,7 +14,6 @@ namespace Blueprint.Http;
 /// included, where legacy Blueprint's <c>ResourceEventHandler</c> added it last, with that data expanded; data its self
 /// query loaded arrives as that query's own pipeline returned it, which expands its own resource, as in legacy. It
 /// does not call <see cref="GetCurrentDataAsync"/>, which legacy called for an updated event to fill its changed values.
-/// An operation executed nested is not recorded: it is part of its root's execution.
 /// </para>
 /// <para>
 /// In an operation executed inside a Rebus transaction, it is called before that transaction completes. A message it sends

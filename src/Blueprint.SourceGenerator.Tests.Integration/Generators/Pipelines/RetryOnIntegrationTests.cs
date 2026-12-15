@@ -230,21 +230,6 @@ public class RetryOnIntegrationTests
     }
 
     [Fact]
-    public async Task A_nested_execution_lets_the_refusal_through_to_its_root_rather_than_rerun_itself()
-    {
-        await using var provider = BuildProvider(refusals: 1);
-        using var hostScope = provider.CreateScope();
-        var root = CreateContext<NotRetryingEnsureCommand>(hostScope.ServiceProvider);
-        var nested = root.CreateNested(new RetryingEnsureCommand(), skipAuthorisation: true);
-        var log = provider.GetRequiredService<RetryLog>();
-
-        var result = await ExecuteAsync<RetryingEnsureCommand>(provider, nested);
-
-        result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>().Which.Type.Should().Be("reference_claimed");
-        log.Entries.Should().Equal("handler in scope 1", "save refused in scope 1");
-    }
-
-    [Fact]
     public async Task A_cancelled_operation_is_not_rerun()
     {
         await using var provider = BuildProvider(refusals: 1);
@@ -318,8 +303,10 @@ public class RetryOnIntegrationTests
     }
 
     [Fact]
-    public async Task A_nested_commands_refused_save_that_the_root_returns_is_rerun_from_the_root()
+    public async Task A_refused_save_the_handler_returns_from_an_execution_in_a_scope_of_its_own_is_rerun()
     {
+        // The refusal comes back to the handler as a result, not an exception. The generated pipeline saves nothing for a
+        // failed result, so the attempt has committed nothing that would stop it being rerun.
         await using var provider = BuildProvider(refusals: 1);
         using var hostScope = provider.CreateScope();
         var context = CreateContext<RetryingDispatchCommand>(hostScope.ServiceProvider);
@@ -328,12 +315,13 @@ public class RetryOnIntegrationTests
         var result = await ExecuteAsync<RetryingDispatchCommand>(provider, context);
 
         result.WasSuccessful.Should().BeTrue();
-        log.Entries.Take(5).Should().Equal(
-            "root handler in scope 1",
-            "handler in scope 1",
-            "save refused in scope 1",
-            "root handler in scope 2",
-            "handler in scope 2");
+        log.Entries.Take(6).Should().Equal(
+            "dispatching handler in scope 1",
+            "handler in scope 2",
+            "save refused in scope 2",
+            "dispatching handler in scope 3",
+            "handler in scope 4",
+            "save in scope 4");
     }
 
     [Fact]
@@ -389,8 +377,7 @@ public class RetryOnIntegrationTests
     [Fact]
     public async Task Each_attempt_starts_from_the_data_the_host_gave_the_context()
     {
-        // The data is shared with nested executions, so what a refused attempt wrote there would otherwise carry into the
-        // rerun.
+        // What a refused attempt wrote in the context's data would otherwise carry into the rerun.
         await using var provider = BuildProvider(refusals: 1);
         using var hostScope = provider.CreateScope();
         var context = CreateContext<RetryingDataCommand>(hostScope.ServiceProvider);
@@ -467,24 +454,6 @@ public class RetryOnIntegrationTests
             "audit");
     }
 
-    [Fact]
-    public async Task A_root_that_hands_on_a_nested_commands_resource_event_is_audited_once_as_itself()
-    {
-        // ForwardRetryWidgetEventCommand runs UpdateRetryWidgetCommand nested and returns its event, which the nested
-        // execution stamped first. The nested command's own record used to be written too, from a copy of its stamp.
-        await using var provider = BuildProvider(refusals: 0);
-        using var hostScope = provider.CreateScope();
-        var context = CreateContext<ForwardRetryWidgetEventCommand>(hostScope.ServiceProvider);
-        var log = provider.GetRequiredService<RetryLog>();
-
-        var result = await ExecuteAsync<ForwardRetryWidgetEventCommand>(provider, context);
-
-        result.Should().BeOfType<Blueprint.Http.ResourceUpdated<RetryWidget>>().Which.Operation.Should().BeSameAs(context.Operation);
-        log.Entries.Where(static e => e.StartsWith("resource event", StringComparison.Ordinal)).Should().Equal(
-            "resource event sink ForwardRetryWidgetEventCommand",
-            "resource event repository ForwardRetryWidgetEventCommand in scope 1");
-    }
-
     private static System.Security.Claims.ClaimsPrincipal AuthenticatedUser()
     {
         return new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("sub", "u-1")], "test"));
@@ -534,11 +503,9 @@ public class RetryOnIntegrationTests
         // A root singleton, as the pipeline shell resolves it from the root provider.
         services.AddSingleton<IAuditSink, ProbeAuditSink>();
         Blueprint.Auditing.AuditSinkCompletionObserver.Register(services);
-        services.AddSingleton<IResourceEventAuditSink, ProbeResourceEventAuditSink>();
-        services.AddScoped<Blueprint.Http.IResourceEventAuditRepository, ProbeResourceEventAuditRepository>();
         services.AddSingleton<Blueprint.Authorization.IUserAuthorisationContextFactory, CountingUserContextFactory>();
 
-        // For a handler that executes a nested operation.
+        // For a handler that executes another operation.
         services.AddSingleton<BlueprintAppExecutor>(static sp => new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, new IntegrationTestBlueprintApp(), sp));
 
         configure?.Invoke(services);
@@ -682,34 +649,11 @@ public class RetryOnIntegrationTests
         }
     }
 
-    private sealed class ProbeResourceEventAuditSink(RetryLog log) : IResourceEventAuditSink
-    {
-        public Task RecordAsync(string eventId, string resourceId, OperationResult handlerResult, ApiOperationContext context, CancellationToken cancellationToken)
-        {
-            log.Entries.Add($"resource event sink {((Blueprint.Http.ResourceEvent)handlerResult).Operation?.GetType().Name}");
-            return Task.CompletedTask;
-        }
-    }
-
-    private sealed class ProbeResourceEventAuditRepository(RetryProbe probe) : Blueprint.Http.IResourceEventAuditRepository
-    {
-        public Task<object?> GetCurrentDataAsync(string href, Type resourceType)
-        {
-            return Task.FromResult<object?>(null);
-        }
-
-        public Task AddAsync(Blueprint.Http.ResourceEvent resourceEvent)
-        {
-            probe.Add($"resource event repository {resourceEvent.Operation?.GetType().Name}");
-            return Task.CompletedTask;
-        }
-    }
-
     private sealed class ProbeAuditSink(RetryLog log) : IAuditSink
     {
         public Task RecordAsync(ApiOperationContext context, OperationResult result, CancellationToken cancellationToken)
         {
-            log.Entries.Add(context.IsNested ? "audit nested" : "audit");
+            log.Entries.Add("audit");
             return Task.CompletedTask;
         }
     }
@@ -826,6 +770,7 @@ public partial class RetryingEnsureCommand : ICommand
 }
 
 /// <summary>The same find-or-create without <c>[RetryOn("db-concurrency-conflict")]</c>.</summary>
+[Blueprint.Model.Attributes.AllowAnonymous]
 public partial class NotRetryingEnsureCommand : ICommand
 {
     /// <summary>Handles the command.</summary>
@@ -839,7 +784,10 @@ public partial class NotRetryingEnsureCommand : ICommand
     }
 }
 
-/// <summary>A command that is rerun after a refused save and executes <see cref="NotRetryingEnsureCommand"/> nested, returning its result.</summary>
+/// <summary>
+/// A command that is rerun after a refused save and executes <see cref="NotRetryingEnsureCommand"/> in a scope of its own,
+/// returning its result.
+/// </summary>
 [RetryOn("db-concurrency-conflict", Times = 2)]
 public partial class RetryingDispatchCommand : ICommand
 {
@@ -847,13 +795,13 @@ public partial class RetryingDispatchCommand : ICommand
     /// <param name="operation">The command instance.</param>
     /// <param name="context">The command's context.</param>
     /// <param name="probe">The scope's probe.</param>
-    /// <returns>The nested command's result.</returns>
+    /// <returns>The executed command's result.</returns>
     public static async Task<OperationResult> HandleAsync(RetryingDispatchCommand operation, ApiOperationContext context, RetryProbe probe)
     {
-        probe.Add("root handler");
+        probe.Add("dispatching handler");
         var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
 
-        return await executor.ExecuteAsync(context.CreateNested(new NotRetryingEnsureCommand(), skipAuthorisation: true));
+        return await executor.ExecuteWithNewScopeAsync(new NotRetryingEnsureCommand(), context.ServiceProvider);
     }
 }
 
@@ -868,39 +816,6 @@ public partial class NotDispatchingQuery : IQuery<string>
     {
         probe.Add("query handler");
         return "done";
-    }
-}
-
-/// <summary>A widget whose change a command reports as a resource event.</summary>
-public class RetryWidget : ApiResource
-{
-    /// <inheritdoc />
-    public override string Object => "retry_widget";
-}
-
-/// <summary>A command that reports its change as a resource event.</summary>
-public partial class UpdateRetryWidgetCommand : ICommand<Blueprint.Http.ResourceUpdated<RetryWidget>>
-{
-    /// <summary>Handles the command.</summary>
-    /// <param name="operation">The command instance.</param>
-    /// <returns>The event.</returns>
-    public static Blueprint.Http.ResourceUpdated<RetryWidget> Handle(UpdateRetryWidgetCommand operation)
-    {
-        return new Blueprint.Http.ResourceUpdated<RetryWidget>(new RetryWidget());
-    }
-}
-
-/// <summary>A command that runs <see cref="UpdateRetryWidgetCommand"/> nested and hands on its event as its own.</summary>
-public partial class ForwardRetryWidgetEventCommand : ICommand<Blueprint.Http.ResourceUpdated<RetryWidget>>
-{
-    /// <summary>Handles the command.</summary>
-    /// <param name="operation">The command instance.</param>
-    /// <param name="context">The command's context.</param>
-    /// <returns>The nested command's event.</returns>
-    public static async Task<Blueprint.Http.ResourceUpdated<RetryWidget>> HandleAsync(ForwardRetryWidgetEventCommand operation, ApiOperationContext context)
-    {
-        var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
-        return (Blueprint.Http.ResourceUpdated<RetryWidget>)await executor.ExecuteAsync(context.CreateNested(new UpdateRetryWidgetCommand(), skipAuthorisation: true));
     }
 }
 

@@ -285,8 +285,8 @@ public static partial class PipelineHelpers
 
     /// <summary>
     /// Executes the general audit sink with best-effort semantics: records started/succeeded/failed
-    /// activity events and swallows sink exceptions. When the sink is <c>null</c> (not registered), or the
-    /// execution is nested, which its root is audited for, the method returns immediately with no overhead.
+    /// activity events and swallows sink exceptions. When the sink is <c>null</c> (not registered), the
+    /// method returns immediately with no overhead.
     /// </summary>
     /// <remarks>
     /// Audit tags (<c>blueprint.operation.type</c>) are cached in a shared <see cref="ConcurrentDictionary{TKey,TValue}"/>
@@ -305,8 +305,7 @@ public static partial class PipelineHelpers
         OperationResult handlerResult,
         string operationTypeName)
     {
-        // A nested execution is part of its root's, whose record covers it: it writes none of its own
-        if (auditSink == null || context.IsNested)
+        if (auditSink == null)
         {
             return Task.CompletedTask;
         }
@@ -1022,8 +1021,8 @@ public static partial class PipelineHelpers
     /// </para>
     /// <para>
     /// In an attempt of a <c>[RetryOn]</c> operation (<see cref="ExecuteRetryingAsync{TPipeline}"/>), a save made with the
-    /// attempt's own scope, as the root's and a nested operation's are, records whether it succeeded: what a save that
-    /// succeeded wrote is committed, so a failure after it is not rerun, while the save's own failure still is.
+    /// attempt's own scope records whether it succeeded: what a save that succeeded wrote is committed, so a failure after
+    /// it is not rerun, while the save's own failure still is.
     /// </para>
     /// </remarks>
     /// <param name="serviceProvider">The scoped service provider for the current operation.</param>
@@ -1115,7 +1114,7 @@ public static partial class PipelineHelpers
             "{OperationType} failed in a way its retry policy {RetryPolicy} reruns; rerunning it in a fresh scope after a {CooldownMs} ms cooldown ({Rerun} of {Times})");
 
     // The attempt ExecuteRetryingAsync is running, which SaveUnitOfWorkAsync marks once it has saved that attempt's unit of
-    // work. Set inside the async wrapper, so it flows into the attempt and nested executions and never back to the host.
+    // work. Set inside the async wrapper, so it flows into the attempt and never back to the host.
     private static readonly AsyncLocal<RetryingAttempt?> _retryingAttempt = new();
 
     /// <summary>
@@ -1137,16 +1136,16 @@ public static partial class PipelineHelpers
     /// </para>
     /// <para>
     /// Only a failure one of <paramref name="policies"/> matches is rerun, whether the attempt throws it or returns it as an
-    /// <see cref="UnhandledExceptionResult"/>, as an attempt does when its handler hands on a nested command's failure. The
-    /// first policy, in the order the operation names them, that matches the failure decides, and counts its reruns apart
-    /// from any other's; once its reruns are spent the failure goes through. A nested execution is never rerun: it shares
-    /// its root's scope and unit of work, so the failure goes through to the root. Nor is a cancelled operation. One whose
-    /// provider has no <see cref="IServiceScopeFactory"/> runs once, in the host's scope.
+    /// <see cref="UnhandledExceptionResult"/>, as an attempt does when its handler hands on the failure of an operation it
+    /// executed in a scope of its own. The first policy, in the order the operation names them, that matches the failure
+    /// decides, and counts its reruns apart from any other's; once its reruns are spent the failure goes through. A
+    /// cancelled operation is never rerun. One whose provider has no <see cref="IServiceScopeFactory"/> runs once, in the
+    /// host's scope.
     /// </para>
     /// <para>
     /// Nor is an attempt that fails after a save of its unit of work through
-    /// <see cref="SaveUnitOfWorkAsync(IServiceProvider, CancellationToken, ApiExceptionFactory)"/> succeeded, by the root or
-    /// a nested operation, whatever its policies match: what the save wrote is committed, so a rerun would write it again,
+    /// <see cref="SaveUnitOfWorkAsync(IServiceProvider, CancellationToken, ApiExceptionFactory)"/> succeeded, whatever its
+    /// policies match: what the save wrote is committed, so a rerun would write it again,
     /// and send again what the attempt then commits to its outbox. A generated attempt saves before it
     /// commits its outbox, audits its resource event and flushes its background tasks, so a failure of any of those goes
     /// through. A save's own failure, refused or transient, is still rerun, even after an earlier save succeeded, as a
@@ -1170,8 +1169,9 @@ public static partial class PipelineHelpers
     /// </para>
     /// <para>
     /// Each attempt starts from the user's authorisation context and the data the host gave the context, so a rerun loads
-    /// the user's own again rather than keep the one the failed attempt loaded, and sees nothing the failed attempt, or a
-    /// nested execution it ran, wrote to the shared data.
+    /// the user's own again rather than keep the one the failed attempt loaded, and sees nothing the failed attempt wrote to
+    /// the data. Forwards are counted there, so a rerun numbers its forwards as the failed attempt did and sends each the
+    /// same idempotency key again.
     /// </para>
     /// </remarks>
     /// <typeparam name="TPipeline">The generated pipeline.</typeparam>
@@ -1193,7 +1193,7 @@ public static partial class PipelineHelpers
     {
         var hostServices = context.ServiceProvider;
 
-        if (context.IsNested || hostServices.GetService<IServiceScopeFactory>() is not { } scopeFactory)
+        if (hostServices.GetService<IServiceScopeFactory>() is not { } scopeFactory)
         {
             return await attempt(pipeline, context).ConfigureAwait(false);
         }
@@ -1205,8 +1205,9 @@ public static partial class PipelineHelpers
         // context has none, so one a failed attempt loaded would otherwise be kept, from that attempt's scope.
         var hostUserContext = context.UserAuthorisationContext;
 
-        // The same for the data, which nested executions share: what a failed attempt wrote there would otherwise carry into
-        // the rerun.
+        // The same for the data: what a failed attempt wrote there would otherwise carry into the rerun, such as the count
+        // of its forwards, which would give the rerun's new idempotency keys. Restored rather than only cleared, as the host
+        // may have put its own there first, such as a received message's context.
         var hostData = context.HasData ? new Dictionary<string, object>(context.Data) : null;
 
         // During a request, what resolves from the request's services (a handler, or a service through
@@ -1267,8 +1268,8 @@ public static partial class PipelineHelpers
                 {
                     var result = await attempt(pipeline, context).ConfigureAwait(false);
 
-                    // A nested command's failure comes back to its root as the nested shell's result, which the root's
-                    // handler may return as its own.
+                    // The failure of an operation the handler executed in a scope of its own comes back to it as a
+                    // result, which it may return as its own.
                     if (result is not UnhandledExceptionResult { Exception: var returned } || (rerunBy = FindRerunningPolicy(returned)) < 0)
                     {
                         return result;
@@ -1288,9 +1289,8 @@ public static partial class PipelineHelpers
                     abandoned.DownstreamResponse.Dispose();
                 }
 
-                // Nor what the attempt registered as its own, such as the upstream responses, its own or a nested
-                // execution's, registered for disposal with the request's response, which would otherwise stay open through
-                // every rerun. Disposing one twice is harmless.
+                // Nor what the attempt registered as its own, such as an upstream response also registered for disposal with
+                // the request's response, which would otherwise stay open through every rerun. Disposing one twice is harmless.
                 if (context.AttemptDisposables is { } discarded)
                 {
                     context.AttemptDisposables = null;
@@ -1586,14 +1586,11 @@ public static partial class PipelineHelpers
     /// Rebus transaction. One with nothing to save, a query's or a <c>[DoNotSaveChanges]</c> operation's, calls it too, so
     /// such an execution that a later step fails is still marked.
     /// </summary>
-    /// <param name="context">The operation's context. A nested one is not marked: it is part of its root's execution.</param>
+    /// <param name="context">The operation's context.</param>
     /// <param name="handlerResult">The handler's result.</param>
     public static void MarkCommitted(ApiOperationContext context, OperationResult handlerResult)
     {
-        if (!context.IsNested)
-        {
-            context.CommittedResult = handlerResult;
-        }
+        context.CommittedResult = handlerResult;
     }
 
     /// <summary>
@@ -2189,9 +2186,7 @@ public static partial class PipelineHelpers
     /// The pipeline calls it at the operation's commit point, after its unit-of-work save and outbox commit, where it has
     /// them, and before the background task flush, the resource expansion and the Rebus transaction's completion, so a
     /// failure after the commit point does not leave the event unaudited. Legacy audited the event after expanding its
-    /// data; it is audited before this pipeline's expansion here, so data the handler gave the event arrives unexpanded. A
-    /// nested execution's event is stamped and given its href for its caller, but not audited: the nested execution is part
-    /// of its root's.
+    /// data; it is audited before this pipeline's expansion here, so data the handler gave the event arrives unexpanded.
     /// </para>
     /// </remarks>
     /// <param name="auditSink">The resource-event audit sink, or <c>null</c> if none is registered.</param>
@@ -2233,13 +2228,6 @@ public static partial class PipelineHelpers
         // sink is registered.
         StampResourceEvent(context, handlerResult);
         PopulateResourceEventHref(context, handlerResult);
-
-        // A nested execution's event is stamped and given its href for its caller, which may hand it on as its own, but it
-        // is not audited: the nested execution is part of its root's, whose own event is what is audited.
-        if (context.IsNested)
-        {
-            return Task.CompletedTask;
-        }
 
         return AuditResourceEventAsync(auditSink, context, handlerResult, logger, operationTypeName);
     }

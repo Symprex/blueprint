@@ -50,7 +50,8 @@ public class BlueprintHttpClient
     private const string ForwardCountsKey = "Blueprint.HttpClient.ForwardIdempotencyKeyCounts";
 
     /// <summary>
-    /// Guards every context's forward counts, which nested contexts share with their root.
+    /// Guards every context's forward counts: one context may forward in parallel, and shares them, with the rest of its data,
+    /// with each context its <see cref="ApiOperationContext.CanExecuteAsync(IOperation, CancellationToken)"/> gives a provider.
     /// </summary>
     private static readonly Lock _forwardCountsGate = new();
 
@@ -714,8 +715,8 @@ public class BlueprintHttpClient
     /// characters whatever the caller's length. A retry of the caller's request that forwards in the same order sends the
     /// same keys again. A key the inner app would refuse, one <see cref="Blueprint.Idempotency.IdempotencyKey.TryParse(string?, out Blueprint.Idempotency.IdempotencyKey)"/> refuses, is sent on as it came, for
     /// the inner app to refuse with its 400. A caller with no identity is given no key, as callers told apart by nothing but
-    /// their keys could be given each other's responses. Nested contexts share their root's data, where the forwards are counted, so the
-    /// count is taken under one lock.
+    /// their keys could be given each other's responses. The forwards are counted in the context's data, which forwards running in
+    /// parallel share, so the count is taken under one lock.
     /// </remarks>
     /// <param name="context">The operation being served.</param>
     /// <param name="innerType">The type of the operation being forwarded.</param>
@@ -783,9 +784,9 @@ public class BlueprintHttpClient
     }
 
     // How many forwards sharing the identity, everything their key is derived from but the ordinal, the context has made,
-    // this one included. Counting by all of it, the forwarding operation included, keeps one sibling's forwards from
-    // numbering another's, so a retry running siblings in another order sends the same keys. Forwards may run in parallel,
-    // from the root or from nested contexts sharing its data, so every count is taken under the one lock.
+    // this one included. Counting by all of it, the forwarding operation included, keeps the forwards of a context
+    // CanExecuteAsync gave a provider, which shares the asking one's data, from numbering the asking one's, so a retry that
+    // makes them in another order sends the same keys. Forwards may run in parallel, so every count is taken under the one lock.
     private static int CountForward(ApiOperationContext context, string identity)
     {
         lock (_forwardCountsGate)

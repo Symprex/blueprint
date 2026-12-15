@@ -20,8 +20,7 @@ namespace Blueprint;
 /// so that every generated pipeline shares the same field layout without per-pipeline field duplication.
 /// Generated code references the protected properties to invoke these services at the correct pipeline stage.
 /// The shell itself tells the <see cref="IOperationCompletionObserver"/>s that apply to the operation of each execution's
-/// final result, after exception translation, so they see every outcome however the operation is hosted. A nested
-/// execution is part of its root's and tells none of them.
+/// final result, after exception translation, so they see every outcome however the operation is hosted.
 /// </remarks>
 public abstract class OperationExecutorShell : IOperationExecutorPipeline
 {
@@ -440,12 +439,6 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
     /// <inheritdoc />
     public ValueTask<OperationResult> ExecuteAsync(ApiOperationContext context)
     {
-        // A nested execution is part of its root's, which is observed in its place, so no observer is told of it
-        if (context.IsNested)
-        {
-            return this.ExecuteAndTranslateAsync(context);
-        }
-
         // Only an execution some observer applies to is timed: an operation with none keeps the fast path as it was
         var observers = this._applicableCompletionObservers ??= this.FilterApplicableCompletionObservers(context);
 

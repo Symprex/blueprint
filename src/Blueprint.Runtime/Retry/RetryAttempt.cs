@@ -3,7 +3,7 @@ namespace Blueprint.Retry;
 /// <summary>
 /// Whether the code running is an attempt of a <c>[RetryOn]</c> operation, which the retry wrapper may throw away and rerun.
 /// Set by <see cref="Blueprint.Runtime.Exec.PipelineHelpers.ExecuteRetryingAsync{TPipeline}"/> for the attempts it runs, and
-/// flows into them and the nested executions they run, never back to the host.
+/// flows into them and whatever they execute, never back to the host.
 /// </summary>
 /// <remarks>
 /// What an attempt does outside its own scope has to wait for the attempt to succeed. The Rebus bus reads this to hold

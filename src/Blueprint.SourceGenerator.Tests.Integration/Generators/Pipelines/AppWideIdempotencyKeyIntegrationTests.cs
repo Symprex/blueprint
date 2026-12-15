@@ -234,19 +234,6 @@ public class AppWideIdempotencyKeyIntegrationTests
     }
 
     [Fact]
-    public async Task A_nested_execution_ignores_the_key_its_root_was_sent()
-    {
-        await using var provider = BuildProvider();
-        var app = App(static builder => builder.UseIdempotencyKeys());
-
-        await SendAsync(provider, app, new CreateAppWideWidgetCommand { Name = "first" }, key: "key-1", nested: true);
-        await SendAsync(provider, app, new CreateAppWideWidgetCommand { Name = "first" }, key: "key-1", nested: true);
-
-        provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(2);
-        provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task An_opted_in_app_replays_a_resource_event_with_its_data_from_the_record()
     {
         await using var provider = BuildProvider();
@@ -435,8 +422,7 @@ public class AppWideIdempotencyKeyIntegrationTests
         ServiceProvider provider,
         IntegrationTestBlueprintApp app,
         IOperation operation,
-        string? key,
-        bool nested = false)
+        string? key)
     {
         await using var scope = provider.CreateAsyncScope();
 
@@ -451,13 +437,6 @@ public class AppWideIdempotencyKeyIntegrationTests
             // An in-process caller sets the key on the context, as an HTTP request sends it in its header.
             IdempotencyKey = key is null ? null : Blueprint.Idempotency.IdempotencyKey.Parse(key),
         };
-
-        if (nested)
-        {
-            // A nested context shares its root's request, and so its Idempotency-Key header.
-            context.HttpContext.Request.Headers["Idempotency-Key"] = key;
-            context = context.CreateNested(operation, skipAuthorisation: true);
-        }
 
         var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, provider);
         var result = await executor.GetPipeline(operation.GetType()).ExecuteAsync(context);
