@@ -1419,6 +1419,11 @@ return CampaignEvents.Deleted.New(GetCampaignQuery.Http.BuildUrl(new GetCampaign
 - `[RetryOn]`, idempotency keys, auditing and completion observers no longer mention nested executions: every execution is a
   root.
 - The context `CanExecuteAsync` gives a provider has no `Parent`.
+- Every execution of an operation with a URL binds from its request. A test that set `Parent` so that an operation kept the
+  values it was given can delete that line and run the operation with an empty request,
+  `HttpContext = new DefaultHttpContext { User = principal, RequestServices = services }`: a property is set only when the
+  request carries a value for it. A `Stream` body is the exception, and is always replaced by the request's. Do not leave
+  `HttpContext` null: an operation that binds anything then fails before its authorisers are asked.
 
 ## Development-time inspection
 
