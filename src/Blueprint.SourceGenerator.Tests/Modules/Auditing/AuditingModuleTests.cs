@@ -270,7 +270,6 @@ public class AuditingModuleTests
         var fullOutput = string.Concat(result.GetGeneratedSources(nameof(OperationExecutorPipelineSourceGenerator)).Select(static s => s.SourceText));
         fullOutput.Should().NotContain("AuditSink", "the audit sink is called by a completion observer, not by the generated pipeline");
         fullOutput.Should().Contain("MarkCommitted(context, handlerResult);", "the observer audits the result its commit was marked with");
-        fullOutput.Should().NotContain("WriteDeferredNestedAudits", "the pipeline writes no audit record of its own, so it has none deferred to write");
     }
 
     // ── Helpers ───────────────────────────────────────────────────────

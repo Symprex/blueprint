@@ -87,6 +87,22 @@ public class ResourceEventExpansionIntegrationTests
     }
 
     [Fact]
+    public async Task An_event_carrying_another_operations_stamp_is_stamped_and_audited_as_the_operation_that_returns_it()
+    {
+        var sink = new SnapshottingResourceEventAuditSink();
+        var (context, pipeline, _) = Create<PassOnAlwaysExpandEmployeeEventCommand>(new DefaultHttpContext(), sink);
+
+        var result = await pipeline.ExecuteAsync(context);
+
+        var resourceEvent = result.Should().BeOfType<ResourceEvent<AlwaysExpandTestEmployee>>().Subject;
+        resourceEvent.Operation.Should().BeSameAs(context.Operation, "the other execution stamped the event as its own operation, which this one replaces");
+        resourceEvent.Operation.Should().BeOfType<PassOnAlwaysExpandEmployeeEventCommand>();
+        sink.OperationTypesWhenRecorded.Should().Equal(
+            [typeof(UpdateAlwaysExpandEmployeeCommand), typeof(PassOnAlwaysExpandEmployeeEventCommand)],
+            "the other execution audits the event as its operation, and this one as the operation that returns it");
+    }
+
+    [Fact]
     public async Task When_a_query_returns_an_event_another_execution_expanded_then_its_own_pipeline_expands_it_too()
     {
         // As above, for a query: legacy's ResourceExpandMiddleware matched every operation (ResourceExpandMiddleware.cs:21-24),
@@ -259,10 +275,13 @@ public class ResourceEventExpansionIntegrationTests
     {
         public List<string> DepartmentNamesWhenRecorded { get; } = [];
 
+        public List<Type> OperationTypesWhenRecorded { get; } = [];
+
         public Task RecordAsync(string eventId, string resourceId, OperationResult handlerResult, ApiOperationContext context, CancellationToken cancellationToken)
         {
             if (handlerResult is ResourceEvent<AlwaysExpandTestEmployee> resourceEvent)
             {
+                this.OperationTypesWhenRecorded.Add(context.Operation.GetType());
                 this.DepartmentNamesWhenRecorded.Add(resourceEvent.Data?.Department.Value?.Name ?? "(not expanded)");
             }
 

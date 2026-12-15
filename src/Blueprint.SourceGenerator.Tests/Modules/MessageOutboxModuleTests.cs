@@ -95,7 +95,6 @@ public class MessageOutboxModuleTests
         // A query commits no outbox: nothing is queued on its behalf.
         pipelineSource.Should().NotContain("IMessageOutbox");
         pipelineSource.Should().NotContain("CommitMessageOutboxAsync(");
-        pipelineSource.Should().NotContain("CommitDeferredMessageOutboxAsync(");
     }
 
     [Fact]

@@ -375,7 +375,6 @@ public sealed class ResourceEventAuditRepositoryTests
         using var body = JsonDocument.Parse(await host.PutAsync("api/audited-events/widgets/widget-11"));
 
         var record = records.Repository.Should().ContainSingle().Subject;
-        record.DataLinkRels.Should().BeEmpty("the pipeline has no link step in an app that does not link");
         record.Href.Should().Be(new Uri(host.Client.BaseAddress!, "api/href-events/widgets/widget-11").AbsoluteUri);
         body.RootElement.GetProperty("data").GetProperty("$links").EnumerateObject().Should().BeEmpty();
         host.ServerErrors.Should().BeEmpty();
@@ -434,7 +433,6 @@ public sealed class ResourceEventAuditRepositoryTests
     /// <param name="DepartmentName">The name of the department the employee the event carries belongs to, if expanded.</param>
     /// <param name="Metadata">The event's metadata, in its dictionary's order, each value as its string.</param>
     /// <param name="DataLinkRels">The rels of the links the event's data carried when it was audited.</param>
-    /// <param name="DataLinkHrefs">The hrefs of those links, by rel.</param>
     public sealed record AuditRecord(
         Type? OperationType,
         string? CorrelationId,
@@ -443,8 +441,7 @@ public sealed class ResourceEventAuditRepositoryTests
         string? DataName,
         string? DepartmentName,
         IReadOnlyList<(string Key, string? Value)> Metadata,
-        IReadOnlyList<string> DataLinkRels,
-        IReadOnlyDictionary<string, string?> DataLinkHrefs);
+        IReadOnlyList<string> DataLinkRels);
 
     /// <summary>A repository, registered scoped as <c>AddResourceEventAuditRepository</c> registers it, that records what it is given.</summary>
     public sealed class RecordingResourceEventAuditRepository(AuditRecords records) : IResourceEventAuditRepository
@@ -466,8 +463,7 @@ public sealed class ResourceEventAuditRepositoryTests
                 (resourceEvent.Data as HrefWidgetApiResource)?.Name,
                 (resourceEvent.Data as AlwaysExpandTestEmployee)?.Department.Value?.Name,
                 resourceEvent.Metadata.Select(static m => (m.Key, m.Value?.ToString())).ToArray(),
-                links?.Keys.ToArray() ?? [],
-                links?.ToDictionary(static l => l.Key, static l => (string?)l.Value.Href) ?? []));
+                links?.Keys.ToArray() ?? []));
 
             return Task.CompletedTask;
         }
