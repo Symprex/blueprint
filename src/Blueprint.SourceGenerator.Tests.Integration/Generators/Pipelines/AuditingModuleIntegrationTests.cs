@@ -146,8 +146,7 @@ public class AuditingModuleIntegrationTests
     [Fact]
     public async Task When_the_audit_sink_executes_an_operation_nested_then_the_root_is_audited_once_and_nothing_is_left_for_it_to_write()
     {
-        // The sink is told after the root's pipeline has written what its nested operations left it. A nested operation
-        // the sink executed used to queue its record on the root all the same, where it was never written.
+        // A nested operation the sink executed used to queue its record on the root all the same, where it was never written.
         var log = new AuditLog();
         await using var provider = BuildProvider(log, static b => b.AddAuditSink<NestingAuditSink>());
         var (pipeline, context) = CreateContext(provider, new AuditableQuery());
@@ -157,9 +156,6 @@ public class AuditingModuleIntegrationTests
         result.Should().BeOfType<OkResult<string>>();
         ((NestingAuditSink)provider.GetRequiredService<IAuditSink>()).NestedResults
             .Should().ContainSingle().Which.Should().BeOfType<OkResult<string>>().Which.Content.Should().Be("auditable-result");
-
-        // Whatever is left on the root is completed, as its pipeline's last step completes it
-        await PipelineHelpers.CompleteDeferredNestedEffectsAsync(context, result);
 
         log.Records.Should().Equal(
             [(typeof(AuditableQuery), false)],

@@ -46,7 +46,7 @@ namespace Blueprint.Generated
     internal sealed partial class GetAccountQueryExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "AuthorizationModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
+            ["TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "AuthorizationModule", "UnitOfWorkModule", "HandlerExecutionModule", "AuditingModule", "BackgroundTaskFlushModule", "PipelineReturnModule"];
 
         internal GetAccountQueryExecutorPipeline(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Blueprint.Runtime.Exec.PipelineServices pipelineServices)
             : base(loggerFactory, "GetAccountQuery", pipelineServices)
@@ -99,19 +99,12 @@ namespace Blueprint.Generated
                 await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
             }
 
-            if (this.HasMessageOutbox)
-            {
-                await CommitDeferredMessageOutboxAsync(context).ConfigureAwait(false);
-            }
-
             MarkCommitted(context, handlerResult);
 
             if (this.HasBackgroundTaskScheduler)
             {
-                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
+                await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
             }
-
-            await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 
             return handlerResult;
         }

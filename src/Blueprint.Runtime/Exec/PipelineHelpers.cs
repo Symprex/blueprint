@@ -1157,8 +1157,7 @@ public static partial class PipelineHelpers
     /// begins its outbox commit, as the generated pipeline completes its Rebus transaction
     /// (<see cref="MarkRetryAttemptPublished"/>), as it writes an audit record, or as
     /// <see cref="FlushBackgroundTasksAsync(IServiceProvider)"/> begins to dispatch its background tasks. A rerun would publish the messages or queue the tasks again, and a commit or flush
-    /// that fails may have sent some first. A nested operation publishes nothing before its root's save (ADR 0002), so the
-    /// root's own save comes before any of it.
+    /// that fails may have sent some first.
     /// </para>
     /// <para>
     /// A policy with cooldowns waits before each rerun (<see cref="Blueprint.Retry.RetryPolicyBuilder.RetryWithCooldown"/>):
@@ -1243,9 +1242,8 @@ public static partial class PipelineHelpers
                     attemptHttpContext.RequestServices = attemptScope.Value.ServiceProvider;
                 }
 
-                // What the refused attempt's nested executions left the root to commit or flush went with its refusal, and
-                // so did its commit point, if it reached one: a rerun is committed only by its own.
-                context.ResetDeferredNestedEffects();
+                // The refused attempt's commit point, if it reached one, went with its refusal: a rerun is committed only by
+                // its own.
                 context.CommittedResult = null;
 
                 // Collects what this attempt owns, which RegisterForAttemptDispose records only while the list exists.
@@ -1581,68 +1579,6 @@ public static partial class PipelineHelpers
     }
 
     /// <summary>
-    /// Commits queued outbox messages, as <see cref="CommitMessageOutboxAsync(IServiceProvider, CancellationToken)"/> does,
-    /// unless <paramref name="context"/> is nested: then it leaves the commit to the context's root, whose own commit (or
-    /// <see cref="CommitDeferredMessageOutboxAsync"/>, for a root that commits none of its own) makes it once the root's
-    /// save has succeeded, and never when the root fails.
-    /// </summary>
-    /// <remarks>
-    /// A nested execution shares its root's scope, so the <see cref="Blueprint.Messaging.IMessageOutbox"/> it would commit is
-    /// its root's, holding whatever the root had buffered too. Committed here, before the root saved, the messages would go
-    /// out for changes a refused root save then rolled back, and a rerun of the root would send them again (#204,
-    /// ADR 0002). They follow the root's outcome even where the nested command's own part-way save stays, as its Rebus sends
-    /// do.
-    /// </remarks>
-    /// <param name="context">The operation's context.</param>
-    /// <returns>A task that completes when messages are committed, or immediately when they are left to the root.</returns>
-    public static Task CommitMessageOutboxAsync(ApiOperationContext context)
-    {
-        if (context.IsNested)
-        {
-            context.Root.IsMessageOutboxCommitDeferred = true;
-            return Task.CompletedTask;
-        }
-
-        context.IsMessageOutboxCommitDeferred = false;
-        return CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled);
-    }
-
-    /// <summary>
-    /// Commits queued outbox messages for a root that commits no outbox of its own — a query — only when an operation it
-    /// executed nested left it the commit (<see cref="CommitMessageOutboxAsync(ApiOperationContext)"/>).
-    /// </summary>
-    /// <param name="context">The operation's context.</param>
-    /// <returns>A task that completes when messages are committed, or immediately when there is nothing to commit.</returns>
-    public static Task CommitDeferredMessageOutboxAsync(ApiOperationContext context)
-    {
-        if (context.IsNested || !context.IsMessageOutboxCommitDeferred)
-        {
-            return Task.CompletedTask;
-        }
-
-        context.IsMessageOutboxCommitDeferred = false;
-        return CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled);
-    }
-
-    /// <summary>
-    /// Flushes background tasks, as <see cref="FlushBackgroundTasksAsync(IServiceProvider)"/> does, unless
-    /// <paramref name="context"/> is nested: then it leaves the flush of the scheduler it shares to its root (#204, ADR 0002).
-    /// </summary>
-    /// <param name="context">The operation's context.</param>
-    /// <returns>A task that completes when the tasks are flushed, or immediately when the flush is left to the root.</returns>
-    public static Task FlushBackgroundTasksAsync(ApiOperationContext context)
-    {
-        if (context.IsNested)
-        {
-            context.Root.IsBackgroundTaskFlushDeferred = true;
-            return Task.CompletedTask;
-        }
-
-        context.IsBackgroundTaskFlushDeferred = false;
-        return FlushBackgroundTasksAsync(context.ServiceProvider);
-    }
-
-    /// <summary>
     /// Marks <paramref name="context"/>'s execution as having reached its commit point, with <paramref name="handlerResult"/>,
     /// which completion observers are told of as <see cref="OperationCompletion.CommittedResult"/>, whatever then becomes of
     /// the execution. Every generated pipeline calls it once its handler has succeeded, after its unit-of-work save and
@@ -1657,50 +1593,6 @@ public static partial class PipelineHelpers
         if (!context.IsNested)
         {
             context.CommittedResult = handlerResult;
-        }
-    }
-
-    /// <summary>
-    /// Commits and flushes what operations executed nested under a root that has succeeded left it after its own outbox
-    /// commit and task flush had run: those an <c>IResourceExpander</c> or a later step executes. The last PostExecution
-    /// step of every generated pipeline; it does nothing for a nested context, a root that failed, or a root that has
-    /// nothing left.
-    /// </summary>
-    /// <remarks>
-    /// The root's own steps are success-guarded and rendered together, before resource expansion, so a nested execution an
-    /// expander makes comes after them. Before #204 such an execution committed and flushed for itself at that point; this
-    /// makes those effects at the same point, once, and only for a root that succeeded.
-    /// </remarks>
-    /// <param name="context">The operation's context.</param>
-    /// <param name="handlerResult">The root's result: nothing is done unless it is successful.</param>
-    /// <param name="commitMessageOutbox">
-    /// <see langword="false"/> for a root whose handler commits its outbox itself (<c>[DoNotPublishMessages]</c>).
-    /// </param>
-    /// <returns>A task that completes when what was left has been committed and flushed.</returns>
-    public static Task CompleteDeferredNestedEffectsAsync(ApiOperationContext context, OperationResult handlerResult, bool commitMessageOutbox = true)
-    {
-        if (!commitMessageOutbox)
-        {
-            context.IsMessageOutboxCommitDeferred = false;
-        }
-
-        if (context.IsNested
-            || !(context.IsMessageOutboxCommitDeferred || context.IsBackgroundTaskFlushDeferred)
-            || !handlerResult.WasSuccessful)
-        {
-            return Task.CompletedTask;
-        }
-
-        return CompleteDeferredNestedEffectsCoreAsync(context);
-
-        static async Task CompleteDeferredNestedEffectsCoreAsync(ApiOperationContext context)
-        {
-            await CommitDeferredMessageOutboxAsync(context).ConfigureAwait(false);
-
-            if (context.IsBackgroundTaskFlushDeferred)
-            {
-                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
-            }
         }
     }
 

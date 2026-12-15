@@ -125,7 +125,7 @@ namespace Blueprint.Generated
     internal sealed partial class GetOrderStatusExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
+            ["TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "AuditingModule", "BackgroundTaskFlushModule", "PipelineReturnModule"];
 
         internal GetOrderStatusExecutorPipeline(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Blueprint.Runtime.Exec.PipelineServices pipelineServices)
             : base(loggerFactory, "GetOrderStatus", pipelineServices)
@@ -172,19 +172,12 @@ namespace Blueprint.Generated
                 await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
             }
 
-            if (this.HasMessageOutbox)
-            {
-                await CommitDeferredMessageOutboxAsync(context).ConfigureAwait(false);
-            }
-
             MarkCommitted(context, handlerResult);
 
             if (this.HasBackgroundTaskScheduler)
             {
-                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
+                await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
             }
-
-            await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 
             return handlerResult;
         }
@@ -218,7 +211,7 @@ namespace Blueprint.Generated
     internal sealed partial class ProcessOrderMessageExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["TestMessagingPipelineModule", "TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "IdempotencyKeyModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
+            ["TestMessagingPipelineModule", "TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "IdempotencyKeyModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "PipelineReturnModule"];
         readonly Blueprint.Retry.RetryPolicy[] _appWideIdempotencyKeyRetryPolicies;
         static readonly Blueprint.Retry.RetryPolicyUse[] _appWideIdempotencyKeyRetryPolicyUses =
             [new("db-concurrency-conflict", 0)];
@@ -286,17 +279,15 @@ namespace Blueprint.Generated
 
             if (this.HasMessageOutbox)
             {
-                await CommitMessageOutboxAsync(context).ConfigureAwait(false);
+                await CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
             }
 
             MarkCommitted(context, handlerResult);
 
             if (this.HasBackgroundTaskScheduler)
             {
-                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
+                await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
             }
-
-            await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 
             if (handlerResult.WasSuccessful)
             {

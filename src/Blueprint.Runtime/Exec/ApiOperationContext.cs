@@ -92,10 +92,6 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// <summary>
     /// Gets the root of this context's chain of parents: this context when it is not nested.
     /// </summary>
-    /// <remarks>
-    /// What a nested execution leaves to its root's success (Symprex/blueprint#204, ADR 0002) is kept on the root, which
-    /// the root's generated pipeline commits or flushes once its own save has succeeded, and drops with it otherwise.
-    /// </remarks>
     internal ApiOperationContext Root
     {
         get
@@ -112,33 +108,11 @@ public sealed class ApiOperationContext : IHttpOperationContext
     }
 
     /// <summary>
-    /// Gets or sets a value indicating whether a nested execution left this root an <c>IMessageOutbox</c> commit, which a
-    /// root that commits no outbox of its own — a query — makes only then.
-    /// </summary>
-    internal bool IsMessageOutboxCommitDeferred { get; set; }
-
-    /// <summary>
-    /// Gets or sets a value indicating whether a nested execution left this root a background task flush it has not made
-    /// yet.
-    /// </summary>
-    internal bool IsBackgroundTaskFlushDeferred { get; set; }
-
-    /// <summary>
     /// Gets or sets the handler's result as the generated pipeline marked it at its commit point
     /// (<c>PipelineHelpers.MarkCommitted</c>), which the executor shell tells completion observers of as
     /// <see cref="OperationCompletion.CommittedResult"/>; otherwise <see langword="null"/>. Only a root execution is marked.
     /// </summary>
     internal OperationResult? CommittedResult { get; set; }
-
-    /// <summary>
-    /// Forgets what nested executions left this root, so that an attempt that reruns it starts with nothing a refused
-    /// attempt's nested executions left.
-    /// </summary>
-    internal void ResetDeferredNestedEffects()
-    {
-        this.IsMessageOutboxCommitDeferred = false;
-        this.IsBackgroundTaskFlushDeferred = false;
-    }
 
     private Dictionary<string, object>? _data;
 

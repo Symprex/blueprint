@@ -449,102 +449,6 @@ public class RetryOnIntegrationTests
     }
 
     [Fact]
-    public async Task Over_http_a_nested_executions_upstream_response_is_disposed_before_the_rerun()
-    {
-        // A nested operation's forward is registered for disposal with the request's response too, on its own context, so
-        // the root's retry must find it as well as its own.
-        await using var provider = BuildProvider(refusals: 1);
-        using var hostScope = provider.CreateScope();
-        var context = CreateContext<RetryingNestedProxyCommand>(hostScope.ServiceProvider);
-        context.HttpContext = new DefaultHttpContext();
-        var log = provider.GetRequiredService<RetryLog>();
-
-        var result = await ExecuteAsync<RetryingNestedProxyCommand>(provider, context);
-
-        result.WasSuccessful.Should().BeTrue();
-
-        // The nested query is not audited, and since #204 leaves its task flush to the root, so nothing of it comes before
-        // the refusal.
-        log.Entries.Take(4).Should().Equal(
-            "root handler in scope 1",
-            "save refused in scope 1",
-            "nested upstream disposed in scope 1",
-            "root handler in scope 2");
-    }
-
-    [Fact]
-    public async Task A_nested_commands_messages_tasks_and_rebus_sends_are_dropped_with_its_roots_refused_save()
-    {
-        // Issue #204: a nested command used to commit the outbox and flush the task scheduler it shares with its root,
-        // audit itself and complete a Rebus transaction of its own as it returned, before its root saved. Only its
-        // part-way save stays, and it is never audited.
-        await using var provider = BuildProvider(refusals: 0);
-        using var hostScope = provider.CreateScope();
-        var context = CreateContext<NestingCommand>(hostScope.ServiceProvider);
-        var log = provider.GetRequiredService<RetryLog>();
-        log.RefusedSaves.Add(2);
-
-        var result = await ExecuteAsync<NestingCommand>(provider, context);
-
-        result.WasSuccessful.Should().BeFalse();
-        log.Entries.Should().Equal(
-            "root handler in scope 1",
-            "handler in scope 1",
-            "save in scope 1",
-            "save refused in scope 1");
-    }
-
-    [Fact]
-    public async Task A_nested_commands_messages_tasks_and_rebus_sends_go_once_after_its_rerun_roots_save_and_only_the_root_is_audited()
-    {
-        await using var provider = BuildProvider(refusals: 0);
-        using var hostScope = provider.CreateScope();
-        var context = CreateContext<RetryingNestingCommand>(hostScope.ServiceProvider);
-        var log = provider.GetRequiredService<RetryLog>();
-        log.RefusedSaves.Add(2);
-
-        var result = await ExecuteAsync<RetryingNestingCommand>(provider, context);
-
-        result.WasSuccessful.Should().BeTrue();
-        log.Entries.Should().Equal(
-            "root handler in scope 1",
-            "handler in scope 1",
-            "save in scope 1",
-            "save refused in scope 1",
-            "root handler in scope 2",
-            "handler in scope 2",
-            "save in scope 2",
-            "save in scope 2",
-            "outbox commit in scope 2",
-            "task flush in scope 2",
-            "rebus commit in scope 2",
-            "audit");
-    }
-
-    [Fact]
-    public async Task A_query_root_commits_the_messages_of_a_command_it_ran_nested_after_its_own_save()
-    {
-        // A query commits no outbox of its own, so it commits one only when a nested command left it one.
-        await using var provider = BuildProvider(refusals: 0);
-        using var hostScope = provider.CreateScope();
-        var context = CreateContext<DispatchingQuery>(hostScope.ServiceProvider);
-        var log = provider.GetRequiredService<RetryLog>();
-
-        var result = await ExecuteAsync<DispatchingQuery>(provider, context);
-
-        result.WasSuccessful.Should().BeTrue();
-        log.Entries.Should().Equal(
-            "query handler in scope 1",
-            "handler in scope 1",
-            "save in scope 1",
-            "save in scope 1",
-            "outbox commit in scope 1",
-            "task flush in scope 1",
-            "rebus commit in scope 1",
-            "audit");
-    }
-
-    [Fact]
     public async Task A_query_root_that_ran_nothing_nested_commits_no_outbox()
     {
         await using var provider = BuildProvider(refusals: 0);
@@ -561,28 +465,6 @@ public class RetryOnIntegrationTests
             "task flush in scope 1",
             "rebus commit in scope 1",
             "audit");
-    }
-
-    [Fact]
-    public async Task A_nested_commands_resource_event_is_stamped_for_its_root_but_never_audited()
-    {
-        // A nested command's event used to be queued on its root and audited once the root had saved
-        await using var provider = BuildProvider(refusals: 0);
-        using var hostScope = provider.CreateScope();
-        var context = CreateContext<RetryingResourceEventNestingCommand>(hostScope.ServiceProvider);
-        var log = provider.GetRequiredService<RetryLog>();
-        log.RefusedSaves.Add(2);
-
-        var result = await ExecuteAsync<RetryingResourceEventNestingCommand>(provider, context);
-
-        result.WasSuccessful.Should().BeTrue();
-        log.Entries.Where(static e => e.StartsWith("save", StringComparison.Ordinal) || e.StartsWith("resource event", StringComparison.Ordinal) || e.StartsWith("nested event", StringComparison.Ordinal)).Should().Equal(
-            "save in scope 1",
-            "nested event stamped by UpdateRetryWidgetCommand in scope 1",
-            "save refused in scope 1",
-            "save in scope 2",
-            "nested event stamped by UpdateRetryWidgetCommand in scope 2",
-            "save in scope 2");
     }
 
     [Fact]

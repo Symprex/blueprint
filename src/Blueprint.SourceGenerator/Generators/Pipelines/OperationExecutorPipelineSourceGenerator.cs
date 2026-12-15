@@ -178,7 +178,6 @@ public partial class OperationExecutorPipelineSourceGenerator : IIncrementalGene
             new BackgroundTaskFlushModule(),
             new LinkGenerationModule(),
             new ResourceExpansionModule(),
-            new DeferredNestedEffectsModule(),
             new PipelineReturnModule(),
             new DefaultExceptionTranslationModule(),
             .. additionalModules,
