@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-11-27)
 - **Date:** 2026-11-27
-- **Issues:** Symprex/blueprint#200, part of #199. Builds on #197 / #198.
+- **Issues:** Symprex/blueprint#200, part of #199. Builds on #197 / #198. Amended by #205, #220 and #270.
 
 ## Context
 
@@ -164,7 +164,8 @@ The proposal is on #200. Building it is a separate decision.
 - In a Rebus handler, Rebus's own redelivery still follows if the last rerun is refused.
 - Only what the unit of work raises as a concurrency conflict is rerun. With Marten that is a version clash, or a
   document write refused as a duplicate, on its id or on any unique index (see *Unique-index violations*). A unique
-  violation of SQL queued with `QueueSqlCommand`, and a stream started under an id already taken, escape as a 500.
+  violation of SQL queued with `QueueSqlCommand` is one only on a constraint the application names (see *Unique
+  violations of queued SQL*); any other, and a stream started under an id already taken, escape as a 500.
 - A conflict the caller can force, such as a write checked against a client-supplied version or ETag, fails every
   attempt the same way, at the cost of up to `Times` + 1 pipeline runs with no backoff. Such an operation should not opt
   in.
@@ -323,7 +324,8 @@ check now finds the row. One that does not check gets the 409, a fair answer to 
 answer a duplicate with its own error checks for it, rather than relying on how a refused save is mapped.
 
 A unique violation of queued SQL stays unmapped and escapes as before: that SQL is a consumer's own table, such as an
-outbox's, where a clash is not a race a rerun gets past.
+outbox's, where a clash is not a race a rerun gets past. (Amended by *Unique violations of queued SQL*: one on a
+constraint the application names is a conflict.)
 
 ### Alternatives considered
 
@@ -340,6 +342,73 @@ outbox's, where a clash is not a race a rerun gets past.
 
 - **`ExistingStreamIdCollisionException`.** A stream started under an id another request started first is the event
   store's lost `Insert`, but is not mapped. A separate issue.
+
+## Unique violations of queued SQL
+
+#270. Recorded 2026-12-14. Amends *Unique-index violations*, which left these unmapped until a consumer needed one.
+
+### Context
+
+An application can keep an append-only event table of its own, with a primary key `(stream_id, version)` that is the
+expected-version check: two writers appending at the same version race, and the database refuses the loser on that key.
+It writes the table with `QueueSqlCommand`, not with Marten's event store, so that it keeps working when the data layer
+moves off Marten to Symprex.DocumentStore, which is not an event store. The loser's save then fails with a PostgreSQL
+`23505`, which escaped the unit of work as a 500 and was never rerun.
+
+Pinned against a real PostgreSQL (`MartenUnitOfWorkConcurrencyConflictPostgresTests`), Marten 6.4.2 raises it from
+`SaveChangesAsync` as a `MartenCommandException` around the `PostgresException`, whose `SqlState` is `23505`,
+`ConstraintName` the constraint's name and `SchemaName` its table's schema, and rolls back the session's other queued
+writes.
+
+A unique violation of queued SQL is not always a race. A key the request itself supplies twice, or an outbox row written
+twice by mistake, is a genuine duplicate that every rerun meets again.
+
+### Decision
+
+**A unique violation of SQL the save runs is a concurrency conflict only when its constraint is one the application
+names.** The application names it where it registers the integration,
+`services.AddBlueprintMarten(marten => marten.TreatUniqueViolationAsConcurrencyConflict("stream_events_pkey"))` (or
+`AddBlueprintMartenWithTenancy`), on `BlueprintMartenOptions`,
+and `MartenUnitOfWork` raises a `23505` on it as a
+`ConcurrencyConflictException`, keeping the store's exception as the cause. So `[RetryOn("db-concurrency-conflict")]`
+reruns the operation, whose rerun reads the winner's row and appends after it, and without the attribute the answer is
+the operation's 409 (`RetryOnPostgresIntegrationTests`). Every other `23505` of queued SQL escapes as before, as a 500.
+
+- `TreatUniqueViolationAsConcurrencyConflict(constraint)` matches the constraint in any schema;
+  `TreatUniqueViolationAsConcurrencyConflict(schema, constraint)` only on a table in that schema. The schema and the
+  constraint are compared each on its own, exactly as PostgreSQL reports them, with no case folding, and never joined:
+  a `schema.constraint` string would be ambiguous, since PostgreSQL allows a dot in a quoted name, so `ledger.events.pkey`
+  could be schema `ledger` with constraint `events.pkey` or schema `ledger.events` with constraint `pkey`.
+- The `PostgresException` is recognised as Marten raises it, inside a `MartenCommandException`, or bare, as a command on
+  the session's connection that the save runs raises it. In an `AggregateException` every failure must be a conflict, as
+  before.
+- Only `23505` (`unique_violation`). An exclusion constraint's `23P01` is not mapped.
+- A document write's unique violation needs no name: it stays a conflict whatever its index (*Unique-index violations*).
+- `ConcurrencyConflictException`'s public shape is unchanged.
+- A command the handler runs on the session's connection itself, before the save, throws in the handler, not from the
+  save, so it is not mapped: write through `QueueSqlCommand` to have the save raise it.
+
+**On Symprex.DocumentStore** (Symprex/document-store#165) the same rule must hold. The store reports a unique violation of
+queued SQL or a raw command in the save in a shape that still carries the `PostgresException` (SQLSTATE `23505`,
+`ConstraintName`, `SchemaName`), as a `MartenCommandException` around it in the compatibility layer, as Marten does, and
+leaves the decision to Blueprint's named constraints. If the store instead raises its own concurrency exception for
+every `23505`, an outbox's duplicate would be rerun and answered with a 409; it must not, or it must take the same list of
+names.
+
+### Alternatives considered
+
+- **Every `23505` of the save** (the issue's other option). Rejected: a duplicate a rerun meets again would be rerun
+  `Times` over and answered with a 409 instead of a 500, hiding a bug in the application's own SQL behind a "try again".
+- **The application registers its own `[RetryOn]` policy on `PostgresException`** (*Unique-index violations*). Kept
+  possible, but it reruns without the 409 for an operation that does not opt in, and each operation must name the
+  policy. A constraint is a race or not wherever it is written, so it is named once, at registration.
+- **Name the table rather than the constraint.** Rejected: a table can carry more than one unique constraint, and only
+  the expected-version key is a race.
+- **A standalone `services.TreatUniqueViolationAsConcurrencyConflict(...)` extension.** Rejected in review: the
+  integration's settings belong where it is registered, `AddBlueprintMarten`, as Blueprint's other settings are given
+  to `AddBlueprintApi`'s builder, not on a loose extension a reader has to know to look for.
+- **One `schema.constraint` string.** Rejected in review: PostgreSQL allows a dot in a quoted name, so the string is
+  ambiguous (see above).
 
 ## Later
 

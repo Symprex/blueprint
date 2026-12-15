@@ -5,7 +5,7 @@ using Npgsql;
 namespace Blueprint.Marten;
 
 /// <summary>
-/// The retry policies <see cref="MartenServiceCollectionExtensions.AddBlueprintMarten"/> registers, for an operation's
+/// The retry policies <see cref="MartenServiceCollectionExtensions.AddBlueprintMarten(IServiceCollection)"/> registers, for an operation's
 /// <c>[RetryOn]</c> to name.
 /// </summary>
 public static class MartenRetryPolicies

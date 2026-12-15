@@ -165,7 +165,8 @@ already acknowledged it, so Rebus logs the failure and does not redeliver.
 
 When another request wrote first, Marten fails the save with a `ConcurrencyException` (optimistic
 concurrency, or an event stream's expected version), a `DocumentAlreadyExistsException` (an `Insert` that lost a race),
-or an `AggregateException` of only those. `MartenUnitOfWork` raises any of them as a concurrency conflict, a
+or an `AggregateException` of only those, or with a unique violation of queued SQL on a constraint the application names
+with `BlueprintMartenOptions.TreatUniqueViolationAsConcurrencyConflict` (below). `MartenUnitOfWork` raises any of them as a concurrency conflict, a
 `Blueprint.Persistence.ConcurrencyConflictException`, with Marten's as its inner
 exception. A generated pipeline answers it with a 409: the factory the operation names with `[ConcurrencyConflictError]`, or
 `ConcurrencyConflictErrors.Default` (`concurrency-conflict`). Any other failure of the save escapes unchanged.
@@ -233,9 +234,28 @@ find-or-create keyed on a natural key held unique by an index (`Schema.For<T>().
 keyed on the id, and its rerun's lookup finds the winner ([ADR 0001](adr/0001-rerunning-an-operation-after-a-refused-save.md),
 *Unique-index violations*). So is a duplicate the handler never looked for: a handler that checks the key first gets its
 own validation error on the rerun, and one that does not gets the 409. A unique violation of SQL queued with
-`QueueSqlCommand` is not a document write: Marten raises it as a `MartenCommandException`, which escapes the save
-unchanged, as a 500, and is not rerun. Nor is a stream started under an id another request started first
-(`ExistingStreamIdCollisionException`).
+`QueueSqlCommand` is not a document write: Marten raises it as a `MartenCommandException` around the `PostgresException`,
+which escapes the save unchanged, as a 500, and is not rerun, unless the application names its constraint. Nor is a
+stream started under an id another request started first (`ExistingStreamIdCollisionException`).
+
+A table of the application's own can make a unique key its concurrency check: an append-only event table whose primary
+key `(stream_id, version)` refuses the second writer at the same version. Name that constraint, and a violation of it by
+the save is a concurrency conflict, rerun by `db-concurrency-conflict` and otherwise answered with the 409:
+
+```csharp
+services.AddBlueprintMarten(marten =>
+{
+    marten.TreatUniqueViolationAsConcurrencyConflict("stream_events_pkey");              // in any schema
+    marten.TreatUniqueViolationAsConcurrencyConflict("ledger", "other_events_pkey");    // in the ledger schema only
+});
+```
+
+The schema and the constraint are each compared whole and exactly, as PostgreSQL reports them; a dot in either is part
+of that name. It covers a `23505` raised by SQL the save runs: SQL queued with `QueueSqlCommand`, or a command the save runs on the
+session's connection. A command the handler runs itself, before the save, fails in the handler and is not mapped. Name
+only a constraint whose violation means another request wrote first, so that the rerun's read finds the winner; a key the
+request supplies twice is met again by every rerun. Every other unique violation of queued SQL stays a 500
+([ADR 0001](adr/0001-rerunning-an-operation-after-a-refused-save.md), *Unique violations of queued SQL*).
 
 Don't use it where the caller can force the conflict, such as a write checked against a version or ETag the client
 sent: every attempt then fails the same way, costing up to `Times` + 1 full pipeline runs, with no backoff between them.

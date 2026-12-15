@@ -54,6 +54,23 @@ public static class MartenServiceCollectionExtensions
     }
 
     /// <summary>
+    /// Registers Blueprint's Marten integration, as <see cref="AddBlueprintMarten(IServiceCollection)"/> does, and configures
+    /// it with <paramref name="configure"/>: for example, which unique violations of SQL the save runs are concurrency
+    /// conflicts (<see cref="BlueprintMartenOptions.TreatUniqueViolationAsConcurrencyConflict(string)"/>).
+    /// </summary>
+    /// <param name="services">The service collection to configure.</param>
+    /// <param name="configure">Configures the integration's options.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection AddBlueprintMarten(this IServiceCollection services, Action<BlueprintMartenOptions> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+
+        services.Configure(configure);
+
+        return services.AddBlueprintMarten();
+    }
+
+    /// <summary>
     /// Adds the session listener that dispatches and publishes the domain events of entities implementing
     /// <see cref="IHaveDomainEvents"/> to <paramref name="options"/>, unless it is already there.
     /// </summary>
@@ -61,12 +78,12 @@ public static class MartenServiceCollectionExtensions
     /// <para>
     /// This is how a consumer that builds its own <see cref="StoreOptions"/> — registering them as a singleton, or
     /// subclassing them, rather than configuring the store through <c>AddMarten()</c> — gets the listener that
-    /// <see cref="AddBlueprintMarten"/> and <see cref="AddBlueprintMartenWithTenancy"/> would otherwise attach, since the
+    /// <see cref="AddBlueprintMarten(IServiceCollection)"/> and <see cref="AddBlueprintMartenWithTenancy(IServiceCollection)"/> would otherwise attach, since the
     /// <c>ConfigureMarten</c> callback those register is never applied to options Marten did not build.
     /// </para>
     /// <para>
     /// It is idempotent, so a consumer may call it and also go through <c>AddMarten()</c> with
-    /// <see cref="AddBlueprintMarten"/> without an event being dispatched or published twice.
+    /// <see cref="AddBlueprintMarten(IServiceCollection)"/> without an event being dispatched or published twice.
     /// </para>
     /// </remarks>
     /// <param name="options">The store options to add the listener to.</param>
@@ -101,7 +118,7 @@ public static class MartenServiceCollectionExtensions
     /// </para>
     /// <para>
     /// Adding the listener to <see cref="StoreOptions.Listeners"/> directly gets that order wrong wherever the options
-    /// are configured before the <c>ConfigureMarten</c> callback of <see cref="AddBlueprintMarten"/> runs — in the
+    /// are configured before the <c>ConfigureMarten</c> callback of <see cref="AddBlueprintMarten(IServiceCollection)"/> runs — in the
     /// <c>AddMarten(options =&gt; ...)</c> callback, for one — because that callback appends the dispatching listener
     /// after it. This method adds the dispatching listener first, which that callback then leaves alone, and moves a
     /// listener that is already in the list to after it.
@@ -188,6 +205,24 @@ public static class MartenServiceCollectionExtensions
     }
 
     /// <summary>
+    /// Registers Blueprint's Marten integration with per-tenant sessions, as
+    /// <see cref="AddBlueprintMartenWithTenancy(IServiceCollection)"/> does, and configures it with
+    /// <paramref name="configure"/>, as <see cref="AddBlueprintMarten(IServiceCollection, Action{BlueprintMartenOptions})"/>
+    /// does.
+    /// </summary>
+    /// <param name="services">The service collection to configure.</param>
+    /// <param name="configure">Configures the integration's options.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection AddBlueprintMartenWithTenancy(this IServiceCollection services, Action<BlueprintMartenOptions> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+
+        services.Configure(configure);
+
+        return services.AddBlueprintMartenWithTenancy();
+    }
+
+    /// <summary>
     /// Registers <see cref="Idempotency.MartenIdempotencyStore"/> as the <see cref="IIdempotencyStore"/> that
     /// answers a repeat of a request to an operation with an <see cref="IdempotencyKeyAttribute"/> property
     /// from its record (ADR 0003), and configures the <see cref="IdempotencyRecord"/> document with
@@ -197,8 +232,8 @@ public static class MartenServiceCollectionExtensions
     /// <para>
     /// The records are inserted into the scope's <see cref="IDocumentSession"/>, so they live in the app's own database and
     /// are committed by the unit of work save that commits the operation's change: register the
-    /// <see cref="Persistence.IUnitOfWork"/> that saves that session too, with <see cref="AddBlueprintMarten"/> or
-    /// <see cref="AddBlueprintMartenWithTenancy"/>. Each record belongs to the session's tenant.
+    /// <see cref="Persistence.IUnitOfWork"/> that saves that session too, with <see cref="AddBlueprintMarten(IServiceCollection)"/> or
+    /// <see cref="AddBlueprintMartenWithTenancy(IServiceCollection)"/>. Each record belongs to the session's tenant.
     /// </para>
     /// <para>
     /// The document is configured through <c>ConfigureMarten</c>, which only a store configured by <c>AddMarten()</c>
