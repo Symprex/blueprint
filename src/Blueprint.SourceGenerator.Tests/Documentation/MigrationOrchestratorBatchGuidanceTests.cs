@@ -12,7 +12,7 @@ public sealed class MigrationOrchestratorBatchGuidanceTests
         var launcherScript = File.ReadAllText(Path.Combine(repositoryRoot, "Start-NextBlueprintMigrationPhase.ps1"));
         var orchestratorPrompt = File.ReadAllText(Path.Combine(repositoryRoot, "migration", "next-phase-orchestrator-prompt.md"));
         var agentPlaybook = File.ReadAllText(Path.Combine(repositoryRoot, "docs", "ai-agent-playbook.md"));
-        var copilotInstructions = File.ReadAllText(Path.Combine(repositoryRoot, ".github", "copilot-instructions.md"));
+        var agentInstructions = File.ReadAllText(Path.Combine(repositoryRoot, "AGENTS.md"));
         var migrationPlan = File.ReadAllText(Path.Combine(repositoryRoot, "migration", "plan.md"));
 
         using var _ = new AssertionScope();
@@ -27,7 +27,7 @@ public sealed class MigrationOrchestratorBatchGuidanceTests
         orchestratorPrompt.Should().Contain("different sub-agents");
 
         agentPlaybook.Should().Contain("up to 5 related slices");
-        copilotInstructions.Should().Contain("up to 5 related slices");
+        agentInstructions.Should().Contain("up to 5 related slices");
         migrationPlan.Should().Contain("up to 5 related slices");
     }
 

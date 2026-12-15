@@ -53,7 +53,7 @@ If guidance matters for future work, it belongs in the repository.
 For this repo that means:
 
 - `/docs` is the detailed source of truth
-- `README.md` and `.github/copilot-instructions.md` should point into `/docs`
+- `README.md` and `AGENTS.md` should point into `/docs`; `AGENTS.md` is the one agent-instruction file, and `.github/copilot-instructions.md` only points to it
 - architecture, diagnostics, observability expectations, and implementation checklists should not live only in chat history
 - for migration-plan work, durable sequencing or review decisions belong in `migration\plan.md` and the relevant `migration\...\plan.md` file, not only in session-local state such as chat, SQL todos, or the session `plan.md`
 - for migration orchestration, `migration\progress.json` is the single source of truth for live migration state and must stay aligned with the current next-ready slice, active workstream, last completed slice, and open review gate; the markdown plans are reference material for ordering, rationale, and acceptance criteria, not competing live trackers
@@ -87,6 +87,20 @@ If a change affects:
 - implementation checklists
 
 then the relevant `/docs` file should be updated in the same change.
+
+## Test suites
+
+`AGENTS.md` lists the commands. This is what each suite needs and covers.
+
+- `Blueprint.SourceGenerator.Tests`: the main unit and snapshot tests for the generators and the runtime model, including the code-emission suite under `Emit\` (`Blueprint.SourceGenerator.Tests.Emit`). `TestHelpers.cs` compiles in-memory source, runs the incremental generator twice and asserts that the second run is fully cached.
+- `Blueprint.SourceGenerator.Tests.Integration`: integration tests for generated pipelines and sample-style consumption.
+- `Blueprint.EndToEnd.Tests`: the cross-service suite. The sample inner app and the sample gateway each run through their real `Startup` on real Kestrel at an ephemeral loopback port, trusting one in-process test JWT issuer. It is the default seam for behaviour that crosses the gateway-to-inner hop. New scenarios join the `SampleSystemCollection` fixture; a further app is started through `MultiAppHost.StartAsync<TStartup>` and pointed at its upstream by configuration.
+- PostgreSQL tests are `[PostgresFact]` (`src\Blueprint.Marten.Tests\Postgres\`). With Docker running they need no setup: the first one in a test process starts a throwaway `postgres:17` container with Testcontainers, which every later one in that process shares and Testcontainers removes when the process exits. Each test works in a schema of its own that it drops. When Docker is not running they fail, saying so, rather than skip. `BLUEPRINT_TEST_POSTGRES` points them at an existing database by connection string instead, and then no container starts. CI runs on Linux, where they start their container the same way, so these tests run on every PR.
+- Single tests and single files:
+  - `dotnet test .\src\Blueprint.SourceGenerator.Tests\Blueprint.SourceGenerator.Tests.csproj --filter "FullyQualifiedName~AppDataModelSourceGeneratorTests.When_not_partial_then_reports_diagnostic"`
+  - `dotnet test .\src\Blueprint.SourceGenerator.Tests\Blueprint.SourceGenerator.Tests.csproj --filter "FullyQualifiedName~Blueprint.SourceGenerator.Tests.Emit"`
+  - `dotnet format .\Blueprint.sln --no-restore --include src\Blueprint.SourceGenerator\Generators\App\AppDataModelSourceGenerator.cs`
+- To inspect generated files in the sample consumers, use the commented `EmitCompilerGeneratedFiles` and `CompilerGeneratedFilesOutputPath` settings already in the sample `.csproj` files.
 
 ## Repo-specific working loop
 
