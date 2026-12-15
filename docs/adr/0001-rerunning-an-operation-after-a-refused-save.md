@@ -23,10 +23,10 @@ The generated pipeline, for an operation that saves (no `[DoNotSaveChanges]`), r
 1. tenant, population, user context, authorisation, validation;
 2. `BeginUnitOfWorkAsync`;
 3. `using var rebusTransactionScope = new RebusTransactionScope()` (when Rebus is registered, the operation has no
-   `[NoRebusTransaction]` and the context is not nested), enlisted when a unit of work is registered;
+   `[NoRebusTransaction]`), enlisted when a unit of work is registered;
 4. the handler;
-5. a resource event's self query, which saves first (`ResolveResourceEventSelfQueryAsync`);
-6. `SaveUnitOfWorkAsync` — **the refusal is thrown here, or at step 5**;
+5. (a resource event's self query, which saved first, until ADR 0004 removed it; the numbers below are unchanged);
+6. `SaveUnitOfWorkAsync` — **the refusal is thrown here**;
 7. `CommitMessageOutboxAsync`, `FlushBackgroundTasksAsync`;
 8. `rebusTransactionScope.CompleteAsync()`;
 9. after the pipeline returns, the audit sink, called by the completion observer `AddBlueprintApi` registers, applying when an `IAuditSink` is registered (since #241; before it, it was at step 7).
@@ -43,9 +43,8 @@ that a registry of named policies can add more names later without changing the 
 `"db-concurrency-conflict"` is one built-in policy among others, and the rest of this section describes it as the policy
 the attribute was first made for (see *Named retry policies* below for the others).
 An operation opts in with **`[RetryOn("db-concurrency-conflict", Times = n)]`** (`Times` defaults to 1, at most 5). When an attempt throws the refused
-save's problem (an `ApiException` whose inner exception is `ConcurrencyConflictException`, from step 5 or 6), or
-returns it as its result (a handler handing on a nested command's refused save, which the nested shell returned as an
-`UnhandledExceptionResult`), Blueprint:
+save's problem (an `ApiException` whose inner exception is `ConcurrencyConflictException`, from step 6), or
+returns it as its result, Blueprint:
 
 1. disposes the refused attempt's scope, which rolls back any transaction its unit of work still holds, then creates a
    **fresh DI scope** from the operation's `IServiceScopeFactory` and points the context's `ServiceProvider` at it;
@@ -64,16 +63,15 @@ restored, when the pipeline returns or, when completion observers are told of th
 them), once the executor shell has told them, so they see the services the handler had (#241). A context whose provider
 has no `IServiceScopeFactory` runs once, in the host's scope, and is not rerun.
 
-Only a **root** execution is rerun. A nested execution (`context.IsNested`) lets the refusal through to its root,
-whose scope and unit of work it shares: rerunning just the nested part would rerun it against a session the root
-has already written to. A cancelled operation is not rerun.
+Every execution is a root, so every execution is rerun, unless it is cancelled. (Until ADR 0004 a nested execution let
+the refusal through to its root.)
 
 ### What each side effect does on a rerun
 
 | Side effect | What happens to the refused attempt's | Why (code) | Blueprint |
 | --- | --- | --- | --- |
 | **Store writes** in the unit of work | Discarded | `MartenUnitOfWork.SaveChangesAsync` is one transaction; the refusal rolls it back. The rerun gets a fresh session from the fresh scope, with none of the refused attempt's tracked documents. | Enforced: fresh scope. |
-| **Writes a handler saved part-way** (its own `SaveChangesAsync`, or a nested command's save on the shared session) | **Kept** — committed before the refusal | A nested command saves its root's session (`UnitOfWorkModule.IsSkippedWhenNested` is false for commands). | Documented. The rerun must tolerate them, as a find-or-create does by finding them. |
+| **Writes a handler saved part-way** (its own `SaveChangesAsync`) | **Kept** — committed before the refusal | A save the handler makes commits on its own. | Documented. The rerun must tolerate them, as a find-or-create does by finding them. |
 | **Outbox: Rebus sends and publishes** (`IBus`, inside the pipeline's `RebusTransactionScope`) | Discarded | The scope is `using`-declared inside the attempt and is completed only at step 8; a refusal disposes it uncompleted, and Rebus drops its outgoing messages. The ambient context is set inside the async attempt, so it does not leak to the rerun. | Enforced: the generator refuses `[RetryOn]` with `[NoRebusTransaction]`, where sends join the host's transaction and survive the refusal. |
 | **A deferred or forwarded copy of the message being handled** (`bus.Advanced.TransportMessage.Defer` / `Forward`) | Discarded | `IncomingMessageAwareBus` sends the copy in the received message's transaction, past the pipeline's scope, and a rerun commits that transaction. In an attempt (`RetryAttempt.IsRunning`) it holds the copy back until the attempt's own Rebus transaction commits, so a failed attempt's copy is never sent. | Enforced: `RebusIncomingMessageIntegrationTests`. |
 | **Outbox rows a drain writes into the session** (`AddBlueprintOutboxListener`) | Discarded | Written during the refused save, in its transaction. | Enforced by the store transaction. |
@@ -81,8 +79,6 @@ has already written to. A cancelled operation is not rerun.
 | **Domain events** (`DomainEventDispatchingSessionListener`, `OutboxPublishingSessionListener`) | In-process handlers **ran**; their store writes and bus publishes are discarded as above | They run in `BeforeSaveChangesAsync`, inside the refused save. | Documented: an in-process domain event handler is part of the operation for this rule; its outside calls repeat (below). |
 | **Background tasks** (`BackgroundTaskFlushModule`) | Discarded | `BackgroundTaskScheduler` buffers per scope and dispatches in `RunNowAsync`, success-guarded after the save. Blueprint registers it scoped. | Enforced: fresh scope. Documented: a custom scheduler must be scoped. |
 | **Audit** (`AuditingModule`, resource event audit) | Not written | The operation's own `IAuditSink` record is written by a completion observer once the pipeline has returned, for the result the attempt's commit point marked (`AuditingModule`, after the save and the outbox commit, where it has them), or for a success; the retry wrapper clears the mark before each attempt. The `IResourceEventAuditSink` entry is a pipeline step at the commit point. A refusal reaches none of them; the attempt that commits is audited once. | Enforced by the pipeline order. |
-| **Nested operations' Rebus sends** | Discarded | A nested execution opens no Rebus scope of its own (`RebusTransactionModule`, for every kind of operation since #204: a nested command used to open and complete one), so its sends join the attempt's, which the refusal disposes uncompleted. | Enforced: the attempt's Rebus scope (ADR 0002). |
-| **What a nested operation used to commit when it returned**: the shared `IMessageOutbox`, the shared background tasks, its own audit record | Discarded | Since #204 a nested execution commits none of them: it leaves the outbox commit and the task flush to its root's own steps, which run after the root's save, and a refusal disposes them with the attempt; the retry wrapper clears what was left before each attempt. It writes no audit record at all: it is part of its root's execution, which is audited (#241). | Enforced: ADR 0002. A nested command's messages follow the root, not its part-way save. |
 | **Direct outside calls** (HTTP, Chargebee, email, anything not through the above) | **Repeated** | Nothing Blueprint holds can take them back. | Documented, with the rule below. Not detectable at compile time in general. |
 
 ### The rule for outside calls
@@ -135,7 +131,7 @@ Run time:
   policies*);
 - during a request, `HttpContext.RequestServices` is the attempt's scope too, so what resolves from it (a handler, or a
   service through `IHttpContextAccessor`) gets the instances the pipeline commits;
-- each rerun starts from the host's user authorisation context and context data, not the refused attempt's (the data is shared with nested executions, which keep state in it, such as a self query's depth);
+- each rerun starts from the host's user authorisation context and context data, not the refused attempt's (the data is shared with the attempts, so a handler's own state in it survives);
 - each rerun logged and recorded on the operation's activity (`blueprint.operation.retry`, tagged with the policy).
 
 Everything else in the table is documented, in `docs/integration-packages.md` and the `using-blueprint` skill.
@@ -177,7 +173,7 @@ The proposal is on #200. Building it is a separate decision.
   Marten session still tracks the refused documents. Rejected: it makes the outbox unsafe, which is the one guarantee
   the retry must keep.
 - **Rerun from the host** (the HTTP endpoint, the Rebus activator, re-dispatching with a new scope). Each host knows
-  how to build its scope, but each would need its own retry, and a nested or in-process `ExecuteAsync` caller would
+  how to build its scope, but each would need its own retry, and an in-process `ExecuteAsync` caller would
   get none. Rejected for now; the scope seeding consequence above is the cost of not doing this.
 - **Rely on the client or Rebus to retry.** Rebus already redelivers a failed message, but an HTTP caller gets a 409
   it must understand, and every client of every find-or-create must. Rejected: the server knows the rerun is safe.
@@ -251,8 +247,7 @@ that the failure that reruns an operation is no longer fixed. Each decision belo
   audits and flushes its background tasks: a `TimeoutException` from the outbox commit, which an app's
   `On<TimeoutException>()` matches, comes once the save has committed, and a rerun would write the attempt's documents and
   send its messages again. `PipelineHelpers.SaveUnitOfWorkAsync` records, on the attempt `ExecuteRetryingAsync` is running,
-  that a save made with that attempt's own scope succeeded (the root's, a self query's, or a nested command's on the
-  shared session), and keeps the mark; every attempt starts with none. A save's own failure is still rerun, however many
+  that a save made with that attempt's own scope succeeded (the pipeline's own), and keeps the mark; every attempt starts with none. A save's own failure is still rerun, however many
   saves succeeded before it, and only that exception, thrown or handed on: a refusal the handler catches does not free a
   later failure, which another policy matches, to rerun what was committed before it. So `db-concurrency-conflict`, whose refusal is the save's own failure, and a `transient-db` failure of the
   save are unaffected, and what was saved part-way stays the rerun's to tolerate, as the table above says. A save made in a
@@ -262,9 +257,8 @@ that the failure that reruns an operation is no longer fixed. Each decision belo
   audit record (general or resource-event, though a failed write is swallowed), or as
   `FlushBackgroundTasksAsync` begins to dispatch its tasks (one by one, so a failure may follow a task already queued),
   each marking the attempt first. That holds though nothing was saved, as with `[DoNotSaveChanges]` or no unit of work,
-  and for a save's own failure too, such as a nested command's that a resource expander runs after the root published: a
-  rerun would publish the messages or queue the tasks again. A nested operation leaves its outbox and tasks to the root
-  (ADR 0002), so the root's own save comes before any of them.
+  and for a save's own failure too, if one follows the publishing: a
+  rerun would publish the messages or queue the tasks again. The root's own save comes before any of them.
 - **Telemetry.** Each rerun is logged (`OperationRetry`, event 35) and recorded on the activity as the
   `blueprint.operation.retry` event, before the wait begins, with the tags `blueprint.retry.policy`,
   `blueprint.operation.rerun`, `blueprint.retry.times` and `blueprint.retry.cooldown_ms`: #202's event and tags, with
@@ -415,7 +409,7 @@ names.
 - **Carry a background task's restored context on the operation context**, as the Rebus host carries a message's,
   instead of writing it into scoped services. Then an attempt's scope needs nothing seeded, BPRT005 can go, and a task
   reads its context where a Wolverine-style handler reads its envelope's.
-- ~~**Defer a nested execution's commits to its root** (#204).~~ Done: ADR 0002.
+- ~~**Defer a nested execution's commits to its root** (#204).~~ Done: ADR 0002, which ADR 0004 supersedes by removing nested execution.
 - **An attempt-stable operation key.** A key Blueprint gives every root execution, kept across reruns: the
   `Idempotency-Key` header when the caller sent one, the Rebus message id for a message, otherwise one made once per
   execution. Handlers derive outside-call keys from it.

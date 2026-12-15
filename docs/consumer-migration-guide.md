@@ -748,7 +748,7 @@ services.AddBlueprintApi<MyBlueprintApp, MyBlueprintAppExecutor>(blueprint => bl
 ```
 
 No tool can do this for you, because the call to look for is absent. `DisableHateoasLinks()` applies to that app only,
-to every one of its pipelines (a resource event's self query included), and to every registered `IResourceLinkGenerator`.
+to every one of its pipelines, and to every registered `IResourceLinkGenerator`.
 Register one app per service provider. A message Rebus delivers, and `IApiLinkGenerator`, use the provider's last
 registered `BlueprintApp`, so two apps in one provider do not each keep their own setting for those.
 It keeps links a handler adds itself, a resource event's `href`, the root-metadata document, the OpenAPI `x-links` and
@@ -793,8 +793,8 @@ public partial class LoginCommand : ICommand<OkResult<Token>>
   Rebus message is the exception: there a bus send joins the delivery's own transaction, which is discarded, with the
   send, when the operation fails after its commit, and the message is redelivered. A sink that audits Rebus-delivered
   operations and must keep that record writes it to a store of its own.
-- Only a root operation is recorded. An operation executed nested in another is part of its root's execution and is not
-  recorded at all.
+- Every operation is a root, and is recorded. (Before 4.0, an operation executed nested in another was part of its root's
+  execution and was not.)
 - It records what the operation committed. An operation that reached its commit point (after its unit-of-work save and
   outbox commit) is recorded with the handler's result, even when a later step (the background task flush, a resource
   expansion, the Rebus transaction's completion) then failed it and the caller got that failure. One that fails before
@@ -816,9 +816,6 @@ changes:
   `IDocumentSession` without saving is still never written, but with an outbox enlisted in the transaction, completing
   the transaction now fails for it, and so does the operation, after its data has committed. Save a session of its own,
   or send through the bus.
-
-A nested command's resource event is no longer audited for itself: a root that returns it as its own result has it
-audited.
 
 ### 11. Serializer context (AOT readiness)
 
@@ -997,8 +994,8 @@ Blueprint did all three after any operation: Signature365's `SaveMartenChangesMi
 A query that stores or sends something it must not keep needs `[DoNotSaveChanges]`. A query that must not share a Rebus
 transaction needs `[NoRebusTransaction]`.
 
-**Beginning a unit of work before the handler.** On the same rule as the save — every operation without
-`[DoNotSaveChanges]`, skipped when nested where the save is — the pipeline calls
+**Beginning a unit of work before the handler.** On the same rule as the save, which is every operation without
+`[DoNotSaveChanges]`, the pipeline calls
 `IUnitOfWork.BeginAsync(operation, descriptor, cancellationToken)` once the operation is authorised and validated, and
 before the Rebus transaction scope opens and the handler runs. The default implementation does nothing, so a Marten unit
 of work is unaffected. A unit of work over a relational session opens its transaction here, which legacy apps did with a
@@ -1044,7 +1041,7 @@ public sealed class NHibernateUnitOfWork(ISession session) : IUnitOfWork
 
 Nothing calls a rollback when the handler throws or the operation fails: the DI scope disposes the session, and an
 uncommitted transaction is rolled back with it. `SaveChangesAsync` can be called more than once per operation — a
-resource event's self query saves first so it can read the command's writes — so an implementation that commits must
+handler's own save is followed by the pipeline's — so an implementation that commits must
 cope with a second save.
 
 **Behaviour change for Marten domain events (v1.0.3).** Before v1.0.3, domain events raised by Marten entities were
@@ -1146,7 +1143,7 @@ unit of work registered still defers in its message's own transaction, as Rebus 
 - `Reply` is not covered. It still throws there, because it also needs the message being handled.
 - The message stops being current when its handling ends. Work the handler started and did not wait for cannot defer the
   message or resolve its context afterwards; both throw, as they do outside any handler.
-- A nested operation or background task executed inline while an operation delivered as a message is being handled sees
+- A background task executed inline while an operation delivered as a message is being handled sees
   that message. It can now resolve `IMessageContext` and defer that message, where both used to throw. An operation that a
   plain `IHandleMessages<T>` executes in process is not covered: nothing is captured for a plain handler's message, so
   inside that operation's pipeline both still throw.
@@ -1339,6 +1336,89 @@ The exception is an operation that declares an `IFormFile` property (#71): it is
 values are, and it is the one that refuses a JSON body with a 415. An operation with a `[FromBody] Stream` property is
 handed the request body itself, of any content type, unread. An operation that declares neither keeps the behaviour
 above. See `Streaming request bodies` in the `using-blueprint` skill.
+
+## Upgrading to 4.0.0
+
+**Breaking: resource-event self queries and nested execution are removed (v4.0.0).** The reasoning is in
+[ADR 0004](adr/0004-resource-events-carry-their-own-data.md). What goes, and what to write instead:
+
+| Removed in 4.0 | Instead |
+|---|---|
+| `[ResourceEventSelfQuery]`, `DeferredResourceEventResult<T>`, `ResourceEvent.SelfQuery` and every `ResourceCreated<T>`, `ResourceUpdated<T>` and `ResourceDeleted<T>` constructor that takes a query | Give the event its data: `.New(resource)` on a `For<T>()` definition, the mapper overload `For<TResource, TDomain>(Func<TDomain, TResource>)`, or a `ResourceEventResult<T>` you build. A deleted event with no data takes `ForHref` (below) |
+| The `For` overloads that take a query, or a delegate that returns `object` | The same, with no query |
+| `ApiOperationContext.CreateNested`, `Parent`, `IsNested` | Call the code behind the other operation. `ExecuteWithNewScopeAsync` is not a like-for-like replacement: it runs the operation in a scope of its own as no caller (no user, no `HttpContext`, no `SkipAuthorisation`), so an operation that needs a user is refused as unauthenticated, and it commits by itself |
+
+**Self query to loader or mapper.** A handler that returned an event with a query now gives the event its data itself.
+Blueprint no longer loads an event's data after the save. It still stamps the event, gives it its href, audits it, then
+expands and links its data, as before.
+
+**The self query ran after the save. A loader the handler calls runs before it.** The handler returns before the pipeline
+saves, so a loader that reads the store does not see what the handler just added, and for an update can read the old
+values, depending on the store. Map the entity the handler already holds instead:
+
+```csharp
+// 3.x: Blueprint ran GetCampaignQuery after the save to fill the event's data
+return new ResourceCreated<CampaignApiResource>(new GetCampaignQuery { Id = campaign.Id });
+
+// 4.0: map the entity the handler holds (CampaignEvents.Created is made from For<CampaignApiResource, Campaign>(mapper))
+return CampaignEvents.Created.New(campaign);
+```
+
+Keep a shared loader, and make the GET handler a thin wrapper over it so the query and the event data cannot drift apart,
+only where it works from the entities the handler has tracked, or where the handler saves first. A handler's own save
+commits on its own and stays when the attempt fails: a `[RetryOn]` rerun finds what it wrote, so the rerun must tolerate it (a find-or-create does) or it creates it twice, and
+under `[IdempotencyKey]` only the pipeline's save is held to the key (ADR 0001 and ADR 0003). Prefer mapping.
+
+**A deleted event with no data.** On 3.x the query constructors were the only way to raise a deleted event without data. In
+4.0 give `ForHref` the URL the generator built on the GET query that holds the resource's self link:
+
+```csharp
+// 3.x: a self query used only for the href
+return new ResourceDeleted<TenantUserApiResource>(new PortalGetTenantUserQuery { Id = this.Id, UserTenantId = this.UserTenantId });
+
+// 4.0: the URL generated on the same query
+return ResourceDeleted<TenantUserApiResource>.ForHref(
+    PortalGetTenantUserQuery.Http.BuildUrl(new PortalGetTenantUserQuery { Id = this.Id, UserTenantId = this.UserTenantId }));
+```
+
+On a definition made from `For<T>()`, a deleted definition takes the same URL in `New`:
+
+```csharp
+return CampaignEvents.Deleted.New(GetCampaignQuery.Http.BuildUrl(new GetCampaignQuery { Id = this.Id }));
+```
+
+- Use the GET query that holds the resource's self link, and fill in every route property it needs.
+- A URL that starts with `http://` or `https://` is kept as it is. Any other is joined to the request's base URI.
+- `BuildUrl` returns `null` when it cannot fill a placeholder. The event then has no href and a warning is logged; the
+  deletion still succeeds. Blueprint does not fall back to the command's own URL, which could name another resource.
+- When the query uses the name `Http` for something of its own, no `BuildUrl` is generated: pass
+  `IApiLinkGenerator.CreateUrl(query)` instead, which is absolute.
+- Setting `Href` on the event yourself has no effect, as before: Blueprint overwrites it, which is how a gateway replaces an
+  inner service's href with its own.
+- `ForHref` and a deleted definition's `New(href)` act on the events a command returns. An event returned from a query gets
+  no href, as before. `New(href)` on a created or updated definition throws `InvalidOperationException`, and `New(null)` on a
+  plain definition is ambiguous and does not compile; use `New(resource)`, or `ForHref(null)` for no href.
+
+**`[IdempotencyKey]` on a legacy event.** BPP012 still refuses `[IdempotencyKey]` on a command that returns a legacy
+`ResourceEvent`, `ResourceDeleted<T>` included: such an event is never recorded, so the key would be ignored. Return a
+`ResourceEventResult<T>`.
+
+**Behaviour changes.**
+
+- A query pipeline commits no outbox. Nothing runs nested to leave it one.
+- A forward made by a resource authorization provider on the context `CanExecuteAsync` gives it now sends an idempotency
+  key derived from the request's. It sent none before. This matters only when the check is a command with a declared
+  result and the inner app has opted in to `UseIdempotencyKeys()`. Then a caller whose access was revoked, who repeats an
+  old key, is answered with the stored Allow until retention ends, and a handler that filters a list with
+  `CanExecuteAsync` can get a 422 `idempotency_key_reused` on a retry if the list changed. Make the remote permission check
+  a query, which takes no key. Or keep the caller's credentials and set a new key for every check with
+  `CallOptions.ModifyRequest` (a fixed key would replay the old answer). Or forward without the context, with
+  `ForwardAsync<TInner, TResult>(inner, options, cancellationToken)`, which decides no key but also applies none of the
+  context's credentials (a client registered with `.ForwardIdempotencyKey()` still adds the serving request's key, so leave
+  that off the client the check uses).
+- `[RetryOn]`, idempotency keys, auditing and completion observers no longer mention nested executions: every execution is a
+  root.
+- The context `CanExecuteAsync` gives a provider has no `Parent`.
 
 ## Development-time inspection
 
@@ -2103,7 +2183,7 @@ blueprint.AddUnitOfWork<MartenUnitOfWork>();
 
 // The generated pipeline calls SaveChangesAsync() after any operation
 // succeeds, before background task flush. Skipped for validation failures,
-// [DoNotSaveChanges] operations, and a query run nested (a self query).
+// and [DoNotSaveChanges] operations.
 ```
 
 ### Pipeline execution order
@@ -2162,8 +2242,7 @@ Supported query formats: `?expand=Department`, `?expand=Department,Manager` (com
 
 A command returning a legacy `Blueprint.Http.ResourceEvent<T>` (or `ResourceCreated<T>` and its siblings) has
 the `Expandable<T>` properties of its data expanded too, as legacy did: the paths are rooted at the event
-(`?expand=Data.Department`), and the expander receives the event itself as its `response`. Data the event's
-`SelfQuery` loaded is expanded only by that query's own pipeline, as legacy expanded before resolving it.
+(`?expand=Data.Department`), and the expander receives the event itself as its `response`.
 
 An expander that cannot expand because the upstream system failed (for example an authentication
 error calling Microsoft Graph) leaves `Value` null and sets `Expandable<T>.ExpandError` to a reason

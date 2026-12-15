@@ -124,7 +124,7 @@ Blueprint provides the two seams an outbox needs, and nothing else:
 
 - **`IRebusTransactionEnlistment`** (`Blueprint.Rebus`), registered in DI, is called with the Rebus transaction a unit
   of work will be saved inside, before any handler runs in it: by a generated pipeline that saves a unit of work — any
-  operation without `[DoNotSaveChanges]`, queries included since v1.0.3, but not a query run nested (a self query) —
+  operation without `[DoNotSaveChanges]`, queries included since v1.0.3 —
   once it has resolved the tenant and authorised and validated the operation, straight before the handler (as legacy's
   `UseMartenAsOutboxMiddleware` did), and by `BlueprintApiActivator` for a plain
   `IHandleMessages<T>`, whose unit of work it saves from the transaction's first commit callback. Neither enlists when
@@ -172,14 +172,6 @@ exception. A generated pipeline answers it with a 409: the factory the operation
 `ConcurrencyConflictErrors.Default` (`concurrency-conflict`). Any other failure of the save escapes unchanged.
 `MartenUnitOfWorkConcurrencyConflictPostgresTests` pins which exceptions Marten raises.
 
-A command whose resource event has a self query (a legacy `ResourceEvent` with no data, or a
-`DeferredResourceEventResult<T>`) saves before the self query runs, so the query reads what the command wrote. That save
-is the operation's own and fails it as the save after the handler does: a concurrency conflict is the 409, a failure
-`[RetryOn]` names is rerun, and anything else fails the operation. Only the self query itself is best effort: when it
-is unregistered, fails or finds nothing, the failure is logged (`ResourceEventSelfQueryFailed`) and the event goes out
-without data. Before #231 that save sat inside the self query's best-effort catch, so any failure of it but a
-concurrency conflict was logged as the self query's and the operation carried on.
-
 `MartenUnitOfWork` makes its own scope `MartenScopeAccessor.Current` for the save, so the listeners also run for a
 plain handler's save, where no generated pipeline has set it.
 
@@ -221,10 +213,8 @@ its schema. SQL queued with `QueueSqlCommand` is unaffected.
 A find-or-create loses its race after its handler has returned, so it cannot answer with the winner itself. Mark it
 `[RetryOn("db-concurrency-conflict")]` (or `[RetryOn("db-concurrency-conflict", Times = n)]`, 1 to 5) and the generated pipeline reruns the whole operation when its
 save is refused. Every attempt, the first included, runs in a DI scope of its own, disposed before the next begins, so a refused attempt's transaction is rolled back rather than left open and the rerun gets a fresh session whose lookup finds the winner. After the last rerun
-the answer is the concurrency-conflict 409 described earlier in this section. Only a root execution is rerun (a nested one lets the refusal through to its root, which
-also reruns when its handler returns a nested command's refused save as its result), and never a cancelled one. Each
-rerun loads the user's authorisation context again, unless the host supplied one. The save a resource event's self query
-makes first counts as the operation's: its refusal, or a transient failure `transient-db` matches, is rerun too (see above). The decision and its reasoning are
+the answer is the concurrency-conflict 409 described earlier in this section. Every execution is a root and is rerun, but never a cancelled one. Each
+rerun loads the user's authorisation context again, unless the host supplied one. The decision and its reasoning are
 [ADR 0001](adr/0001-rerunning-an-operation-after-a-refused-save.md).
 
 Only the races `MartenUnitOfWork` raises as a concurrency conflict are rerun: a document's or a stream's version, or a
@@ -271,8 +261,7 @@ A rerun is safe when what the refused attempt did is thrown away or repeatable:
 | `IMessageOutbox` messages, background tasks | Never committed: left in the refused attempt's scope (both must be scoped) |
 | Audit | Not written: the audit sink is called only for a success, after the pipeline has returned |
 | In-process domain event handlers | Ran during the refused save; their writes and sends are thrown away as above |
-| Writes saved part-way (the handler's own save, a nested command's) | **Kept**: the rerun must tolerate them |
-| What a nested operation buffers: `IMessageOutbox` messages, background tasks, Rebus sends | Never committed: a nested execution leaves them to its root, which commits them once, after its own save ([ADR 0002](adr/0002-nested-executions-leave-their-commits-to-the-root.md)). It writes no audit record at all |
+| Writes saved part-way (the handler's own save) | **Kept**: the rerun must tolerate them |
 | Direct outside calls (HTTP, a payment provider, email) | **Repeated** |
 
 So the attribute is the author's statement that the handler can run again. A handler that calls outside directly is
@@ -280,12 +269,6 @@ safe only if every call carries an idempotency key that is the same on every rer
 such as a Rebus message id, and the call's purpose; never per attempt) and sends the same request: Chargebee, for one,
 answers a repeated key with a changed body with a 422. Better, send the call as a message through the outbox to a
 handler of its own, where the refused attempt's message is thrown away with it.
-
-A nested operation commits nothing it shares with its root: its `IMessageOutbox` messages, background tasks and Rebus
-sends go once, after the root's save. It is not audited: it is part of the root's execution, which is. A root that fails drops them, even
-where the nested command's own part-way save stays. A query root commits the outbox only when a nested command left it
-messages. One case is left: an outbox drain (`AddBlueprintOutboxListener`) also runs on a nested command's part-way
-save, and writes the messages sent so far in the root's transaction into that save, which stays.
 
 The generator refuses `[RetryOn("db-concurrency-conflict")]` on an operation with `[DoNotSaveChanges]` (BPRT001), whose pipeline makes
 no save of its own after the handler to refuse. It refuses any `[RetryOn]`, whatever its policy, with `[NoRebusTransaction]`, whose sends would survive
@@ -331,8 +314,7 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(blueprint => blueprint
 - **Never after a save that succeeded.** A failure that comes after a save of the attempt's unit of work succeeded goes
   through, whatever the policies match: the save has committed, and a rerun would write the attempt's documents and send its
   messages again. The pipeline saves before it commits its `IMessageOutbox`, audits and flushes its background tasks, so a
-  `TimeoutException` from the outbox commit is not rerun by an `On<TimeoutException>()` policy. The save may be the root's,
-  a self query's or a nested command's on the shared session. A save's own failure, and only that exception, is still
+  `TimeoutException` from the outbox commit is not rerun by an `On<TimeoutException>()` policy. A save's own failure, and only that exception, is still
   rerun after an earlier save succeeded (a refusal the handler catches frees no later failure to rerun), so a refused save (`db-concurrency-conflict`) and a transient failure of the save (`transient-db`) rerun as
   before, and what was saved part-way stays the rerun's to tolerate (the table above). A handler's own `SaveChangesAsync`, and
   a save in a scope of its own, are not counted. Nor is anything rerun once the attempt has begun to
@@ -475,12 +457,12 @@ the same host is left as it is.
 | | |
 | --- | --- |
 | **Eligible** | An `ICommand<T>` that a declared key would be accepted on (a non-generic `ICommand`'s result is known only at run time, so it is not covered): none of BPP009's refusals, not `[AllowAnonymous]`, a result BPP012 accepts and BPP013 does not warn of (a redirect or another `HttpResult` is never recorded), no `[IdempotencyKey]` of its own, not an `[Expose]` gateway or a declared forward, and no `IFormFile` property, whose bytes the request hash does not cover. `ApiOperationDescriptor.AppWideIdempotencyKeyEligible` says which, and `AppWideIdempotencyKey` which an app covers |
-| **Ineligible** | **Skipped, not refused**: it builds and runs as before, with no key read. A command returning a self-queried resource event (a legacy `ResourceEvent<T>`, a `DeferredResourceEventResult<T>`) is ineligible until it returns a `ResourceEventResult<T>` with its data |
+| **Ineligible** | **Skipped, not refused**: it builds and runs as before, with no key read. A command returning a legacy `ResourceEvent` (`ResourceEvent<T>` included) is ineligible until it returns a `ResourceEventResult<T>` with its data |
 | **Rerun** | The `db-concurrency-conflict` rerun that replays a concurrent duplicate applies only to a request that sent a key to an opted-in app. Any other request runs with the command's own `[RetryOn]` policies, as before |
 | **A declared key** | Wins: a command with its own `[IdempotencyKey]` keeps its property, `Required` and `RetainForHours` |
 | **Forcing** | `RequireIdempotencyKeys()` forces the app-wide key too: a request without one is a 400 |
 | **Forwards** | `BlueprintHttpClient.ForwardAsync(context, …)`, which every `[Expose]` gateway calls, sends the caller's key on as the upstream `Idempotency-Key`, unless `CallOptions.ModifyRequest` set one, which is sent as it is. A key the inner operation's own key property carries (an `[Expose]` or `Forwarded = true` copy of the caller's) is sent in its place, derived the same way (#253), so callers an upstream credential authenticates as one service identity never share a record. The key is sent derived, one per forward: the SHA-256 hex of the operation forwarding, the operation forwarded to, the caller's id (the user context's, else the name identifier or `sub` claim of the context's principal, which the host copies the request's user into, with the claim's issuer), the caller's key and the forward's ordinal among its context's forwards to that operation, so a second forward to the same operation is not taken for a repeat of the first, no forward's key is one a caller or another hop could send, and a retry forwarding in the same order sends the same keys. A key the inner app would refuse (one `IdempotencyKey.TryParse` refuses: only whitespace, over 255 characters, or a character outside visible ASCII and space) is sent on as it came, for it to refuse with a 400. A caller with no identity forwards no key, neither its own nor one the inner operation's key property carries (an `[Expose]` or `Forwarded = true` copy of the caller's); only one `CallOptions.ModifyRequest` sets is sent. Such callers are told apart by nothing but their keys, and a declared key refuses a request with no caller id; an inner operation with `Required = true` answers a caller-less forward with its 400. A forward that does not pass its context sets the header with `CallOptions.ModifyRequest`, or its client is registered with `ForwardIdempotencyKey()` |
-| **Typed clients** | Opt in per client registration, `services.AddBlueprintClient<IApi, Api>(…).ForwardIdempotencyKey()` (#251): every call the client makes without a key, such as a typed client's, while a Blueprint operation serves an HTTP request, sends that request's key on, derived exactly as a forward's. A key the call already has wins (`ModifyRequest`, the operation's own key property, a forward's), and a forward that passes its context decides its own, so one from a nested execution stays without a key. Nothing is sent outside an HTTP request (background work, message handlers), for a caller with no identity, or when the request sent no key. The host finds the serving operation for the client by setting each request's root `ApiOperationContext` in its features, so a call from an operation executed in-process derives its key from the root's |
+| **Typed clients** | Opt in per client registration, `services.AddBlueprintClient<IApi, Api>(…).ForwardIdempotencyKey()` (#251): every call the client makes without a key, such as a typed client's, while a Blueprint operation serves an HTTP request, sends that request's key on, derived exactly as a forward's. A key the call already has wins (`ModifyRequest`, the operation's own key property, a forward's), and a forward that passes its context decides its own. Nothing is sent outside an HTTP request (background work, message handlers), for a caller with no identity, or when the request sent no key. The host finds the serving operation for the client by setting each request's root `ApiOperationContext` in its features, so a call from an operation executed in-process derives its key from the root's |
 | **OpenAPI** | A covered command documents the header (optional unless forced, 1 to 512 characters matching `IdempotencyKey.Pattern`, under every naming, Legacy included) and the 400 and 422, as a declared key does |
 | **Store** | Required as for a declared key: the host does not start without one, and the error lists the covered commands |
 
@@ -535,7 +517,7 @@ properties bound from the caller's auth context, and system properties such as a
 A **concurrent duplicate** finds no record, runs, and clashes on the insert: a refused save, which the key's rerun repeats in a
 fresh scope, where the lookup finds the winner's record and replays it. That guarantee holds under READ COMMITTED (Marten's
 and PostgreSQL's default); under REPEATABLE READ or SERIALIZABLE the second writer is refused with SQLSTATE 40001
-instead. A nested execution ignores the key: its root owns the save.
+instead.
 
 #### Resource events
 
@@ -550,12 +532,9 @@ the resource again.
 | **The replay** | Rebuilds the event the handler answered with, from the record. Its links, `href` and, for a created event, the 201's `Location` are made again for the current request |
 | **Status** | 201 (created), 200 (updated) or 204 (deleted) |
 
-**A self-queried resource event is refused (BPP012):** a `DeferredResourceEventResult<T>`, or a legacy `ResourceEvent`,
-`ResourceEvent<T>`, `ResourceCreated<T>`, `ResourceUpdated<T>` or `ResourceDeleted<T>`. Its data is loaded by the self
-query after the save, so it cannot be in the record that save writes, and a replay would have to load the resource again.
-That is not idempotent: a later change would answer the repeat with something the first request never returned. A query
-runs no self query, but such an event is never recorded either, so it is refused there too. Return a
-`ResourceEventResult<T>` with its data instead.
+**A legacy `ResourceEvent` is refused (BPP012):** a `ResourceEvent`, `ResourceEvent<T>`, `ResourceCreated<T>`,
+`ResourceUpdated<T>` or `ResourceDeleted<T>`. It is never written to a record, so the key would be silently ignored,
+on a command or a query. Return a `ResourceEventResult<T>` with its data instead.
 
 A replay of a resource event does not repeat what the first answer did after its save: its audit, outbox commit and
 background tasks. A replay answers without the event's `SecureData`, which the first answer's envelope carried.
@@ -564,7 +543,7 @@ BPP012 also refuses a non-generic `ResourceEventResult` or `ResourceEvent`, whos
 type, and an event whose resource has `Expandable<T>` properties, which a replay would answer unexpanded.
 
 **Only the pipeline's save is held to the key.** The record commits with the save the pipeline makes after the handler.
-A save made before it, by a nested command or by the handler itself, has already committed by then. A duplicate that
+A save made before it, by the handler itself, has already committed by then. A duplicate that
 clashes on the record, or a root that then fails, leaves that earlier change in place, and a duplicate sent at the same
 time makes it twice. Give an opted-in operation one save, the pipeline's, and move outside writes into outbox messages
 (ADR 0003).
@@ -642,8 +621,7 @@ pipeline with no caller id is refused when it runs, as the scope could not keep 
 
 A replay returns before the steps after the save, so it does **not** run the outbox commit, the audit, the background
 task flush or resource expansion again: those happened for the first request. For the same reason an `[IdempotencyKey]`
-result with expandable properties is refused (BPP012), as is a self-queried resource event, which a replay could only
-answer by loading the resource again ([Resource events](#resource-events)).
+result with expandable properties is refused (BPP012), as is a legacy `ResourceEvent`, which is never recorded ([Resource events](#resource-events)).
 
 #### Compile errors
 
@@ -652,7 +630,7 @@ answer by loading the resource again ([Resource events](#resource-events)).
 | [BPP009](diagnostic-reference.md) | `[IdempotencyKey]` on an operation its rerun cannot run: `[DoNotSaveChanges]`, `[NoRebusTransaction]`, a `Stream` property or a background task |
 | [BPP010](diagnostic-reference.md) | `[IdempotencyKey]` on an `[AllowAnonymous]` operation |
 | [BPP011](diagnostic-reference.md) | More than one `[IdempotencyKey]` property, one that is not an `IdempotencyKey?` (a `string` included), one with a length attribute of its own, one bound from anything but the `Idempotency-Key` header, or a `RetainForHours` outside 1 to 87600 |
-| [BPP012](diagnostic-reference.md) | A result that cannot be stored and replayed: a file, stream, proxy or plain-text result, a resource event with no declared resource type (non-generic `ResourceEventResult` or `ResourceEvent`), a self-queried resource event (`DeferredResourceEventResult<T>`, a legacy `ResourceEvent`), content with `Expandable<T>` properties, content that is an abstract class or an interface, or a `Results<>` union of more than one content type |
+| [BPP012](diagnostic-reference.md) | A result that cannot be stored and replayed: a file, stream, proxy or plain-text result, a resource event with no declared resource type (non-generic `ResourceEventResult` or `ResourceEvent`), a legacy `ResourceEvent` (never recorded, so its key would be ignored), content with `Expandable<T>` properties, content that is an abstract class or an interface, or a `Results<>` union of more than one content type |
 | [BPP013](diagnostic-reference.md) | A warning, not a refusal: a `RedirectResult` or another `HttpResult` (not plain text or proxied) is never recorded, so a repeat with the same key runs again |
 
 The `[RetryOn]` refusals (BPRT001 to BPRT006) apply as well to any `[RetryOn]` the operation declares.
@@ -1128,7 +1106,7 @@ public partial class GetGatewayTemplateQuery : IQuery<Results<OkResult<TemplateA
 - **JSON bodies.** The System.Text.Json source generator cannot see the generated properties, so the app's serializer context has no metadata for them. That does not affect binding: Blueprint reads the body through its own generated population, which includes them. A primitive property needs no metadata. Any other type is read with the app's JSON options, which fall back to reflection for a type the context does not cover, so a trimmed or AOT app lists those property types in its context.
 - **HTTP method.** An operation that declares no `[HttpGet]`, `[HttpPost]`, `[HttpPut]`, `[HttpPatch]`, `[HttpDelete]` or `[HttpMethod(…)]` of its own is published with `TInner`'s, in its route, OpenAPI document, links and typed clients, so an exposed delete is a `DELETE` with no attribute of its own (#190). One it declares wins, and need not match: the forward always sends `TInner` with `TInner`'s method, so the gateway may publish another for its own callers (a `POST` for a client that cannot send `DELETE`, say) and no diagnostic is reported. An inner operation with more than one method, or none the generator can read, leaves the gateway on the convention: `POST` for a command, `GET` otherwise.
 - **Defaults.** Each operation instance reads every default from a `TInner` created for it alone, so no two operations share a mutable default such as a list, and a per-construction one such as `Guid.NewGuid()` differs for each.
-- **Resource events.** A legacy `ResourceEvent<T>` the inner operation answers with carries the gateway's own `href`: the `self` link the gateway registers for `T`, filled from the event's data. A deletion carries no data, and the inner service's href is on its own host, so the link is filled from the gateway operation's values instead, as a hand-written gateway handler fills it from the self query it builds from them (#188). For `DELETE /partners/{PartnerId}/users/{Id}` beside a gateway self link `/partners/{PartnerId}/users/{Id}`, that is the gateway's URL for the deleted user, which clients evict their cache by. The gateway needs a `self` link for `T` whose placeholders the operation's properties fill: with none registered, the event keeps the inner service's href.
+- **Resource events.** A legacy `ResourceEvent<T>` the inner operation answers with carries the gateway's own `href`: the `self` link the gateway registers for `T`, filled from the event's data. A deletion carries no data, and the inner service's href is on its own host, so the link is filled from the gateway operation's values instead, as a hand-written gateway handler fills it with `ForHref` and the URL generated on the GET query it builds from them (#188). For `DELETE /partners/{PartnerId}/users/{Id}` beside a gateway self link `/partners/{PartnerId}/users/{Id}`, that is the gateway's URL for the deleted user, which clients evict their cache by. The gateway needs a `self` link for `T` whose placeholders the operation's properties fill: with none registered, the event keeps the inner service's href.
 - **Handler.** The generated handler creates a fresh `TInner` from those properties and forwards it with `ForwardAsync`, passing the operation's context, so it authenticates and translates errors exactly as a hand-written forward does (see [Credentials and error translation](#credentials-and-error-translation)), reading the response as the class's declared result. It forwards through the one `[BlueprintClient]` that includes `TInner`, using the named client and JSON options `AddBlueprintClient` registered for it and the client's `SerializerContext` (`BlueprintClientTransport.Create<TClient>`), so register that client with its base address. A client in a referenced assembly is found by the `[BlueprintClientIncluded]` its generated half carries for each include. A property bound from a header is not sent upstream yet: no request builder writes headers.
 - **What the class declares.** Its operation interface (the inner operation's, for its result), route, HTTP method (unless it takes `TInner`'s, above) and authorisation. Authorisation must be one of `[AllowAnonymous]`, `[MustBeAuthenticated]`, `[Resource]` or `[FromResource]`; the inner operation's is never copied.
 - **Response types.** The gateway reads the upstream response with the JSON options it writes its own with. A type its serializer context covers needs a constructor the source-generated metadata can call: a public one, not a private `[JsonConstructor]`.

@@ -1,6 +1,6 @@
 # ADR 0002: Nested executions leave their commits to the root
 
-- **Status:** Accepted (2026-12-01)
+- **Status:** Superseded by [ADR 0004](0004-resource-events-carry-their-own-data.md) (2026-12-15); accepted 2026-12-01
 - **Date:** 2026-12-01
 - **Issues:** Symprex/blueprint#204, part of #199. Builds on ADR 0001 (#200).
 

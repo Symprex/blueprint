@@ -5,6 +5,8 @@
 **Gate:** Phase 1 re-query decision gate (`migration/plan.md:253`)  
 **Scope:** Signature365 consumer-contract compatibility — not arbitrary legacy extensibility
 
+> **Update (2026-12-15):** This decision was not carried out in code until 4.0. `ApiOperationContext.CreateNested`, `Parent`, `IsNested` and resource-event self queries stayed until then, and 4.0 removes them ([ADR 0004](../../docs/adr/0004-resource-events-carry-their-own-data.md)). A deleted event with no data takes its href from `ResourceDeleted<T>.ForHref(GetXQuery.Http.BuildUrl(query))`, so read the "Key-only / deleted events" row below with that in mind.
+
 ## Decision
 
 General nested operation execution (re-query) is **removed** from the source-generated Blueprint stack. The generated pipeline does not support invoking another operation from within a handler's execution pipeline.
