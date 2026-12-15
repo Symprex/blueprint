@@ -368,7 +368,8 @@ public static partial class PipelineHelpers
     /// A resource event the handler gave its data, a <see cref="ResourceEventResult"/> or a
     /// <see cref="KeyOnlyResourceEventResult"/>, is recorded too (#213), as an <see cref="IdempotencyResourceEvent"/>: its
     /// event id, change type, resource id, the metadata and changed values its handler gave it and its data, but never its
-    /// <c>SecureData</c>. A self-queried event is refused at compile time (BPP012): its data is loaded after the save.
+    /// <c>SecureData</c>. A legacy <see cref="Blueprint.Http.ResourceEvent"/> is never recorded, so it is refused at
+    /// compile time (BPP012).
     /// </para>
     /// </remarks>
     /// <param name="context">The operation's context.</param>
@@ -463,8 +464,8 @@ public static partial class PipelineHelpers
                     correlationId: null);
                 break;
 
-            // A self-queried event (a DeferredResourceEventResult<T>, a legacy ResourceEvent) is refused by BPP012, and is
-            // never recorded: its data is loaded after the save, so a replay could only load it again.
+            // Any other answer is not recorded. A legacy ResourceEvent is one, so BPP012 refuses a key on a command that
+            // returns it: the key would be ignored, and a repeat would run the handler again.
             default:
                 return;
         }

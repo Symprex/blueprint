@@ -279,8 +279,8 @@ public sealed class ApiOperationContext : IHttpOperationContext
 
     /// <summary>
     /// Gets or sets a value indicating whether authorization checks should be skipped for this
-    /// operation execution, which should be used with care: the framework sets it for a resource event's self query,
-    /// whose resource the operation has just changed, as legacy Blueprint did.
+    /// operation execution, which should be used with care: within a pipeline, only <see cref="CreateNested"/> sets it, and
+    /// only when its caller asks.
     /// </summary>
     public bool SkipAuthorisation { get; set; }
 
@@ -300,7 +300,7 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// <param name="operation">The child operation to execute.</param>
     /// <param name="skipAuthorisation">
     /// Whether to skip authorization for the nested operation. Defaults to <c>false</c>, as legacy did: pass <c>true</c>
-    /// only where the parent's authorisation is enough, as the framework does for a resource event's self query.
+    /// only where the parent's authorisation is enough.
     /// </param>
     /// <returns>A new context configured for the nested operation.</returns>
     /// <exception cref="InvalidOperationException">If no descriptor is found for the operation type.</exception>

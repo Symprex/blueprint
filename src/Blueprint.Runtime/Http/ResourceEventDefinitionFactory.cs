@@ -98,7 +98,7 @@ public abstract class ResourceEventDefinitionFactoryBase<TResource, TReturn>
 
 /// <summary>
 /// A factory that produces simple <see cref="ResourceEventDefinition{TResource}"/> instances
-/// requiring the caller to supply the resource body when calling <see cref="ResourceEventDefinition{TResource}.New"/>.
+/// requiring the caller to supply the resource body when calling <see cref="ResourceEventDefinition{TResource}.New(TResource, IDictionary{string, object}?)"/>.
 /// </summary>
 /// <typeparam name="TResource">The type of resource that has been modified.</typeparam>
 public sealed class ResourceEventDefinitionFactory<TResource>
@@ -114,24 +114,14 @@ public sealed class ResourceEventDefinitionFactory<TResource>
 
 /// <summary>
 /// A factory that produces <see cref="ResourceEventDefinitionWithMapper{TResource}"/> instances,
-/// inheriting a parameterless mapper so callers can create events without supplying a resource or query.
+/// inheriting a parameterless mapper so callers can create events without supplying a resource.
 /// </summary>
 /// <typeparam name="TResource">The type of resource that has been modified.</typeparam>
 public sealed class ResourceEventDefinitionFactoryWithMapper<TResource>
     : ResourceEventDefinitionFactoryBase<TResource, ResourceEventDefinitionWithMapper<TResource>>
     where TResource : ApiResource
 {
-    private readonly Func<TResource>? _mapper;
-    private readonly Func<object>? _queryMapper;
-
-    /// <summary>
-    /// Initializes a new instance with a query-producing mapper.
-    /// </summary>
-    /// <param name="queryMapper">A mapper to construct a self-query operation.</param>
-    public ResourceEventDefinitionFactoryWithMapper(Func<object> queryMapper)
-    {
-        this._queryMapper = queryMapper;
-    }
+    private readonly Func<TResource> _mapper;
 
     /// <summary>
     /// Initializes a new instance with a resource-producing mapper.
@@ -145,16 +135,13 @@ public sealed class ResourceEventDefinitionFactoryWithMapper<TResource>
     /// <inheritdoc/>
     protected override ResourceEventDefinitionWithMapper<TResource> Create(ResourceEventChangeType type, string id)
     {
-        return this._mapper != null
-            ? new ResourceEventDefinitionWithMapper<TResource>(type, id, this._mapper)
-            : new ResourceEventDefinitionWithMapper<TResource>(type, id, this._queryMapper!);
+        return new ResourceEventDefinitionWithMapper<TResource>(type, id, this._mapper);
     }
 }
 
 /// <summary>
 /// A factory that produces <see cref="ResourceEventDefinitionWithMapper{TResource, TDomain}"/> instances,
-/// inheriting a domain-to-resource (or domain-to-query) mapper so callers can create events by passing
-/// the domain entity directly.
+/// inheriting a domain-to-resource mapper so callers can create events by passing the domain entity directly.
 /// </summary>
 /// <typeparam name="TResource">The type of resource that has been modified.</typeparam>
 /// <typeparam name="TDomain">The domain entity type that the mapper transforms.</typeparam>
@@ -162,17 +149,7 @@ public sealed class ResourceEventDefinitionFactoryWithMapper<TResource, TDomain>
     : ResourceEventDefinitionFactoryBase<TResource, ResourceEventDefinitionWithMapper<TResource, TDomain>>
     where TResource : ApiResource
 {
-    private readonly Func<TDomain, TResource>? _mapper;
-    private readonly Func<TDomain, object>? _queryMapper;
-
-    /// <summary>
-    /// Initializes a new instance with a domain-to-query mapper.
-    /// </summary>
-    /// <param name="queryMapper">A mapper that constructs a self-query from a domain object.</param>
-    public ResourceEventDefinitionFactoryWithMapper(Func<TDomain, object> queryMapper)
-    {
-        this._queryMapper = queryMapper;
-    }
+    private readonly Func<TDomain, TResource> _mapper;
 
     /// <summary>
     /// Initializes a new instance with a domain-to-resource mapper.
@@ -188,8 +165,6 @@ public sealed class ResourceEventDefinitionFactoryWithMapper<TResource, TDomain>
         ResourceEventChangeType type,
         string id)
     {
-        return this._mapper != null
-            ? new ResourceEventDefinitionWithMapper<TResource, TDomain>(type, id, this._mapper)
-            : new ResourceEventDefinitionWithMapper<TResource, TDomain>(type, id, this._queryMapper!);
+        return new ResourceEventDefinitionWithMapper<TResource, TDomain>(type, id, this._mapper);
     }
 }

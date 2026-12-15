@@ -15,10 +15,10 @@ namespace Blueprint.SourceGenerator.Modules;
 /// This is legacy's rule: Signature365's <c>SaveMartenChangesMiddleware</c> matched any operation whose type had no
 /// <c>[DoNotSaveChanges]</c> (Signature365 <c>8b40ecc961</c>, <c>Common/Data/Marten/SaveMartenChangesMiddleware.cs:24-29</c>),
 /// so a query's pipeline saved its session too (Portal <c>Microsoft365AddOnConnectQueryExecutorPipeline.cs:133-134</c>).
-/// Legacy left the save out of a nested execution (<c>SupportsNestedExecution =&gt; false</c>), which this framework
-/// makes only for a resource event's self query, sharing its command's session. So a query's save, and that of any
-/// operation that is neither a command nor a background task (<see cref="IsSkippedWhenNested"/>), is skipped when the
-/// context is nested. A command's and a background task's save runs nested or not, as it always has here.
+/// Legacy left the save out of a nested execution (<c>SupportsNestedExecution =&gt; false</c>), which shares its root's
+/// session. So a query's save, and that of any operation that is neither a command nor a background task
+/// (<see cref="IsSkippedWhenNested"/>), is skipped when the context is nested. A command's and a background task's save runs
+/// nested or not, as it always has here.
 /// </para>
 /// <para>
 /// The begin step follows the save's rule, nested skip included. It is rendered once the operation is authorised and
@@ -82,8 +82,8 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     {
         var operationType = context.Operation.TypeSymbol;
 
-        // Checked whether or not this pipeline saves: a resource event's self query saves before it runs, even under
-        // [DoNotSaveChanges], and answers a conflict with the same factory.
+        // Checked whether or not this pipeline saves, so a name that is wrong is reported before [DoNotSaveChanges] is
+        // removed rather than when it is.
         var concurrencyConflictFactory = ResolveConcurrencyConflictFactory(context, operationType);
 
         // Before the save is looked for: a policy other than db-concurrency-conflict reruns an operation that does not save.
@@ -297,11 +297,11 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     /// <summary>
     /// The expression for the factory the operation's <c>[ConcurrencyConflictError]</c> names, when it names one the generated
     /// pipeline can read (see <see cref="ResolveConcurrencyConflictFactory"/>); otherwise <see langword="null"/>, and this module
-    /// reports why. Shared with the resource event self query, whose save before the query is answered the same way.
+    /// reports why.
     /// </summary>
     /// <param name="operationType">The operation type.</param>
     /// <returns>The expression, or <see langword="null"/>.</returns>
-    internal static string? GetConcurrencyConflictFactoryExpression(INamedTypeSymbol operationType)
+    private static string? GetConcurrencyConflictFactoryExpression(INamedTypeSymbol operationType)
     {
         if (ApiExceptionFactoryResolver.GetConcurrencyConflictError(operationType).FirstOrDefault() is not { } factory)
         {
@@ -426,10 +426,9 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     /// <remarks>
     /// Legacy left all of them out of every nested execution (<c>SupportsNestedExecution =&gt; false</c> on
     /// <c>SaveMartenChangesMiddleware</c>, <c>UseMartenAsOutboxMiddleware</c> and the Rebus scope middlewares;
-    /// <c>Blueprint/CodeGennedExecutor.cs:99-100</c>). The one nested execution this framework makes is a resource event's
-    /// self query, which shares its command's scope and session, so a query must not save it there. Commands and background
-    /// tasks took part before queries did, nested or not, and still save part-way when nested (ADR 0001, ADR 0002). The Rebus
-    /// transaction scope is left out of every nested execution (#204).
+    /// <c>Blueprint/CodeGennedExecutor.cs:99-100</c>). A nested execution shares its root's scope and session, so a query must
+    /// not save it there. Commands and background tasks took part before queries did, nested or not, and still save part-way
+    /// when nested (ADR 0001, ADR 0002). The Rebus transaction scope is left out of every nested execution (#204).
     /// </remarks>
     /// <param name="operationType">The operation type.</param>
     /// <returns><see langword="true"/> when the generated code checks <c>context.IsNested</c> first.</returns>

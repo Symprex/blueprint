@@ -3285,7 +3285,7 @@
           "href": {
             "type": "string",
             "nullable": true,
-            "description": "Gets or sets the href of the resource this event represents, populated by the framework from the resource type\u0027s\nself link and the event\u0027s data or self query."
+            "description": "Gets or sets the href of the resource this event represents, populated by the framework from the resource type\u0027s\nself link and the event\u0027s data, or from the URL a deleted event was given."
           },
           "data": {
             "$ref": "#/components/schemas/TemplateApiResource"

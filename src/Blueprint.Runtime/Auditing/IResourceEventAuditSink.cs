@@ -18,8 +18,8 @@ namespace Blueprint.Auditing;
 /// commit, where it has them, and before it flushes its background tasks, expands its result or completes its Rebus
 /// transaction. So a step after the commit point that fails does not lose the entry, and the event is given as it was
 /// committed: stamped, with its href, before the operation's own pipeline expands it. Data the handler gave the event
-/// itself arrives unexpanded, <c>[AlwaysExpand]</c> properties included; data its self query loaded arrives as that query's
-/// own pipeline returned it, which expands its own resource. An operation executed nested is not recorded: it is part of its root's execution.
+/// arrives unexpanded, <c>[AlwaysExpand]</c> properties included. An operation executed nested is not recorded: it is part
+/// of its root's execution.
 /// </para>
 /// <para>
 /// A message the sink sends through the bus joins the operation's Rebus transaction, which sends it as it completes, or

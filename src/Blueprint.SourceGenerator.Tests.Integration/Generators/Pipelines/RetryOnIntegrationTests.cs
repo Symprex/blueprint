@@ -389,8 +389,8 @@ public class RetryOnIntegrationTests
     [Fact]
     public async Task Each_attempt_starts_from_the_data_the_host_gave_the_context()
     {
-        // The data is shared with nested executions, which keep state in it (a self query's depth), so what a refused
-        // attempt wrote there would otherwise carry into the rerun.
+        // The data is shared with nested executions, so what a refused attempt wrote there would otherwise carry into the
+        // rerun.
         await using var provider = BuildProvider(refusals: 1);
         using var hostScope = provider.CreateScope();
         var context = CreateContext<RetryingDataCommand>(hostScope.ServiceProvider);

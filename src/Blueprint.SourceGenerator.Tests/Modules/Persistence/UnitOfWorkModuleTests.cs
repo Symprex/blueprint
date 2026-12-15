@@ -287,9 +287,9 @@ public class UnitOfWorkModuleTests
     [Fact]
     public async Task When_query_then_pipeline_snapshot_includes_unit_of_work_save_unless_nested()
     {
-        // R138: a query saves as a command does, except in a nested execution (a resource event's self query), which
-        // legacy ran through a pipeline without the save (SaveMartenChangesMiddleware.SupportsNestedExecution => false,
-        // CodeGennedExecutor.cs:99-100 at Signature365 8b40ecc961).
+        // R138: a query saves as a command does, except in a nested execution, which legacy ran through a pipeline without
+        // the save (SaveMartenChangesMiddleware.SupportsNestedExecution => false, CodeGennedExecutor.cs:99-100 at
+        // Signature365 8b40ecc961).
         const string source = """
             using Blueprint;
             using Blueprint.Model;
@@ -343,8 +343,7 @@ public class UnitOfWorkModuleTests
     public void When_query_saves_then_the_save_is_skipped_in_a_nested_execution_and_a_commands_is_not()
     {
         // R138: legacy left the save out of every nested pipeline (SupportsNestedExecution => false). A query's is new, so it
-        // is skipped when nested, as a self query's was; a command's and a background task's save runs as it did before,
-        // nested or not.
+        // is skipped when nested; a command's and a background task's save runs as it did before, nested or not.
         const string source = """
             using Blueprint;
             using Blueprint.Model;

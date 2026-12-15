@@ -102,10 +102,6 @@ public static class ResourceExpansionRuntime
     /// Gets the object an expander receives as its <c>response</c>: the content of an <see cref="OkResult"/>, or a
     /// <see cref="ResourceEvent"/> itself, which legacy Blueprint wrapped in an <c>OkResult</c> and so passed whole.
     /// </summary>
-    /// <remarks>
-    /// A resource event whose data its self-query loaded is not expanded. Legacy expanded before resolving the
-    /// self-query, when that data was still null, so it was only ever expanded by the self-query's own pipeline.
-    /// </remarks>
     private static bool TryGetExpansionResponse(OperationResult result, out object response)
     {
         switch (result)
@@ -114,7 +110,7 @@ public static class ResourceExpansionRuntime
                 response = okResult.Content!;
                 return true;
 
-            case ResourceEvent { IsDataFromSelfQuery: false } resourceEvent:
+            case ResourceEvent resourceEvent:
                 response = resourceEvent;
                 return true;
 

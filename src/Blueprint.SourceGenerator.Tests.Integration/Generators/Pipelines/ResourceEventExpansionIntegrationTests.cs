@@ -22,10 +22,6 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// (<c>Data.Department</c>), and Signature365's <c>AzureAdGroupApiResourceExpander</c> finds its add-on through
 /// <c>response is ResourceEvent&lt;Microsoft365AddOnApiResource&gt;</c>.
 /// </para>
-/// <para>
-/// Legacy expanded before its resource event handler resolved a <see cref="ResourceEvent.SelfQuery"/>, so data loaded by
-/// the self-query was never expanded by the command's pipeline, only by the query's own.
-/// </para>
 /// </remarks>
 public class ResourceEventExpansionIntegrationTests
 {
@@ -76,48 +72,31 @@ public class ResourceEventExpansionIntegrationTests
     }
 
     [Fact]
-    public async Task When_resource_event_data_comes_from_its_self_query_then_only_the_querys_pipeline_expands_it()
-    {
-        var (context, pipeline, expander) = Create<UpdateAlwaysExpandEmployeeViaSelfQueryCommand>(new DefaultHttpContext());
-
-        var result = await pipeline.ExecuteAsync(context);
-
-        var resourceEvent = result.Should().BeOfType<ResourceEvent<AlwaysExpandTestEmployee>>().Subject;
-        resourceEvent.Data!.Department.Value.Should().NotBeNull("the self-query's own pipeline expands its [AlwaysExpand] property");
-        expander.Responses.Should().ContainSingle("the command's pipeline must not expand the self-query's data a second time")
-            .Which.Should().BeSameAs(resourceEvent.Data, "the call is the query's, whose response is its own resource");
-    }
-
-    [Fact]
-    public async Task When_an_outer_handler_returns_an_event_an_inner_pipeline_loaded_by_its_self_query_then_the_outer_pipeline_expands_it()
+    public async Task When_an_outer_handler_returns_an_event_an_inner_pipeline_expanded_then_the_outer_pipeline_expands_it_too()
     {
         // Legacy's ResourceExpandMiddleware expanded the data of the event its operation returned whenever that data was
-        // there to expand (Signature365 8b40ecc961, Common/Api/ResourceExpandMiddleware.cs:53-84, :110-129). Only the
-        // pipeline whose self query loaded the data did not, as it expanded before loading it. A command that hands on an
-        // event another command's pipeline returned finds its data loaded, so its pipeline expanded it: once by the self
-        // query's pipeline, once by the outer command's.
+        // there to expand (Signature365 8b40ecc961, Common/Api/ResourceExpandMiddleware.cs:53-84, :110-129), whichever
+        // pipeline had made the event.
         var (context, pipeline, expander) = Create<PassOnAlwaysExpandEmployeeEventCommand>(new DefaultHttpContext());
 
         var result = await pipeline.ExecuteAsync(context);
 
         var resourceEvent = result.Should().BeOfType<ResourceEvent<AlwaysExpandTestEmployee>>().Subject;
-        expander.Responses.Should().HaveCount(2, "the self query's pipeline expands its resource, and the outer pipeline the event it hands on");
-        expander.Responses[0].Should().BeSameAs(resourceEvent.Data, "the first call is the self query's, whose response is its own resource");
-        expander.Responses[1].Should().BeSameAs(resourceEvent, "the second is the outer pipeline's, whose response is the event");
+        expander.Responses.Should().HaveCount(2, "the inner pipeline expands its event, and the outer pipeline the event it hands on");
+        expander.Responses.Should().AllSatisfy(response => response.Should().BeSameAs(resourceEvent));
     }
 
     [Fact]
-    public async Task When_an_outer_query_returns_an_event_an_inner_pipeline_loaded_by_its_self_query_then_the_outer_pipeline_expands_it()
+    public async Task When_an_outer_query_returns_an_event_an_inner_pipeline_expanded_then_the_outer_pipeline_expands_it_too()
     {
         // As above, for a query: legacy's ResourceExpandMiddleware matched every operation (ResourceExpandMiddleware.cs:21-24),
-        // queries included, although its ResourceEventHandler, which ran self queries, matched commands only
-        // (ResourceEventHandlerMiddlewareBuilder.cs:12-15).
+        // queries included.
         var (context, pipeline, expander) = Create<HandOnAlwaysExpandEmployeeEventQuery>(new DefaultHttpContext());
 
         var result = await pipeline.ExecuteAsync(context);
 
         var resourceEvent = result.Should().BeOfType<ResourceEvent<AlwaysExpandTestEmployee>>().Subject;
-        expander.Responses.Should().HaveCount(2, "the self query's pipeline expands its resource, and the outer query's pipeline the event it hands on");
+        expander.Responses.Should().HaveCount(2, "the inner pipeline expands its event, and the outer query's pipeline the event it hands on");
         expander.Responses[1].Should().BeSameAs(resourceEvent, "the second is the outer pipeline's, whose response is the event");
     }
 
@@ -293,27 +272,27 @@ public partial class UpdateExpandableEmployeeCommand : ICommand<ResourceEvent<Ex
     }
 }
 
-/// <summary>Hands on the event another command's pipeline returned, whose data that pipeline's self query loaded.</summary>
+/// <summary>Hands on the event another command's pipeline returned, whose data that pipeline expanded.</summary>
 public partial class PassOnAlwaysExpandEmployeeEventCommand : ICommand<ResourceEvent<AlwaysExpandTestEmployee>>
 {
     public static async Task<ResourceEvent<AlwaysExpandTestEmployee>> HandleAsync(PassOnAlwaysExpandEmployeeEventCommand operation, ApiOperationContext context)
     {
         // A nested operation is authorised by default and these tests have no user; expansion, not authorisation, is tested.
         var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
-        var inner = await executor.ExecuteAsync(context.CreateNested(new UpdateAlwaysExpandEmployeeViaSelfQueryCommand(), skipAuthorisation: true));
+        var inner = await executor.ExecuteAsync(context.CreateNested(new UpdateAlwaysExpandEmployeeCommand(), skipAuthorisation: true));
 
         return (ResourceEvent<AlwaysExpandTestEmployee>)inner;
     }
 }
 
-/// <summary>A query that hands on the event a command's pipeline returned, whose data that pipeline's self query loaded.</summary>
+/// <summary>A query that hands on the event a command's pipeline returned, whose data that pipeline expanded.</summary>
 public partial class HandOnAlwaysExpandEmployeeEventQuery : IQuery<ResourceEvent<AlwaysExpandTestEmployee>>
 {
     public static async Task<ResourceEvent<AlwaysExpandTestEmployee>> HandleAsync(HandOnAlwaysExpandEmployeeEventQuery operation, ApiOperationContext context)
     {
         // As PassOnAlwaysExpandEmployeeEventCommand: authorisation is not what is tested.
         var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
-        var inner = await executor.ExecuteAsync(context.CreateNested(new UpdateAlwaysExpandEmployeeViaSelfQueryCommand(), skipAuthorisation: true));
+        var inner = await executor.ExecuteAsync(context.CreateNested(new UpdateAlwaysExpandEmployeeCommand(), skipAuthorisation: true));
 
         return (ResourceEvent<AlwaysExpandTestEmployee>)inner;
     }
@@ -326,17 +305,5 @@ public partial class UpdateAlwaysExpandEmployeeAsEitherEventCommand
     public static Results<ResourceEvent<AlwaysExpandTestEmployee>, ResourceUpdated<AlwaysExpandTestEmployee>> Handle(UpdateAlwaysExpandEmployeeAsEitherEventCommand operation)
     {
         return new ResourceUpdated<AlwaysExpandTestEmployee>(new AlwaysExpandTestEmployee { Department = new Expandable<DepartmentResource>("dept-either") });
-    }
-}
-
-/// <summary>Returns a resource event whose data is loaded by its self-query, which expands it itself.</summary>
-public partial class UpdateAlwaysExpandEmployeeViaSelfQueryCommand : ICommand<ResourceEvent<AlwaysExpandTestEmployee>>
-{
-    public static ResourceEvent<AlwaysExpandTestEmployee> Handle(UpdateAlwaysExpandEmployeeViaSelfQueryCommand operation)
-    {
-        return new ResourceEvent<AlwaysExpandTestEmployee>(
-            ResourceEventChangeType.Updated,
-            "updated",
-            new GetAlwaysExpandResourceQuery { Id = "emp-self-query" });
     }
 }

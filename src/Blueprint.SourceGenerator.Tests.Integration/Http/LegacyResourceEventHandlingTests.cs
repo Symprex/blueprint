@@ -13,13 +13,12 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 
 /// <summary>
 /// Proves that a legacy resource event is handled as legacy Blueprint's <c>ResourceEventHandler</c> handled it: a deleted
-/// event's self query is not run to load the resource, and an event whose resource type has no self link is logged.
+/// event carries an href and no data, and an event whose resource type has no self link is logged.
 /// </summary>
 /// <remarks>
-/// Legacy loaded an event's data through its self query only when the event was not a deletion ("cannot, obviously, get
-/// for a deleted record"), so a deleted event kept no data and its href came from the self query (Signature365
-/// <c>8b40ecc961</c>, <c>Blueprint.Http/Middleware/ResourceEventHandler.cs:86-90</c>, the check at <c>:87</c>), and was
-/// written with no <c>data</c> key (<c>Blueprint.Http/JsonConverterFactoryForResourceEventOfT.cs</c>, the
+/// Legacy loaded no data for a deleted event ("cannot, obviously, get for a deleted record", Signature365
+/// <c>8b40ecc961</c>, <c>Blueprint.Http/Middleware/ResourceEventHandler.cs:86-90</c>, the check at <c>:87</c>), and wrote it
+/// with no <c>data</c> key (<c>Blueprint.Http/JsonConverterFactoryForResourceEventOfT.cs</c>, the
 /// <c>Data != null</c> check; <c>Blueprint.Http/ResourceEvent.cs:122</c>, <c>NullValueHandling.Ignore</c>); and it logged
 /// <c>"No self link exists. Href property of the resource event of type {ResourceType} will not be populated"</c> as a
 /// warning when the event's resource type had no self link, making the href from the self link otherwise
@@ -29,11 +28,10 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 public sealed class LegacyResourceEventHandlingTests
 {
     [Fact]
-    public async Task A_deleted_event_keeps_no_data_and_takes_its_href_from_its_self_query()
+    public async Task A_deleted_event_made_from_a_url_is_written_with_no_data_and_that_urls_href()
     {
         await using var host = await KestrelTestHost.StartAsync();
 
-        // The widget still exists, so the self query would load it: legacy did not run it for a deletion.
         using var response = await host.Client.DeleteAsync("api/href-events/legacy/widgets/widget-7");
         var body = await response.Content.ReadAsStringAsync();
 
@@ -46,22 +44,6 @@ public sealed class LegacyResourceEventHandlingTests
             "a deleted event keeps no data, and legacy wrote no key for it; the body was {0}",
             body);
         Property(envelope.RootElement, "href").GetString().Should().Be(new Uri(host.Client.BaseAddress!, "api/href-events/widgets/widget-7").AbsoluteUri);
-        host.ServerErrors.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task An_updated_event_loads_its_data_through_its_self_query()
-    {
-        await using var host = await KestrelTestHost.StartAsync();
-
-        using var response = await host.Client.PutAsync("api/href-events/legacy/widgets/widget-8", new StringContent("{}", System.Text.Encoding.UTF8, "application/json"));
-        var body = await response.Content.ReadAsStringAsync();
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK, "the server raised: {0}", string.Join(" | ", host.ServerErrors.Select(static e => e.Message)));
-        using var envelope = JsonDocument.Parse(body);
-        var data = Property(envelope.RootElement, "data");
-        Property(data, "id").GetString().Should().Be("widget-8");
-        Property(data, "name").GetString().Should().Be("fetched", "the self query's handler names the widget it loads so");
         host.ServerErrors.Should().BeEmpty();
     }
 
@@ -91,12 +73,12 @@ public sealed class LegacyResourceEventHandlingTests
     [InlineData(typeof(ReportHrefWidgetChangedCommand))]
     [InlineData(typeof(ReportHrefWidgetDeletedCommand))]
     [InlineData(typeof(ReportHrefUnlinkedChangedCommand))]
-    [InlineData(typeof(Generators.Pipelines.SelfQueryDeleteCommand))]
+    [InlineData(typeof(ReportHrefWidgetDeletedByUrlCommand))]
     [InlineData(typeof(ReportHrefWidgetCorrelatedCommand))]
     public async Task Every_event_is_stamped_with_the_request_correlation_id_and_its_operation(Type operationType)
     {
-        // Legacy's ResourceEventHandler set both on every event, whatever its change type and whether or not it had data,
-        // a self query or a self link (ResourceEventHandler.cs:38-39); Signature365's audit stores both
+        // Legacy's ResourceEventHandler set both on every event, whatever its change type and whether or not it had data
+        // or a self link (ResourceEventHandler.cs:38-39); Signature365's audit stores both
         // (ResourceEventCreatedEvent, ApiEvent).
         using var activity = new System.Diagnostics.Activity("resource-event-stamping").Start();
         var operation = Activator.CreateInstance(operationType)!;
@@ -235,6 +217,15 @@ public partial class ReportHrefWidgetDeletedCommand : ICommand<ResourceDeleted<H
     public static ResourceDeleted<HrefWidgetApiResource> Handle(ReportHrefWidgetDeletedCommand command)
     {
         return new ResourceDeleted<HrefWidgetApiResource>(new HrefWidgetApiResource { Id = "widget-9" });
+    }
+}
+
+/// <summary>Reports the deletion of a widget from outside a request, with a legacy deleted event made from the widget's URL.</summary>
+public partial class ReportHrefWidgetDeletedByUrlCommand : ICommand<ResourceDeleted<HrefWidgetApiResource>>
+{
+    public static ResourceDeleted<HrefWidgetApiResource> Handle(ReportHrefWidgetDeletedByUrlCommand command)
+    {
+        return ResourceDeleted<HrefWidgetApiResource>.ForHref(GetHrefWidgetQuery.Http.BuildUrl(new GetHrefWidgetQuery { Id = "widget-11" }));
     }
 }
 

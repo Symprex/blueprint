@@ -33,27 +33,51 @@ public class IdempotencyKeyTests
     }
 
     [Theory]
-    [InlineData("Blueprint.Runtime.Exec.DeferredResourceEventResult<WidgetApiResource>")]
     [InlineData("Blueprint.Http.ResourceEvent<WidgetApiResource>")]
     [InlineData("Blueprint.Http.ResourceCreated<WidgetApiResource>")]
+    [InlineData("Blueprint.Http.ResourceDeleted<WidgetApiResource>")]
     [InlineData("Blueprint.Model.Results<Blueprint.Http.ResourceUpdated<WidgetApiResource>, Blueprint.Runtime.Exec.NotFoundResult<WidgetApiResource>>")]
-    public void When_the_declared_result_is_a_self_queried_resource_event_then_BPP012(string resultType)
+    public void When_the_declared_result_is_a_legacy_resource_event_then_BPP012(string resultType)
     {
-        // A replay answers with what was stored, never with the resource loaded again. A self-queried event's data is loaded
-        // after the save, so it cannot be stored with the record that save writes.
+        // The pipeline records no legacy ResourceEvent, so the key would be accepted and every repeat run again.
         var result = Generate(Command(resultType: resultType, body: "throw new System.NotImplementedException()"));
 
         result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP012")
-            .Which.GetMessage().Should().Contain("CreateWidgetCommand").And.Contain("self query").And.Contain("ResourceEventResult<T>");
+            .Which.GetMessage().Should().Contain("CreateWidgetCommand")
+            .And.Contain("never recorded")
+            .And.Contain("ResourceEventResult<T>")
+            .And.NotContainEquivalentOf("self query", "there is none to load the event's data with");
     }
 
     [Theory]
-    [InlineData("Blueprint.Runtime.Exec.DeferredResourceEventResult<WidgetApiResource>")]
-    [InlineData("Blueprint.Http.ResourceEvent<WidgetApiResource>")]
-    public void When_a_query_declares_a_self_queried_resource_event_then_BPP012_as_for_a_command(string resultType)
+    [InlineData("Blueprint.Http.ResourceEvent<PaymentApiResource>")]
+    [InlineData("Blueprint.Http.ResourceDeleted<PaymentApiResource>")]
+    [InlineData("Blueprint.Http.ResourceEvent<EmployeeApiResource>")]
+    [InlineData("Blueprint.Http.ResourceUpdated<EmployeeApiResource>")]
+    [InlineData("Blueprint.Model.Results<Blueprint.Http.ResourceUpdated<WidgetApiResource>, Blueprint.Runtime.Exec.OkResult<OwnerApiResource>>")]
+    public void When_a_legacy_resource_events_content_could_not_be_replayed_either_then_BPP012_says_the_event_is_never_recorded(string resultType)
     {
-        // A query's pipeline runs no self query, and a replay never records such an event, so without the refusal its key
-        // would be accepted and every repeat run again.
+        // The content was once reported first (an abstract type, Expandable<T> properties, a union of more than one), and
+        // the event was refused all the same once that had been put right.
+        const string declarations = """
+            public abstract partial class PaymentApiResource : ApiResource { }
+            public partial class OwnerApiResource : ApiResource { }
+            public partial class EmployeeApiResource : ApiResource { public Expandable<OwnerApiResource>? Owner { get; set; } }
+            """;
+
+        var result = Generate(Command(resultType: resultType, body: "throw new System.NotImplementedException()", declarations: declarations));
+
+        result.Diagnostics.Should().ContainSingle(static d => d.Id == "BPP012")
+            .Which.GetMessage().Should().Contain("CreateWidgetCommand").And.Contain("never recorded");
+    }
+
+    [Theory]
+    [InlineData("Blueprint.Http.ResourceEvent<WidgetApiResource>")]
+    [InlineData("Blueprint.Http.ResourceDeleted<WidgetApiResource>")]
+    public void When_a_query_declares_a_legacy_resource_event_then_BPP012_as_for_a_command(string resultType)
+    {
+        // A query's event is never recorded either, so without the refusal its key would be accepted and every repeat run
+        // again.
         var source = Command(resultType: resultType, body: "throw new System.NotImplementedException()")
             .Replace($"ICommand<{resultType}>", $"IQuery<{resultType}>", StringComparison.Ordinal);
 
@@ -64,13 +88,12 @@ public class IdempotencyKeyTests
     }
 
     [Fact]
-    public void A_resource_event_with_no_self_query_is_recorded_before_the_save_as_any_other_result()
+    public void A_resource_event_result_is_recorded_before_the_save_as_any_other_result()
     {
         var result = Generate(Command(resultType: "Blueprint.Runtime.Exec.ResourceEventResult<WidgetApiResource>", body: "throw new System.NotImplementedException()"));
 
         result.Diagnostics.Should().BeEmpty();
         var pipeline = PipelineSource(result);
-        pipeline.Should().NotContain("ResolveResourceEventSelfQueryAsync(");
         pipeline.IndexOf("AddIdempotencyRecord(", StringComparison.Ordinal).Should().BePositive()
             .And.BeLessThan(pipeline.IndexOf("SaveUnitOfWorkAsync(", StringComparison.Ordinal));
     }
@@ -530,7 +553,7 @@ public class IdempotencyKeyTests
     [InlineData("Blueprint.Runtime.Exec.PlainTextResult", "plain text")]
     [InlineData("Blueprint.Http.ProxyResult", "proxied")]
     [InlineData("Blueprint.Runtime.Exec.ResourceEventResult", "no declared resource type")]
-    [InlineData("Blueprint.Http.ResourceEvent", "no declared resource type")]
+    [InlineData("Blueprint.Http.ResourceEvent", "never recorded")]
     [InlineData("Blueprint.Model.Results<Blueprint.Runtime.Exec.CreatedResult<WidgetApiResource>, Blueprint.Runtime.Exec.FileStreamResult>", "file or stream")]
     public void When_the_declared_result_cannot_be_stored_then_BPP012(string resultType, string reason)
     {

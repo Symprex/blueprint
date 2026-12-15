@@ -139,8 +139,8 @@ public sealed class InProcessResourceAuthorizationIntegrationTests
     [InlineData(false, 1)]
     public async Task Over_HTTP_the_shared_check_asks_about_the_requests_user_unless_the_context_skips_authorisation(bool skip, int expectedRequests)
     {
-        // Every permissioned pipeline, HTTP included, calls this one check. A context skipping authorisation, as a resource
-        // event's self query does, skips the providers as it skips the authentication step and the authorisers: as
+        // Every permissioned pipeline, HTTP included, calls this one check. A context skipping authorisation, as a
+        // nested operation's can, skips the providers as it skips the authentication step and the authorisers: as
         // legacy Blueprint skipped every authoriser, Signature 365's resource check among them
         var provider = new RecordingProvider(ExecutionAllowed.Yes);
         var app = new IntegrationTestBlueprintApp();

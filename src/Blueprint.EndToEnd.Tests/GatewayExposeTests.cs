@@ -40,7 +40,7 @@ public sealed class GatewayExposeTests(SampleSystemFixture system)
     [Fact]
     public async Task An_exposed_delete_whose_inner_event_has_no_data_carries_the_gateways_href_for_the_resource()
     {
-        // Symprex/blueprint#188: the inner service answers with a ResourceDeleted<T> made from a self query, which it
+        // Symprex/blueprint#188: the inner service answers with a ResourceDeleted<T> made from a URL, which it
         // writes with its own href and no data. A forwarded one used to come back with no href at all, where a hand-written
         // gateway handler's own ResourceDeleted<T> carried the gateway's, which clients evict their cache by.
         var id = await this.SeedTemplateAsync("Discarded Template");

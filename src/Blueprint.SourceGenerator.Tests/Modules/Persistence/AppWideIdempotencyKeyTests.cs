@@ -88,7 +88,7 @@ public class AppWideIdempotencyKeyTests
     [InlineData("", "Blueprint.Http.ResourceEvent", "", "ICommand")]
     [InlineData("", "Blueprint.Runtime.Exec.ResourceEventResult", "", "ICommand")]
     [InlineData("", "Blueprint.Http.ResourceCreated<WidgetApiResource>", "", "ICommand")]
-    [InlineData("", "Blueprint.Runtime.Exec.DeferredResourceEventResult<WidgetApiResource>", "", "ICommand")]
+    [InlineData("", "Blueprint.Http.ResourceDeleted<WidgetApiResource>", "", "ICommand")]
     [InlineData("", "WidgetApiResource", "public System.IO.Stream? Content { get; set; }", "ICommand")]
     [InlineData("", "WidgetApiResource", "[IdempotencyKey] public IdempotencyKey? IdempotencyKey { get; set; }", "ICommand")]
     [InlineData("", "WidgetApiResource", "[IdempotencyKey(Forwarded = true)] public IdempotencyKey? IdempotencyKey { get; set; }", "ICommand")]

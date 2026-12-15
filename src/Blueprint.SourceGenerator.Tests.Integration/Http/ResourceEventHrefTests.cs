@@ -16,15 +16,16 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 
 /// <summary>
 /// Proves that a resource event's <c>href</c> is made as legacy Blueprint made it: the registered <c>self</c> link of the
-/// event's resource type, filled from the event's data or, failing that, its self query, under the API's base URI.
+/// event's resource type, filled from the event's data, under the API's base URI. <see cref="ResourceEventForHrefTests"/>
+/// covers a deleted event given a URL instead.
 /// </summary>
 /// <remarks>
 /// Legacy's <c>ResourceEventHandler</c> (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Http/Middleware/ResourceEventHandler.cs:54-65</c>)
-/// set <c>Href = apiLinkGenerator.CreateUrl(DataModel.GetLinkFor(ResourceType,
-/// "self"), Data ?? SelfQuery)</c>, and left it alone when no self link was registered. <c>CreateUrl</c> is the base URI
-/// (<c>{scheme}://{host}{pathBase}/{basePath}/</c>) followed by the link's URL with its placeholders filled. It read neither
-/// the resource's own <c>$links</c> nor the operation's URL. Signature365 stores the href with every audited event
-/// (<c>ResourceEventCreatedEvent.Href</c>, <c>ApiEvent.Href</c>) and its clients read it from the response.
+/// set it to <c>apiLinkGenerator.CreateUrl</c> of <c>DataModel.GetLinkFor(ResourceType, "self")</c>, filled from the event's
+/// data or, failing that, the GET query it named, and left it alone when no self link was registered. <c>CreateUrl</c> is
+/// the base URI (<c>{scheme}://{host}{pathBase}/{basePath}/</c>) followed by the link's URL with its placeholders filled. It
+/// read neither the resource's own <c>$links</c> nor the operation's URL. Signature365 stores the href with every audited
+/// event (<c>ResourceEventCreatedEvent.Href</c>, <c>ApiEvent.Href</c>) and its clients read it from the response.
 /// </remarks>
 public sealed class ResourceEventHrefTests
 {
@@ -36,8 +37,7 @@ public sealed class ResourceEventHrefTests
     [InlineData("POST", "api/href-events/legacy/unlinked", null)]
     [InlineData("POST", "api/href-events/native/widgets", "href-events/widgets/widget-1")]
     [InlineData("PUT", "api/href-events/native/widgets/widget-4", "href-events/widgets/widget-4")]
-    [InlineData("PUT", "api/href-events/native/widgets/gone", "href-events/widgets/gone")]
-    public async Task A_resource_event_href_is_the_self_link_of_its_resource_type_filled_from_its_data_or_self_query(
+    public async Task A_resource_event_href_is_the_self_link_of_its_resource_type_filled_from_its_data_or_the_url_it_was_given(
         string method,
         string path,
         string? expectedRelativeHref)
@@ -225,7 +225,7 @@ public partial class CreateHrefLegacyWidgetCommand : ICommand<ResourceCreated<Hr
     }
 }
 
-/// <summary>Updates a widget, reporting it with a legacy updated event that names the widget by its self query.</summary>
+/// <summary>Updates a widget, reporting it with a legacy updated event carrying the widget.</summary>
 [AllowAnonymous]
 [RootLink("/href-events/legacy/widgets/{Id}")]
 [HttpPut]
@@ -236,11 +236,11 @@ public partial class UpdateHrefLegacyWidgetCommand : ICommand<ResourceUpdated<Hr
 
     public static ResourceUpdated<HrefWidgetApiResource> Handle(UpdateHrefLegacyWidgetCommand command)
     {
-        return new ResourceUpdated<HrefWidgetApiResource>(new GetHrefWidgetQuery { Id = command.Id });
+        return new ResourceUpdated<HrefWidgetApiResource>(new HrefWidgetApiResource { Id = command.Id });
     }
 }
 
-/// <summary>Deletes a widget, reporting it with a legacy deleted event that names the widget by its self query.</summary>
+/// <summary>Deletes a widget, reporting it with a legacy deleted event made from the widget's URL.</summary>
 [AllowAnonymous]
 [RootLink("/href-events/legacy/widgets/{Id}")]
 [HttpDelete]
@@ -251,7 +251,7 @@ public partial class DeleteHrefLegacyWidgetCommand : ICommand<ResourceDeleted<Hr
 
     public static ResourceDeleted<HrefWidgetApiResource> Handle(DeleteHrefLegacyWidgetCommand command)
     {
-        return new ResourceDeleted<HrefWidgetApiResource>(new GetHrefWidgetQuery { Id = command.Id });
+        return ResourceDeleted<HrefWidgetApiResource>.ForHref(GetHrefWidgetQuery.Http.BuildUrl(new GetHrefWidgetQuery { Id = command.Id }));
     }
 }
 
@@ -307,21 +307,22 @@ public partial class CreateHrefNativeWidgetCommand : ICommand<ResourceEventResul
     }
 }
 
-/// <summary>Updates a widget, reporting it with the framework's own deferred event that names the widget by its self query.</summary>
+/// <summary>Updates a widget, reporting it with the framework's own event carrying the widget.</summary>
 [AllowAnonymous]
 [RootLink("/href-events/native/widgets/{Id}")]
 [HttpPut]
 [Blueprint.Auditing.DoNotAudit]
-public partial class UpdateHrefNativeWidgetCommand : ICommand<DeferredResourceEventResult<HrefWidgetApiResource>>
+public partial class UpdateHrefNativeWidgetCommand : ICommand<ResourceEventResult<HrefWidgetApiResource>>
 {
     public string Id { get; set; } = null!;
 
-    public static DeferredResourceEventResult<HrefWidgetApiResource> Handle(UpdateHrefNativeWidgetCommand command)
+    public static ResourceEventResult<HrefWidgetApiResource> Handle(UpdateHrefNativeWidgetCommand command)
     {
-        return new DeferredResourceEventResult<HrefWidgetApiResource>(
+        return new ResourceEventResult<HrefWidgetApiResource>(
             ChangeType.Updated,
             "hrefWidget.updated",
-            new GetHrefWidgetQuery { Id = command.Id });
+            command.Id,
+            new HrefWidgetApiResource { Id = command.Id });
     }
 }
 
