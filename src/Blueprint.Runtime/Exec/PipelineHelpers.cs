@@ -904,9 +904,8 @@ public static partial class PipelineHelpers
             return Task.CompletedTask;
         }
 
-        // A nested operation runs on a context copied from its parent's, which already carries the request's user: loading
-        // it again would build an identical context a second time. Legacy's ExecuteNestedAsync reused the parent's context
-        // in the same way.
+        // A host that has already given the context its user's context keeps it: loading it again would build an identical
+        // one a second time.
         if (context.UserAuthorisationContext != null)
         {
             return Task.CompletedTask;
@@ -931,7 +930,7 @@ public static partial class PipelineHelpers
     /// from, so its user is the principal its executor gave the context. Legacy loaded the user of every operation it
     /// executed from the context's <c>ClaimsIdentity</c> in the same way (Signature365 <c>8b40ecc961</c>,
     /// <c>Blueprint/Authorisation/UserContextLoaderMiddlewareBuilder.cs:13-36</c>). As in the HTTP overload, a context that
-    /// already has a user's context, as a nested one does, keeps it.
+    /// already has a user's context keeps it.
     /// </remarks>
     /// <param name="context">The operation execution context, whose principal is the user's.</param>
     /// <param name="userContextFactory">The cached user authorization context factory, or <c>null</c> if not registered.</param>
@@ -1651,7 +1650,7 @@ public static partial class PipelineHelpers
     /// <summary>
     /// Context-aware variant of <see cref="CheckHttpAuthenticated(Microsoft.AspNetCore.Http.HttpContext)"/>
     /// that skips the authentication check when the context has <see cref="ApiOperationContext.SkipAuthorisation"/>
-    /// set (e.g. a nested operation created to skip it).
+    /// set (e.g. a host that executes operations on the caller's behalf).
     /// </summary>
     /// <param name="httpContext">The HTTP context for the current request.</param>
     /// <param name="context">The operation context whose <c>SkipAuthorisation</c> flag is checked.</param>
@@ -2099,7 +2098,7 @@ public static partial class PipelineHelpers
 
     /// <summary>
     /// Authorises a permissioned operation's execution, over HTTP or in process (an unlinked operation, a Rebus message, a
-    /// background task or a nested execution) alike, by asking the resource providers through
+    /// background task or an <c>ExecuteWithNewScopeAsync</c> call) alike, by asking the resource providers through
     /// <see cref="CheckResourceAuthorizationAsync(ApiOperationContext, ClaimsPrincipal, Authorization.IResourceAuthorizationProvider[], IReadOnlyList{ResolvedScopePair}, CancellationToken)"/>
     /// with the context's own caller and cancellation: over HTTP they are the request's <c>User</c> and <c>RequestAborted</c>.
     /// Nothing is asked when the context skips authorisation, as the authentication step and the authorisers skip theirs,
@@ -2107,7 +2106,7 @@ public static partial class PipelineHelpers
     /// <see cref="RunUnlinkedOperationAuthorisersAsync"/> skips the authorisers. An HTTP-exposed operation whose descriptor
     /// allows anonymous access is still checked: a Rebus consumer marks a subscribed operation's descriptor so, but the
     /// operation is still routed when it has a URL. Exposure is the pipeline's, known at compile time, not whether the
-    /// context has an <c>HttpContext</c>: a nested context inherits its parent's, whatever the child's exposure.
+    /// context has an <c>HttpContext</c>, which a host may give an operation that is not exposed.
     /// </summary>
     /// <remarks>
     /// The caller is <see cref="ApiOperationContext.UserPrincipal"/>. A provider's judgement is of a principal's claims, so
@@ -2683,8 +2682,7 @@ public static partial class PipelineHelpers
         OperationResult handlerResult)
     {
         // An app that disables links has no link step, as a legacy app without AddHateoasLinks() had none
-        // (Blueprint.Http/BlueprintApiBuilderExtensions.cs:101-111 at Signature365 8b40ecc961). A nested pipeline's context
-        // carries its parent's app, so its result is not linked either.
+        // (Blueprint.Http/BlueprintApiBuilderExtensions.cs:101-111 at Signature365 8b40ecc961).
         if (handlerResult is INotModifiedResult || context.App.HateoasLinksDisabled)
         {
             return Task.CompletedTask;

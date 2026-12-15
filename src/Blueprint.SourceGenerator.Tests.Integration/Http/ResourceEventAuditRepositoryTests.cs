@@ -265,20 +265,19 @@ public sealed class ResourceEventAuditRepositoryTests
     }
 
     [Fact]
-    public async Task A_query_a_command_runs_nested_reuses_the_user_context_the_command_loaded()
+    public async Task A_command_loads_the_users_context_once()
     {
-        // Legacy's ExecuteNestedAsync ran the nested pipeline on a context copied from the command's, user context
-        // included, so the user was loaded once per request. A second load is a wasted factory call (Signature365's builds
-        // a claims-expanded context, about 28 KB) and, as the nested context is copied from the parent, an identical one.
+        // Signature365's factory builds a claims-expanded context, about 28 KB, so a second load of the same request's user
+        // is a wasted factory call.
         var factory = new CountingUserContextFactory();
         await using var host = await AuditingHost.StartAsync(
             new AuditRecords(),
             blueprint => blueprint.Services.AddSingleton<Blueprint.Authorization.IUserAuthorisationContextFactory>(factory));
 
-        using var body = JsonDocument.Parse(await host.PutAsync("api/audited-events/nested-widgets/widget-11", (AuditingHost.TestUserHeader, "user-1")));
+        using var body = JsonDocument.Parse(await host.PutAsync("api/audited-events/widgets/widget-11", (AuditingHost.TestUserHeader, "user-1")));
 
-        body.RootElement.GetProperty("data").GetProperty("name").GetString().Should().Be("fetched", "the nested query ran");
-        factory.Calls.Should().Be(1, "the query's nested pipeline reuses the user context copied from the command's");
+        body.RootElement.GetProperty("data").GetProperty("name").GetString().Should().Be("Renamed widget", "the command ran");
+        factory.Calls.Should().Be(1, "the command's pipeline loads the user context once");
         host.ServerErrors.Should().BeEmpty();
     }
 
@@ -373,32 +372,12 @@ public sealed class ResourceEventAuditRepositoryTests
             records,
             static blueprint => blueprint.AddResourceEventAuditRepository<RecordingResourceEventAuditRepository>().DisableHateoasLinks());
 
-        using var body = JsonDocument.Parse(await host.PutAsync("api/audited-events/nested-widgets/widget-11"));
+        using var body = JsonDocument.Parse(await host.PutAsync("api/audited-events/widgets/widget-11"));
 
         var record = records.Repository.Should().ContainSingle().Subject;
-        record.DataLinkRels.Should().BeEmpty("the nested query's own pipeline has no link step in an app that does not link");
+        record.DataLinkRels.Should().BeEmpty("the pipeline has no link step in an app that does not link");
         record.Href.Should().Be(new Uri(host.Client.BaseAddress!, "api/href-events/widgets/widget-11").AbsoluteUri);
         body.RootElement.GetProperty("data").GetProperty("$links").EnumerateObject().Should().BeEmpty();
-        host.ServerErrors.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_commands_resource_event_whose_data_a_nested_query_loaded_is_audited_with_the_links_that_query_gave_it()
-    {
-        // Legacy's nested pipelines linked their own results (LinkGeneratorMiddlewareBuilder.cs:14,
-        // SupportsNestedExecution), so data a nested query loaded was audited with its links, each made as every link was:
-        // the request's base URI and the link's filled URL (EntityOperationResourceLinkGenerator.cs:86, :104-107;
-        // ApiLinkGenerator.cs:92-110). Signature365 stores the audited data, links and all (EventMapper.cs:30).
-        var records = new AuditRecords();
-        await using var host = await AuditingHost.StartAsync(records, static blueprint => blueprint.AddResourceEventAuditRepository<RecordingResourceEventAuditRepository>());
-
-        await host.PutAsync("api/audited-events/nested-widgets/widget-11");
-
-        var record = records.Repository.Should().ContainSingle().Subject;
-        record.DataLinkRels.Should().Equal(["self"], "the nested query's own pipeline linked the widget it loaded before the event was audited");
-        record.DataLinkHrefs["self"].Should().Be(
-            new Uri(host.Client.BaseAddress!, "api/href-events/widgets/widget-11").AbsoluteUri,
-            "the nested pipeline made the link under this request's base URI");
         host.ServerErrors.Should().BeEmpty();
     }
 
@@ -850,23 +829,6 @@ public partial class UpdateAuditedWidgetCommand : ICommand<ResourceEvent<HrefWid
     public static ResourceEvent<HrefWidgetApiResource> Handle(UpdateAuditedWidgetCommand command)
     {
         return AuditedWidgetEvents.Renamed.New(new AuditedWidget(command.Id, "Renamed widget"));
-    }
-}
-
-/// <summary>Updates a widget, reporting it with a legacy updated event carrying the widget a query run nested loaded.</summary>
-[AllowAnonymous]
-[RootLink("/audited-events/nested-widgets/{Id}")]
-[HttpPut]
-public partial class UpdateAuditedWidgetViaNestedQueryCommand : ICommand<ResourceUpdated<HrefWidgetApiResource>>
-{
-    public string Id { get; set; } = null!;
-
-    public static async Task<ResourceUpdated<HrefWidgetApiResource>> HandleAsync(UpdateAuditedWidgetViaNestedQueryCommand command, ApiOperationContext context)
-    {
-        var executor = context.ServiceProvider.GetRequiredService<BlueprintAppExecutor>();
-        var loaded = await executor.ExecuteAsync(context.CreateNested(new GetHrefWidgetQuery { Id = command.Id }, skipAuthorisation: true));
-
-        return new ResourceUpdated<HrefWidgetApiResource>((HrefWidgetApiResource)((OkResult)loaded).Content!);
     }
 }
 

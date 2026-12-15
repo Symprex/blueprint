@@ -273,8 +273,8 @@ public sealed class AuditLog
     /// <summary>Gets or sets the last result passed to RecordAsync.</summary>
     public OperationResult? LastResult { get; set; }
 
-    /// <summary>Gets the operation type and nesting of each call, in order.</summary>
-    public List<(Type OperationType, bool IsNested)> Records { get; } = [];
+    /// <summary>Gets the operation type of each call, in order.</summary>
+    public List<Type> Records { get; } = [];
 
     /// <summary>Gets the ambient tenant of each call a <see cref="TenantRecordingAuditSink"/> was given, in order.</summary>
     public List<string?> Tenants { get; } = [];
@@ -304,7 +304,7 @@ public sealed class TestAuditSink(AuditLog log) : IAuditSink
     /// <inheritdoc />
     public Task RecordAsync(ApiOperationContext context, OperationResult result, CancellationToken cancellationToken)
     {
-        log.Records.Add((context.Descriptor.OperationType, context.IsNested));
+        log.Records.Add(context.Descriptor.OperationType);
         log.LastContext = context;
         log.LastResult = result;
         return Task.CompletedTask;

@@ -740,7 +740,7 @@ public partial class IdempotencyKeyIntegrationTests
 
         replay.Context.HttpContext!.Response.Headers["Idempotent-Replayed"].ToString().Should().Be("true");
         log.RecordCallCount.Should().Be(1, "only the request that ran its handler is audited");
-        log.Records[0].OperationType.Should().Be<CreateIdempotentWidgetCommand>();
+        log.Records[0].Should().Be<CreateIdempotentWidgetCommand>();
         commits.IsCommitted.Should().Equal([true, false], "a replay commits nothing: its answer was committed by the request it came from");
     }
 

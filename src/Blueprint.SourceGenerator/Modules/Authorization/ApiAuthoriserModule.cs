@@ -30,7 +30,7 @@ namespace Blueprint.SourceGenerator.Modules.Authorization;
 /// </para>
 /// <para>
 /// Operations marked <c>[AllowAnonymous]</c> skip the authoriser invocation but still load the user context. The
-/// module respects <c>context.SkipAuthorisation</c> for nested operations.
+/// module respects <c>context.SkipAuthorisation</c>.
 /// </para>
 /// </summary>
 public sealed class ApiAuthoriserModule : IBlueprintSourceGeneratorModule, IPipelineContributor

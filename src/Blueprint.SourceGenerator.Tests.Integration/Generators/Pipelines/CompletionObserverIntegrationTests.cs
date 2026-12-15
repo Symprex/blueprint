@@ -328,7 +328,7 @@ public class CompletionObserverIntegrationTests
         completion.IsCommitted.Should().BeTrue("the handler's change was saved before the flush failed");
         completion.CommittedResult.Should().BeOfType<OkResult<string>>().Which.Content.Should().Be("observed");
 
-        log.Records.Should().Equal([(typeof(CompletionObserverQuery), false)], "what was saved is audited, once");
+        log.Records.Should().Equal([typeof(CompletionObserverQuery)], "what was saved is audited, once");
         log.LastResult.Should().BeSameAs(completion.CommittedResult);
     }
 
@@ -359,7 +359,7 @@ public class CompletionObserverIntegrationTests
         completion.IsCommitted.Should().BeTrue("its commit point, straight after its handler, came before the flush");
         completion.CommittedResult!.WasSuccessful.Should().BeTrue();
 
-        log.Records.Should().Equal([(typeof(DoNotSaveChangesCommand), false)], "an execution that reached its commit point is audited, once");
+        log.Records.Should().Equal([typeof(DoNotSaveChangesCommand)], "an execution that reached its commit point is audited, once");
         log.LastResult.Should().BeSameAs(completion.CommittedResult);
     }
 
@@ -420,7 +420,7 @@ public class CompletionObserverIntegrationTests
 
         result.Should().BeOfType<OkResult<string>>().Which.Content.Should().Be("hand-written");
         observer.Completions.Should().ContainSingle().Which.IsCommitted.Should().BeFalse();
-        log.Records.Should().Equal([(typeof(CompletionObserverQuery), false)]);
+        log.Records.Should().Equal([typeof(CompletionObserverQuery)]);
         log.LastResult.Should().BeSameAs(result);
     }
 

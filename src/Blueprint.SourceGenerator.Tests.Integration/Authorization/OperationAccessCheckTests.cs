@@ -58,7 +58,7 @@ public sealed class OperationAccessCheckTests
     }
 
     [Fact]
-    public async Task Providers_are_given_a_nested_context_for_the_operation_asked_about()
+    public async Task Providers_are_given_a_context_for_the_operation_asked_about()
     {
         var provider = new ContextRecordingProvider();
         ApiOperationContext? asking = null;
@@ -73,7 +73,7 @@ public sealed class OperationAccessCheckTests
         seen.Descriptor.Should().BeSameAs(provider.Requests[0].Descriptor);
         seen.Descriptor.OperationType.Should().Be(typeof(PermissionedUnlinkedTemplateCommand));
         seen.Operation.Should().BeOfType<PermissionedUnlinkedTemplateCommand>();
-        seen.Parent.Should().BeSameAs(asking);
+        seen.Should().NotBeSameAs(asking, "the providers are given a context of the target operation, not the asking one");
         seen.UserPrincipal.Should().BeSameAs(asking!.UserPrincipal);
         seen.Data.Should().BeSameAs(asking.Data);
     }
@@ -355,7 +355,7 @@ public sealed class OperationAccessCheckTests
     }
 
     [Fact]
-    public async Task Providers_are_given_a_nested_context_whose_operation_is_the_instance()
+    public async Task Providers_are_given_a_context_whose_operation_is_the_instance()
     {
         var provider = new ContextRecordingProvider();
         var operation = new PermissionedUnlinkedTemplateCommand { Id = "w1" };
@@ -370,7 +370,7 @@ public sealed class OperationAccessCheckTests
         var seen = provider.Contexts.Should().ContainSingle().Subject;
         seen.Operation.Should().BeSameAs(operation);
         seen.Descriptor.OperationType.Should().Be(typeof(PermissionedUnlinkedTemplateCommand));
-        seen.Parent.Should().BeSameAs(asking);
+        seen.Should().NotBeSameAs(asking, "the providers are given a context of the target operation, not the asking one");
         seen.UserPrincipal.Should().BeSameAs(asking!.UserPrincipal);
         seen.Data.Should().BeSameAs(asking.Data);
     }

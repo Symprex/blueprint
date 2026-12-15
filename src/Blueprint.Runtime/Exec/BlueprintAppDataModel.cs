@@ -97,7 +97,7 @@ public class BlueprintAppExecutor
     /// <summary>
     /// Creates a new DI scope and executes the given operation through the generated pipeline.
     /// This is the equivalent of legacy Blueprint's <c>IApiOperationExecutor.ExecuteWithNewScopeAsync</c>
-    /// and is used for programmatic operation dispatch from CLI commands, nested handler calls, or tests.
+    /// and is used for programmatic operation dispatch from CLI commands, background work, or tests.
     /// </summary>
     /// <param name="operation">The operation instance to execute.</param>
     /// <param name="serviceProvider">

@@ -72,7 +72,7 @@ public class ResourceEventExpansionIntegrationTests
     }
 
     [Fact]
-    public async Task When_an_outer_handler_returns_an_event_an_inner_pipeline_expanded_then_the_outer_pipeline_expands_it_too()
+    public async Task When_a_handler_returns_an_event_another_execution_expanded_then_its_own_pipeline_expands_it_too()
     {
         // Legacy's ResourceExpandMiddleware expanded the data of the event its operation returned whenever that data was
         // there to expand (Signature365 8b40ecc961, Common/Api/ResourceExpandMiddleware.cs:53-84, :110-129), whichever
@@ -82,12 +82,12 @@ public class ResourceEventExpansionIntegrationTests
         var result = await pipeline.ExecuteAsync(context);
 
         var resourceEvent = result.Should().BeOfType<ResourceEvent<AlwaysExpandTestEmployee>>().Subject;
-        expander.Responses.Should().HaveCount(2, "the inner pipeline expands its event, and the outer pipeline the event it hands on");
-        expander.Responses.Should().AllSatisfy(response => response.Should().BeSameAs(resourceEvent));
+        expander.Responses.Should().HaveCount(2, "the other execution expands its event, and this pipeline the event it hands on");
+        expander.Responses[^1].Should().BeSameAs(resourceEvent, "the last is this pipeline's, whose response is the returned event");
     }
 
     [Fact]
-    public async Task When_an_outer_query_returns_an_event_an_inner_pipeline_expanded_then_the_outer_pipeline_expands_it_too()
+    public async Task When_a_query_returns_an_event_another_execution_expanded_then_its_own_pipeline_expands_it_too()
     {
         // As above, for a query: legacy's ResourceExpandMiddleware matched every operation (ResourceExpandMiddleware.cs:21-24),
         // queries included.
@@ -96,8 +96,8 @@ public class ResourceEventExpansionIntegrationTests
         var result = await pipeline.ExecuteAsync(context);
 
         var resourceEvent = result.Should().BeOfType<ResourceEvent<AlwaysExpandTestEmployee>>().Subject;
-        expander.Responses.Should().HaveCount(2, "the inner pipeline expands its event, and the outer query's pipeline the event it hands on");
-        expander.Responses[1].Should().BeSameAs(resourceEvent, "the second is the outer pipeline's, whose response is the event");
+        expander.Responses.Should().HaveCount(2, "the other execution expands its event, and the query's pipeline the event it hands on");
+        expander.Responses[^1].Should().BeSameAs(resourceEvent, "the last is the query pipeline's, whose response is the returned event");
     }
 
     [Fact]
@@ -206,7 +206,30 @@ public class ResourceEventExpansionIntegrationTests
                 return scheduler;
             }
 
+            if (serviceType == typeof(Microsoft.Extensions.DependencyInjection.IServiceScopeFactory))
+            {
+                return new SameProviderScopeFactory(this);
+            }
+
             return serviceType == typeof(BlueprintAppExecutor) ? this.Executor : null;
+        }
+    }
+
+    /// <summary>Makes a scope whose services are this provider's, so <c>ExecuteWithNewScopeAsync</c> reaches the same expander.</summary>
+    private sealed class SameProviderScopeFactory(IServiceProvider provider) : Microsoft.Extensions.DependencyInjection.IServiceScopeFactory
+    {
+        public Microsoft.Extensions.DependencyInjection.IServiceScope CreateScope()
+        {
+            return new Scope(provider);
+        }
+
+        private sealed class Scope(IServiceProvider provider) : Microsoft.Extensions.DependencyInjection.IServiceScope
+        {
+            public IServiceProvider ServiceProvider => provider;
+
+            public void Dispose()
+            {
+            }
         }
     }
 
@@ -248,7 +271,11 @@ public class ResourceEventExpansionIntegrationTests
     }
 }
 
-/// <summary>Returns a resource event whose inline data has an <c>[AlwaysExpand]</c> property.</summary>
+/// <summary>
+/// Returns a resource event whose inline data has an <c>[AlwaysExpand]</c> property. It allows anonymous access so that
+/// another operation can execute it with no user, as <c>ExecuteWithNewScopeAsync</c> does.
+/// </summary>
+[Blueprint.Model.Attributes.AllowAnonymous]
 public partial class UpdateAlwaysExpandEmployeeCommand : ICommand<ResourceEvent<AlwaysExpandTestEmployee>>
 {
     public static ResourceEvent<AlwaysExpandTestEmployee> Handle(UpdateAlwaysExpandEmployeeCommand operation)
@@ -272,16 +299,15 @@ public partial class UpdateExpandableEmployeeCommand : ICommand<ResourceEvent<Ex
     }
 }
 
-/// <summary>Hands on the event another command's pipeline returned, whose data that pipeline expanded.</summary>
+/// <summary>Hands on the event another execution's pipeline returned, whose data that pipeline expanded.</summary>
 public partial class PassOnAlwaysExpandEmployeeEventCommand : ICommand<ResourceEvent<AlwaysExpandTestEmployee>>
 {
     public static async Task<ResourceEvent<AlwaysExpandTestEmployee>> HandleAsync(PassOnAlwaysExpandEmployeeEventCommand operation, ApiOperationContext context)
     {
-        // A nested operation is authorised by default and these tests have no user; expansion, not authorisation, is tested.
         var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
-        var inner = await executor.ExecuteAsync(context.CreateNested(new UpdateAlwaysExpandEmployeeCommand(), skipAuthorisation: true));
+        var other = await executor.ExecuteWithNewScopeAsync(new UpdateAlwaysExpandEmployeeCommand(), context.ServiceProvider);
 
-        return (ResourceEvent<AlwaysExpandTestEmployee>)inner;
+        return (ResourceEvent<AlwaysExpandTestEmployee>)other;
     }
 }
 
@@ -290,11 +316,10 @@ public partial class HandOnAlwaysExpandEmployeeEventQuery : IQuery<ResourceEvent
 {
     public static async Task<ResourceEvent<AlwaysExpandTestEmployee>> HandleAsync(HandOnAlwaysExpandEmployeeEventQuery operation, ApiOperationContext context)
     {
-        // As PassOnAlwaysExpandEmployeeEventCommand: authorisation is not what is tested.
         var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
-        var inner = await executor.ExecuteAsync(context.CreateNested(new UpdateAlwaysExpandEmployeeCommand(), skipAuthorisation: true));
+        var other = await executor.ExecuteWithNewScopeAsync(new UpdateAlwaysExpandEmployeeCommand(), context.ServiceProvider);
 
-        return (ResourceEvent<AlwaysExpandTestEmployee>)inner;
+        return (ResourceEvent<AlwaysExpandTestEmployee>)other;
     }
 }
 

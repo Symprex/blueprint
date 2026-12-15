@@ -11,8 +11,7 @@ namespace Blueprint.Http;
 /// unless the operation's type carries <c>[DoNotAudit]</c>, at the command's commit point: once the event is stamped and
 /// has its href, after the command's unit-of-work save and outbox commit, and before its background task flush and its
 /// resource expansion. So data the handler gave the event itself arrives unexpanded, <c>[AlwaysExpand]</c> properties
-/// included, where legacy Blueprint's <c>ResourceEventHandler</c> added it last, with that data expanded; data its self
-/// query loaded arrives as that query's own pipeline returned it, which expands its own resource, as in legacy. It
+/// included, where legacy Blueprint's <c>ResourceEventHandler</c> added it last, with that data expanded. It
 /// does not call <see cref="GetCurrentDataAsync"/>, which legacy called for an updated event to fill its changed values.
 /// </para>
 /// <para>

@@ -436,7 +436,7 @@ public class RetryOnIntegrationTests
     }
 
     [Fact]
-    public async Task A_query_root_that_ran_nothing_nested_commits_no_outbox()
+    public async Task A_query_that_ran_no_other_operation_commits_no_outbox()
     {
         await using var provider = BuildProvider(refusals: 0);
         using var hostScope = provider.CreateScope();
@@ -805,7 +805,7 @@ public partial class RetryingDispatchCommand : ICommand
     }
 }
 
-/// <summary>A query that executes nothing nested.</summary>
+/// <summary>A query that executes no other operation.</summary>
 public partial class NotDispatchingQuery : IQuery<string>
 {
     /// <summary>Handles the query.</summary>

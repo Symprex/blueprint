@@ -73,39 +73,10 @@ public sealed class ApiOperationContext : IHttpOperationContext
     public IServiceProvider ServiceProvider { get; set; }
 
     /// <summary>
-    /// Gets the parent <see cref="ApiOperationContext" /> of this context, which may be null.
-    /// </summary>
-    public ApiOperationContext? Parent { get; set; }
-
-    /// <summary>
     /// Gets or sets the <see cref="Activity" /> for this context, which may be <c>null</c> if the host
     /// of an operation has not integrated with APM tooling.
     /// </summary>
     public Activity? Activity { get; set; }
-
-    /// <summary>
-    /// Gets a value indicating whether this is a nested context, meaning it has been created as a child of an
-    /// existing context, used to execute another operation in the context of an existing one.
-    /// </summary>
-    public bool IsNested => this.Parent != null;
-
-    /// <summary>
-    /// Gets the root of this context's chain of parents: this context when it is not nested.
-    /// </summary>
-    internal ApiOperationContext Root
-    {
-        get
-        {
-            var root = this;
-
-            while (root.Parent is { } parent)
-            {
-                root = parent;
-            }
-
-            return root;
-        }
-    }
 
     /// <summary>
     /// Gets or sets the handler's result as the generated pipeline marked it at its commit point
@@ -125,7 +96,7 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// <summary>
     /// Provides a generic means of middleware components or hosts to store data related to an API operation
     /// to be used throughout the processing pipeline. Lazy-initialized to avoid allocation when not used, atomically, so
-    /// nested contexts created from this one in parallel all share the one dictionary.
+    /// a read from several threads at once gets the one dictionary.
     /// </summary>
     public Dictionary<string, object> Data
     {
@@ -141,7 +112,7 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// <remarks>
     /// The router sets it. A host that executes operations without the router, such as a test harness, sets it to the
     /// base URI links and hrefs should be made under, as legacy Blueprint's testing harness did; left unset, no href is
-    /// made. A nested context takes its parent's.
+    /// made.
     /// </remarks>
     public string? BaseUri { get; set; }
 
@@ -162,8 +133,7 @@ public sealed class ApiOperationContext : IHttpOperationContext
 
     /// <summary>
     /// Gets or sets the <see cref="Blueprint.Http.ProxyResult"/> the handler returned outside an HTTP request, which the pipeline disposes
-    /// the upstream response of if a later stage fails and replaces the result. A context of its own, nested or not, starts
-    /// without one.
+    /// the upstream response of if a later stage fails and replaces the result. A context of its own starts without one.
     /// </summary>
     internal Blueprint.Http.ProxyResult? UnownedProxyResult { get; set; }
 
@@ -244,63 +214,9 @@ public sealed class ApiOperationContext : IHttpOperationContext
 
     /// <summary>
     /// Gets or sets a value indicating whether authorization checks should be skipped for this
-    /// operation execution, which should be used with care: within a pipeline, only <see cref="CreateNested"/> sets it, and
-    /// only when its caller asks.
+    /// operation execution, which should be used with care: only the host that creates the context sets it.
     /// </summary>
     public bool SkipAuthorisation { get; set; }
-
-    /// <summary>
-    /// Creates a nested execution context for dispatching a child operation from within a handler or
-    /// middleware. The nested context inherits the current scope's service provider and user identity
-    /// but targets a different operation and descriptor.
-    /// </summary>
-    /// <remarks>
-    /// The nested operation is authorised by default, with the user's context it inherits rather than one loaded again,
-    /// as legacy Blueprint's <c>CreateNested</c> left <c>SkipAuthorisation</c> false and its nested pipeline kept the
-    /// authorisation middleware but not the user context loader (Signature365 <c>8b40ecc961</c>,
-    /// <c>Blueprint/ApiOperationContext.cs:163-180</c>, <c>Authorisation/AuthorisationMiddlewareBuilder.cs:21</c>,
-    /// <c>Authorisation/UserContextLoaderMiddlewareBuilder.cs:11</c>). The parent's <see cref="SkipAuthorisation"/> is not
-    /// inherited, as legacy's was not.
-    /// </remarks>
-    /// <param name="operation">The child operation to execute.</param>
-    /// <param name="skipAuthorisation">
-    /// Whether to skip authorization for the nested operation. Defaults to <c>false</c>, as legacy did: pass <c>true</c>
-    /// only where the parent's authorisation is enough.
-    /// </param>
-    /// <returns>A new context configured for the nested operation.</returns>
-    /// <exception cref="InvalidOperationException">If no descriptor is found for the operation type.</exception>
-    public ApiOperationContext CreateNested(IOperation operation, bool skipAuthorisation = false)
-    {
-        ArgumentNullException.ThrowIfNull(operation);
-
-        var operationType = operation.GetType();
-        var descriptor = this.App.FindOperation(operationType)
-            ?? throw new InvalidOperationException(
-                $"No operation descriptor found for type '{operationType.FullName}'. " +
-                $"Ensure the operation is registered in the BlueprintApp.");
-
-        var nested = new ApiOperationContext(
-            this.ServiceProvider,
-            this.App,
-            descriptor,
-            this.OperationCancelled)
-        {
-            Operation = operation,
-            SkipAuthorisation = skipAuthorisation,
-            Parent = this,
-            UserPrincipal = this.UserPrincipal,
-            UserAuthorisationContext = this.UserAuthorisationContext,
-            HttpContext = this.HttpContext,
-            BaseUri = this.BaseUri,
-
-            // Share the mutable state dictionary with the parent. Using the property
-            // getter ensures the parent allocates its dictionary if it hasn't yet, so
-            // parent and nested context always share the same reference.
-            _data = this.Data,
-        };
-
-        return nested;
-    }
 
     /// <summary>
     /// Decides whether this context's caller may execute <typeparamref name="TOperation"/> against
@@ -316,10 +232,10 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// a pair with none is given no key, as at execution. Any one pair may satisfy a provider, as at execution.
     /// </para>
     /// <para>
-    /// The providers are given a nested context for <typeparamref name="TOperation"/>, whose <see cref="Parent"/> is this
-    /// one and whose <see cref="Operation"/> is a default instance of it, made by its descriptor: the check has no instance,
-    /// so a provider that reads the operation's properties reads their defaults. It shares this context's caller,
-    /// <see cref="UserAuthorisationContext"/>, <see cref="HttpContext"/>, <see cref="BaseUri"/> and <see cref="Data"/>.
+    /// The providers are given a context for <typeparamref name="TOperation"/>, whose <see cref="Operation"/> is a default
+    /// instance of it, made by its descriptor: the check has no instance, so a provider that reads the operation's
+    /// properties reads their defaults. It shares this context's caller, <see cref="UserAuthorisationContext"/>,
+    /// <see cref="HttpContext"/>, <see cref="BaseUri"/> and <see cref="Data"/>.
     /// A provider that declares it reads the instance, through
     /// <see cref="IResourceAuthorizationProvider.ReadsOperation(ApiOperationDescriptor)"/>, is not handed one: the check
     /// is refused as <see cref="ExecutionAllowedFailureType.Authorisation"/>, no provider is asked, and the caller must
@@ -426,7 +342,7 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// <para>
     /// Every registered <see cref="IResourceAuthorizationProvider"/> is asked, all-of in registration order, in
     /// <see cref="ResourceAuthorizationMode.Execute"/> mode for the operation's descriptor. The context they are given is
-    /// nested in this one, as <see cref="CreateNested"/> makes it, and shares this context's caller,
+    /// for the operation's descriptor, and shares this context's caller,
     /// <see cref="UserAuthorisationContext"/>, <see cref="HttpContext"/>, <see cref="BaseUri"/> and <see cref="Data"/>.
     /// The caller, refusals and the denial returned are as for
     /// <see cref="CanExecuteAsync{TOperation}(ResourceKey, CancellationToken)"/>.
@@ -541,7 +457,6 @@ public sealed class ApiOperationContext : IHttpOperationContext
     {
         var target = new ApiOperationContext(this.ServiceProvider, this.App, descriptor, this.OperationCancelled)
         {
-            Parent = this,
             UserPrincipal = this.UserPrincipal,
             UserAuthorisationContext = this.UserAuthorisationContext,
             HttpContext = this.HttpContext,
