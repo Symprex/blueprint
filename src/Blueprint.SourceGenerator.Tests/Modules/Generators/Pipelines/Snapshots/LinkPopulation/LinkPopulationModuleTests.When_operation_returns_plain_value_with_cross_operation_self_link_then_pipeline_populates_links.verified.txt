@@ -60,12 +60,9 @@ namespace Blueprint.Generated
 
             var httpContext = ((Blueprint.Runtime.Http.IHttpOperationContext)context).HttpContext;
 
-            if (!context.IsNested)
+            if (httpContext.Request.RouteValues["Id"] is string routeStr_Id)
             {
-                if (httpContext.Request.RouteValues["Id"] is string routeStr_Id)
-                {
-                    operation.Id = routeStr_Id;
-                }
+                operation.Id = routeStr_Id;
             }
 
             // Tenant resolution (compile-time, no reflection, cached services)
@@ -96,14 +93,14 @@ namespace Blueprint.Generated
             }
 
 
-            if (this.HasUnitOfWork && !context.IsNested)
+            if (this.HasUnitOfWork)
             {
                 await BeginUnitOfWorkAsync(context).ConfigureAwait(false);
             }
             var handlerResult = (Blueprint.OperationResult)new Blueprint.Runtime.Exec.OkResult<global::TestNamespace.WidgetApiResource>(await global::TestNamespace.GetWidgetQuery.HandleAsync(operation).ConfigureAwait(false));
 
 
-            if (this.HasUnitOfWork && !context.IsNested)
+            if (this.HasUnitOfWork)
             {
                 await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
             }
@@ -168,18 +165,15 @@ namespace Blueprint.Generated
 
             var httpContext = ((Blueprint.Runtime.Http.IHttpOperationContext)context).HttpContext;
 
-            if (!context.IsNested)
+            var _bodyResult = await ReadJsonBodyAsync(httpContext, context.OperationCancelled, operation, PopulateFromJsonBody, this.BodyJsonOptions).ConfigureAwait(false);
+            if (_bodyResult != null)
             {
-                var _bodyResult = await ReadJsonBodyAsync(httpContext, context.OperationCancelled, operation, PopulateFromJsonBody, this.BodyJsonOptions).ConfigureAwait(false);
-                if (_bodyResult != null)
-                {
-                    return _bodyResult;
-                }
+                return _bodyResult;
+            }
 
-                if (httpContext.Request.RouteValues["Id"] is string routeStr_Id)
-                {
-                    operation.Id = routeStr_Id;
-                }
+            if (httpContext.Request.RouteValues["Id"] is string routeStr_Id)
+            {
+                operation.Id = routeStr_Id;
             }
 
             // Tenant resolution (compile-time, no reflection, cached services)

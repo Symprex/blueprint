@@ -14,7 +14,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 
 /// <summary>
 /// Proves that a query's generated pipeline opens a Rebus transaction scope, enlists it and saves the unit of work, as a
-/// command's does, unless the query is marked <c>[DoNotSaveChanges]</c> — and that a query run nested does none of that.
+/// command's does, unless the query is marked <c>[DoNotSaveChanges]</c>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -24,12 +24,6 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// <c>[NoRebusTransaction]</c> (<c>BlueprintRebus/StartRebusTransactionScopeMiddleware.cs:25-30</c>). Portal's
 /// <c>Microsoft365AddOnConnectQueryExecutorPipeline.cs:114-134</c> opens the scope, enlists the session, runs the handler,
 /// completes the scope and saves the session.
-/// </para>
-/// <para>
-/// All four middlewares declared <c>SupportsNestedExecution =&gt; false</c>, and legacy ran a nested context through the
-/// pipeline built without them (<c>Blueprint/CodeGennedExecutor.cs:99-100</c>): the same query's
-/// <c>ExecuteNestedAsync</c> (<c>:180-253</c>) has no scope, enlistment or save. A nested execution shares its root's
-/// scope and session.
 /// </para>
 /// </remarks>
 public class QueryUnitOfWorkIntegrationTests
@@ -59,19 +53,6 @@ public class QueryUnitOfWorkIntegrationTests
         result.WasSuccessful.Should().BeTrue();
         log.Entries.Should().Equal("handler");
         log.HandlerAmbientTransaction.Should().NotBeNull("the query still runs in a Rebus transaction scope of its own");
-    }
-
-    [Fact]
-    public async Task When_a_command_runs_a_query_nested_then_the_query_neither_opens_a_scope_nor_enlists_nor_saves()
-    {
-        // The command enlists its own transaction, and saves and commits after its handler. The query it runs adds only its
-        // handler: a scope of its own would add an "enlist" and a "commit", and a save of its own a "save".
-        await using var provider = BuildProvider();
-
-        var (result, log) = await ExecuteAsync<EnlistedNestingCommand>(provider);
-
-        result.WasSuccessful.Should().BeTrue();
-        log.Entries.Should().Equal("enlist", "handler", "save", "commit");
     }
 
     private static async Task<(OperationResult Result, EnlistmentLog Log)> ExecuteAsync<TOperation>(ServiceProvider provider)
@@ -156,16 +137,5 @@ public partial class NotSavingEnlistedLookupQuery : IQuery<string>
         log.HandlerAmbientTransaction = AmbientTransactionContext.Current;
 
         return "looked-up";
-    }
-}
-
-/// <summary>A command that runs <see cref="EnlistedLookupQuery"/> nested.</summary>
-public partial class EnlistedNestingCommand : ICommand
-{
-    public static async Task HandleAsync(EnlistedNestingCommand operation, ApiOperationContext context)
-    {
-        var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
-
-        await executor.ExecuteAsync(context.CreateNested(new EnlistedLookupQuery(), skipAuthorisation: true));
     }
 }

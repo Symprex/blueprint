@@ -485,30 +485,6 @@ public class RetryOnIntegrationTests
             "resource event repository ForwardRetryWidgetEventCommand in scope 1");
     }
 
-    [Fact]
-    public async Task A_query_an_expander_runs_nested_has_its_tasks_flushed_once_the_root_has_expanded_its_result_and_is_not_audited()
-    {
-        // Expansion runs after the root's own task flush, so what a query an expander runs nested leaves the root
-        // needs a later drain.
-        await using var provider = BuildProvider(refusals: 0);
-        using var hostScope = provider.CreateScope();
-        var context = CreateContext<GetRetryTeamQuery>(hostScope.ServiceProvider);
-        context.HttpContext = new DefaultHttpContext();
-        var log = provider.GetRequiredService<RetryLog>();
-
-        var result = await ExecuteAsync<GetRetryTeamQuery>(provider, context);
-
-        result.Should().BeOfType<OkResult<RetryTeamResource>>().Which.Content.Lead.Value.Should().NotBeNull();
-        log.Entries.Should().Equal(
-            "team handler in scope 1",
-            "save in scope 1",
-            "task flush in scope 1",
-            "rebus commit in scope 1",
-            "query handler in scope 1",
-            "task flush in scope 1",
-            "audit");
-    }
-
     private static System.Security.Claims.ClaimsPrincipal AuthenticatedUser()
     {
         return new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("sub", "u-1")], "test"));
@@ -560,7 +536,6 @@ public class RetryOnIntegrationTests
         Blueprint.Auditing.AuditSinkCompletionObserver.Register(services);
         services.AddSingleton<IResourceEventAuditSink, ProbeResourceEventAuditSink>();
         services.AddScoped<Blueprint.Http.IResourceEventAuditRepository, ProbeResourceEventAuditRepository>();
-        services.AddSingleton<Blueprint.Runtime.Expansion.IResourceExpander, NestedQueryLeadExpander>();
         services.AddSingleton<Blueprint.Authorization.IUserAuthorisationContextFactory, CountingUserContextFactory>();
 
         // For a handler that executes a nested operation.
@@ -730,29 +705,6 @@ public class RetryOnIntegrationTests
         }
     }
 
-    /// <summary>Expands a team's lead by executing a query nested, as an expander that loads through an operation does.</summary>
-    private sealed class NestedQueryLeadExpander : Blueprint.Runtime.Expansion.IResourceExpander
-    {
-        public bool CanExpand(Type type)
-        {
-            return type == typeof(RetryLeadResource);
-        }
-
-        public async ValueTask ExpandAsync(ApiOperationContext context, object response, System.Collections.IEnumerable entities, CancellationToken cancellationToken = default)
-        {
-            var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
-            await executor.ExecuteAsync(context.CreateNested(new NotDispatchingQuery(), skipAuthorisation: true));
-
-            foreach (var entity in entities)
-            {
-                if (entity is Expandable<RetryLeadResource> expandable)
-                {
-                    expandable.Value = new RetryLeadResource();
-                }
-            }
-        }
-    }
-
     private sealed class ProbeAuditSink(RetryLog log) : IAuditSink
     {
         public Task RecordAsync(ApiOperationContext context, OperationResult result, CancellationToken cancellationToken)
@@ -905,50 +857,6 @@ public partial class RetryingDispatchCommand : ICommand
     }
 }
 
-/// <summary>A command that executes <see cref="NotRetryingEnsureCommand"/> nested and then saves itself.</summary>
-public partial class NestingCommand : ICommand
-{
-    /// <summary>Handles the command.</summary>
-    /// <param name="operation">The command instance.</param>
-    /// <param name="context">The command's context.</param>
-    /// <param name="probe">The scope's probe.</param>
-    /// <returns>A completed task.</returns>
-    public static Task HandleAsync(NestingCommand operation, ApiOperationContext context, RetryProbe probe)
-    {
-        return NestedExecution.RunAsync(context, probe, "root handler");
-    }
-}
-
-/// <summary><see cref="NestingCommand"/>, rerun twice after a refused save.</summary>
-[RetryOn("db-concurrency-conflict", Times = 2)]
-public partial class RetryingNestingCommand : ICommand
-{
-    /// <summary>Handles the command.</summary>
-    /// <param name="operation">The command instance.</param>
-    /// <param name="context">The command's context.</param>
-    /// <param name="probe">The scope's probe.</param>
-    /// <returns>A completed task.</returns>
-    public static Task HandleAsync(RetryingNestingCommand operation, ApiOperationContext context, RetryProbe probe)
-    {
-        return NestedExecution.RunAsync(context, probe, "root handler");
-    }
-}
-
-/// <summary>A query that executes <see cref="NotRetryingEnsureCommand"/> nested.</summary>
-public partial class DispatchingQuery : IQuery<string>
-{
-    /// <summary>Handles the query.</summary>
-    /// <param name="operation">The query instance.</param>
-    /// <param name="context">The query's context.</param>
-    /// <param name="probe">The scope's probe.</param>
-    /// <returns>A value.</returns>
-    public static async Task<string> HandleAsync(DispatchingQuery operation, ApiOperationContext context, RetryProbe probe)
-    {
-        await NestedExecution.RunAsync(context, probe, "query handler");
-        return "done";
-    }
-}
-
 /// <summary>A query that executes nothing nested.</summary>
 public partial class NotDispatchingQuery : IQuery<string>
 {
@@ -960,27 +868,6 @@ public partial class NotDispatchingQuery : IQuery<string>
     {
         probe.Add("query handler");
         return "done";
-    }
-}
-
-/// <summary>Runs <see cref="NotRetryingEnsureCommand"/> nested, as a root's handler would.</summary>
-internal static class NestedExecution
-{
-    /// <summary>Records <paramref name="entry"/>, then executes the nested command and fails if it did.</summary>
-    /// <param name="context">The root's context.</param>
-    /// <param name="probe">The scope's probe.</param>
-    /// <param name="entry">What to record for the root's handler.</param>
-    /// <returns>A task that completes when the nested command has.</returns>
-    public static async Task RunAsync(ApiOperationContext context, RetryProbe probe, string entry)
-    {
-        probe.Add(entry);
-        var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
-        var nested = await executor.ExecuteAsync(context.CreateNested(new NotRetryingEnsureCommand(), skipAuthorisation: true));
-
-        if (!nested.WasSuccessful)
-        {
-            throw new InvalidOperationException("The nested command failed.");
-        }
     }
 }
 
@@ -1014,59 +901,6 @@ public partial class ForwardRetryWidgetEventCommand : ICommand<Blueprint.Http.Re
     {
         var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
         return (Blueprint.Http.ResourceUpdated<RetryWidget>)await executor.ExecuteAsync(context.CreateNested(new UpdateRetryWidgetCommand(), skipAuthorisation: true));
-    }
-}
-
-/// <summary>
-/// A command rerun twice after a refused save, which runs <see cref="UpdateRetryWidgetCommand"/> nested and records which
-/// operation the event it is handed was stamped by.
-/// </summary>
-[RetryOn("db-concurrency-conflict", Times = 2)]
-public partial class RetryingResourceEventNestingCommand : ICommand
-{
-    /// <summary>Handles the command.</summary>
-    /// <param name="operation">The command instance.</param>
-    /// <param name="context">The command's context.</param>
-    /// <param name="probe">The scope's probe.</param>
-    /// <returns>A completed task.</returns>
-    public static async Task HandleAsync(RetryingResourceEventNestingCommand operation, ApiOperationContext context, RetryProbe probe)
-    {
-        var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
-        var nested = (Blueprint.Http.ResourceUpdated<RetryWidget>)await executor.ExecuteAsync(context.CreateNested(new UpdateRetryWidgetCommand(), skipAuthorisation: true));
-
-        probe.Add($"nested event stamped by {nested.Operation?.GetType().Name}");
-    }
-}
-
-/// <summary>A team lead, expanded by an expander that runs a query nested.</summary>
-public class RetryLeadResource : ApiResource
-{
-    /// <inheritdoc />
-    public override string Object => "retry_lead";
-}
-
-/// <summary>A team whose lead is always expanded.</summary>
-public class RetryTeamResource : ApiResource
-{
-    /// <inheritdoc />
-    public override string Object => "retry_team";
-
-    /// <summary>Gets or sets the team's lead.</summary>
-    [Blueprint.Model.Attributes.AlwaysExpand]
-    public Expandable<RetryLeadResource> Lead { get; set; } = new("lead-1");
-}
-
-/// <summary>A query whose result an expander expands by running a query nested.</summary>
-public partial class GetRetryTeamQuery : IQuery<RetryTeamResource>
-{
-    /// <summary>Handles the query.</summary>
-    /// <param name="operation">The query instance.</param>
-    /// <param name="probe">The scope's probe.</param>
-    /// <returns>The team.</returns>
-    public static RetryTeamResource Handle(GetRetryTeamQuery operation, RetryProbe probe)
-    {
-        probe.Add("team handler");
-        return new RetryTeamResource();
     }
 }
 
@@ -1166,54 +1000,5 @@ public partial class RetryingRequestServicesCommand : ICommand
             ? "handler resolved the attempt's own probe from the request services"
             : $"handler resolved scope {fromRequest.Scope}'s probe from the request services");
         return Task.CompletedTask;
-    }
-}
-
-/// <summary>A command rerun once after a refused save, which executes <see cref="NestedProxyQuery"/> nested and ignores its result.</summary>
-[RetryOn("db-concurrency-conflict")]
-public partial class RetryingNestedProxyCommand : ICommand
-{
-    /// <summary>Handles the command.</summary>
-    /// <param name="operation">The command instance.</param>
-    /// <param name="context">The command's context.</param>
-    /// <param name="probe">The scope's probe.</param>
-    /// <returns>A task that completes when the nested query has.</returns>
-    public static async Task HandleAsync(RetryingNestedProxyCommand operation, ApiOperationContext context, RetryProbe probe)
-    {
-        probe.Add("root handler");
-        var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
-        await executor.ExecuteAsync(context.CreateNested(new NestedProxyQuery(), skipAuthorisation: true));
-    }
-}
-
-/// <summary>A query that hands on an upstream response whose disposal is recorded.</summary>
-public partial class NestedProxyQuery : IQuery<Blueprint.Http.ProxyResult>
-{
-    /// <summary>Handles the query.</summary>
-    /// <param name="operation">The query instance.</param>
-    /// <param name="probe">The scope's probe.</param>
-    /// <returns>The upstream response.</returns>
-    public static Blueprint.Http.ProxyResult Handle(NestedProxyQuery operation, RetryProbe probe)
-    {
-        return new Blueprint.Http.ProxyResult(new System.Net.Http.HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new DisposalRecordingContent(() => probe.Add("nested upstream disposed")),
-        });
-    }
-
-    private sealed class DisposalRecordingContent(Action disposed) : System.Net.Http.ByteArrayContent([])
-    {
-        private bool _disposed;
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing && !this._disposed)
-            {
-                this._disposed = true;
-                disposed();
-            }
-
-            base.Dispose(disposing);
-        }
     }
 }

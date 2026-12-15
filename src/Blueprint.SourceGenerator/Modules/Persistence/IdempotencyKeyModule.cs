@@ -102,7 +102,7 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             }
 
             var retainForHours = GetRetainForHours(keyProperty);
-            requestExpression = $"context.IsNested ? null : CreateIdempotentRequest(context, operation.{Generators.Clients.OperationClientShape.EscapeIdentifier(keyProperty.Name)}, \"{keyProperty.Name}\"{(retainForHours is { } hours ? $", {hours}" : string.Empty)})";
+            requestExpression = $"CreateIdempotentRequest(context, operation.{Generators.Clients.OperationClientShape.EscapeIdentifier(keyProperty.Name)}, \"{keyProperty.Name}\"{(retainForHours is { } hours ? $", {hours}" : string.Empty)})";
             comment = "// [IdempotencyKey]: a repeat of a request already answered is answered again, without running its handler";
         }
         else if (IsAppWideIdempotencyKeyEligible(operationType, context.FindTypeByMetadataName))

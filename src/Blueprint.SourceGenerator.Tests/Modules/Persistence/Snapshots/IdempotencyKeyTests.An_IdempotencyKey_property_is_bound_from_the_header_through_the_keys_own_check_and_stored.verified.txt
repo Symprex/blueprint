@@ -34,19 +34,16 @@ namespace Blueprint.Generated
 
             var httpContext = ((Blueprint.Runtime.Http.IHttpOperationContext)context).HttpContext;
 
-            if (!context.IsNested)
+            var _bodyResult = await ReadJsonBodyAsync(httpContext, context.OperationCancelled, operation, PopulateFromJsonBody, this.BodyJsonOptions).ConfigureAwait(false);
+            if (_bodyResult != null)
             {
-                var _bodyResult = await ReadJsonBodyAsync(httpContext, context.OperationCancelled, operation, PopulateFromJsonBody, this.BodyJsonOptions).ConfigureAwait(false);
-                if (_bodyResult != null)
-                {
-                    return _bodyResult;
-                }
+                return _bodyResult;
+            }
 
-                var _hv_IdempotencyKey = httpContext.Request.Headers["Idempotency-Key"];
-                if (_hv_IdempotencyKey.Count > 0)
-                {
-                    operation.IdempotencyKey = BindIdempotencyKeyHeader(_hv_IdempotencyKey[0]);
-                }
+            var _hv_IdempotencyKey = httpContext.Request.Headers["Idempotency-Key"];
+            if (_hv_IdempotencyKey.Count > 0)
+            {
+                operation.IdempotencyKey = BindIdempotencyKeyHeader(_hv_IdempotencyKey[0]);
             }
 
             // Tenant resolution (compile-time, no reflection, cached services)
@@ -78,7 +75,7 @@ namespace Blueprint.Generated
 
 
             // [IdempotencyKey]: a repeat of a request already answered is answered again, without running its handler
-            var idempotentRequest = context.IsNested ? null : CreateIdempotentRequest(context, operation.IdempotencyKey, "IdempotencyKey");
+            var idempotentRequest = CreateIdempotentRequest(context, operation.IdempotencyKey, "IdempotencyKey");
             if (idempotentRequest != null && await FindIdempotentReplayAsync<global::TestNamespace.WidgetApiResource>(context, idempotentRequest, this.Logger).ConfigureAwait(false) is { } idempotentReplay)
             {
                 await PopulateHateoasLinksAsync(context.ServiceProvider, context, idempotentReplay).ConfigureAwait(false);

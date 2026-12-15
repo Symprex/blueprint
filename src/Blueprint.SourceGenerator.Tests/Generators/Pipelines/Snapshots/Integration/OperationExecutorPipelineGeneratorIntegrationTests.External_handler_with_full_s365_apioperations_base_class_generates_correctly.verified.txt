@@ -53,7 +53,7 @@ namespace Blueprint.Generated
             }
 
 
-            if (this.HasUnitOfWork && !context.IsNested)
+            if (this.HasUnitOfWork)
             {
                 await BeginUnitOfWorkAsync(context).ConfigureAwait(false);
             }
@@ -67,7 +67,7 @@ namespace Blueprint.Generated
             var handlerResult = (Blueprint.OperationResult)new Blueprint.Runtime.Exec.OkResult<string>(await testQueryHandler.HandleAsync(operation).ConfigureAwait(false));
 
 
-            if (this.HasUnitOfWork && !context.IsNested)
+            if (this.HasUnitOfWork)
             {
                 await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
             }

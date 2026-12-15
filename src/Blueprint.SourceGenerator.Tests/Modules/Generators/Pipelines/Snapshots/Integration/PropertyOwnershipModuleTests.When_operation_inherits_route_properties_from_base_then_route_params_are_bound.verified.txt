@@ -64,18 +64,15 @@ namespace Blueprint.Generated
 
             var httpContext = ((Blueprint.Runtime.Http.IHttpOperationContext)context).HttpContext;
 
-            if (!context.IsNested)
+            var _bodyResult = await ReadJsonBodyAsync(httpContext, context.OperationCancelled, operation, PopulateFromJsonBody, this.BodyJsonOptions).ConfigureAwait(false);
+            if (_bodyResult != null)
             {
-                var _bodyResult = await ReadJsonBodyAsync(httpContext, context.OperationCancelled, operation, PopulateFromJsonBody, this.BodyJsonOptions).ConfigureAwait(false);
-                if (_bodyResult != null)
-                {
-                    return _bodyResult;
-                }
+                return _bodyResult;
+            }
 
-                if (httpContext.Request.RouteValues["TenantId"] is string routeStr_TenantId)
-                {
-                    operation.TenantId = routeStr_TenantId;
-                }
+            if (httpContext.Request.RouteValues["TenantId"] is string routeStr_TenantId)
+            {
+                operation.TenantId = routeStr_TenantId;
             }
 
             // Tenant resolution (compile-time, no reflection, cached services)

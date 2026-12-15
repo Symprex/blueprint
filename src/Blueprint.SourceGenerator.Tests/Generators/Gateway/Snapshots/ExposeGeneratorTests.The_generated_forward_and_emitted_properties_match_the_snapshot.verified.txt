@@ -66,28 +66,25 @@ namespace Blueprint.Generated
 
             var httpContext = ((Blueprint.Runtime.Http.IHttpOperationContext)context).HttpContext;
 
-            if (!context.IsNested)
+            var _qvErr_Revisions = BindQueryValue(httpContext.Request.Query, "revisions", out var _parsed_Revisions, out var _qvFound_Revisions, static (string _s, out int _v) => int.TryParse(_s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _v));
+            if (_qvErr_Revisions != null)
             {
-                var _qvErr_Revisions = BindQueryValue(httpContext.Request.Query, "revisions", out var _parsed_Revisions, out var _qvFound_Revisions, static (string _s, out int _v) => int.TryParse(_s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _v));
-                if (_qvErr_Revisions != null)
-                {
-                    return _qvErr_Revisions;
-                }
-                if (_qvFound_Revisions)
-                {
-                    operation.Revisions = _parsed_Revisions;
-                }
+                return _qvErr_Revisions;
+            }
+            if (_qvFound_Revisions)
+            {
+                operation.Revisions = _parsed_Revisions;
+            }
 
-                if (httpContext.Request.RouteValues["Id"] is string routeStr_Id)
-                {
-                    operation.Id = routeStr_Id;
-                }
+            if (httpContext.Request.RouteValues["Id"] is string routeStr_Id)
+            {
+                operation.Id = routeStr_Id;
+            }
 
-                var _hv_Region = httpContext.Request.Headers["X-Region"];
-                if (_hv_Region.Count > 0)
-                {
-                    operation.Region = _hv_Region[0];
-                }
+            var _hv_Region = httpContext.Request.Headers["X-Region"];
+            if (_hv_Region.Count > 0)
+            {
+                operation.Region = _hv_Region[0];
             }
 
             // Tenant resolution (compile-time, no reflection, cached services)
@@ -121,7 +118,7 @@ namespace Blueprint.Generated
             }
 
 
-            if (this.HasUnitOfWork && !context.IsNested)
+            if (this.HasUnitOfWork)
             {
                 await BeginUnitOfWorkAsync(context).ConfigureAwait(false);
             }
@@ -131,7 +128,7 @@ namespace Blueprint.Generated
             var handlerResult = (Blueprint.OperationResult)new Blueprint.Runtime.Exec.OkResult<global::Inner.WidgetResult>(await forwardTransport.ForwardAsync<global::Inner.GetWidgetQuery, global::Inner.WidgetResult>(context, forwardInner, null, context.OperationCancelled).ConfigureAwait(false));
 
 
-            if (this.HasUnitOfWork && !context.IsNested)
+            if (this.HasUnitOfWork)
             {
                 await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
             }

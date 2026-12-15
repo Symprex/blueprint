@@ -59,24 +59,21 @@ namespace Blueprint.Generated
 
             var httpContext = ((Blueprint.Runtime.Http.IHttpOperationContext)context).HttpContext;
 
-            if (!context.IsNested)
+            operation.Content = httpContext.Request.Body;
+
+            var _qvErr_Limit = BindQueryValue(httpContext.Request.Query, "limit", out var _parsed_Limit, out var _qvFound_Limit, static (string _s, out int _v) => int.TryParse(_s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _v));
+            if (_qvErr_Limit != null)
             {
-                operation.Content = httpContext.Request.Body;
+                return _qvErr_Limit;
+            }
+            if (_qvFound_Limit)
+            {
+                operation.Limit = _parsed_Limit;
+            }
 
-                var _qvErr_Limit = BindQueryValue(httpContext.Request.Query, "limit", out var _parsed_Limit, out var _qvFound_Limit, static (string _s, out int _v) => int.TryParse(_s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _v));
-                if (_qvErr_Limit != null)
-                {
-                    return _qvErr_Limit;
-                }
-                if (_qvFound_Limit)
-                {
-                    operation.Limit = _parsed_Limit;
-                }
-
-                if (httpContext.Request.RouteValues["FolderId"] is string routeStr_FolderId)
-                {
-                    operation.FolderId = routeStr_FolderId;
-                }
+            if (httpContext.Request.RouteValues["FolderId"] is string routeStr_FolderId)
+            {
+                operation.FolderId = routeStr_FolderId;
             }
 
             // Tenant resolution (compile-time, no reflection, cached services)

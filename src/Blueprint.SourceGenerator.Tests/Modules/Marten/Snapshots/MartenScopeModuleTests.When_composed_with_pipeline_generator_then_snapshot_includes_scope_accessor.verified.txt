@@ -101,7 +101,7 @@ namespace Blueprint.Generated
                 await BeginUnitOfWorkAsync(context).ConfigureAwait(false);
             }
 
-            using var rebusTransactionScope = this._hasRebus && !context.IsNested ? new global::Rebus.Transport.RebusTransactionScope() : null;
+            using var rebusTransactionScope = this._hasRebus ? new global::Rebus.Transport.RebusTransactionScope() : null;
             if (rebusTransactionScope != null && this.HasUnitOfWork)
             {
                 await global::Blueprint.Rebus.RebusTransactionEnlistment.EnlistAsync(rebusTransactionScope.TransactionContext, context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);

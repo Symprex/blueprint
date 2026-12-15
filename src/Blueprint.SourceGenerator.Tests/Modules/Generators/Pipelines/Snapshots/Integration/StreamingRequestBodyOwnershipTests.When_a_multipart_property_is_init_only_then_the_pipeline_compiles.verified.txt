@@ -70,29 +70,26 @@ namespace Blueprint.Generated
             }
 
 
-            if (!context.IsNested)
+            var _formRead = await ReadFormAsync(httpContext, context.OperationCancelled).ConfigureAwait(false);
+            if (_formRead.Failure != null)
             {
-                var _formRead = await ReadFormAsync(httpContext, context.OperationCancelled).ConfigureAwait(false);
-                if (_formRead.Failure != null)
-                {
-                    return _formRead.Failure;
-                }
-                if (_formRead.Form != null)
-                {
-                    var _form = _formRead.Form;
-                    var _file_File = _form.Files.GetFile("file");
-                    if (_file_File != null)
-                    {
-                        _SetInit_File(operation, _file_File);
-                    }
-                    var _fqv_Label = _form["label"];
-                    if (_fqv_Label.Count > 0)
-                    {
-                        _SetInit_Label(operation, _fqv_Label[0]);
-                    }
-                }
-
+                return _formRead.Failure;
             }
+            if (_formRead.Form != null)
+            {
+                var _form = _formRead.Form;
+                var _file_File = _form.Files.GetFile("file");
+                if (_file_File != null)
+                {
+                    _SetInit_File(operation, _file_File);
+                }
+                var _fqv_Label = _form["label"];
+                if (_fqv_Label.Count > 0)
+                {
+                    _SetInit_Label(operation, _fqv_Label[0]);
+                }
+            }
+
 
             // Tenant resolution (compile-time, no reflection, cached services)
             if (this.TenantResolver != null && this.TenantAccessor != null)

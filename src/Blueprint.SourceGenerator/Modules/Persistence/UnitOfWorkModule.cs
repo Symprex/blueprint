@@ -15,13 +15,9 @@ namespace Blueprint.SourceGenerator.Modules;
 /// This is legacy's rule: Signature365's <c>SaveMartenChangesMiddleware</c> matched any operation whose type had no
 /// <c>[DoNotSaveChanges]</c> (Signature365 <c>8b40ecc961</c>, <c>Common/Data/Marten/SaveMartenChangesMiddleware.cs:24-29</c>),
 /// so a query's pipeline saved its session too (Portal <c>Microsoft365AddOnConnectQueryExecutorPipeline.cs:133-134</c>).
-/// Legacy left the save out of a nested execution (<c>SupportsNestedExecution =&gt; false</c>), which shares its root's
-/// session. So a query's save, and that of any operation that is neither a command nor a background task
-/// (<see cref="IsSkippedWhenNested"/>), is skipped when the context is nested. A command's and a background task's save runs
-/// nested or not, as it always has here.
 /// </para>
 /// <para>
-/// The begin step follows the save's rule, nested skip included. It is rendered once the operation is authorised and
+/// The begin step follows the save's rule. It is rendered once the operation is authorised and
 /// validated, so a refused or invalid request begins nothing, and before the Rebus transaction scope opens (a Consumer
 /// module, so later in the stage), so a unit of work enlisted in that scope has already begun. It lets a unit of work over
 /// a relational session open its transaction before the handler writes, as Timestamp's legacy
@@ -116,16 +112,15 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
             new VariableKey(HandlerExecutionModule.HandlerResultTypeName, HandlerExecutionModule.HandlerResultPurpose),
             requiredBy: PipelineStage.PostExecution);
 
-        var isSkippedWhenNested = IsSkippedWhenNested(operationType);
         var saveArguments = concurrencyConflictFactory is null
             ? "context.ServiceProvider, context.OperationCancelled"
             : "context.ServiceProvider, context.OperationCancelled, " + concurrencyConflictFactory;
 
         context.RequireAsync();
-        context.AddRenderStep(PipelineStage.Validation, isSkippedWhenNested ? RenderBeginUnlessNested : RenderBegin);
+        context.AddRenderStep(PipelineStage.Validation, RenderBegin);
         context.AddSuccessGuardedRenderStep(
             PipelineStage.PostExecution,
-            ctx => RenderSaveChanges(ctx, isSkippedWhenNested ? "if (this.HasUnitOfWork && !context.IsNested)" : "if (this.HasUnitOfWork)", saveArguments));
+            ctx => RenderSaveChanges(ctx, saveArguments));
     }
 
     /// <summary>
@@ -418,25 +413,6 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
             && attribute.ConstructorArguments is [{ Value: DbConcurrencyConflictPolicy }]);
     }
 
-    /// <summary>
-    /// Whether the unit of work begin and save are left out of a nested execution of
-    /// the pipeline generated for <paramref name="operationType"/>: any operation that is neither a command nor a
-    /// background task.
-    /// </summary>
-    /// <remarks>
-    /// Legacy left all of them out of every nested execution (<c>SupportsNestedExecution =&gt; false</c> on
-    /// <c>SaveMartenChangesMiddleware</c>, <c>UseMartenAsOutboxMiddleware</c> and the Rebus scope middlewares;
-    /// <c>Blueprint/CodeGennedExecutor.cs:99-100</c>). A nested execution shares its root's scope and session, so a query must
-    /// not save it there. Commands and background tasks took part before queries did, nested or not, and still save part-way
-    /// when nested (ADR 0001, ADR 0002). The Rebus transaction scope is left out of every nested execution (#204).
-    /// </remarks>
-    /// <param name="operationType">The operation type.</param>
-    /// <returns><see langword="true"/> when the generated code checks <c>context.IsNested</c> first.</returns>
-    internal static bool IsSkippedWhenNested(INamedTypeSymbol operationType)
-    {
-        return !IsCommand(operationType) && !IsBackgroundTask(operationType);
-    }
-
     private static void RenderBegin(PipelineRenderContext context)
     {
         context.WriteBlankLine();
@@ -446,19 +422,10 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
         context.WriteStatement("}");
     }
 
-    private static void RenderBeginUnlessNested(PipelineRenderContext context)
+    private static void RenderSaveChanges(PipelineRenderContext context, string arguments)
     {
         context.WriteBlankLine();
-        context.WriteStatement("if (this.HasUnitOfWork && !context.IsNested)");
-        context.WriteStatement("{");
-        context.WriteStatement("    await BeginUnitOfWorkAsync(context).ConfigureAwait(false);");
-        context.WriteStatement("}");
-    }
-
-    private static void RenderSaveChanges(PipelineRenderContext context, string guard, string arguments)
-    {
-        context.WriteBlankLine();
-        context.WriteStatement(guard);
+        context.WriteStatement("if (this.HasUnitOfWork)");
         context.WriteStatement("{");
         context.WriteStatement("    await SaveUnitOfWorkAsync(" + arguments + ").ConfigureAwait(false);");
         context.WriteStatement("}");

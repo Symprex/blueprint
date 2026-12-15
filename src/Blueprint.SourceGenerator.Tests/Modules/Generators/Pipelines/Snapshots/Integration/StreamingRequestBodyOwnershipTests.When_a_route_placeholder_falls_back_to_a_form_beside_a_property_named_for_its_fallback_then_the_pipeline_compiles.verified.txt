@@ -64,37 +64,34 @@ namespace Blueprint.Generated
             }
 
 
-            if (!context.IsNested)
+            var _formRead = await ReadFormAsync(httpContext, context.OperationCancelled).ConfigureAwait(false);
+            if (_formRead.Failure != null)
             {
-                var _formRead = await ReadFormAsync(httpContext, context.OperationCancelled).ConfigureAwait(false);
-                if (_formRead.Failure != null)
+                return _formRead.Failure;
+            }
+            if (_formRead.Form != null)
+            {
+                var _form = _formRead.Form;
+                var _fqv_NameFallback_0 = _form["name"];
+                if (_fqv_NameFallback_0.Count > 0)
                 {
-                    return _formRead.Failure;
+                    operation.Name = _fqv_NameFallback_0[0];
                 }
-                if (_formRead.Form != null)
+                var _fqv_NameFallback_1 = _form["nameFallback"];
+                if (_fqv_NameFallback_1.Count > 0)
                 {
-                    var _form = _formRead.Form;
-                    var _fqv_NameFallback_0 = _form["name"];
-                    if (_fqv_NameFallback_0.Count > 0)
-                    {
-                        operation.Name = _fqv_NameFallback_0[0];
-                    }
-                    var _fqv_NameFallback_1 = _form["nameFallback"];
-                    if (_fqv_NameFallback_1.Count > 0)
-                    {
-                        operation.NameFallback = _fqv_NameFallback_1[0];
-                    }
-                    var _file_File_2 = _form.Files.GetFile("file");
-                    if (_file_File_2 != null)
-                    {
-                        operation.File = _file_File_2;
-                    }
+                    operation.NameFallback = _fqv_NameFallback_1[0];
                 }
+                var _file_File_2 = _form.Files.GetFile("file");
+                if (_file_File_2 != null)
+                {
+                    operation.File = _file_File_2;
+                }
+            }
 
-                if (httpContext.Request.RouteValues["Name"] is string routeStr_Name)
-                {
-                    operation.Name = routeStr_Name;
-                }
+            if (httpContext.Request.RouteValues["Name"] is string routeStr_Name)
+            {
+                operation.Name = routeStr_Name;
             }
 
             // Tenant resolution (compile-time, no reflection, cached services)

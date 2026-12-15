@@ -292,32 +292,6 @@ public partial class IdempotencyKeyIntegrationTests
     }
 
     [Fact]
-    public async Task A_nested_execution_ignores_the_key_its_root_owns_the_save()
-    {
-        await using var provider = BuildProvider();
-        var app = new IntegrationTestBlueprintApp();
-        await using var scope = provider.CreateAsyncScope();
-        var root = new ApiOperationContext(scope.ServiceProvider, app, app.FindOperation(typeof(ArchiveIdempotentWidgetsCommand)), CancellationToken.None)
-        {
-            HttpContext = new DefaultHttpContext(),
-            BaseUri = "https://api.example.test/",
-            UserAuthorisationContext = User("user-1"),
-        };
-        var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, provider);
-
-        for (var i = 0; i < 2; i++)
-        {
-            var nested = root.CreateNested(Widget("key-1"), skipAuthorisation: true);
-            var result = await executor.GetPipeline(typeof(CreateIdempotentWidgetCommand)).ExecuteAsync(nested);
-
-            result.Should().BeOfType<OkResult<IdempotentWidgetApiResource>>();
-        }
-
-        provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(2);
-        provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task Another_caller_sending_the_same_key_is_not_answered_with_the_first_callers_result()
     {
         await using var provider = BuildProvider();

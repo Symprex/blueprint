@@ -59,36 +59,33 @@ namespace Blueprint.Generated
 
             var httpContext = ((Blueprint.Runtime.Http.IHttpOperationContext)context).HttpContext;
 
-            if (!context.IsNested)
+            var _qv_Filter = httpContext.Request.Query["filter"];
+            if (_qv_Filter.Count > 0)
             {
-                var _qv_Filter = httpContext.Request.Query["filter"];
-                if (_qv_Filter.Count > 0)
-                {
-                    operation.Filter = _qv_Filter[0];
-                }
-                var _qvErr_PageSize = BindQueryValue(httpContext.Request.Query, "pageSize", out var _parsed_PageSize, out var _qvFound_PageSize, static (string _s, out int _v) => int.TryParse(_s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _v));
-                if (_qvErr_PageSize != null)
-                {
-                    return _qvErr_PageSize;
-                }
-                if (_qvFound_PageSize)
-                {
-                    operation.PageSize = _parsed_PageSize;
-                }
-                var _qaErr_TagIds = BindQueryArray(httpContext.Request.Query, "tagIds", out var _arr_TagIds, static (string _s, out int _v) => int.TryParse(_s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _v));
-                if (_qaErr_TagIds != null)
-                {
-                    return _qaErr_TagIds;
-                }
-                if (_arr_TagIds != null)
-                {
-                    operation.TagIds = _arr_TagIds;
-                }
+                operation.Filter = _qv_Filter[0];
+            }
+            var _qvErr_PageSize = BindQueryValue(httpContext.Request.Query, "pageSize", out var _parsed_PageSize, out var _qvFound_PageSize, static (string _s, out int _v) => int.TryParse(_s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _v));
+            if (_qvErr_PageSize != null)
+            {
+                return _qvErr_PageSize;
+            }
+            if (_qvFound_PageSize)
+            {
+                operation.PageSize = _parsed_PageSize;
+            }
+            var _qaErr_TagIds = BindQueryArray(httpContext.Request.Query, "tagIds", out var _arr_TagIds, static (string _s, out int _v) => int.TryParse(_s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _v));
+            if (_qaErr_TagIds != null)
+            {
+                return _qaErr_TagIds;
+            }
+            if (_arr_TagIds != null)
+            {
+                operation.TagIds = _arr_TagIds;
+            }
 
-                if (httpContext.Request.RouteValues["Id"] is string routeStr_Id)
-                {
-                    operation.Id = routeStr_Id;
-                }
+            if (httpContext.Request.RouteValues["Id"] is string routeStr_Id)
+            {
+                operation.Id = routeStr_Id;
             }
 
             // Tenant resolution (compile-time, no reflection, cached services)
@@ -119,14 +116,14 @@ namespace Blueprint.Generated
             }
 
 
-            if (this.HasUnitOfWork && !context.IsNested)
+            if (this.HasUnitOfWork)
             {
                 await BeginUnitOfWorkAsync(context).ConfigureAwait(false);
             }
             var handlerResult = (Blueprint.OperationResult)new Blueprint.Runtime.Exec.OkResult<string>(await global::TestNamespace.GetUserItemsQuery.HandleAsync(operation).ConfigureAwait(false));
 
 
-            if (this.HasUnitOfWork && !context.IsNested)
+            if (this.HasUnitOfWork)
             {
                 await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
             }

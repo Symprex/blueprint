@@ -39,10 +39,7 @@ namespace Blueprint.SourceGenerator.Modules;
 /// <c>8b40ecc961</c>, <c>BlueprintRebus/StartRebusTransactionScopeMiddleware.cs:25-30</c>; Portal
 /// <c>Microsoft365AddOnConnectQueryExecutorPipeline.cs:114-131</c> opens, enlists and completes a query's scope).
 /// Operations decorated with <c>[NoRebusTransaction]</c> (or the full name
-/// <c>Blueprint.Rebus.NoRebusTransactionAttribute</c>) are excluded from transaction wrapping. No scope is opened, so nothing
-/// is enlisted or completed, when the context is nested: the operation runs inside its root's scope, as legacy ran every
-/// nested pipeline without these middlewares (<c>SupportsNestedExecution =&gt; false</c>), and its sends go out with the
-/// root's. A nested command used to open one of its own, so its sends escaped a root that then failed (#204, ADR 0002).
+/// <c>Blueprint.Rebus.NoRebusTransactionAttribute</c>) are excluded from transaction wrapping.
 /// </para>
 /// <para>
 /// A pipeline that runs while another Rebus transaction is ambient — a background task executed from inside a message
@@ -121,27 +118,25 @@ public sealed class RebusTransactionModule : IBlueprintSourceGeneratorModule, IP
         // gets an untenanted one, which the handler then shares, and a message sent from those steps went out at once. The
         // last Validation step is the same point here, as this module's own Execution step would render after the handler
         // it depends on. One step for both, because two steps in one stage have no guaranteed order.
-        context.AddRenderStep(PipelineStage.Validation, enlist ? RenderTransactionScopeStartUnlessNestedAndEnlistment : RenderTransactionScopeStartUnlessNested);
+        context.AddRenderStep(PipelineStage.Validation, enlist ? RenderTransactionScopeStartAndEnlistment : RenderTransactionScopeStart);
 
         // PostExecution: complete the transaction on success
         context.AddSuccessGuardedRenderStep(PipelineStage.PostExecution, RenderTransactionScopeComplete);
     }
 
     /// <summary>
-    /// Opens the scope unless the context is nested, where the operation runs inside its root's scope, as legacy's nested
-    /// pipelines did; the enlistment and completion that follow check the scope, so they are skipped with it. A nested
-    /// command used to open a scope of its own and complete it as it returned, so its sends went out before its root
-    /// saved, and stayed sent when that save was refused (#204, ADR 0002).
+    /// Opens the scope when a Rebus bus is registered; the enlistment and completion that follow check the scope, so they
+    /// are skipped with it.
     /// </summary>
-    private static void RenderTransactionScopeStartUnlessNested(PipelineRenderContext context)
+    private static void RenderTransactionScopeStart(PipelineRenderContext context)
     {
         context.WriteBlankLine();
-        context.WriteStatement($"using var rebusTransactionScope = this._hasRebus && !context.IsNested ? new global::{RebusTransactionScopeType}() : null;");
+        context.WriteStatement($"using var rebusTransactionScope = this._hasRebus ? new global::{RebusTransactionScopeType}() : null;");
     }
 
-    private static void RenderTransactionScopeStartUnlessNestedAndEnlistment(PipelineRenderContext context)
+    private static void RenderTransactionScopeStartAndEnlistment(PipelineRenderContext context)
     {
-        RenderTransactionScopeStartUnlessNested(context);
+        RenderTransactionScopeStart(context);
         RenderEnlistment(context);
     }
 
