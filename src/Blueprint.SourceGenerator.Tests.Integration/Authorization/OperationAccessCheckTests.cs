@@ -67,7 +67,13 @@ public sealed class OperationAccessCheckTests
             new ResourceKey("/accounts/account-9/widgets/w1"),
             services => services.AddSingleton<IResourceAuthorizationProvider>(provider),
             User(),
-            context => asking = context);
+            context =>
+            {
+                context.HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+                context.BaseUri = "https://api.example.test/v1/";
+                context.UserAuthorisationContext = new TestUserContext("user-7", AccountId);
+                asking = context;
+            });
 
         var seen = provider.Contexts.Should().ContainSingle().Subject;
         seen.Descriptor.Should().BeSameAs(provider.Requests[0].Descriptor);
@@ -76,6 +82,9 @@ public sealed class OperationAccessCheckTests
         seen.Should().NotBeSameAs(asking, "the providers are given a context of the target operation, not the asking one");
         seen.UserPrincipal.Should().BeSameAs(asking!.UserPrincipal);
         seen.Data.Should().BeSameAs(asking.Data);
+        seen.HttpContext.Should().BeSameAs(asking.HttpContext);
+        seen.BaseUri.Should().Be("https://api.example.test/v1/");
+        seen.UserAuthorisationContext.Should().BeSameAs(asking.UserAuthorisationContext);
     }
 
     [Fact]
@@ -365,7 +374,13 @@ public sealed class OperationAccessCheckTests
             operation,
             services => services.AddSingleton<IResourceAuthorizationProvider>(provider),
             User(),
-            context => asking = context);
+            context =>
+            {
+                context.HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+                context.BaseUri = "https://api.example.test/v1/";
+                context.UserAuthorisationContext = new TestUserContext("user-7", AccountId);
+                asking = context;
+            });
 
         var seen = provider.Contexts.Should().ContainSingle().Subject;
         seen.Operation.Should().BeSameAs(operation);
@@ -373,6 +388,9 @@ public sealed class OperationAccessCheckTests
         seen.Should().NotBeSameAs(asking, "the providers are given a context of the target operation, not the asking one");
         seen.UserPrincipal.Should().BeSameAs(asking!.UserPrincipal);
         seen.Data.Should().BeSameAs(asking.Data);
+        seen.HttpContext.Should().BeSameAs(asking.HttpContext);
+        seen.BaseUri.Should().Be("https://api.example.test/v1/");
+        seen.UserAuthorisationContext.Should().BeSameAs(asking.UserAuthorisationContext);
     }
 
     [Fact]
