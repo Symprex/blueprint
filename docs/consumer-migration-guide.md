@@ -1421,6 +1421,8 @@ return CampaignEvents.Deleted.New(GetCampaignQuery.Http.BuildUrl(new GetCampaign
   forward without the context, with `ForwardAsync<TInner, TResult>(inner, options, cancellationToken)`, which decides no
   key but also applies none of the context's credentials (a client registered with `.ForwardIdempotencyKey()` still adds
   the serving request's key, so leave that off the client the check uses).
+  The check the pipeline itself makes before an operation runs is not new here: its provider is given the operation's own
+  context, so in 3.x its forwards already sent a derived key, and the same advice applies to it.
 - `[RetryOn]`, idempotency keys, auditing and completion observers no longer mention nested executions: every execution is a
   root.
 - The context `CanExecuteAsync` gives a provider has no `Parent`.
