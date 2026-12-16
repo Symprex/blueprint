@@ -256,8 +256,9 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// A provider that forwards a request on the context it is given sends a key derived from the request's
     /// <c>Idempotency-Key</c>, so an inner app that records keys can replay an old answer after access was revoked, or refuse
     /// with 422 <c>idempotency_key_reused</c> when the checks made differ between a request and its retry. A remote permission
-    /// check should therefore be a query, or a forward that does not send that key: one made without the context, or one
-    /// whose <c>CallOptions.ModifyRequest</c> sets a new <c>Idempotency-Key</c> for every check.
+    /// check should therefore be a query with no <c>[IdempotencyKey]</c> property, or a forward that does not send that key:
+    /// one made without the context, or one whose <c>CallOptions.ModifyRequest</c> sets a new <c>Idempotency-Key</c> for
+    /// every check.
     /// </para>
     /// </remarks>
     /// <typeparam name="TOperation">The operation asked about, which must declare scope pairs.</typeparam>
@@ -367,8 +368,9 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// A provider that forwards a request on the context it is given sends a key derived from the request's
     /// <c>Idempotency-Key</c>, so an inner app that records keys can replay an old answer after access was revoked, or refuse
     /// with 422 <c>idempotency_key_reused</c> when the checks made differ between a request and its retry. A remote permission
-    /// check should therefore be a query, or a forward that does not send that key: one made without the context, or one
-    /// whose <c>CallOptions.ModifyRequest</c> sets a new <c>Idempotency-Key</c> for every check.
+    /// check should therefore be a query with no <c>[IdempotencyKey]</c> property, or a forward that does not send that key:
+    /// one made without the context, or one whose <c>CallOptions.ModifyRequest</c> sets a new <c>Idempotency-Key</c> for
+    /// every check.
     /// </para>
     /// </remarks>
     /// <param name="operation">The operation asked about, whose type must declare scope pairs.</param>

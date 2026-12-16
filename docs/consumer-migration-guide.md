@@ -1347,6 +1347,8 @@ above. See `Streaming request bodies` in the `using-blueprint` skill.
 | `[ResourceEventSelfQuery]`, `DeferredResourceEventResult<T>`, `ResourceEvent.SelfQuery` and every `ResourceCreated<T>`, `ResourceUpdated<T>` and `ResourceDeleted<T>` constructor that takes a query | Give the event its data: `.New(resource)` on a `For<T>()` definition, the mapper overload `For<TResource, TDomain>(Func<TDomain, TResource>)`, or a `ResourceEventResult<T>` you build. A deleted event with no data takes `ForHref` (below) |
 | The `For` overloads that take a query, or a delegate that returns `object` | The same, with no query |
 | `ApiOperationContext.CreateNested`, `Parent`, `IsNested` | Call the code behind the other operation. `ExecuteWithNewScopeAsync` is not a like-for-like replacement: it runs the operation in a scope of its own as no caller (no user, no `HttpContext`, no `SkipAuthorisation`), so an operation that needs a user is refused as unauthenticated, and it commits by itself |
+| In code a companion module generates: `PipelineHelpers.CommitMessageOutboxAsync(ApiOperationContext)` and `FlushBackgroundTasksAsync(ApiOperationContext)` | The overloads that stay: `CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled)` and `FlushBackgroundTasksAsync(context.ServiceProvider)` |
+| In code a companion module generates: `PipelineHelpers.CommitDeferredMessageOutboxAsync`, `CompleteDeferredNestedEffectsAsync`, `ResolveResourceEventSelfQueryAsync` and `MarkHandedOnResourceEventData`, and the pipeline's `Executor` property | Nothing: delete the call. Resolve `BlueprintAppExecutor` from the service provider where a module needs the executor |
 
 **Self query to loader or mapper.** A handler that returned an event with a query now gives the event its data itself.
 Blueprint no longer loads an event's data after the save. It still stamps the event, gives it its href, audits it, then
@@ -1407,15 +1409,16 @@ return CampaignEvents.Deleted.New(GetCampaignQuery.Http.BuildUrl(new GetCampaign
 
 - A query pipeline commits no outbox. Nothing runs nested to leave it one.
 - A forward made by a resource authorization provider on the context `CanExecuteAsync` gives it now sends an idempotency
-  key derived from the request's. It sent none before. This matters only when the check is a command with a declared
-  result and the inner app has opted in to `UseIdempotencyKeys()`. Then a caller whose access was revoked, who repeats an
-  old key, is answered with the stored Allow until retention ends, and a handler that filters a list with
-  `CanExecuteAsync` can get a 422 `idempotency_key_reused` on a retry if the list changed. Make the remote permission check
-  a query, which takes no key. Or keep the caller's credentials and set a new key for every check with
-  `CallOptions.ModifyRequest` (a fixed key would replay the old answer). Or forward without the context, with
-  `ForwardAsync<TInner, TResult>(inner, options, cancellationToken)`, which decides no key but also applies none of the
-  context's credentials (a client registered with `.ForwardIdempotencyKey()` still adds the serving request's key, so leave
-  that off the client the check uses).
+  key derived from the request's. It sent none before. This matters only when the inner operation stores the key: a
+  command with a declared result in an app that has opted in to `UseIdempotencyKeys()`, or any operation, a query
+  included, with an `[IdempotencyKey]` property of its own that is not `Forwarded`. Then a caller whose access was
+  revoked, who repeats an old key, is answered with the stored Allow until retention ends, and a handler that filters a
+  list with `CanExecuteAsync` can get a 422 `idempotency_key_reused` on a retry if the list changed. Make the remote
+  permission check a query with no `[IdempotencyKey]` property, which stores no key. Or keep the caller's credentials
+  and set a new key for every check with `CallOptions.ModifyRequest` (a fixed key would replay the old answer). Or
+  forward without the context, with `ForwardAsync<TInner, TResult>(inner, options, cancellationToken)`, which decides no
+  key but also applies none of the context's credentials (a client registered with `.ForwardIdempotencyKey()` still adds
+  the serving request's key, so leave that off the client the check uses).
 - `[RetryOn]`, idempotency keys, auditing and completion observers no longer mention nested executions: every execution is a
   root.
 - The context `CanExecuteAsync` gives a provider has no `Parent`.

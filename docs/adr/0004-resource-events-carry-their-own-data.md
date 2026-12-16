@@ -55,9 +55,10 @@ longer loads an event's data after the save.
 - Blueprint no longer loads an event's data after the save. After it, as before, the pipeline stamps the event, gives it
   its href and audits it, then expands and links its data, so the response's data can differ from the audited data.
 - A forward made by a resource authorization provider on the context `CanExecuteAsync` gives it now sends an idempotency
-  key derived from the request's. It sent none before. It matters only for a remote check that is a command with a
-  declared result, to an inner app that has opted in to `UseIdempotencyKeys()`: make the check a query, or forward without
-  the context. The migration guide has the detail.
+  key derived from the request's. It sent none before. It matters only for a remote check that stores the key: a command
+  with a declared result in an inner app that has opted in to `UseIdempotencyKeys()`, or any operation with a stored
+  `[IdempotencyKey]` property of its own. Make the check a query with no such property, or forward without the context.
+  The migration guide has the detail.
 - ADR 0001 and ADR 0003 no longer describe nested executions or self queries as live behaviour. Their reasoning for the
   cases they cover stands.
 
