@@ -63,6 +63,11 @@ public class ResourceEventDefinition<TResource>
     /// Creates a new <see cref="ResourceEvent{TResource}"/> from this deleted definition that carries no resource, with an
     /// href made from the given URL as <see cref="ResourceDeleted{TResource}.ForHref"/> makes one.
     /// </summary>
+    /// <remarks>
+    /// On a definition with a mapper, name the argument: <c>New(href: url)</c>. C# prefers the mapper's own <c>New</c>
+    /// whenever it can take the argument, so a positional URL is mapped instead when the mapper takes a <see cref="string"/>
+    /// or a type a string converts to, as is a <see langword="null"/> literal.
+    /// </remarks>
     /// <param name="href">The URL of the deleted resource: absolute, or relative to the API's base URI.</param>
     /// <param name="metadata">Optional metadata attached to the created event.</param>
     /// <returns>A new resource event with no resource body.</returns>

@@ -58,6 +58,21 @@ public sealed class ResourceEventForHrefTests
     }
 
     [Theory]
+    [InlineData("/href-events/widgets/widget-1", BaseUri + "href-events/widgets/widget-1")]
+    [InlineData(null, null)]
+    public async Task A_deleted_definition_whose_mapper_takes_a_string_takes_a_url_named_href(string? url, string? expected)
+    {
+        // Passed by position, the string would be the mapper's argument.
+        var events = ResourceEventDefinition.For<HrefWidgetApiResource, string>(static _ => throw new InvalidOperationException("The URL was mapped."));
+
+        var answer = await DeleteAsync(() => events.Deleted().New(href: url));
+
+        answer.Body.TryGetProperty("data", out _).Should().BeFalse("the event carries no resource");
+        answer.Href.Should().Be(expected);
+        answer.Warnings.Should().HaveCount(url is null ? 1 : 0, "only a URL that could not be made is warned about");
+    }
+
+    [Theory]
     [InlineData("https://other.example.test/widgets/widget-1")]
     [InlineData("http://other.example.test/widgets/widget-1?part=a%2Fb")]
     [InlineData("HTTPS://other.example.test/widgets/widget-1")]
