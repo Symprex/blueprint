@@ -1397,6 +1397,8 @@ return CampaignEvents.Deleted.New(GetCampaignQuery.Http.BuildUrl(new GetCampaign
   `IApiLinkGenerator.CreateUrl(query)` instead, which is absolute.
 - Setting `Href` on the event yourself has no effect, as before: Blueprint overwrites it, which is how a gateway replaces an
   inner service's href with its own.
+- On a deleted definition with a mapper, name the argument: `New(href: url)`. C# prefers the mapper's own `New`, so a URL
+  passed by position is mapped instead when the mapper takes a `string` or a type a string converts to.
 - `ForHref` and a deleted definition's `New(href)` act on the events a command returns. An event returned from a query gets
   no href, as before. `New(href)` on a created or updated definition throws `InvalidOperationException`, and `New(null)` on a
   plain definition is ambiguous and does not compile; use `New(resource)`, or `ForHref(null)` for no href.
