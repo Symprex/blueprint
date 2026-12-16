@@ -57,8 +57,8 @@ longer loads an event's data after the save.
 - A forward made by a resource authorization provider on the context `CanExecuteAsync` gives it now sends an idempotency
   key derived from the request's. It sent none before. It matters only for a remote check that stores the key: a command
   with a declared result in an inner app that has opted in to `UseIdempotencyKeys()`, or any operation with a stored
-  `[IdempotencyKey]` property of its own. Make the check a query with no such property, or forward without the context.
-  The migration guide has the detail.
+  `[IdempotencyKey]` property of its own. Make the check a query with no such property, or forward without the context,
+  on a client not registered with `.ForwardIdempotencyKey()`. The migration guide has the detail.
 - ADR 0001 and ADR 0003 no longer describe nested executions or self queries as live behaviour. Their reasoning for the
   cases they cover stands.
 

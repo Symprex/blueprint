@@ -257,8 +257,9 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// <c>Idempotency-Key</c>, so an inner app that records keys can replay an old answer after access was revoked, or refuse
     /// with 422 <c>idempotency_key_reused</c> when the checks made differ between a request and its retry. A remote permission
     /// check should therefore be a query with no <c>[IdempotencyKey]</c> property, or a forward that does not send that key:
-    /// one made without the context, or one whose <c>CallOptions.ModifyRequest</c> sets a new <c>Idempotency-Key</c> for
-    /// every check.
+    /// one whose <c>CallOptions.ModifyRequest</c> sets a new <c>Idempotency-Key</c> for every check, or one made without the
+    /// context. A forward without the context applies none of the context's credentials either, and must use a client not
+    /// registered with <c>.ForwardIdempotencyKey()</c>, which adds the derived key whether or not the context is passed.
     /// </para>
     /// </remarks>
     /// <typeparam name="TOperation">The operation asked about, which must declare scope pairs.</typeparam>
@@ -369,8 +370,9 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// <c>Idempotency-Key</c>, so an inner app that records keys can replay an old answer after access was revoked, or refuse
     /// with 422 <c>idempotency_key_reused</c> when the checks made differ between a request and its retry. A remote permission
     /// check should therefore be a query with no <c>[IdempotencyKey]</c> property, or a forward that does not send that key:
-    /// one made without the context, or one whose <c>CallOptions.ModifyRequest</c> sets a new <c>Idempotency-Key</c> for
-    /// every check.
+    /// one whose <c>CallOptions.ModifyRequest</c> sets a new <c>Idempotency-Key</c> for every check, or one made without the
+    /// context. A forward without the context applies none of the context's credentials either, and must use a client not
+    /// registered with <c>.ForwardIdempotencyKey()</c>, which adds the derived key whether or not the context is passed.
     /// </para>
     /// </remarks>
     /// <param name="operation">The operation asked about, whose type must declare scope pairs.</param>
