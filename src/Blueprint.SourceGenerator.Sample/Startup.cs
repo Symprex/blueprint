@@ -51,7 +51,7 @@ public class Startup
             blueprint.AddBackgroundTaskContextProvider<SampleTenantContextProvider>();
             blueprint.AddUnitOfWork<SampleMartenUnitOfWork>();
 
-            // Every eligible command takes the app-wide idempotency key (ADR 0003, #242): a request that sends an
+            // Every eligible command takes the app-wide idempotency key (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md, #242): a request that sends an
             // Idempotency-Key header gets the first answer again when it repeats, with no key property on the command.
             blueprint.UseIdempotencyKeys();
             blueprint.AddMessageOutbox<SampleRebusMessageOutbox>();

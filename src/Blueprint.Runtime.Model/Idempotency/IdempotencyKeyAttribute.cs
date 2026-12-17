@@ -27,7 +27,7 @@ namespace Blueprint.Idempotency;
 /// and replays the winner's record. A replay answers with what was stored, never with the resource loaded again. A
 /// legacy <c>ResourceEvent</c> is never stored, so a key on an operation that returns one is refused (BPP012). Being a
 /// property, the key travels through an <c>[Expose]</c> gateway as any other header-bound property does. See
-/// <c>docs/adr/0003-replaying-a-repeated-request-from-an-idempotency-store.md</c>.
+/// <c>docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md</c>.
 /// </para>
 /// </remarks>
 [PublicAPI]

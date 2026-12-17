@@ -13,7 +13,7 @@ namespace Blueprint.Runtime.Exec;
 
 /// <summary>
 /// What the generated pipeline of an operation with a <see cref="IdempotencyKeyAttribute"/> property calls to answer a
-/// repeat of a request from its <see cref="IdempotencyRecord"/>, and to record a successful result (ADR 0003).
+/// repeat of a request from its <see cref="IdempotencyRecord"/>, and to record a successful result (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md).
 /// </summary>
 public static partial class PipelineHelpers
 {

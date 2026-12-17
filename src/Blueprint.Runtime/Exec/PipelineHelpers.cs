@@ -1123,7 +1123,7 @@ public static partial class PipelineHelpers
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A scope of its own is what makes each attempt safe to throw away (ADR 0001). A failed attempt's scope is disposed
+    /// A scope of its own is what makes each attempt safe to throw away (docs/adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md). A failed attempt's scope is disposed
     /// before the rerun begins, so its unit of work's transaction is rolled back (a unit of work over a relational session
     /// opens one in <c>BeginAsync</c> and leaves the rollback to disposal) rather than held open, with its locks, while the
     /// rerun runs; and its <c>IMessageOutbox</c>, background task scheduler and anything else scoped are left behind
@@ -1148,7 +1148,7 @@ public static partial class PipelineHelpers
     /// and send again what the attempt then commits to its outbox. A generated attempt saves before it
     /// commits its outbox, audits its resource event and flushes its background tasks, so a failure of any of those goes
     /// through. A save's own failure, refused or transient, is still rerun, even after an earlier save succeeded, as a
-    /// refused save always was: what was saved part-way is the rerun's to tolerate (ADR 0001). Only that exception is, thrown or handed on: a refusal
+    /// refused save always was: what was saved part-way is the rerun's to tolerate (docs/adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md). Only that exception is, thrown or handed on: a refusal
     /// the handler catches frees no later failure to rerun what was committed. A handler's own save, through the unit of work or its
     /// session, is not seen. Nor is anything rerun once the attempt has begun to publish, whatever it saved and whatever
     /// fails, a save's own failure included: as <see cref="CommitMessageOutboxAsync(IServiceProvider, CancellationToken)"/>

@@ -10,7 +10,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// <summary>
 /// Issue #242, against a real PostgreSQL and the Marten store: a command with no <c>[IdempotencyKey]</c> property, covered
 /// by its app's <c>UseIdempotencyKeys()</c>, answers a repeat from the record committed with the first answer's change, and a
-/// concurrent duplicate's refused save is rerun, with no <c>[RetryOn]</c> of its own, to replay the winner (ADR 0003, App-wide
+/// concurrent duplicate's refused save is rerun, with no <c>[RetryOn]</c> of its own, to replay the winner (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md, App-wide
 /// keys).
 /// </summary>
 public partial class IdempotencyKeyPostgresIntegrationTests

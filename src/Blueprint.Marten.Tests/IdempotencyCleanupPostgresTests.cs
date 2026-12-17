@@ -14,7 +14,7 @@ namespace Blueprint.Marten.Tests;
 
 /// <summary>
 /// Issue #203, against a real PostgreSQL: one pass of <see cref="ExpiredIdempotencyRecordCleanupService"/> deletes the
-/// records that have expired by the app's clock, in every tenant, and keeps the rest (ADR 0003, D8).
+/// records that have expired by the app's clock, in every tenant, and keeps the rest (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md, D8).
 /// </summary>
 /// <remarks>
 /// <see cref="PostgresFactAttribute"/>s, run against the container the test process starts or the database

@@ -50,7 +50,7 @@ audited event (`EventMapper.cs:29`). Outside a request the request's entries are
 ### S365 Usage Patterns
 
 1. **Inline Data** (most common): `return new ResourceCreated<TResource>(resource)`
-2. **Self-query** (deferred loading), removed in 4.0; the handler gives the event its data, or a deleted event its href with `ForHref` ([ADR 0004](adr/0004-resource-events-carry-their-own-data.md))
+2. **Self-query** (deferred loading), removed in 4.0; the handler gives the event its data, or a deleted event its href with `ForHref` ([Resource events carry their own data; self queries and nested execution are removed](adr/2026-12-15-resource-events-carry-their-own-data.md))
 3. **Factory + SecureData**: `return Events.Created.New(resource).WithSecureData("key", secret)`
 4. **Custom subclass** (rare): `return new TenantCreatedEvent(resource)` extending ResourceCreated
 
@@ -98,7 +98,7 @@ Instead of runtime pattern matching across 3 result types, generate the exact ty
 
 **5. Full ResourceEvent construction in generated code** — S365's factory patterns (`ResourceEventDefinition.For(...)`) are user-defined and outside generator control.
 
-**6. Self-query execution inlining** — Moot: self queries were removed in 4.0 ([ADR 0004](adr/0004-resource-events-carry-their-own-data.md)).
+**6. Self-query execution inlining** — Moot: self queries were removed in 4.0 ([Resource events carry their own data; self queries and nested execution are removed](adr/2026-12-15-resource-events-carry-their-own-data.md)).
 
 **7. Metadata population source-gen** — Often data-dependent (can't predict at compile time).
 

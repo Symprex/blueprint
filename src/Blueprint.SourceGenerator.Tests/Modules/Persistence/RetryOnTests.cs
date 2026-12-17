@@ -130,7 +130,7 @@ public class RetryOnTests
     [Fact]
     public void When_operation_with_no_rebus_transaction_retries_on_a_refused_save_then_BPRT002()
     {
-        // Without the pipeline's own Rebus transaction, a send joins the host's and survives the refused attempt (ADR 0001).
+        // Without the pipeline's own Rebus transaction, a send joins the host's and survives the refused attempt (docs/adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md).
         var source = Command(attributes: "[RetryOn(\"db-concurrency-conflict\")][Blueprint.Rebus.NoRebusTransaction]") + """
 
             namespace Blueprint.Rebus

@@ -1340,7 +1340,7 @@ above. See `Streaming request bodies` in the `using-blueprint` skill.
 ## Upgrading to 4.0.0
 
 **Breaking: resource-event self queries and nested execution are removed (v4.0.0).** The reasoning is in
-[ADR 0004](adr/0004-resource-events-carry-their-own-data.md). What goes, and what to write instead:
+[Resource events carry their own data; self queries and nested execution are removed](adr/2026-12-15-resource-events-carry-their-own-data.md). What goes, and what to write instead:
 
 | Removed in 4.0 | Instead |
 |---|---|
@@ -1369,7 +1369,7 @@ return CampaignEvents.Created.New(campaign);
 Keep a shared loader, and make the GET handler a thin wrapper over it so the query and the event data cannot drift apart,
 only where it works from the entities the handler has tracked, or where the handler saves first. A handler's own save
 commits on its own and stays when the attempt fails: a `[RetryOn]` rerun finds what it wrote, so the rerun must tolerate it (a find-or-create does) or it creates it twice, and
-under `[IdempotencyKey]` only the pipeline's save is held to the key (ADR 0001 and ADR 0003). Prefer mapping.
+under `[IdempotencyKey]` only the pipeline's save is held to the key ([Rerunning an operation after a refused save](adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md) and [Replaying a repeated request from an idempotency store](adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md)). Prefer mapping.
 
 **A deleted event with no data.** On 3.x the query constructors were the only way to raise a deleted event without data. In
 4.0 give `ForHref` the URL the generator built on the GET query that holds the resource's self link:

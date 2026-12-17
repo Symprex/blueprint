@@ -23,7 +23,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// Issue #200: an operation with <c>[RetryOn("db-concurrency-conflict")]</c> whose unit of work save is refused is rerun in a fresh scope.
 /// What the refused attempt buffered in its scope — its Rebus transaction, its <see cref="IMessageOutbox"/>, its
 /// background tasks — is never committed, nothing is audited for it, and after the last rerun the answer is the
-/// operation's 409 (ADR 0001).
+/// operation's 409 (docs/adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md).
 /// </summary>
 public class RetryOnIntegrationTests
 {

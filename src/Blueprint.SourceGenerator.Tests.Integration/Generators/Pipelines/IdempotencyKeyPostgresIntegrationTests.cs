@@ -25,7 +25,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// app registers it (<c>AddMarten()</c>, <c>AddBlueprintMartenWithTenancy()</c> and <c>AddMartenIdempotencyStore()</c>): a repeat is answered from the record committed
 /// with the first answer's change, a changed request with a used key gets a 422, a concurrent duplicate's refused save is
 /// rerun by <c>[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]</c> and replays the winner, each tenant's keys are its own,
-/// and an expired record is replaced by the request that runs again (ADR 0003).
+/// and an expired record is replaced by the request that runs again (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md).
 /// </summary>
 /// <remarks>
 /// These need a database, so they are <see cref="PostgresFactAttribute"/>s, run against the container the test process

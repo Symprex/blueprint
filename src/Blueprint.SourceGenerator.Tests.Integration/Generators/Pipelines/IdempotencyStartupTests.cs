@@ -19,7 +19,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// <summary>
 /// Issue #203: an app with an operation that opted in to idempotency with an <c>[IdempotencyKey]</c> property refuses to
 /// start when no <see cref="IIdempotencyStore"/> is registered, listing the operations, and its first call says the same
-/// where the check was not run (ADR 0003, D3).
+/// where the check was not run (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md, D3).
 /// </summary>
 public class IdempotencyStartupTests
 {
