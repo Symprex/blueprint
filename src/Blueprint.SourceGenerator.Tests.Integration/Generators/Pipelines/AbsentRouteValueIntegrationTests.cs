@@ -14,11 +14,11 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// its type, as legacy Blueprint kept it.
 /// </summary>
 /// <remarks>
-/// Legacy (Signature365 <c>8b40ecc961</c>) set each route property to
+/// Legacy Blueprint set each route property to
 /// <c>RouteData.Values.TryGetValue(name, out var v) ? convert(v) : operation.Property</c>
 /// (<c>Blueprint.Http/MessagePopulation/HttpRouteMessagePopulationSource.cs:89-107</c>). An operation executed in process
 /// was given empty route data (<c>Blueprint.Testing/ApiOperationContextSetup.cs:51-54</c>), so it kept the values it was
-/// constructed with. Signature365's <c>ApiFixture</c> and CLI execute operations that way.
+/// constructed with. A consuming app's <c>ApiFixture</c> and CLI execute operations that way.
 /// </remarks>
 public class AbsentRouteValueIntegrationTests
 {

@@ -203,9 +203,8 @@ public class HandlerExecutionModuleIntegrationTests
         RealBlueprintApiOperationsQueryHandler.LastLogger.Should().NotBeNull();
 
         // Legacy injected the context's user as it was, null without an authenticated one: the handler's
-        // Identity = context.UserAuthorisationContext (Signature365 8b40ecc961, Portal
-        // GetMicrosoft365AddOnQueryExecutorPipeline.cs:123), which the UserContextLoader set only for an authenticated
-        // identity (:48-54). Signature365's anonymous signup relies on it, recording no creator.
+        // Identity = context.UserAuthorisationContext (a legacy generated pipeline), which the UserContextLoader set only
+        // for an authenticated identity. A consuming app's anonymous signup relies on it, recording no creator.
         RealBlueprintApiOperationsQueryHandler.LastIdentity.Should().BeNull();
     }
 
@@ -397,7 +396,7 @@ public sealed class RecordingFormatter(string prefix) : IHandlerExecutionFormatt
 }
 
 /// <summary>
-/// Base class that mirrors the S365 <c>ApiOperations</c> pattern — properties are set by
+/// Base class that mirrors the legacy Blueprint consumers' <c>ApiOperations</c> pattern — properties are set by
 /// the generated pipeline after handler instantiation.
 /// </summary>
 public abstract class TestApiOperationsBase
@@ -448,7 +447,7 @@ public class PropertyInjectedHandlerQueryHandler : TestApiOperationsBase
 
 /// <summary>
 /// Proves <c>HttpRequest</c> is injected from <c>context.HttpContext.Request</c>,
-/// not from DI — matching the S365 Stripe webhook handler pattern.
+/// not from DI — matching a real Stripe webhook handler's pattern.
 /// </summary>
 [AllowAnonymous]
 [RootLink("/handler/http-request")]

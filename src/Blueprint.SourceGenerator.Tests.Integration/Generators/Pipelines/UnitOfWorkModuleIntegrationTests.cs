@@ -79,7 +79,7 @@ public class UnitOfWorkModuleIntegrationTests
     public async Task When_query_operation_succeeds_then_unit_of_work_saves_changes()
     {
         // R138: legacy's SaveMartenChangesMiddleware saved after any operation without [DoNotSaveChanges], queries
-        // included (Signature365 8b40ecc961, Common/Data/Marten/SaveMartenChangesMiddleware.cs:24-29).
+        // included.
         var app = new IntegrationTestBlueprintApp();
         var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, NullServiceProvider.Instance);
         var unitOfWork = new TestUnitOfWork();

@@ -69,7 +69,7 @@ public class RebusTransactionEnlistmentIntegrationTests
     public async Task When_the_enlistment_resolves_a_tenant_scoped_dependency_then_it_sees_the_resolved_tenant()
     {
         // Legacy enlisted its Marten session as the outbox only once SetTenantMiddleware had set the tenant
-        // (legacy AzureAdOauthReturnCommandExecutorPipeline.cs:61-66 before :119-121). A consumer's enlistment that
+        // (in every legacy generated pipeline). A consumer's enlistment that
         // constructor-injects a tenant-scoped session must get the caller's tenant, not an untenanted session the handler
         // then shares.
         await using var provider = BuildProvider(registerUnitOfWork: true, registerTenancy: true);
@@ -85,8 +85,8 @@ public class RebusTransactionEnlistmentIntegrationTests
     [Fact]
     public async Task When_the_operation_fails_validation_then_its_transaction_is_not_enlisted()
     {
-        // Legacy returned the validation failure (legacy AzureAdOauthReturnCommandExecutorPipeline.cs:109-114) before
-        // it opened the scope and enlisted the outbox (:116-121).
+        // Legacy returned the validation failure (in its generated pipelines) before
+        // it opened the scope and enlisted the outbox.
         await using var provider = BuildProvider(registerUnitOfWork: true);
         var (context, pipeline, log) = Create<ValidatedEnlistedCommand>(provider);
 
@@ -99,8 +99,8 @@ public class RebusTransactionEnlistmentIntegrationTests
     [Fact]
     public async Task When_the_operation_is_not_authorised_then_its_transaction_is_not_enlisted()
     {
-        // Legacy's authorisers ran, and threw on a denial (legacy AzureAdOauthReturnCommandExecutorPipeline.cs:68-89),
-        // before it opened the scope and enlisted the outbox (:116-121).
+        // Legacy's authorisers ran, and threw on a denial (in its generated
+        // pipelines), before it opened the scope and enlisted the outbox.
         await using var provider = BuildProvider(registerUnitOfWork: true, registerDenyingAuthoriser: true);
         var (context, pipeline, log) = Create<AuthorisedEnlistedCommand>(provider, CreatePrincipal("tenant-42"));
 
@@ -199,7 +199,7 @@ public class RebusTransactionEnlistmentIntegrationTests
     }
 
     /// <summary>
-    /// Stands in for S365's Marten session, whose factory reads the current tenant once, when the session is created.
+    /// Stands in for a consuming app's Marten session, whose factory reads the current tenant once, when the session is created.
     /// </summary>
     private sealed class TenantScopedSession(IServiceProvider services)
     {

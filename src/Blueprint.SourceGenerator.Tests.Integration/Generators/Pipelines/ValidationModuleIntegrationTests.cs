@@ -736,7 +736,7 @@ public class ValidationModuleIntegrationTests
         var validationResult = ((ValidationFailedResult)result).ValidationResults.Should().ContainSingle().Subject;
         validationResult.MemberNames.Should().Contain(nameof(RequiredItemsIfValidationOperation.Roles));
 
-        // Legacy's text (Signature365 8b40ecc961, Blueprint/Validation/RequiredItemsIfAttribute.cs:24, :34).
+        // Legacy's text (legacy Blueprint, Blueprint/Validation/RequiredItemsIfAttribute.cs:24, :34).
         validationResult.ErrorMessage.Should().Be("The Roles field must contain at least one non-empty item if Enabled field is True.");
     }
 

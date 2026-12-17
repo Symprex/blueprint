@@ -15,12 +15,12 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// when it is the status's only description, or JSON <c>null</c> when the status has more than one.
 /// </summary>
 /// <remarks>
-/// Legacy's <c>ApiExceptionFactoryResponseConvention</c> (Signature365 8b40ecc961,
+/// Legacy's <c>ApiExceptionFactoryResponseConvention</c> (legacy Blueprint,
 /// <c>Blueprint/Configuration/ApiExceptionFactoryResponseConvention.cs</c>) read each factory field's value, and
-/// <c>OpenApiDocumentBuilder.cs:196-201</c> and <c>:246-262</c> wrote the description and the map. Signature365's
+/// <c>OpenApiDocumentBuilder.cs:196-201</c> and <c>:246-262</c> wrote the description and the map. A consuming estate's
 /// committed documents show the result: 389 responses with a map, every key the PascalCase of its type, and a JSON
 /// <c>null</c> description (93 responses, no empty string in any document) wherever a status had more than one, including
-/// every 500, which also carried legacy's "Unexpected error". Signature365's client generator reads this singular <c>example</c> map to build each API's error catalogue.
+/// every 500, which also carried legacy's "Unexpected error". Its client generator reads this singular <c>example</c> map to build each API's error catalogue.
 /// </remarks>
 public sealed class OpenApiLegacyProblemExampleTests
 {
@@ -48,7 +48,7 @@ public sealed class OpenApiLegacyProblemExampleTests
 
         var notFound = Responses(document).GetProperty("404");
 
-        // Legacy wrote null here, which OpenAPI 3 does not allow (Signature365 #8054).
+        // Legacy wrote null here, which OpenAPI 3 does not allow.
         notFound.GetProperty("description").GetString().Should().Be("Failed to find problem example widget; Failed to find problem example owner");
         JsonExample(notFound).EnumerateObject().Select(static p => p.Name)
             .Should().Equal("MissingProblemExampleWidget", "MissingProblemExampleOwner"); // declaration order: MissingOwner sorts first by field name
@@ -61,7 +61,7 @@ public sealed class OpenApiLegacyProblemExampleTests
 
         var serverError = Responses(document).GetProperty("500");
 
-        // Legacy wrote null here, which OpenAPI 3 does not allow (Signature365 #8054).
+        // Legacy wrote null here, which OpenAPI 3 does not allow.
         serverError.GetProperty("description").GetString().Should().Be("Unexpected error");
         JsonExample(serverError).EnumerateObject().Select(static p => p.Name).Should().Equal("ProblemExampleUpstreamFailed");
     }
@@ -70,7 +70,7 @@ public sealed class OpenApiLegacyProblemExampleTests
     public void Under_legacy_naming_a_factory_at_400_on_a_body_binding_command_is_described_by_its_title()
     {
         // Legacy never documented the pipeline's own 400 (BindingFailureResult), so the factory was the status's only
-        // description: 89 single-factory 400s in Signature365's committed documents are described by their title.
+        // description: 89 single-factory 400s in a consuming estate's committed documents are described by their title.
         using var document = Render(OpenApiSchemaNaming.Legacy);
 
         var badRequest = Responses(document).GetProperty("400");
@@ -111,7 +111,7 @@ public sealed class OpenApiLegacyProblemExampleTests
     public void A_non_public_factory_is_documented_too_as_legacy_documented_every_static_factory_field()
     {
         // Legacy's convention read GetFields(Static | NonPublic | Public), so a private factory's status and example were
-        // documented like a public one's (Signature365's Portal declares 16 operations' factories privately).
+        // documented like a public one's (a consuming portal declares 16 operations' factories privately).
         using var document = Render(OpenApiSchemaNaming.Legacy);
 
         var gone = Responses(document).GetProperty("410");
@@ -150,7 +150,7 @@ public sealed class OpenApiLegacyProblemExampleTests
     }
 }
 
-/// <summary>Problems shared between operations, as Signature365 shares them (<c>PartnerApiExceptions</c>).</summary>
+/// <summary>Problems shared between operations, as a consuming app shares them (<c>PartnerApiExceptions</c>).</summary>
 public static class ProblemExampleSharedProblems
 {
     /// <summary>The widget is locked.</summary>
@@ -193,7 +193,7 @@ public partial class SubmitProblemExampleWidgetCommand : ICommand<string>
         "problem_example_widget_invalid",
         HttpStatusCode.BadRequest);
 
-    /// <summary>The widget has been removed; declared privately, as some Signature365 operations declare theirs.</summary>
+    /// <summary>The widget has been removed; declared privately, as some real operations declare theirs.</summary>
     private static readonly ApiExceptionFactory _widgetGone = new(
         "Problem example widget is gone",
         "problem_example_widget_gone",

@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 
 /// <summary>
-/// Proves the S365-style tenant isolation flow works end-to-end through generated pipelines:
+/// Proves a real-world tenant isolation flow works end-to-end through generated pipelines:
 /// resource authorization via <see cref="IResourceAuthorizationProvider"/> combined with
 /// business-level tenant isolation via <see cref="IOperationAuthoriser"/>, including
 /// <c>{Auth.AccountId}</c> template expansion.
@@ -24,8 +24,8 @@ public class TenantIsolationIntegrationTests
     {
         var app = new IntegrationTestBlueprintApp();
         var serviceProvider = new ServiceCollection()
-            .AddSingleton<IResourceAuthorizationProvider, S365StyleResourceAuthorizationProvider>()
-            .AddSingleton<IOperationAuthoriser, S365TenantIsolationAuthoriser>()
+            .AddSingleton<IResourceAuthorizationProvider, ClaimsResourceAuthorizationProvider>()
+            .AddSingleton<IOperationAuthoriser, TenantIsolationAuthoriser>()
             .BuildServiceProvider();
         var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, serviceProvider);
         var pipeline = executor.GetPipeline(typeof(TenantScopedCommand));
@@ -52,8 +52,8 @@ public class TenantIsolationIntegrationTests
     {
         var app = new IntegrationTestBlueprintApp();
         var serviceProvider = new ServiceCollection()
-            .AddSingleton<IResourceAuthorizationProvider, S365StyleResourceAuthorizationProvider>()
-            .AddSingleton<IOperationAuthoriser, S365TenantIsolationAuthoriser>()
+            .AddSingleton<IResourceAuthorizationProvider, ClaimsResourceAuthorizationProvider>()
+            .AddSingleton<IOperationAuthoriser, TenantIsolationAuthoriser>()
             .BuildServiceProvider();
         var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, serviceProvider);
         var pipeline = executor.GetPipeline(typeof(TenantScopedCommand));
@@ -81,8 +81,8 @@ public class TenantIsolationIntegrationTests
     {
         var app = new IntegrationTestBlueprintApp();
         var serviceProvider = new ServiceCollection()
-            .AddSingleton<IResourceAuthorizationProvider, S365StyleResourceAuthorizationProvider>()
-            .AddSingleton<IOperationAuthoriser, S365TenantIsolationAuthoriser>()
+            .AddSingleton<IResourceAuthorizationProvider, ClaimsResourceAuthorizationProvider>()
+            .AddSingleton<IOperationAuthoriser, TenantIsolationAuthoriser>()
             .BuildServiceProvider();
         var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, serviceProvider);
         var pipeline = executor.GetPipeline(typeof(TenantScopedCommand));
@@ -106,8 +106,8 @@ public class TenantIsolationIntegrationTests
     {
         var app = new IntegrationTestBlueprintApp();
         var serviceProvider = new ServiceCollection()
-            .AddSingleton<IResourceAuthorizationProvider, S365StyleResourceAuthorizationProvider>()
-            .AddSingleton<IOperationAuthoriser, S365TenantIsolationAuthoriser>()
+            .AddSingleton<IResourceAuthorizationProvider, ClaimsResourceAuthorizationProvider>()
+            .AddSingleton<IOperationAuthoriser, TenantIsolationAuthoriser>()
             .BuildServiceProvider();
         var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, serviceProvider);
         var pipeline = executor.GetPipeline(typeof(TenantAccountQuery));
@@ -136,8 +136,8 @@ public class TenantIsolationIntegrationTests
     {
         var app = new IntegrationTestBlueprintApp();
         var serviceProvider = new ServiceCollection()
-            .AddSingleton<IResourceAuthorizationProvider, S365StyleResourceAuthorizationProvider>()
-            .AddSingleton<IOperationAuthoriser, S365TenantIsolationAuthoriser>()
+            .AddSingleton<IResourceAuthorizationProvider, ClaimsResourceAuthorizationProvider>()
+            .AddSingleton<IOperationAuthoriser, TenantIsolationAuthoriser>()
             .BuildServiceProvider();
         var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, serviceProvider);
         var pipeline = executor.GetPipeline(typeof(TenantAccountQuery));
@@ -163,8 +163,8 @@ public class TenantIsolationIntegrationTests
     [Fact]
     public async Task When_parsable_struct_TenantId_is_not_the_apps_TenantIdType_and_the_request_leaves_it_unset_then_it_is_not_filled()
     {
-        // IntegrationTestBlueprintApp fills only a BoundTenantId TenantId, as Signature365's apps fill only an ApiId one:
-        // legacy's SetTenantMiddleware filled no other type (Signature365 8b40ecc961, Common/Api/SetTenantMiddleware.cs:65).
+        // IntegrationTestBlueprintApp fills only a BoundTenantId TenantId, as legacy Blueprint consumers' apps fill only an ApiId
+        // one: legacy's SetTenantMiddleware filled no other type.
         // TenantModuleTests prove an app that declares no TenantIdType has a parsable TenantId filled.
         var tenantAccessor = new TestTenantAccessor();
         var tenantResolver = new TestTenantResolver();
@@ -199,10 +199,9 @@ public class TenantIsolationIntegrationTests
     [Fact]
     public async Task When_parsable_struct_TenantId_is_in_the_query_string_then_it_is_bound_and_the_accessor_does_not_replace_it()
     {
-        // Legacy bound a GET's TenantId from its query string like any other property (Signature365 8b40ecc961,
-        // Portal/Internal/Generated/Blueprint/GetMicrosoft365AddOnQueryExecutorPipeline.cs:41-43), and SetTenantMiddleware
-        // left it alone once set, so that the authorisers saw the tenant the caller asked for and could refuse it
-        // (Common/Api/SetTenantMiddleware.cs:60-62, :68).
+        // Legacy bound a GET's TenantId from its query string like any other property (in its generated
+        // pipelines), and SetTenantMiddleware left it alone once set, so that the authorisers saw the tenant the caller
+        // asked for and could refuse it.
         var tenantAccessor = new TestTenantAccessor();
         var tenantResolver = new TestTenantResolver();
 
@@ -259,7 +258,7 @@ public class TenantIsolationIntegrationTests
             HttpContext = httpContext,
             UserPrincipal = principal,
             UserAuthorisationContext = principal.Identity?.IsAuthenticated == true
-                ? new S365UserContext(accountId)
+                ? new TenantUserContext(accountId)
                 : null,
         };
         return context;
@@ -275,7 +274,7 @@ public class TenantIsolationIntegrationTests
         claims.AddRange(additionalClaims);
 
         return new System.Security.Claims.ClaimsPrincipal(
-            new System.Security.Claims.ClaimsIdentity(claims, "S365TestAuth"));
+            new System.Security.Claims.ClaimsIdentity(claims, "TenantTestAuth"));
     }
 
     private static System.Security.Claims.ClaimsPrincipal CreateAnonymousPrincipal()
@@ -284,9 +283,9 @@ public class TenantIsolationIntegrationTests
     }
 
     /// <summary>
-    /// Mirrors S365's ScopeApiAuthoriser: checks resource-access claims against expanded resource keys.
+    /// Mirrors a consuming app's scope authoriser: checks resource-access claims against expanded resource keys.
     /// </summary>
-    private sealed class S365StyleResourceAuthorizationProvider : IResourceAuthorizationProvider
+    private sealed class ClaimsResourceAuthorizationProvider : IResourceAuthorizationProvider
     {
         public ValueTask<ExecutionAllowed> AuthorizeAsync(
             ApiOperationContext operationContext,
@@ -305,9 +304,9 @@ public class TenantIsolationIntegrationTests
     }
 
     /// <summary>
-    /// Mirrors S365's tenant isolation check: the user's AccountId must match the operation's TenantId property.
+    /// Mirrors a consuming app's tenant isolation check: the user's AccountId must match the operation's TenantId property.
     /// </summary>
-    private sealed class S365TenantIsolationAuthoriser : IOperationAuthoriser
+    private sealed class TenantIsolationAuthoriser : IOperationAuthoriser
     {
         public bool AppliesTo(ApiOperationDescriptor descriptor)
         {
@@ -345,9 +344,9 @@ public class TenantIsolationIntegrationTests
     }
 
     /// <summary>
-    /// Minimal S365-style user context that carries AccountId from the JWT's sig365_tenant_id claim.
+    /// Minimal user context that carries AccountId from the JWT's tenant id claim.
     /// </summary>
-    private sealed class S365UserContext(string accountId) : IUserAuthorisationContext
+    private sealed class TenantUserContext(string accountId) : IUserAuthorisationContext
     {
         public bool IsActive => true;
 
@@ -369,7 +368,7 @@ public class TenantIsolationIntegrationTests
     }
 
     /// <summary>
-    /// Test double for <see cref="ITenantAccessor"/> — mirrors S365's AsyncLocal-based accessor.
+    /// Test double for <see cref="ITenantAccessor"/> — mirrors a consuming app's AsyncLocal-based accessor.
     /// </summary>
     private sealed class TestTenantAccessor : ITenantAccessor
     {
@@ -390,7 +389,7 @@ public class TenantIsolationIntegrationTests
 }
 
 /// <summary>
-/// S365-style tenant-scoped command with Resource authorization.
+/// A real-world tenant-scoped command with Resource authorization.
 /// The resource key template <c>/tenants/{TenantId}</c> is expanded at runtime.
 /// </summary>
 [MustBeAuthenticated]
@@ -417,7 +416,7 @@ public partial class TenantScopedCommand : ICommand<string>
 }
 
 /// <summary>
-/// S365-style account-scoped query using <c>{Auth.AccountId}</c> token expansion.
+/// A real-world account-scoped query using <c>{Auth.AccountId}</c> token expansion.
 /// The token is resolved from the authenticated principal's claims, not from operation properties.
 /// </summary>
 [MustBeAuthenticated]
@@ -440,7 +439,7 @@ public partial class TenantAccountQuery : IQuery<string>
 }
 
 /// <summary>
-/// Mirrors S365's <c>ApiId</c> — a strongly-typed tenant identifier that implements
+/// Mirrors the <c>ApiId</c> legacy Blueprint consumers use — a strongly-typed tenant identifier that implements
 /// <c>IParsable&lt;T&gt;</c> for route/query/body binding and compile-time TenantModule parsing.
 /// </summary>
 public readonly struct ParsableTenantId : IParsable<ParsableTenantId>, IEquatable<ParsableTenantId>

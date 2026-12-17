@@ -15,7 +15,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// </summary>
 /// <remarks>
 /// Legacy's <c>EntityOperationResourceLinkGenerator</c> made <c>self</c> as it made every other link, through
-/// <c>IApiLinkGenerator.CreateUrl</c>: the base URI followed by the link's filled URL (Signature365 <c>8b40ecc961</c>,
+/// <c>IApiLinkGenerator.CreateUrl</c>: the base URI followed by the link's filled URL (legacy Blueprint,
 /// <c>Blueprint.Http/EntityOperationResourceLinkGenerator.cs:59-108</c>, <c>ApiLinkGenerator.cs:92-110</c>). The
 /// compiled URL builder, tested here too, makes the relative part, as legacy's <c>CreateRelativeUrl</c> did.
 /// </remarks>
