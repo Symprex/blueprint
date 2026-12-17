@@ -17,7 +17,7 @@ public static class BlueprintOpenApiExportExtensions
     /// <c>DOTNET_ENVIRONMENT</c> or <c>ASPNETCORE_ENVIRONMENT</c> environment variable is <c>Development</c>.
     /// </summary>
     /// <remarks>
-    /// This mirrors the legacy <c>OutputOpenApi</c> helper from Signature365 and is designed for local
+    /// This mirrors the legacy <c>OutputOpenApi</c> helper legacy Blueprint apps used and is designed for local
     /// development workflows only. The method is compiled out entirely in Release builds. It is replaced by the
     /// <c>BlueprintEmitOpenApi</c> MSBuild property, which writes the document on every build, in any configuration,
     /// without running the app by hand.

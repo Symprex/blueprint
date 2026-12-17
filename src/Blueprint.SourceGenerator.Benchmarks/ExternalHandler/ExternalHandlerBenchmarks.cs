@@ -13,9 +13,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Blueprint.SourceGenerator.Benchmarks.ExternalHandler;
 
 /// <summary>
-/// Measures pipeline execution cost when using external handler classes — the dominant S365 pattern.
+/// Measures pipeline execution cost when using external handler classes — the dominant legacy pattern.
 /// Compares inline handler overhead against external handler DI resolution and property injection to
-/// quantify the cost of the S365 handler architecture.
+/// quantify the cost of that handler architecture.
 /// </summary>
 [Config(typeof(InProcessBenchmarkConfig))]
 [MemoryDiagnoser]
@@ -193,7 +193,7 @@ public class ExtMinimalQueryHandler
 }
 
 /// <summary>
-/// External handler for the validated command — mirrors S365's handler pattern.
+/// External handler for the validated command — mirrors the legacy external handler pattern.
 /// </summary>
 public class ExtValidatedCommandHandler
 {
@@ -209,7 +209,7 @@ public class ExtValidatedCommandHandler
 }
 
 /// <summary>
-/// External handler with a constructor-injected repository dependency — mirrors S365's typical handler shape.
+/// External handler with a constructor-injected repository dependency — mirrors a typical legacy handler shape.
 /// </summary>
 public class ExtDiDependencyQueryHandler
 {

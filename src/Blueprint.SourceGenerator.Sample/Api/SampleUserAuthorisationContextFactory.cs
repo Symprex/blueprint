@@ -8,7 +8,7 @@ namespace Blueprint.SourceGenerator.Sample.Api;
 /// application-specific <see cref="IUserAuthorisationContext"/> used by resource authorization and handlers.
 /// </summary>
 /// <remarks>
-/// In a real Signature365-style consumer, this would query the user/account store or decode
+/// In a real multi-tenant consumer, this would query the user/account store or decode
 /// a JWT to build the full user context. This sample extracts standard identity and account claims.
 /// </remarks>
 public sealed class SampleUserAuthorisationContextFactory(ILogger<SampleUserAuthorisationContextFactory> logger) : IUserAuthorisationContextFactory

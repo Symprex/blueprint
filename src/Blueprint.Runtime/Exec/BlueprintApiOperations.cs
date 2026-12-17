@@ -4,7 +4,7 @@ namespace Blueprint.Runtime.Exec;
 
 /// <summary>
 /// Base class for operation handlers that provides property-injected pipeline context.
-/// Signature 365-style handler bases can inherit from this type to avoid colliding with
+/// Handler bases in legacy Blueprint apps can inherit from this type to avoid colliding with
 /// their own <c>ApiOperations</c> class names.
 /// </summary>
 /// <remarks>
