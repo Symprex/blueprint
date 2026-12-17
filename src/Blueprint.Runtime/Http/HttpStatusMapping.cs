@@ -49,7 +49,6 @@ public static class HttpStatusMapping
             ConflictResult => StatusCodes.Status409Conflict,
             NotFoundResult => StatusCodes.Status404NotFound,
             UnhandledExceptionResult unhandledExceptionResult => GetExceptionStatusCode(unhandledExceptionResult.Exception),
-            IDeferredResourceEventResult deferredEvent => MapChangeTypeToStatusCode(deferredEvent.ChangeType),
             ResourceEventResult resourceEventResult => MapChangeTypeToStatusCode(resourceEventResult.ChangeType),
             PlainTextResult plainTextResult => (int)plainTextResult.StatusCode,
             ProxyResult proxyResult => (int)proxyResult.StatusCode,

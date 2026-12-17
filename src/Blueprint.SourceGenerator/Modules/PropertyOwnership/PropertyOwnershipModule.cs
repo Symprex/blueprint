@@ -1568,9 +1568,8 @@ public sealed class PropertyOwnershipModule : IBlueprintSourceGeneratorModule, I
         context.GetHttpContextExpression();
         context.WriteBlankLine();
 
-        // Nested pipeline executions (e.g. SelfQuery resolution) provide a pre-populated
-        // operation object. Skip HTTP binding entirely to avoid overwriting with route/query
-        // values from the parent request context.
+        // Nested pipeline executions provide a pre-populated operation object. Skip HTTP binding entirely to
+        // avoid overwriting with route/query values from the parent request context.
         context.If("!context.IsNested", bindingBranch =>
         {
             // Body binding: delegate stream buffering, content-type check, and exception handling

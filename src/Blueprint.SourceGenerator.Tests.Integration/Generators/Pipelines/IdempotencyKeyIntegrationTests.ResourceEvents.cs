@@ -13,7 +13,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// <summary>
 /// Issue #213: an operation with an <c>[IdempotencyKey]</c> that answers with a resource event its handler gave the data of
 /// has a repeat answered from the record of the event: its event id, change type, resource id, metadata and data as they
-/// were, never its <c>SecureData</c>, and never the resource loaded again. A self-queried event is refused (BPP012).
+/// were, never its <c>SecureData</c>, and never the resource loaded again. A legacy <c>ResourceEvent</c> is refused (BPP012).
 /// </summary>
 public partial class IdempotencyKeyIntegrationTests
 {

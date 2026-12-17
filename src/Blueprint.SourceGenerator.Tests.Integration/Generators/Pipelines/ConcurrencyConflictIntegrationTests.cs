@@ -1,9 +1,13 @@
 using System.Net;
 using AwesomeAssertions;
+using Blueprint.Http;
 using Blueprint.Model;
 using Blueprint.Persistence;
+using Blueprint.Retry;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
+using Blueprint.SourceGenerator.Tests.Integration.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
@@ -63,6 +67,74 @@ public class ConcurrencyConflictIntegrationTests
         result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeSameAs(failure);
     }
 
+    [Fact]
+    public async Task A_concurrency_conflict_fails_a_command_that_has_already_made_its_resource_event()
+    {
+        // A conflict at the save of a command returning a resource event was once swallowed, so the command answered with
+        // an event for a change the store had refused (PR #198 review).
+        var saves = new SaveScript(Conflicts: 1);
+        await using var provider = BuildProvider(saves);
+
+        var result = await ExecuteAsync<ConcurrencyConflictResourceEventCommand>(provider);
+
+        var problem = result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>().Subject;
+        problem.HttpStatus.Should().Be(409);
+        problem.Type.Should().Be("widget_event_conflict");
+        problem.InnerException.Should().BeOfType<ConcurrencyConflictException>();
+        saves.Made.Should().Be(1, "nothing saves again after the refused save, so nothing the command wrote is kept");
+    }
+
+    [Fact]
+    public async Task A_concurrency_conflict_of_a_command_returning_a_resource_event_is_rerun_under_RetryOn()
+    {
+        var saves = new SaveScript(Conflicts: 1);
+        await using var provider = BuildProvider(saves);
+
+        var result = await ExecuteAsync<RetryingResourceEventCommand>(provider);
+
+        result.Should().BeOfType<ResourceUpdated<HrefWidgetApiResource>>().Which.Data!.Id.Should().Be("widget-1");
+        saves.Made.Should().Be(2, "the refused attempt saved once, and its rerun once");
+    }
+
+    [Fact]
+    public async Task A_concurrency_conflict_every_rerun_meets_fails_a_command_returning_a_resource_event()
+    {
+        var saves = new SaveScript(Conflicts: int.MaxValue);
+        await using var provider = BuildProvider(saves);
+
+        var result = await ExecuteAsync<RetryingResourceEventCommand>(provider);
+
+        result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Should().BeOfType<ApiException>()
+            .Which.InnerException.Should().BeOfType<ConcurrencyConflictException>();
+        saves.Made.Should().BeGreaterThan(1, "the conflict was rerun before it was given up on");
+    }
+
+    private static async Task<OperationResult> ExecuteAsync<T>(ServiceProvider provider)
+        where T : IOperation
+    {
+        using var scope = provider.CreateScope();
+        var app = provider.GetRequiredService<IntegrationTestBlueprintApp>();
+        var context = new ApiOperationContext(scope.ServiceProvider, app, app.FindOperation(typeof(T)), CancellationToken.None)
+        {
+            SkipAuthorisation = true,
+        };
+
+        return await provider.GetRequiredService<BlueprintAppExecutor>().GetPipeline(typeof(T)).ExecuteAsync(context);
+    }
+
+    /// <summary>A provider with scopes, which a rerun needs: each attempt has its own, and so its own unit of work.</summary>
+    private static ServiceProvider BuildProvider(SaveScript saves)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(saves);
+        services.AddSingleton<IntegrationTestBlueprintApp>();
+        services.AddSingleton<BlueprintAppExecutor>(static sp =>
+            new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, sp.GetRequiredService<IntegrationTestBlueprintApp>(), sp));
+        services.AddScoped<IUnitOfWork, ScriptedUnitOfWork>();
+
+        return services.BuildServiceProvider();
+    }
+
     private static async Task<OperationResult> ExecuteAsync<T>(ApiOperationDescriptor descriptor, IUnitOfWork unitOfWork)
         where T : IOperation
     {
@@ -81,6 +153,23 @@ public class ConcurrencyConflictIntegrationTests
         public Task SaveChangesAsync(CancellationToken cancellationToken = default)
         {
             return Task.FromException(failure);
+        }
+    }
+
+    /// <summary>How the saves of every scope go.</summary>
+    /// <param name="Conflicts">How many saves, from the first, meet a concurrency conflict.</param>
+    private sealed record SaveScript(int Conflicts)
+    {
+        public int Made { get; set; }
+    }
+
+    private sealed class ScriptedUnitOfWork(SaveScript saves) : IUnitOfWork
+    {
+        public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            return ++saves.Made <= saves.Conflicts
+                ? Task.FromException(new ConcurrencyConflictException("conflict", new InvalidOperationException("the store's own")))
+                : Task.CompletedTask;
         }
     }
 
@@ -134,5 +223,34 @@ public partial class ConcurrencyConflictGetterCommand : ICommand
     public static Task HandleAsync(ConcurrencyConflictGetterCommand operation)
     {
         return Task.CompletedTask;
+    }
+}
+
+/// <summary>A command returning a legacy resource event, naming its own error for a concurrency conflict.</summary>
+[ConcurrencyConflictError(nameof(Conflict))]
+public partial class ConcurrencyConflictResourceEventCommand : ICommand<ResourceUpdated<HrefWidgetApiResource>>
+{
+    /// <summary>The widget was changed by another request.</summary>
+    public static readonly ApiExceptionFactory Conflict = new("Widget conflict", "widget_event_conflict", HttpStatusCode.Conflict);
+
+    /// <summary>Handles the command.</summary>
+    /// <param name="operation">The command instance.</param>
+    /// <returns>An updated event carrying the widget.</returns>
+    public static ResourceUpdated<HrefWidgetApiResource> Handle(ConcurrencyConflictResourceEventCommand operation)
+    {
+        return new ResourceUpdated<HrefWidgetApiResource>(new HrefWidgetApiResource { Id = "widget-1" });
+    }
+}
+
+/// <summary>A command returning a legacy resource event, rerun when its save meets a concurrency conflict.</summary>
+[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
+public partial class RetryingResourceEventCommand : ICommand<ResourceUpdated<HrefWidgetApiResource>>
+{
+    /// <summary>Handles the command.</summary>
+    /// <param name="operation">The command instance.</param>
+    /// <returns>An updated event carrying the widget.</returns>
+    public static ResourceUpdated<HrefWidgetApiResource> Handle(RetryingResourceEventCommand operation)
+    {
+        return new ResourceUpdated<HrefWidgetApiResource>(new HrefWidgetApiResource { Id = "widget-1" });
     }
 }

@@ -37,7 +37,6 @@ public static class LinkGeneratorHandler
             CreatedResult createdResult => createdResult.Content,
             AcceptedResult acceptedResult => acceptedResult.Content,
             ResourceEventResult resourceEventResult => resourceEventResult.Content,
-            IDeferredResourceEventResult deferredResourceEventResult => deferredResourceEventResult.ResolvedContent,
             ResourceEvent resourceEvent => resourceEvent.Data,
             _ => null,
         };

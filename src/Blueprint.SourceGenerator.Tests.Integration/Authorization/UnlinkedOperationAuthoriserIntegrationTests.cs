@@ -1,7 +1,6 @@
 using System.Security.Claims;
 using AwesomeAssertions;
 using Blueprint.Authorization;
-using Blueprint.Http;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.Runtime.Exec;
@@ -395,38 +394,6 @@ public sealed class UnlinkedOperationAuthoriserIntegrationTests
         authoriser.Invocations.Should().Be(0);
     }
 
-    [Fact]
-    public async Task A_commands_resource_event_self_query_runs_without_its_authorisers()
-    {
-        // Legacy ran a resource event's self query on a nested context it marked SkipAuthorisation = true, "it must be OK
-        // to execute the GetById of the resource that has just been created" (Blueprint.Http/Middleware/
-        // ResourceEventHandler.cs:113-121).
-        var authoriser = new SelfQueryDenyingAuthoriser();
-        await using var provider = BuildAppProvider(services => services.AddSingleton<IApiAuthoriser>(authoriser));
-        var (context, executor) = CreateParentContext(provider, AuthenticatedUser(), userContext: null, new SelfQueriedParityCommand());
-
-        var result = await executor.ExecuteAsync(context);
-
-        var resourceEvent = result.Should().BeOfType<ResourceUpdated<Generators.Pipelines.SelfQueryTestApiResource>>().Subject;
-        resourceEvent.Data.Should().NotBeNull("the self query ran, unauthorised, and loaded the resource");
-        resourceEvent.Data!.Id.Should().Be("parity-1");
-        authoriser.SelfQueryInvocations.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task A_commands_deferred_resource_event_self_query_runs_without_its_authorisers()
-    {
-        var authoriser = new SelfQueryDenyingAuthoriser();
-        await using var provider = BuildAppProvider(services => services.AddSingleton<IApiAuthoriser>(authoriser));
-        var (context, executor) = CreateParentContext(provider, AuthenticatedUser(), userContext: null, new Generators.Pipelines.DeferredSelfQueryCommand());
-
-        var result = await executor.ExecuteAsync(context);
-
-        result.Should().BeAssignableTo<IDeferredResourceEventResult>()
-            .Which.ResolvedContent.Should().NotBeNull("the self query ran, unauthorised, and loaded the resource");
-        authoriser.SelfQueryInvocations.Should().Be(0);
-    }
-
     private static ServiceProvider BuildAppProvider(Action<IServiceCollection> configureServices)
     {
         var services = new ServiceCollection().AddLogging();
@@ -603,29 +570,6 @@ public sealed class UnlinkedOperationAuthoriserIntegrationTests
         }
     }
 
-    /// <summary>Denies only the self query of the resource events in these tests, and counts each time it is asked.</summary>
-    private sealed class SelfQueryDenyingAuthoriser : IApiAuthoriser
-    {
-        public int SelfQueryInvocations { get; private set; }
-
-        public bool AppliesTo(ApiOperationDescriptor descriptor)
-        {
-            return descriptor.OperationType == typeof(Generators.Pipelines.GetSelfQueryTestResourceQuery);
-        }
-
-        public Task<ExecutionAllowed> CanExecuteOperationAsync(ApiOperationContext operationContext, ApiOperationDescriptor descriptor, object operation)
-        {
-            this.SelfQueryInvocations++;
-
-            return Task.FromResult(ExecutionAllowed.No("Denied", "Denied", ExecutionAllowedFailureType.Authorisation));
-        }
-
-        public Task<ExecutionAllowed> CanShowLinkAsync(ApiOperationContext operationContext, ApiOperationDescriptor descriptor, object resource)
-        {
-            return ExecutionAllowed.YesTask;
-        }
-    }
-
     private sealed class TestUserContext(string id) : IUserAuthorisationContext
     {
         public bool IsActive => true;
@@ -673,15 +617,6 @@ public partial class UnlinkedAuthorisedBackgroundTask : IBackgroundTask
     public OkResult<string> Handle()
     {
         return new OkResult<string>("task executed");
-    }
-}
-
-/// <summary>A command whose legacy resource event leaves its data to its self query.</summary>
-public partial class SelfQueriedParityCommand : ICommand<ResourceUpdated<Generators.Pipelines.SelfQueryTestApiResource>>
-{
-    public static ResourceUpdated<Generators.Pipelines.SelfQueryTestApiResource> Handle(SelfQueriedParityCommand command)
-    {
-        return new ResourceUpdated<Generators.Pipelines.SelfQueryTestApiResource>(new Generators.Pipelines.GetSelfQueryTestResourceQuery { Id = "parity-1" });
     }
 }
 

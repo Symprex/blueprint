@@ -101,7 +101,7 @@ public class RebusTransactionModuleTests
     public void When_query_saves_a_unit_of_work_then_its_scope_opens_and_is_enlisted_unless_nested()
     {
         // R138: a query opens the scope and enlists as a command does (legacy Microsoft365AddOnConnectQueryExecutorPipeline.cs
-        // :114-119), except in a nested execution (a resource event's self query), which legacy ran without either
+        // :114-119), except in a nested execution, which legacy ran without either
         // (StartRebusTransactionScopeMiddleware and UseMartenAsOutboxMiddleware: SupportsNestedExecution => false).
         var lines = GeneratePipelineLines(
             """

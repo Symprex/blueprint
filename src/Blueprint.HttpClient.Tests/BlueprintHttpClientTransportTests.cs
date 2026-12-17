@@ -374,7 +374,6 @@ public sealed class BlueprintHttpClientTransportTests
         result.EventId.Should().Be("template.created");
         result.ChangeType.Should().Be(ResourceEventChangeType.Created);
         result.Created.Should().Be(default, "an event the wire carries no created date for has none");
-        result.SelfQuery.Should().BeNull();
         result.Data!.Name.Should().Be("Found Template");
         result.Metadata.Should().BeEmpty("an event the wire carries no metadata for has none");
     }

@@ -12,8 +12,8 @@ namespace Blueprint.Idempotency;
 /// </para>
 /// <para>
 /// The event's data is the record's <see cref="IdempotencyRecord.Content"/>, as the handler gave it, and a replay answers
-/// with it as it was, never loading the resource again. A self-queried event, whose data is loaded after the save, is
-/// refused at compile time (BPP012).
+/// with it as it was, never loading the resource again. A legacy <c>ResourceEvent</c> is never recorded, so a key on an
+/// operation that returns one is refused at compile time (BPP012).
 /// </para>
 /// </remarks>
 [PublicAPI]

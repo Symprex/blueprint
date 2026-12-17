@@ -24,11 +24,6 @@ namespace Blueprint.Runtime.Exec;
 public static partial class PipelineHelpers
 {
     /// <summary>
-    /// Maximum nested SelfQuery depth before the pipeline aborts resolution to prevent infinite loops.
-    /// </summary>
-    private const int MaxSelfQueryDepth = 3;
-
-    /// <summary>
     /// Disposes the upstream response a handler's <see cref="ProxyResult"/> owns once the request ends. Generated for an
     /// operation whose handler can return one, straight after the handler returns, because a later stage that fails (the
     /// unit of work's save) replaces the result, and nothing would then see or dispose the response. Disposing it twice,
@@ -66,11 +61,6 @@ public static partial class PipelineHelpers
             context.UnownedProxyResult = proxy;
         }
     }
-
-    /// <summary>
-    /// Context data key used to track current SelfQuery resolution depth and prevent runaway recursion.
-    /// </summary>
-    private const string SelfQueryDepthKey = "__Blueprint_SelfQueryDepth";
 
     private static readonly ConcurrentDictionary<string, ActivityTagsCollection> _auditTagsCache = new();
 
@@ -915,9 +905,9 @@ public static partial class PipelineHelpers
             return Task.CompletedTask;
         }
 
-        // A nested operation (a resource event's self query, for one) runs on a context copied from its parent's, which
-        // already carries the request's user: loading it again would build an identical context a second time. Legacy's
-        // ExecuteNestedAsync reused the parent's context in the same way.
+        // A nested operation runs on a context copied from its parent's, which already carries the request's user: loading
+        // it again would build an identical context a second time. Legacy's ExecuteNestedAsync reused the parent's context
+        // in the same way.
         if (context.UserAuthorisationContext != null)
         {
             return Task.CompletedTask;
@@ -1032,8 +1022,8 @@ public static partial class PipelineHelpers
     /// </para>
     /// <para>
     /// In an attempt of a <c>[RetryOn]</c> operation (<see cref="ExecuteRetryingAsync{TPipeline}"/>), a save made with the
-    /// attempt's own scope, as the root's, a self query's and a nested operation's are, records whether it succeeded: what a
-    /// save that succeeded wrote is committed, so a failure after it is not rerun, while the save's own failure still is.
+    /// attempt's own scope, as the root's and a nested operation's are, records whether it succeeded: what a save that
+    /// succeeded wrote is committed, so a failure after it is not rerun, while the save's own failure still is.
     /// </para>
     /// </remarks>
     /// <param name="serviceProvider">The scoped service provider for the current operation.</param>
@@ -1155,9 +1145,9 @@ public static partial class PipelineHelpers
     /// </para>
     /// <para>
     /// Nor is an attempt that fails after a save of its unit of work through
-    /// <see cref="SaveUnitOfWorkAsync(IServiceProvider, CancellationToken, ApiExceptionFactory)"/> succeeded, by the root, a
-    /// self query or a nested operation, whatever its policies match: what the save wrote is committed, so a rerun would
-    /// write it again, and send again what the attempt then commits to its outbox. A generated attempt saves before it
+    /// <see cref="SaveUnitOfWorkAsync(IServiceProvider, CancellationToken, ApiExceptionFactory)"/> succeeded, by the root or
+    /// a nested operation, whatever its policies match: what the save wrote is committed, so a rerun would write it again,
+    /// and send again what the attempt then commits to its outbox. A generated attempt saves before it
     /// commits its outbox, audits its resource event and flushes its background tasks, so a failure of any of those goes
     /// through. A save's own failure, refused or transient, is still rerun, even after an earlier save succeeded, as a
     /// refused save always was: what was saved part-way is the rerun's to tolerate (ADR 0001). Only that exception is, thrown or handed on: a refusal
@@ -1216,8 +1206,8 @@ public static partial class PipelineHelpers
         // context has none, so one a failed attempt loaded would otherwise be kept, from that attempt's scope.
         var hostUserContext = context.UserAuthorisationContext;
 
-        // The same for the data, which nested executions share and keep state in (a self query's depth): what a failed
-        // attempt wrote there would otherwise carry into the rerun.
+        // The same for the data, which nested executions share: what a failed attempt wrote there would otherwise carry into
+        // the rerun.
         var hostData = context.HasData ? new Dictionary<string, object>(context.Data) : null;
 
         // During a request, what resolves from the request's services (a handler, or a service through
@@ -1772,7 +1762,7 @@ public static partial class PipelineHelpers
     /// <summary>
     /// Context-aware variant of <see cref="CheckHttpAuthenticated(Microsoft.AspNetCore.Http.HttpContext)"/>
     /// that skips the authentication check when the context has <see cref="ApiOperationContext.SkipAuthorisation"/>
-    /// set (e.g. nested SelfQuery execution from anonymous parent operations).
+    /// set (e.g. a nested operation created to skip it).
     /// </summary>
     /// <param name="httpContext">The HTTP context for the current request.</param>
     /// <param name="context">The operation context whose <c>SkipAuthorisation</c> flag is checked.</param>
@@ -2307,9 +2297,9 @@ public static partial class PipelineHelpers
     /// The pipeline calls it at the operation's commit point, after its unit-of-work save and outbox commit, where it has
     /// them, and before the background task flush, the resource expansion and the Rebus transaction's completion, so a
     /// failure after the commit point does not leave the event unaudited. Legacy audited the event after expanding its
-    /// data; it is audited before this pipeline's expansion here, so data the handler gave the event itself arrives
-    /// unexpanded, while data its self query loaded arrives as that query's own pipeline expanded it. A nested execution's event is stamped and given its href for its caller, but not audited: the nested execution
-    /// is part of its root's.
+    /// data; it is audited before this pipeline's expansion here, so data the handler gave the event arrives unexpanded. A
+    /// nested execution's event is stamped and given its href for its caller, but not audited: the nested execution is part
+    /// of its root's.
     /// </para>
     /// </remarks>
     /// <param name="auditSink">The resource-event audit sink, or <c>null</c> if none is registered.</param>
@@ -2348,7 +2338,7 @@ public static partial class PipelineHelpers
         string operationTypeName)
     {
         // Always stamp a legacy ResourceEvent and populate its Href from the resource type's self link, even when no audit
-        // sink is registered. This runs after the self query has been resolved, so Data is filled wherever it can be.
+        // sink is registered.
         StampResourceEvent(context, handlerResult);
         PopulateResourceEventHref(context, handlerResult);
 
@@ -2505,7 +2495,7 @@ public static partial class PipelineHelpers
     /// <summary>
     /// Stamps a legacy <see cref="ResourceEvent"/> with the request's correlation id and the operation that raised it, and
     /// fills its <see cref="ResourceEvent.Metadata"/>, as legacy Blueprint's <c>ResourceEventHandler</c> did for every event:
-    /// whatever its change type, and whether or not it has data, a self query or a self link, or is audited. Signature365's
+    /// whatever its change type, and whether or not it has data or a self link, or is audited. Signature365's
     /// audit stores all three.
     /// </summary>
     /// <remarks>
@@ -2573,25 +2563,33 @@ public static partial class PipelineHelpers
 
     /// <summary>
     /// Sets <see cref="ResourceEvent.Href"/> as legacy Blueprint's <c>ResourceEventHandler</c> did: the registered
-    /// <c>self</c> link of the event's <see cref="ResourceEvent.ResourceType"/>, filled from <see cref="ResourceEvent.Data"/>
-    /// or, when there is none, <see cref="ResourceEvent.SelfQuery"/>, under the request's base URI. When no self link is
-    /// registered, or the operation is not running in a request, the href is left as the handler left it.
+    /// <c>self</c> link of the event's <see cref="ResourceEvent.ResourceType"/>, filled from <see cref="ResourceEvent.Data"/>,
+    /// under the request's base URI. When no self link is registered, or the operation is not running in a request, the href
+    /// is left as the handler left it. An event that was given a URL for its href
+    /// (<see cref="ResourceDeleted{TResource}.ForHref"/>) takes it from that URL instead, and needs no self link.
     /// </summary>
     /// <remarks>
     /// Neither the resource's own <c>$links</c> nor the operation's URL is consulted, as legacy consulted neither: a self
     /// link on the data can be hidden by link authorisation or relative, and the operation's URL is a different resource's
     /// (a collection's, for a create). Signature365 stores the href with every audited event.
     /// <para>
-    /// An event with neither data nor a self query is one read from another service: a forward's, or a handler's that
-    /// returned its upstream's event. Neither travels on the wire for a deletion, and the upstream's own href is on the
-    /// upstream's host, so the self link is filled from the operation's values instead, the same ones a hand-written
-    /// handler copies into its own self query (Symprex/blueprint#188). No constructor makes such an event otherwise.
+    /// An event with neither data nor a given URL is one read from another service: a forward's, or a handler's that
+    /// returned its upstream's event. A deletion's carries no data on the wire, and the upstream's own href is on the
+    /// upstream's host, so the self link is filled from the operation's values instead (Symprex/blueprint#188). No
+    /// constructor makes such an event otherwise.
     /// </para>
     /// </remarks>
     private static void PopulateResourceEventHref(ApiOperationContext context, OperationResult handlerResult)
     {
         if (handlerResult is not ResourceEvent resourceEvent)
         {
+            return;
+        }
+
+        if (resourceEvent.GivenHref is { } givenHref)
+        {
+            resourceEvent.Href = CreateGivenResourceEventHref(context, resourceEvent.ResourceType, givenHref.Url);
+
             return;
         }
 
@@ -2606,10 +2604,41 @@ public static partial class PipelineHelpers
             return;
         }
 
-        if (TryCreateResourceEventHref(context, resourceEvent.ResourceType, resourceEvent.Data ?? resourceEvent.SelfQuery ?? context.Operation, out var href))
+        if (TryCreateResourceEventHref(context, resourceEvent.ResourceType, resourceEvent.Data ?? context.Operation, out var href))
         {
             resourceEvent.Href = href;
         }
+    }
+
+    /// <summary>
+    /// Makes the href of a resource event that was given a URL for it: the URL itself when it is absolute, else the URL under
+    /// the request's base URI. It is <see langword="null"/> when the URL is, and when a relative one is given outside a
+    /// request, whose base URI there is none of.
+    /// </summary>
+    /// <remarks>
+    /// An absolute URL is one that starts with <c>http://</c> or <c>https://</c>. <see cref="Uri.TryCreate(string, UriKind, out Uri)"/>
+    /// does not say, because on Linux it takes <c>/widgets/1</c> for the absolute path of a file.
+    /// </remarks>
+    private static string? CreateGivenResourceEventHref(ApiOperationContext context, Type resourceType, string? url)
+    {
+        if (url is null)
+        {
+            // A URL that could not be made, as BuildUrl's when a placeholder has no value. The href is not made from the
+            // operation instead: its values can name another resource, and the event is audited with the href it is given.
+            if (Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<ILogger<ResourceEvent>>(context.ServiceProvider) is { } logger)
+            {
+                _logResourceEventGivenNullHref(logger, resourceType, null);
+            }
+
+            return null;
+        }
+
+        if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            return url;
+        }
+
+        return GetRequestLinkGenerator(context)?.CreateAbsoluteUrl(url);
     }
 
     /// <summary>
@@ -2624,7 +2653,7 @@ public static partial class PipelineHelpers
     /// </remarks>
     /// <param name="context">The operation context, whose app and base URI make the href.</param>
     /// <param name="resourceType">The resource type the event belongs to, whose self link makes the href.</param>
-    /// <param name="source">The object whose properties fill the self link's placeholders: the event's data, else its self query.</param>
+    /// <param name="source">The object whose properties fill the self link's placeholders: the event's data, else its operation.</param>
     /// <param name="href">The href, which is <see langword="null"/> when a placeholder cannot be filled.</param>
     /// <returns><see langword="false"/> when no self link is registered for the type or there is no request base URI.</returns>
     internal static bool TryCreateResourceEventHref(ApiOperationContext context, Type resourceType, object? source, out string? href)
@@ -2665,11 +2694,6 @@ public static partial class PipelineHelpers
         {
             eventId = koResult.EventId;
             resourceId = koResult.ResourceId;
-        }
-        else if (handlerResult is IDeferredResourceEventResult deferredResult)
-        {
-            eventId = deferredResult.EventId;
-            resourceId = deferredResult.ResourceId ?? string.Empty;
         }
         else if (handlerResult is ResourceEvent legacyResult)
         {
@@ -2713,8 +2737,7 @@ public static partial class PipelineHelpers
     }
 
     // ────────────────────────────────────────────────────────────────────
-    //  ResourceEvent SelfQuery resolution — executes a nested query to
-    //  populate Data when handlers return ResourceEvent with SelfQuery.
+    //  Log messages of the authorisation and resource-event steps.
     // ────────────────────────────────────────────────────────────────────
 
     private static readonly Action<ILogger, string, Exception?> _logNoResourceAuthorizationProvider =
@@ -2723,17 +2746,17 @@ public static partial class PipelineHelpers
             new EventId(33, "NoResourceAuthorizationProvider"),
             "{OperationType} declares [Resource] scope pairs but no IResourceAuthorizationProvider is registered, so it was refused. Register one with AddResourceAuthorizationProvider");
 
-    private static readonly Action<ILogger, string, string, Exception?> _logSelfQueryResolved =
-        LoggerMessage.Define<string, string>(
-            LogLevel.Debug,
-            new EventId(30, "ResourceEventSelfQueryResolved"),
-            "Resolved ResourceEvent SelfQuery for {OperationType} via {SelfQueryType}");
-
     private static readonly Action<ILogger, Type, Exception?> _logResourceEventHasNoSelfLink =
         LoggerMessage.Define<Type>(
             LogLevel.Warning,
             new EventId(32, "ResourceEventHasNoSelfLink"),
             "No self link exists. Href property of the resource event of type {ResourceType} will not be populated");
+
+    private static readonly Action<ILogger, Type, Exception?> _logResourceEventGivenNullHref =
+        LoggerMessage.Define<Type>(
+            LogLevel.Warning,
+            new EventId(39, "ResourceEventGivenNullHref"),
+            "The resource event of type {ResourceType} was given a null URL, so its Href property will not be populated. A generated BuildUrl returns null when a route property of its operation has no value");
 
     // Legacy's generated pipeline's _UnhandledException, which logged an audit repository's failure when it escaped
     // ResourceEventHandler.HandleAsync into the pipeline's catch (Signature365 8b40ecc961,
@@ -2762,331 +2785,6 @@ public static partial class PipelineHelpers
             new EventId(4, "Non500Exception"),
             "A non-5xx ApiException has occurred with message {ExceptionMessage}");
 
-    private static readonly Action<ILogger, string, string, Exception?> _logSelfQueryFailed =
-        LoggerMessage.Define<string, string>(
-            LogLevel.Warning,
-            new EventId(31, "ResourceEventSelfQueryFailed"),
-            "SelfQuery resolution failed for {OperationType} with query type {SelfQueryType}; Data will remain null");
-
-    /// <summary>
-    /// If the handler result is a <see cref="ResourceEvent"/> with a <see cref="ResourceEvent.SelfQuery"/>
-    /// and null <see cref="ResourceEvent.Data"/>, or a <see cref="DeferredResourceEventResult{T}"/>,
-    /// executes the query through the <paramref name="executor"/> using a nested context that preserves
-    /// the parent's authentication, tenant, and request state. Also stamps
-    /// <see cref="ResourceEvent.CorrelationId"/> from the current <see cref="Activity"/>.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// This is the compile-time replacement for S365's <c>ResourceEventHandler</c> middleware.
-    /// The generated pipeline calls this method in the PostExecution stage, before link population
-    /// and before audit, so that the populated Data is available for HATEOAS self-link generation
-    /// and for audit sink recording.
-    /// </para>
-    /// <para>
-    /// Resolution is best-effort: if the SelfQuery's operation is not registered, the nested
-    /// execution returns a non-success result, or the self query throws, Data is left null and a
-    /// warning is logged. The outer pipeline still succeeds. The unit of work save made before the self query is not best
-    /// effort: any failure of it fails the operation, as the pipeline's own save after the handler does.
-    /// </para>
-    /// <para>
-    /// A recursion guard prevents runaway loops when a SelfQuery inadvertently triggers another
-    /// ResourceEvent with its own SelfQuery.
-    /// </para>
-    /// <para>
-    /// A legacy <c>ResourceEvent</c> that reports a deletion is not resolved, as legacy's handler did not resolve it: a
-    /// deleted resource cannot be loaded. It keeps no <c>Data</c>, and its href is made from its SelfQuery.
-    /// </para>
-    /// <para>
-    /// Both legacy <c>ResourceEvent</c> (mutates <c>Data</c> in-place) and new-style
-    /// <c>DeferredResourceEventResult</c> (populates <see cref="IDeferredResourceEventResult.ResolvedContent"/>)
-    /// are handled by in-place mutation so the pipeline's <c>handlerResult</c> variable type is preserved.
-    /// </para>
-    /// </remarks>
-    /// <param name="executor">The app executor for dispatching the nested query. May be null if DI did not register one.</param>
-    /// <param name="context">The current pipeline execution context.</param>
-    /// <param name="handlerResult">The handler result to inspect and potentially enrich.</param>
-    /// <param name="logger">The pipeline logger for structured diagnostics.</param>
-    /// <param name="operationTypeName">The operation type name for log messages.</param>
-    /// <returns>A task that completes when resolution has finished (or been skipped).</returns>
-    /// <exception cref="ApiException">
-    /// The save made before the self query met a concurrency conflict, because another request wrote first:
-    /// <see cref="Blueprint.Persistence.ConcurrencyConflictErrors.Default"/>.
-    /// </exception>
-    public static Task ResolveResourceEventSelfQueryAsync(
-        BlueprintAppExecutor? executor,
-        ApiOperationContext context,
-        OperationResult handlerResult,
-        ILogger logger,
-        string operationTypeName)
-    {
-        return ResolveResourceEventSelfQueryAsync(executor, context, handlerResult, logger, operationTypeName, Blueprint.Persistence.ConcurrencyConflictErrors.Default);
-    }
-
-    /// <summary>
-    /// Resolves a resource event's self query as <see cref="ResolveResourceEventSelfQueryAsync(BlueprintAppExecutor?, ApiOperationContext, OperationResult, ILogger, string)"/>
-    /// does, answering a concurrency conflict at the save it makes first with <paramref name="concurrencyConflict"/>, the factory the operation
-    /// names with <see cref="Blueprint.Persistence.ConcurrencyConflictErrorAttribute"/>.
-    /// </summary>
-    /// <remarks>
-    /// The self query is best effort: a failure of its own is logged and leaves the event without data. The save before it
-    /// is not. It fails the operation as the save after the handler would: a conflict there is the operation's 409, which
-    /// <c>[RetryOn]</c> can rerun, and any other failure escapes unchanged, reaching <c>[RetryOn]</c> when a policy names it.
-    /// </remarks>
-    /// <param name="executor">The app executor for dispatching the nested query. May be null if DI did not register one.</param>
-    /// <param name="context">The current pipeline execution context.</param>
-    /// <param name="handlerResult">The handler result to inspect and potentially enrich.</param>
-    /// <param name="logger">The pipeline logger for structured diagnostics.</param>
-    /// <param name="operationTypeName">The operation type name for log messages.</param>
-    /// <param name="concurrencyConflict">The factory whose problem answers a concurrency conflict.</param>
-    /// <returns>A task that completes when resolution has finished (or been skipped).</returns>
-    /// <exception cref="ApiException">The save made before the self query met a concurrency conflict, because another request wrote first.</exception>
-    public static Task ResolveResourceEventSelfQueryAsync(
-        BlueprintAppExecutor? executor,
-        ApiOperationContext context,
-        OperationResult handlerResult,
-        ILogger logger,
-        string operationTypeName,
-        ApiExceptionFactory concurrencyConflict)
-    {
-        MarkHandedOnResourceEventData(handlerResult);
-
-        if (executor is null)
-        {
-            return Task.CompletedTask;
-        }
-
-        // Legacy ResourceEvent path: mutates Data in-place
-        if (handlerResult is ResourceEvent { SelfQuery: not null, Data: null } resourceEvent)
-        {
-            // Legacy's ResourceEventHandler did not load a deleted resource ("cannot, obviously, get for a deleted
-            // record"): its self query may fail or find nothing. The event keeps no data, and its href is made from the
-            // self query. It is stamped with every other event, after resolution (StampResourceEvent).
-            if (resourceEvent.ChangeType == ResourceEventChangeType.Deleted)
-            {
-                return Task.CompletedTask;
-            }
-
-            return ResolveResourceEventSelfQueryCoreAsync(executor, context, resourceEvent, logger, operationTypeName, concurrencyConflict);
-        }
-
-        // New DeferredResourceEventResult<T> path: populates ResolvedContent in-place
-        if (handlerResult is IDeferredResourceEventResult deferred)
-        {
-            return ResolveDeferredResourceEventCoreAsync(executor, context, deferred, logger, operationTypeName, concurrencyConflict);
-        }
-
-        return Task.CompletedTask;
-    }
-
-    /// <summary>
-    /// Whether <paramref name="exception"/> is the problem a concurrency conflict is answered with, which the self query's
-    /// best-effort catch must let through: the self query saves the shared unit of work too, and its refusal is the
-    /// operation's. The save before the self query is made outside the catch.
-    /// </summary>
-    private static bool IsConcurrencyConflict(Exception exception)
-    {
-        return exception is ApiException { InnerException: Blueprint.Persistence.ConcurrencyConflictException };
-    }
-
-    /// <summary>
-    /// Marks the data of a returned <see cref="ResourceEvent"/> as not this pipeline's self query's, so the pipeline's
-    /// expansion expands it.
-    /// </summary>
-    /// <remarks>
-    /// Data an event already has when a pipeline reaches it was not loaded by that pipeline's self query, even when another
-    /// pipeline's was: an outer handler handing on the event an inner operation returned. Legacy's
-    /// <c>ResourceExpandMiddleware</c> expanded such data in the outer pipeline, as it expanded any data the returned event
-    /// had, in every operation (Signature365 <c>8b40ecc961</c>, <c>Common/Api/ResourceExpandMiddleware.cs:21-24</c>,
-    /// <c>:53-84</c>). A query's pipeline, which runs no self query, calls this on its own; a command's calls it through
-    /// <see cref="ResolveResourceEventSelfQueryAsync(BlueprintAppExecutor?, ApiOperationContext, OperationResult, ILogger, string)"/>.
-    /// </remarks>
-    /// <param name="handlerResult">The handler result.</param>
-    public static void MarkHandedOnResourceEventData(OperationResult handlerResult)
-    {
-        if (handlerResult is ResourceEvent { IsDataFromSelfQuery: true, Data: not null } handedOn)
-        {
-            handedOn.IsDataFromSelfQuery = false;
-        }
-    }
-
-    /// <summary>
-    /// Core async implementation of SelfQuery resolution, separated from the fast-path guard
-    /// to avoid state machine allocation when the handler result is not a SelfQuery-bearing
-    /// <see cref="ResourceEvent"/>.
-    /// </summary>
-    private static async Task ResolveResourceEventSelfQueryCoreAsync(
-        BlueprintAppExecutor executor,
-        ApiOperationContext context,
-        ResourceEvent resourceEvent,
-        ILogger logger,
-        string operationTypeName,
-        ApiExceptionFactory concurrencyConflict)
-    {
-        // Recursion guard: prevent infinite loops when nested queries also return ResourceEvent+SelfQuery
-        var depth = 0;
-        if (context.HasData && context.Data.TryGetValue(SelfQueryDepthKey, out var depthObj) && depthObj is int d)
-        {
-            depth = d;
-        }
-
-        if (depth >= MaxSelfQueryDepth)
-        {
-            _logSelfQueryFailed(logger, operationTypeName, resourceEvent.SelfQuery!.GetType().Name, null);
-            return;
-        }
-
-        // Stamp correlation ID from current activity before resolution so audit sinks see it
-        resourceEvent.CorrelationId ??= context.Activity?.Id;
-
-        // Stamp the operation reference so audit sinks can inspect the triggering command
-        resourceEvent.Operation ??= context.Operation;
-
-        var selfQuery = resourceEvent.SelfQuery!;
-        var selfQueryTypeName = selfQuery.GetType().Name;
-
-        // Preflight: verify the SelfQuery operation is registered before creating a nested context.
-        // Use TryFindOperation (not FindOperation) to avoid throwing on unregistered operations.
-        if (!executor.App.TryFindOperation(selfQuery.GetType(), out _))
-        {
-            _logSelfQueryFailed(logger, operationTypeName, selfQueryTypeName, null);
-            return;
-        }
-
-        // The SelfQuery executes the target query through the full pipeline. If the parent
-        // command wrote data via IUnitOfWork/IDocumentSession, that data may not yet be
-        // committed (SaveUnitOfWork runs later in the success-guarded PostExecution phase).
-        // Flush pending persistence so the nested query can read the just-written data. Outside the self query's
-        // best-effort catch: the save is the operation's own, and fails it however it fails, refused or transient, as the
-        // pipeline's own save would, rather than leave its success to a later save and its failure unseen by [RetryOn].
-        await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled, concurrencyConflict).ConfigureAwait(false);
-
-        try
-        {
-            // Create a nested context that inherits auth, tenant, and request state from the parent. Unlike a nested
-            // operation a handler creates, it skips authorisation, as legacy's self query did: the operation has just
-            // changed the resource (Signature365 8b40ecc961, Blueprint.Http/Middleware/ResourceEventHandler.cs:113-121).
-            var nestedContext = context.CreateNested(selfQuery, skipAuthorisation: true);
-
-            // Track recursion depth in the shared Data dictionary
-            nestedContext.Data[SelfQueryDepthKey] = depth + 1;
-
-            var result = await executor.ExecuteAsync(nestedContext).ConfigureAwait(false);
-
-            if (result is OkResult okResult && okResult.Content is not null)
-            {
-                resourceEvent.Data = okResult.Content;
-                resourceEvent.IsDataFromSelfQuery = true;
-
-                _logSelfQueryResolved(logger, operationTypeName, selfQueryTypeName, null);
-            }
-            else
-            {
-                logger.LogWarning(
-                    "SelfQuery for {OperationType} with query {SelfQueryType} returned {ResultType} instead of OkResult with content",
-                    operationTypeName,
-                    selfQueryTypeName,
-                    result?.GetType().Name ?? "null");
-                _logSelfQueryFailed(logger, operationTypeName, selfQueryTypeName, null);
-            }
-        }
-        catch (Exception ex) when (!IsConcurrencyConflict(ex))
-        {
-            _logSelfQueryFailed(logger, operationTypeName, selfQueryTypeName, ex);
-
-            context.Activity?.AddEvent(new ActivityEvent(
-                "blueprint.resource_event.self_query_failed",
-                default,
-                new ActivityTagsCollection
-                {
-                    { "blueprint.operation.type", operationTypeName },
-                    { "blueprint.self_query.type", selfQueryTypeName },
-                    { "exception.message", ex.Message },
-                }));
-        }
-    }
-
-    /// <summary>
-    /// Resolves a <see cref="DeferredResourceEventResult{T}"/> by executing its self-query through the pipeline
-    /// and storing the resolved content on the instance via <see cref="IDeferredResourceEventResult.SetResolvedContent"/>.
-    /// </summary>
-    private static async Task ResolveDeferredResourceEventCoreAsync(
-        BlueprintAppExecutor executor,
-        ApiOperationContext context,
-        IDeferredResourceEventResult deferred,
-        ILogger logger,
-        string operationTypeName,
-        ApiExceptionFactory concurrencyConflict)
-    {
-        // Recursion guard
-        var depth = 0;
-        if (context.HasData && context.Data.TryGetValue(SelfQueryDepthKey, out var depthObj) && depthObj is int d)
-        {
-            depth = d;
-        }
-
-        if (depth >= MaxSelfQueryDepth)
-        {
-            _logSelfQueryFailed(logger, operationTypeName, deferred.SelfQuery.GetType().Name, null);
-            return;
-        }
-
-        // Stamp correlation ID from current activity before resolution
-        deferred.CorrelationId ??= context.Activity?.Id;
-
-        var selfQuery = deferred.SelfQuery;
-        var selfQueryTypeName = selfQuery.GetType().Name;
-
-        if (!executor.App.TryFindOperation(selfQuery.GetType(), out _))
-        {
-            _logSelfQueryFailed(logger, operationTypeName, selfQueryTypeName, null);
-            return;
-        }
-
-        // Flush pending persistence so the nested query can read just-written data, outside the best-effort catch, as
-        // ResolveResourceEventSelfQueryCoreAsync does: the save is the operation's own, and its failure fails it.
-        await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled, concurrencyConflict).ConfigureAwait(false);
-
-        try
-        {
-            // Skips authorisation as a legacy resource event's self query does (ResolveResourceEventSelfQueryCoreAsync).
-            var nestedContext = context.CreateNested((IOperation)selfQuery, skipAuthorisation: true);
-            nestedContext.Data[SelfQueryDepthKey] = depth + 1;
-
-            var result = await executor.ExecuteAsync(nestedContext).ConfigureAwait(false);
-
-            if (result is OkResult okResult && okResult.Content is not null)
-            {
-                _logSelfQueryResolved(logger, operationTypeName, selfQueryTypeName, null);
-
-                // Populate the deferred instance in-place so downstream modules can consume it
-                deferred.SetResolvedContent(okResult.Content);
-            }
-            else
-            {
-                logger.LogWarning(
-                    "SelfQuery for {OperationType} with query {SelfQueryType} returned {ResultType} instead of OkResult with content",
-                    operationTypeName,
-                    selfQueryTypeName,
-                    result?.GetType().Name ?? "null");
-                _logSelfQueryFailed(logger, operationTypeName, selfQueryTypeName, null);
-            }
-        }
-        catch (Exception ex) when (!IsConcurrencyConflict(ex))
-        {
-            _logSelfQueryFailed(logger, operationTypeName, selfQueryTypeName, ex);
-
-            context.Activity?.AddEvent(new ActivityEvent(
-                "blueprint.resource_event.self_query_failed",
-                default,
-                new ActivityTagsCollection
-                {
-                    { "blueprint.operation.type", operationTypeName },
-                    { "blueprint.self_query.type", selfQueryTypeName },
-                    { "exception.message", ex.Message },
-                }));
-        }
-    }
-
     /// <summary>
     /// Populates HATEOAS links on the operation result. When <see cref="ApiOperationContext.BaseUri"/>
     /// is available (set by the HTTP router), constructs <see cref="Blueprint.Http.ApiLinkGenerator"/>
@@ -3106,7 +2804,7 @@ public static partial class PipelineHelpers
     {
         // An app that disables links has no link step, as a legacy app without AddHateoasLinks() had none
         // (Blueprint.Http/BlueprintApiBuilderExtensions.cs:101-111 at Signature365 8b40ecc961). A nested pipeline's context
-        // carries its parent's app, so a self query's result is not linked either.
+        // carries its parent's app, so its result is not linked either.
         if (handlerResult is INotModifiedResult || context.App.HateoasLinksDisabled)
         {
             return Task.CompletedTask;

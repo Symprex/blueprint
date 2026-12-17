@@ -150,7 +150,7 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
         // Links are added last, after every post-execution step and so after the resource-event audit, just before the
         // return: legacy's LinkGeneratorMiddlewareBuilder ran after its ResourceEventHandlerMiddlewareBuilder (Signature365
         // 8b40ecc961, AdminPortalCloseTenantCommandExecutorPipeline.cs:140-149), so the data Signature365 audited carried
-        // only the links its handler, or its self query's own pipeline, had given it.
+        // only the links its handler had given it.
         context.RequireVariable(
             new VariableKey(HandlerExecutionModule.HandlerResultTypeName, HandlerExecutionModule.HandlerResultPurpose),
             PipelineStage.Cleanup);
@@ -1047,15 +1047,6 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
             return declaredResultType.TypeArguments[0] as INamedTypeSymbol;
         }
 
-        // DeferredResourceEventResult<T> → T (content resolved at pipeline time via SelfQuery)
-        var deferredResourceEventResultGeneric = context.FindTypeByMetadataName("Blueprint.Runtime.Exec.DeferredResourceEventResult`1");
-        if (deferredResourceEventResultGeneric is not null
-            && declaredResultType.IsGenericType
-            && SymbolEqualityComparer.Default.Equals(declaredResultType.OriginalDefinition, deferredResourceEventResultGeneric))
-        {
-            return declaredResultType.TypeArguments[0] as INamedTypeSymbol;
-        }
-
         // Legacy ResourceEvent<T> → T (Blueprint.Http.ResourceEvent<T> carries Data as the resource body)
         var legacyResourceEventGeneric = context.FindTypeByMetadataName("Blueprint.Http.ResourceEvent`1");
         if (legacyResourceEventGeneric is not null
@@ -1093,14 +1084,6 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
         if (resourceEventResultGeneric is not null
             && member.IsGenericType
             && SymbolEqualityComparer.Default.Equals(member.OriginalDefinition, resourceEventResultGeneric))
-        {
-            return member.TypeArguments[0] as INamedTypeSymbol;
-        }
-
-        var deferredResourceEventResultGeneric = context.FindTypeByMetadataName("Blueprint.Runtime.Exec.DeferredResourceEventResult`1");
-        if (deferredResourceEventResultGeneric is not null
-            && member.IsGenericType
-            && SymbolEqualityComparer.Default.Equals(member.OriginalDefinition, deferredResourceEventResultGeneric))
         {
             return member.TypeArguments[0] as INamedTypeSymbol;
         }

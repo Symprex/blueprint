@@ -57,11 +57,8 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
     private readonly string _operationTypeName;
     private readonly string _activityName;
     private readonly bool _suppressActivity;
-    private readonly IServiceProvider? _rootServiceProvider;
     private readonly IOperationCompletionObserver[] _completionObservers;
     private readonly TimeProvider _timeProvider;
-    private BlueprintAppExecutor? _executorCached;
-    private bool _executorResolved;
 
     // The completion observers that apply to this pipeline's operation, filtered on its first execution and kept, as the
     // authoriser arrays are: the answer depends only on the descriptor, so a benign race computes the same array twice.
@@ -300,28 +297,6 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
     protected IResourceEventAuditSink? ResourceEventAuditSink { get; }
 
     /// <summary>
-    /// Gets the <see cref="BlueprintAppExecutor"/> used for nested operation dispatch (e.g. resolving
-    /// <see cref="Blueprint.Http.ResourceEvent.SelfQuery"/>). Lazily resolved from the root service
-    /// provider on first access to avoid circular-dependency issues during construction: the executor
-    /// creates pipelines, each of which would eagerly resolve the executor that is still being built.
-    /// </summary>
-    protected BlueprintAppExecutor? Executor
-    {
-        get
-        {
-            if (!this._executorResolved)
-            {
-                this._executorCached = this._rootServiceProvider is not null
-                    ? Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<BlueprintAppExecutor>(this._rootServiceProvider)
-                    : null;
-                this._executorResolved = true;
-            }
-
-            return this._executorCached;
-        }
-    }
-
-    /// <summary>
     /// Gets the <see cref="System.Text.Json.JsonSerializerOptions"/> used for body deserialization,
     /// cached at pipeline construction time. Contains custom converters (e.g. NodaTime) configured
     /// via <see cref="Blueprint.Http.BlueprintJsonOptions"/>. Passed through to
@@ -422,9 +397,6 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
         this._completionObservers = PipelineHelpers.ResolveServiceArray<IOperationCompletionObserver>(serviceProvider);
         this._timeProvider = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<TimeProvider>(serviceProvider) ?? TimeProvider.System;
 
-        // Store the root service provider for lazy Executor resolution — see Executor property.
-        this._rootServiceProvider = serviceProvider;
-
         var blueprintJsonOpts = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<Microsoft.Extensions.Options.IOptions<Blueprint.Http.BlueprintJsonOptions>>(serviceProvider);
         this.BodyJsonOptions = blueprintJsonOpts?.Value?.SerializerOptions;
     }
@@ -463,9 +435,6 @@ public abstract class OperationExecutorShell : IOperationExecutorPipeline
         this.HasMessageOutbox = services.HasMessageOutbox;
         this._completionObservers = services.CompletionObservers;
         this._timeProvider = services.TimeProvider;
-
-        // Store the root service provider for lazy Executor resolution — see Executor property.
-        this._rootServiceProvider = services.ServiceProvider;
     }
 
     /// <inheritdoc />

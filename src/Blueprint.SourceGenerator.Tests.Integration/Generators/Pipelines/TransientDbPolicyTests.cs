@@ -1,10 +1,13 @@
 using AwesomeAssertions;
+using Blueprint.Http;
 using Blueprint.Marten;
+using Blueprint.Persistence;
 using Blueprint.Retry;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Marten.Exceptions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
@@ -102,6 +105,44 @@ public class TransientDbPolicyTests
         act.Should().Throw<InvalidOperationException>().WithMessage("*\"transient-db\"*registered more than once*");
     }
 
+    [Fact]
+    public async Task A_transient_failure_of_a_commands_save_is_rerun_though_its_resource_event_was_made()
+    {
+        // Issue #231: a transient failure at a save of a command returning a resource event was once logged and swallowed,
+        // so it never reached the policy. Run through the pipeline's own retry loop, as TransientDbPostgresTests does,
+        // rather than through a generated operation naming transient-db, which would fail every other executor built in
+        // this assembly. Each attempt is the command's generated pipeline.
+        var unitOfWork = new FirstSaveFailsUnitOfWork(new MartenCommandException(new NpgsqlCommand("select 1"), Postgres("57P01")));
+        var services = new ServiceCollection().AddLogging();
+        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(static _ => { });
+        services.AddBlueprintMarten();
+        services.AddScoped<IUnitOfWork>(_ => unitOfWork);
+        await using var provider = services.BuildServiceProvider();
+        var policies = PipelineHelpers.ResolveRetryPolicies(provider, nameof(ConcurrencyConflictResourceEventCommand), [new RetryPolicyUse(MartenRetryPolicies.TransientDb, 0)]);
+        await using var hostScope = provider.CreateAsyncScope();
+        var app = provider.GetRequiredService<IntegrationTestBlueprintApp>();
+        var context = new ApiOperationContext(hostScope.ServiceProvider, app, app.FindOperation(typeof(ConcurrencyConflictResourceEventCommand)), CancellationToken.None)
+        {
+            SkipAuthorisation = true,
+        };
+        var attempts = 0;
+
+        var result = await PipelineHelpers.ExecuteRetryingAsync(
+            provider,
+            context,
+            policies,
+            async (p, c) =>
+            {
+                attempts++;
+                return await p.GetRequiredService<BlueprintAppExecutor>().GetPipeline(c.Descriptor.OperationType).ExecuteAsync(c);
+            },
+            NullLogger.Instance);
+
+        result.Should().BeAssignableTo<ResourceEvent>().Which.Data.Should().NotBeNull();
+        attempts.Should().Be(2);
+        unitOfWork.Saves.Should().Be(2, "the failed attempt saved once, and its rerun once");
+    }
+
     private static RetryPolicy Resolve()
     {
         var services = new ServiceCollection().AddLogging();
@@ -116,6 +157,17 @@ public class TransientDbPolicyTests
     private static PostgresException Postgres(string sqlState)
     {
         return new PostgresException("message", "ERROR", "ERROR", sqlState);
+    }
+
+    /// <summary>Fails the first save of any scope as it is told, and lets the rest through.</summary>
+    private sealed class FirstSaveFailsUnitOfWork(Exception failure) : IUnitOfWork
+    {
+        public int Saves { get; private set; }
+
+        public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            return ++this.Saves == 1 ? Task.FromException(failure) : Task.CompletedTask;
+        }
     }
 
     private sealed class FixedRandom(double draw) : Random
