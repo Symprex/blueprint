@@ -122,7 +122,7 @@ public sealed class UnlinkedOperationAuthoriserIntegrationTests
     [Fact]
     public async Task An_unlinked_operation_given_a_users_context_without_a_principal_runs_its_authorisers()
     {
-        // A nested execution, or a host that sets the user's context itself, has a user without a principal.
+        // A host that sets the user's context itself has a user without a principal.
         var authoriser = new RecordingApiAuthoriser(ExecutionAllowed.No("Denied", "Denied", ExecutionAllowedFailureType.Authorisation));
 
         var result = await ExecuteAsync(
@@ -346,52 +346,22 @@ public sealed class UnlinkedOperationAuthoriserIntegrationTests
     }
 
     [Fact]
-    public async Task A_nested_operation_is_authorised_with_the_users_context_it_inherits_without_loading_it_again()
+    public async Task An_operation_executed_with_a_users_context_already_on_its_context_is_authorised_with_it_without_loading_it_again()
     {
-        // Legacy's CreateNested copied the user's context and left SkipAuthorisation false (Signature365 8b40ecc961,
-        // Blueprint/ApiOperationContext.cs:163-180), and the nested pipeline kept AuthorisationMiddlewareBuilder
-        // (SupportsNestedExecution => true, Authorisation/AuthorisationMiddlewareBuilder.cs:21) but not the user context
-        // loader (Authorisation/UserContextLoaderMiddlewareBuilder.cs:11), as ApiOperationExecutorBuilderHelper.cs:119-124
-        // built it.
+        // A host that gives the context the user's context, as a Rebus consumer or a test harness may, keeps it: the
+        // pipeline's user context loader does not build a second one over it (PipelineHelpers.LoadUserContextAsync).
         var authoriser = new RecordingApiAuthoriser(ExecutionAllowed.No("Not this tenant's", "Forbidden here", ExecutionAllowedFailureType.Authorisation));
         var factory = new SubjectUserContextFactory();
         await using var provider = BuildAppProvider(services => services
             .AddSingleton<IUserAuthorisationContextFactory>(factory)
             .AddSingleton<IApiAuthoriser>(authoriser));
-        var (parent, executor) = CreateParentContext(provider, AuthenticatedUser(), new TestUserContext("parent-user"));
+        var (context, executor) = CreateContext(provider, AuthenticatedUser(), new TestUserContext("host-user"));
 
-        var result = await executor.ExecuteAsync(parent.CreateNested(new UnlinkedAuthorisedCommand()));
+        var result = await executor.ExecuteAsync(context);
 
         result.Should().BeOfType<ForbiddenResult>();
-        authoriser.SeenUserId.Should().Be("parent-user", "the nested operation is authorised with the user's context it inherits");
-        factory.Calls.Should().Be(0, "the inherited user's context is reused, not loaded again");
-    }
-
-    [Fact]
-    public async Task A_nested_operation_created_from_an_anonymous_context_is_refused_as_an_anonymous_caller()
-    {
-        // As a message's handler, which has no user, executing a nested operation: legacy's nested pipeline refused it.
-        var authoriser = new RecordingApiAuthoriser(ExecutionAllowed.Yes);
-        await using var provider = BuildAppProvider(services => services.AddSingleton<IApiAuthoriser>(authoriser));
-        var (parent, executor) = CreateParentContext(provider, user: null, userContext: null);
-
-        var result = await executor.ExecuteAsync(parent.CreateNested(new UnlinkedAuthorisedCommand()));
-
-        result.Should().BeSameAs(UnauthenticatedResult.Instance);
-        authoriser.Invocations.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task A_nested_operation_created_skipping_authorisation_runs_without_its_authorisers()
-    {
-        var authoriser = new RecordingApiAuthoriser(ExecutionAllowed.No("Denied", "Denied", ExecutionAllowedFailureType.Authorisation));
-        await using var provider = BuildAppProvider(services => services.AddSingleton<IApiAuthoriser>(authoriser));
-        var (parent, executor) = CreateParentContext(provider, user: null, userContext: null);
-
-        var result = await executor.ExecuteAsync(parent.CreateNested(new UnlinkedAuthorisedCommand(), skipAuthorisation: true));
-
-        result.Should().BeOfType<OkResult<string>>();
-        authoriser.Invocations.Should().Be(0);
+        authoriser.SeenUserId.Should().Be("host-user", "the operation is authorised with the user's context its context already had");
+        factory.Calls.Should().Be(0, "the user's context the host gave is reused, not loaded again");
     }
 
     private static ServiceProvider BuildAppProvider(Action<IServiceCollection> configureServices)
@@ -403,15 +373,14 @@ public sealed class UnlinkedOperationAuthoriserIntegrationTests
         return services.BuildServiceProvider();
     }
 
-    private static (ApiOperationContext Context, IntegrationTestBlueprintAppExecutor Executor) CreateParentContext(
+    private static (ApiOperationContext Context, IntegrationTestBlueprintAppExecutor Executor) CreateContext(
         ServiceProvider provider,
         ClaimsPrincipal? user,
-        IUserAuthorisationContext? userContext,
-        IOperation? operation = null)
+        IUserAuthorisationContext? userContext)
     {
         var app = provider.GetRequiredService<IntegrationTestBlueprintApp>();
         var executor = provider.GetRequiredService<IntegrationTestBlueprintAppExecutor>();
-        operation ??= new UnlinkedAuthorisedCommand();
+        var operation = new UnlinkedAuthorisedCommand();
 
         var context = new ApiOperationContext(provider.CreateScope().ServiceProvider, app, app.FindOperation(operation.GetType())!, CancellationToken.None)
         {

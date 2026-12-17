@@ -58,7 +58,7 @@ public static class ServiceCollectionExtensions
         });
 
         // Register the base executor type so handlers and infrastructure can inject
-        // BlueprintAppExecutor for nested operation execution without knowing the concrete type.
+        // BlueprintAppExecutor for programmatic operation execution without knowing the concrete type.
         services.AddSingleton<BlueprintAppExecutor>(sp => sp.GetRequiredService<TExec>());
 
         // Default link generation infrastructure.
@@ -708,7 +708,7 @@ public sealed class BlueprintServiceBuilder
     /// the default, but no tool can see a call that is absent.
     /// </para>
     /// <para>
-    /// Every pipeline of the app skips the link step, nested ones included, and
+    /// Every pipeline of the app skips the link step and
     /// no registered <c>IResourceLinkGenerator</c> runs. Links a handler adds itself are kept. A resource event's
     /// <c>href</c>, the root-metadata document, the OpenAPI <c>x-links</c>, and <c>IApiLinkGenerator</c> for handlers are
     /// unaffected, as legacy's were. A <c>201</c>'s <c>Location</c> header, which is taken from the created resource's

@@ -46,7 +46,7 @@ namespace Blueprint.Generated
     internal sealed partial class UpdateDocCommandExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["MartenScopeModule", "TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "IdempotencyKeyModule", "UnitOfWorkModule", "RebusTransactionModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
+            ["MartenScopeModule", "TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "IdempotencyKeyModule", "UnitOfWorkModule", "RebusTransactionModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "PipelineReturnModule"];
         readonly Blueprint.Retry.RetryPolicy[] _appWideIdempotencyKeyRetryPolicies;
         static readonly Blueprint.Retry.RetryPolicyUse[] _appWideIdempotencyKeyRetryPolicyUses =
             [new("db-concurrency-conflict", 0)];
@@ -101,7 +101,7 @@ namespace Blueprint.Generated
                 await BeginUnitOfWorkAsync(context).ConfigureAwait(false);
             }
 
-            using var rebusTransactionScope = this._hasRebus && !context.IsNested ? new global::Rebus.Transport.RebusTransactionScope() : null;
+            using var rebusTransactionScope = this._hasRebus ? new global::Rebus.Transport.RebusTransactionScope() : null;
             if (rebusTransactionScope != null && this.HasUnitOfWork)
             {
                 await global::Blueprint.Rebus.RebusTransactionEnlistment.EnlistAsync(rebusTransactionScope.TransactionContext, context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
@@ -121,19 +121,17 @@ namespace Blueprint.Generated
 
             if (this.HasMessageOutbox)
             {
-                await CommitMessageOutboxAsync(context).ConfigureAwait(false);
+                await CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
             }
 
             MarkCommitted(context, handlerResult);
 
             if (this.HasBackgroundTaskScheduler)
             {
-                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
+                await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
             }
 
             if (rebusTransactionScope != null) await rebusTransactionScope.CompleteAsync().ConfigureAwait(false);
-
-            await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 
             return handlerResult;
         }

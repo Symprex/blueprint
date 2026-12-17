@@ -103,9 +103,8 @@ public static partial class PipelineHelpers
     /// <summary>
     /// The idempotency key the request sent, as it was sent, for an operation with no key property of its own (#242): the
     /// context's <see cref="ApiOperationContext.IdempotencyKey"/> when its caller set one, written as its header value,
-    /// else, for a root execution only, the first value of the request's <c>Idempotency-Key</c> header, whether or not it
-    /// is a key. A nested context shares its root's request, so that header is the root's key, not one sent for the nested
-    /// operation. <see langword="null"/> when there is neither.
+    /// else the first value of the request's <c>Idempotency-Key</c> header, whether or not it is a key.
+    /// <see langword="null"/> when there is neither.
     /// </summary>
     /// <param name="context">The operation's context.</param>
     /// <returns>The key as sent, or <see langword="null"/>.</returns>
@@ -118,7 +117,7 @@ public static partial class PipelineHelpers
             return key.ToHeaderValue();
         }
 
-        return !context.IsNested && context.HttpContext?.Request.Headers.TryGetValue(IdempotencyKeyHeader, out var values) == true && values.Count > 0
+        return context.HttpContext?.Request.Headers.TryGetValue(IdempotencyKeyHeader, out var values) == true && values.Count > 0
             ? values[0]
             : null;
     }
@@ -135,7 +134,7 @@ public static partial class PipelineHelpers
     }
 
     /// <summary>
-    /// Whether a root execution of the context's operation answers a repeat by the app-wide key (#242): its app opted in with
+    /// Whether an execution of the context's operation answers a repeat by the app-wide key (#242): its app opted in with
     /// <c>UseIdempotencyKeys()</c>, the operation is eligible, and the request sent a key. The generated pipeline then adds
     /// the <c>db-concurrency-conflict</c> rerun a key brings; any other request runs with the operation's own policies.
     /// </summary>
@@ -152,8 +151,8 @@ public static partial class PipelineHelpers
     /// <summary>
     /// Makes the <see cref="IdempotentRequest"/> of an operation that takes the app-wide key (#242), as
     /// <see cref="CreateIdempotentRequest"/> does a declared key's, from <see cref="GetRequestIdempotencyKey"/> and with the
-    /// store-wide retention. <see langword="null"/>, and the pipeline runs as it would without the store, for a nested
-    /// execution, for an operation its app did not opt in, and for one allowed anonymous access, such as a delivered message.
+    /// store-wide retention. <see langword="null"/>, and the pipeline runs as it would without the store, for an operation its
+    /// app did not opt in, and for one allowed anonymous access, such as a delivered message.
     /// </summary>
     /// <param name="context">The operation's context.</param>
     /// <param name="headerPropertyNames">
@@ -180,13 +179,12 @@ public static partial class PipelineHelpers
         return CreateIdempotentRequestExcluding(context, key, headerPropertyNames, retainForHours: 0);
     }
 
-    // A root execution of an operation its app's UseIdempotencyKeys() covers. Not one allowed anonymous access: a command
+    // An operation its app's UseIdempotencyKeys() covers. Not one allowed anonymous access: a command
     // Blueprint.Rebus delivers is marked so, at start-up or when it activates the handler, after the app opted its commands
     // in, and a delivery has neither a key nor a caller to scope one to (the Rebus inbox deduplicates it instead).
     private static bool CoversAppWideIdempotencyKey(ApiOperationContext context)
     {
-        return !context.IsNested
-            && context.Descriptor.AppWideIdempotencyKey
+        return context.Descriptor.AppWideIdempotencyKey
             && !context.Descriptor.AnonymousAccessAllowed;
     }
 
@@ -196,8 +194,8 @@ public static partial class PipelineHelpers
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Called once the request is authorised, so the caller is known, and not for a nested execution, whose root owns the
-    /// save. The caller is <see cref="ApiOperationContext.UserAuthorisationContext"/>'s <c>Id</c>: with no context, an
+    /// Called once the request is authorised, so the caller is known. The caller is
+    /// <see cref="ApiOperationContext.UserAuthorisationContext"/>'s <c>Id</c>: with no context, an
     /// anonymous one or no id, the request is refused rather than scoped to a caller others could share, where one would
     /// be answered with another's result. It is refused too when no <see cref="IUnitOfWork"/> is registered, as the
     /// pipeline then makes no save to write the record with.

@@ -22,10 +22,6 @@ namespace Blueprint.Auditing;
 /// an idempotency record, is not recorded.
 /// </para>
 /// <para>
-/// Only a root operation is recorded. An operation executed nested is part of its root's execution, which the root's
-/// record stands for, and is not recorded at all.
-/// </para>
-/// <para>
 /// The record is written once the pipeline has returned, after its background tasks are flushed and its Rebus
 /// transaction is completed, outside it: a message the sink sends joins no transaction of the operation's.
 /// </para>

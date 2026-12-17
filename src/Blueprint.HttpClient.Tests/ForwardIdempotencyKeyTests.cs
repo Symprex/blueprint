@@ -1,9 +1,14 @@
 using System.Net;
 using System.Text;
 using AwesomeAssertions;
+using Blueprint.Authorization;
 using Blueprint.Idempotency;
+using Blueprint.Persistence;
+using Blueprint.Retry;
+using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
 using Blueprint.SourceGenerator.Sample.Gateway.Api;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Blueprint.HttpClient.Tests;
 
@@ -58,29 +63,6 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
         var sent = await this.ForwardNoteAsync(static _ => { });
 
         sent.Headers.Contains("Idempotency-Key").Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_nested_forward_does_not_send_the_roots_key_on()
-    {
-        // A nested context shares its root's HttpContext. Its forward used to read the root's header, so a root that forwarded
-        // two nested actions sent one key for both, and the second was replayed or refused with a 422.
-        var sent = await this.ForwardNoteAsync(
-            static context => context.HttpContext!.Request.Headers["Idempotency-Key"] = "root-key",
-            nested: true);
-
-        sent.Headers.Contains("Idempotency-Key").Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_key_set_on_a_nested_context_is_sent_on()
-    {
-        var sent = await this.ForwardNoteAsync(
-            static context => context.HttpContext!.Request.Headers["Idempotency-Key"] = "root-key",
-            nested: true,
-            configureNested: static nested => nested.IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("nested-key"));
-
-        sent.Headers.GetValues("Idempotency-Key").Should().Equal(await this.ForwardKeysAsync(this.WithContextKey("nested-key"), "first"));
     }
 
     [Fact]
@@ -190,34 +172,29 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Nested_forwards_from_different_operations_keep_their_keys_whichever_runs_first()
+    public async Task A_forward_from_the_context_a_provider_is_given_keeps_its_key_whichever_context_forwards_first()
     {
-        // Nested contexts share their root's data, where forwards are counted, and the count used to leave out the operation
-        // forwarding: two siblings of different operations sharing a key numbered each other's forwards, so a retry that ran
-        // them in the other order sent both new keys, and the inner app ran both again.
-        async Task<(string Notes, string Exports)> ForwardAsync(bool notesFirst)
+        // The context CanExecuteAsync gives a provider shares the asking one's request and its data, where forwards are
+        // counted. Were the count to leave out the operation forwarding, the two contexts would number each other's
+        // forwards, so a retry that ran them in the other order would send both new keys, and the inner app run both again.
+        async Task<(string? Handler, string? Provider)> ForwardAsync(bool handlerFirst)
         {
-            var root = this.ContextFor<AddGatewayTenantNoteCommand>();
-            var notes = root.CreateNested(new AddGatewayTenantNoteCommand());
-            notes.IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("shared");
-            var exports = root.CreateNested(new StartGatewayTemplateExportCommand());
-            exports.IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("shared");
+            string? fromProvider = null;
+            await using var services = JudgedBy(async judged => fromProvider = await ForwardKeyAsync(judged));
+            var context = this.WithHeader("shared");
+            context.ServiceProvider = services;
 
-            if (notesFirst)
-            {
-                var fromNotes = (await this.ForwardKeysAsync(notes, "first")).Single();
+            var fromHandler = handlerFirst ? await ForwardKeyAsync(context) : null;
+            (await context.CanExecuteAsync<GetServiceTemplateQuery>(new ResourceKey("/templates/t-1"))).IsAllowed.Should().BeTrue();
 
-                return (fromNotes, (await this.ForwardKeysAsync(exports, "first")).Single());
-            }
-
-            var fromExports = (await this.ForwardKeysAsync(exports, "first")).Single();
-
-            return ((await this.ForwardKeysAsync(notes, "first")).Single(), fromExports);
+            return (fromHandler ?? await ForwardKeyAsync(context), fromProvider);
         }
 
-        var first = await ForwardAsync(notesFirst: true);
-        var retry = await ForwardAsync(notesFirst: false);
+        var first = await ForwardAsync(handlerFirst: true);
+        var retry = await ForwardAsync(handlerFirst: false);
 
+        first.Handler.Should().MatchRegex("^[0-9a-f]{64}$");
+        first.Provider.Should().MatchRegex("^[0-9a-f]{64}$", "the provider's context serves the same request, which sent the key").And.NotBe(first.Handler);
         retry.Should().Be(first);
     }
 
@@ -317,10 +294,10 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Sibling_nested_contexts_forwarding_in_parallel_each_send_a_key_of_their_own()
+    public async Task Forwards_one_context_makes_in_parallel_each_send_a_key_of_their_own()
     {
-        // Nested contexts share their root's data, where the forwards are counted, but each locked itself, so parallel
-        // siblings could lose a count, sending one key twice, or break the dictionary.
+        // The forwards are counted in the context's data, which is not safe across threads: uncounted under a lock, parallel
+        // forwards could lose a count, sending one key twice, or break the dictionary.
         var sent = new System.Collections.Concurrent.ConcurrentBag<string>();
         var client = CreateClient(request =>
         {
@@ -328,25 +305,54 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
 
             return Json(NoteJson);
         });
-        var root = this.ContextFor<AddGatewayTenantNoteCommand>();
+        var context = this.WithContextKey("shared");
 
         // A test DefaultHttpContext creates its request headers on first read, which is not safe across threads; a host's
         // server has them in place before the request runs.
-        _ = root.HttpContext!.Request.Headers;
+        _ = context.HttpContext!.Request.Headers;
 
-        var siblings = Enumerable.Range(0, 64).Select(_ =>
-        {
-            var nested = root.CreateNested(new AddGatewayTenantNoteCommand());
-            nested.IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("shared");
-
-            return nested;
-        }).ToList();
-
-        await Task.WhenAll(siblings.Select(nested => Task.Run(() => client.ForwardAsync<AddTenantNoteCommand, TenantNoteApiResource>(
-            nested,
+        await Task.WhenAll(Enumerable.Range(0, 64).Select(_ => Task.Run(() => client.ForwardAsync<AddTenantNoteCommand, TenantNoteApiResource>(
+            context,
             new AddTenantNoteCommand { TenantId = "tenant-1", Text = "hello" }))));
 
         sent.Should().HaveCount(64).And.OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public async Task A_rerun_sends_the_key_the_failed_attempt_sent()
+    {
+        // The forwards are counted in the context's data. Were a failed attempt's count kept, the rerun's first forward would
+        // be numbered the second and sent under a new key, and the inner app would run again what it did for that attempt.
+        var sent = new List<string>();
+        var client = CreateClient(request =>
+        {
+            sent.Add(request.Headers.GetValues("Idempotency-Key").Single());
+
+            return Json(NoteJson);
+        });
+        var context = this.WithHeader("key-1");
+        var policies = PipelineHelpers.ResolveRetryPolicies(
+            context.ServiceProvider,
+            nameof(AddGatewayTenantNoteCommand),
+            [new RetryPolicyUse(RetryOnAttribute.DbConcurrencyConflict, 1)]);
+
+        var result = await PipelineHelpers.ExecuteRetryingAsync(
+            sent,
+            context,
+            policies,
+            async (_, attempt) =>
+            {
+                await client.ForwardAsync<AddTenantNoteCommand, TenantNoteApiResource>(attempt, new AddTenantNoteCommand { TenantId = "tenant-1", Text = "hello" });
+
+                return sent.Count > 1
+                    ? NoResultOperationResult.Instance
+                    : throw new ApiException("Refused", new ConcurrencyConflictException("refused", new InvalidOperationException("the store's own")), 409);
+            },
+            NullLogger.Instance);
+
+        result.Should().BeSameAs(NoResultOperationResult.Instance);
+        sent.Should().HaveCount(2);
+        sent[1].Should().Be(sent[0]);
     }
 
     [Fact]
@@ -424,36 +430,27 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Sibling_contexts_created_in_parallel_from_a_root_with_no_data_yet_each_send_a_key_of_their_own()
+    public async Task Providers_asked_in_parallel_of_a_context_with_no_data_yet_each_forward_a_key_of_their_own()
     {
-        // A root's Data was created lazily without synchronisation, so siblings nested from it at the same moment could each
-        // be handed a dictionary of their own, count their forwards apart, and send one key twice.
+        // A context's data is created on first use, and the context CanExecuteAsync gives each provider shares it. Were it
+        // created without synchronisation, checks made at the same moment could each be handed a dictionary of their own,
+        // count their forwards apart, and send one key twice.
         for (var attempt = 0; attempt < 50; attempt++)
         {
-            var sent = new System.Collections.Concurrent.ConcurrentBag<string>();
-            var client = CreateClient(request =>
-            {
-                sent.Add(request.Headers.GetValues("Idempotency-Key").Single());
-
-                return Json(NoteJson);
-            });
-            var root = this.ContextFor<AddGatewayTenantNoteCommand>();
-            _ = root.HttpContext!.Request.Headers;
-            root.HasData.Should().BeFalse("the race is in creating the root's data");
+            var sent = new System.Collections.Concurrent.ConcurrentBag<string?>();
+            await using var services = JudgedBy(async judged => sent.Add(await ForwardKeyAsync(judged)));
+            var context = this.WithHeader("shared");
+            context.ServiceProvider = services;
+            context.HasData.Should().BeFalse("the race is in creating the context's data");
 
             using var start = new Barrier(16);
             await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => Task.Run(async () =>
             {
                 start.SignalAndWait();
-                var nested = root.CreateNested(new AddGatewayTenantNoteCommand());
-                nested.IdempotencyKey = IdempotencyKey.Parse("shared");
-
-                await client.ForwardAsync<AddTenantNoteCommand, TenantNoteApiResource>(
-                    nested,
-                    new AddTenantNoteCommand { TenantId = "tenant-1", Text = "hello" });
+                await context.CanExecuteAsync<GetServiceTemplateQuery>(new ResourceKey("/templates/t-1"));
             })));
 
-            sent.Should().HaveCount(16).And.OnlyHaveUniqueItems();
+            sent.Should().HaveCount(16).And.NotContainNulls().And.OnlyHaveUniqueItems();
         }
     }
 
@@ -637,9 +634,7 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
 
     private async Task<HttpRequestMessage> ForwardNoteAsync(
         Action<Blueprint.Runtime.Exec.ApiOperationContext> configure,
-        CallOptions? options = null,
-        bool nested = false,
-        Action<Blueprint.Runtime.Exec.ApiOperationContext>? configureNested = null)
+        CallOptions? options = null)
     {
         HttpRequestMessage? sent = null;
         var client = CreateClient(request =>
@@ -651,18 +646,57 @@ public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
         var context = this.ContextFor<AddGatewayTenantNoteCommand>();
         configure(context);
 
-        if (nested)
-        {
-            context = context.CreateNested(new AddGatewayTenantNoteCommand());
-            configureNested?.Invoke(context);
-        }
-
         await client.ForwardAsync<AddTenantNoteCommand, TenantNoteApiResource>(
             context,
             new AddTenantNoteCommand { TenantId = "tenant-1", Text = "hello" },
             options);
 
         return sent!;
+    }
+
+    // Services whose one resource authorization provider allows every caller, once it has done what is asked with the context it
+    // is given.
+    private static ServiceProvider JudgedBy(Func<ApiOperationContext, Task> judge)
+    {
+        return new ServiceCollection()
+            .AddSingleton<IResourceAuthorizationProvider>(new ActingProvider(judge))
+            .BuildServiceProvider();
+    }
+
+    // Forwards a note from the context under its caller's own credential, whatever its operation declares, and gives the key
+    // sent, or null when none was.
+    private static async Task<string?> ForwardKeyAsync(ApiOperationContext context)
+    {
+        string? sent = null;
+        var client = CreateClient(request =>
+        {
+            sent = request.Headers.TryGetValues("Idempotency-Key", out var keys) ? keys.Single() : null;
+
+            return Json(NoteJson);
+        });
+
+        await client.ForwardAsync<AddTenantNoteCommand, TenantNoteApiResource>(
+            context,
+            new AddTenantNoteCommand { TenantId = "tenant-1", Text = "hello" },
+            CallerAuthorizationCredential.FromContext(context),
+            options: null,
+            CancellationToken.None);
+
+        return sent;
+    }
+
+    private sealed class ActingProvider(Func<ApiOperationContext, Task> judge) : IResourceAuthorizationProvider
+    {
+        public async ValueTask<ExecutionAllowed> AuthorizeAsync(
+            ApiOperationContext operationContext,
+            System.Security.Claims.ClaimsPrincipal principal,
+            ResourceAuthorizationRequest request,
+            CancellationToken cancellationToken)
+        {
+            await judge(operationContext);
+
+            return ExecutionAllowed.Yes;
+        }
     }
 
     private sealed class Caller(string id) : Blueprint.Authorization.IUserAuthorisationContext

@@ -47,7 +47,7 @@ namespace Blueprint.Generated
     internal sealed partial class GetWidgetQueryExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "AuthenticationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "LinkGenerationModule", "PipelineReturnModule"];
+            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "AuthenticationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "AuditingModule", "BackgroundTaskFlushModule", "LinkGenerationModule", "PipelineReturnModule"];
 
         internal GetWidgetQueryExecutorPipeline(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Blueprint.Runtime.Exec.PipelineServices pipelineServices)
             : base(loggerFactory, "GetWidgetQuery", pipelineServices)
@@ -60,12 +60,9 @@ namespace Blueprint.Generated
 
             var httpContext = ((Blueprint.Runtime.Http.IHttpOperationContext)context).HttpContext;
 
-            if (!context.IsNested)
+            if (httpContext.Request.RouteValues["Id"] is string routeStr_Id)
             {
-                if (httpContext.Request.RouteValues["Id"] is string routeStr_Id)
-                {
-                    operation.Id = routeStr_Id;
-                }
+                operation.Id = routeStr_Id;
             }
 
             // Tenant resolution (compile-time, no reflection, cached services)
@@ -96,31 +93,24 @@ namespace Blueprint.Generated
             }
 
 
-            if (this.HasUnitOfWork && !context.IsNested)
+            if (this.HasUnitOfWork)
             {
                 await BeginUnitOfWorkAsync(context).ConfigureAwait(false);
             }
             var handlerResult = (Blueprint.OperationResult)new Blueprint.Runtime.Exec.OkResult<global::TestNamespace.WidgetApiResource>(await global::TestNamespace.GetWidgetQuery.HandleAsync(operation).ConfigureAwait(false));
 
 
-            if (this.HasUnitOfWork && !context.IsNested)
+            if (this.HasUnitOfWork)
             {
                 await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
-            }
-
-            if (this.HasMessageOutbox)
-            {
-                await CommitDeferredMessageOutboxAsync(context).ConfigureAwait(false);
             }
 
             MarkCommitted(context, handlerResult);
 
             if (this.HasBackgroundTaskScheduler)
             {
-                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
+                await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
             }
-
-            await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 
             // Populate full HATEOAS links (skip 304 Not Modified)
             await PopulateHateoasLinksAsync(context.ServiceProvider, context, handlerResult).ConfigureAwait(false);
@@ -157,7 +147,7 @@ namespace Blueprint.Generated
     internal sealed partial class UpdateWidgetCommandExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "AuthenticationModule", "ApiAuthoriserModule", "IdempotencyKeyModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "ResourceEventAuditModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "LinkGenerationModule", "PipelineReturnModule"];
+            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "AuthenticationModule", "ApiAuthoriserModule", "IdempotencyKeyModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "ResourceEventAuditModule", "BackgroundTaskFlushModule", "LinkGenerationModule", "PipelineReturnModule"];
         readonly Blueprint.Retry.RetryPolicy[] _appWideIdempotencyKeyRetryPolicies;
         static readonly Blueprint.Retry.RetryPolicyUse[] _appWideIdempotencyKeyRetryPolicyUses =
             [new("db-concurrency-conflict", 0)];
@@ -175,18 +165,15 @@ namespace Blueprint.Generated
 
             var httpContext = ((Blueprint.Runtime.Http.IHttpOperationContext)context).HttpContext;
 
-            if (!context.IsNested)
+            var _bodyResult = await ReadJsonBodyAsync(httpContext, context.OperationCancelled, operation, PopulateFromJsonBody, this.BodyJsonOptions).ConfigureAwait(false);
+            if (_bodyResult != null)
             {
-                var _bodyResult = await ReadJsonBodyAsync(httpContext, context.OperationCancelled, operation, PopulateFromJsonBody, this.BodyJsonOptions).ConfigureAwait(false);
-                if (_bodyResult != null)
-                {
-                    return _bodyResult;
-                }
+                return _bodyResult;
+            }
 
-                if (httpContext.Request.RouteValues["Id"] is string routeStr_Id)
-                {
-                    operation.Id = routeStr_Id;
-                }
+            if (httpContext.Request.RouteValues["Id"] is string routeStr_Id)
+            {
+                operation.Id = routeStr_Id;
             }
 
             // Tenant resolution (compile-time, no reflection, cached services)
@@ -246,7 +233,7 @@ namespace Blueprint.Generated
 
                 if (this.HasMessageOutbox)
                 {
-                    await CommitMessageOutboxAsync(context).ConfigureAwait(false);
+                    await CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
                 }
 
                 MarkCommitted(context, handlerResult);
@@ -255,11 +242,9 @@ namespace Blueprint.Generated
 
                 if (this.HasBackgroundTaskScheduler)
                 {
-                    await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
+                    await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
                 }
             }
-
-            await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 
             // Populate full HATEOAS links (skip 304 Not Modified)
             await PopulateHateoasLinksAsync(context.ServiceProvider, context, handlerResult).ConfigureAwait(false);

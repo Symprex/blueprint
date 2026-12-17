@@ -213,8 +213,7 @@ Retry diagnostics refuse a `[RetryOn]` the generated pipeline could not rerun sa
 Retry IDs:
 
 - `BPRT001` (error) reports `[RetryOn("db-concurrency-conflict")]` on an operation with `[DoNotSaveChanges]`, whose pipeline makes no save
-  of its own after the handler to be refused and rerun (a resource event's self query still saves, but its refusal is
-  not rerun). Other policies rerun on what the operation throws, and are allowed there.
+  of its own after the handler to be refused and rerun. Other policies rerun on what the operation throws, and are allowed there.
 - `BPRT002` (error) reports `[RetryOn]`, whatever its policy, on an operation with `[NoRebusTransaction]`: without the pipeline's own
   Rebus transaction, a failed attempt's sends join the host's and are not discarded with it.
 - `BPRT003` (error) reports `[RetryOn]` with `Times` outside 1 to 5. Leave `Times` out for as many as the policy says.
@@ -240,10 +239,10 @@ Retry IDs:
 - `BPP011` (error) reports an operation with more than one `[IdempotencyKey]` property, one that is not an `IdempotencyKey?` (a `string`, which 3.4.0 allowed, and a non-nullable `IdempotencyKey` included, as a request without a key would leave it with no value), one with a `[StringLength]`, `[MaxLength]` or `[MinLength]` of its own, forwarded or stored (a key's lengths are `IdempotencyKey`'s, 1 to 255), or a `RetainForHours` that is not between 1 and 87600 (ten years). A key is always bound from the `Idempotency-Key` header, which `[IdempotencyKey]` alone implies, so it also reports a key with any other binding: `[FromHeader]` of another name, `[FromQuery]`, `[FromBody]`, `[FromCookie]`, `[FromRoute]` or `[FromAuthContext]` (`[FromHeader("Idempotency-Key")]` is accepted but redundant). It also reports a key property that a derived type hides with a member of the same name, or one that is an explicit interface implementation: the pipeline reads `operation.<Name>`, which would not be the key.
 - `BPP012` (error) reports an `[IdempotencyKey]` operation whose declared result cannot be stored and replayed: a file, stream,
   proxied or plain text result; a resource event with no declared resource type (a non-generic `ResourceEventResult` or
-  `ResourceEvent`, whose data a replay cannot read back as one type); a self-queried resource event (a
-  `DeferredResourceEventResult<T>`, or a legacy `ResourceEvent` family result, on a command or a query),
-  whose data is loaded after the save and so cannot be in the record, and which a replay could only answer by loading
-  the resource again (return a `ResourceEventResult<T>` with its data instead); content with `Expandable<T>` properties,
+  `ResourceEvent`, whose data a replay cannot read back as one type); a legacy `ResourceEvent` family
+  result (`ResourceEvent`, `ResourceEvent<T>`, `ResourceCreated<T>`, `ResourceUpdated<T>` or `ResourceDeleted<T>`), on a
+  command or a query, which is never written to an idempotency record, so its key would be silently ignored (return a
+  `ResourceEventResult<T>` with its data instead); content with `Expandable<T>` properties,
   a resource event's resource included;
   content that is an abstract class or an interface other than a collection, which a replay cannot read back; or a
   `Results<>` union of more than one content type. An `[Expose]` forwarder is not opted in, so none of these apply to one.

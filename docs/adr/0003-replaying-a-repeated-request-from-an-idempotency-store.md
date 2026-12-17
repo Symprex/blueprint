@@ -45,7 +45,7 @@ stores nothing and brings no rerun. The generator refuses at compile time:
 - more than one `[IdempotencyKey]` property, one that is not an `IdempotencyKey?` (a `string` included), or one bound from anything but the
   `Idempotency-Key` header (BPP011);
 - an operation whose result cannot be stored and replayed (BPP012): a file, stream, proxy or plain-text result, a
-  resource event with no declared resource type, a self-queried resource event, content with `Expandable<T>`
+  resource event with no declared resource type, a legacy `ResourceEvent`, content with `Expandable<T>`
   properties, or a `Results<>` union of more than one content type.
 
 
@@ -119,7 +119,7 @@ record and replays it: the first request wins, and the rerun answers as if its l
 committed. The handler does not run again. The rerun is used rather than looking the record up straight after the clash
 because a refused save says only that some write clashed, not which: if it was the key, the rerun's lookup replays the
 winner; if it was another document the operation writes, the rerun does the work again on fresh data. The failed
-session is also discarded with its scope. A **nested** execution ignores the key, as it ignores `[RetryOn]`: its root owns the save.
+session is also discarded with its scope.
 
 ### Resource events (#213)
 
@@ -129,12 +129,10 @@ any other result, with these differences.
 - **A replay answers only with what was stored; it never loads the resource again.** Only an event whose handler gave
   its data is recorded: a `ResourceEventResult<T>`, its data stored as the record's content, or a
   `KeyOnlyResourceEventResult`, which has none. Its record is added before the pipeline's save, as any other result's is.
-- **A self-queried event is refused (BPP012):** a `DeferredResourceEventResult<T>`, or a legacy `ResourceEvent`,
-  `ResourceEvent<T>`, `ResourceCreated<T>`, `ResourceUpdated<T>` or `ResourceDeleted<T>`. Its data is loaded by the
-  self query after the save, so it cannot be in the record that save writes, and a replay would have to load the
-  resource again. That is not idempotent: a later change would answer the repeat with something the first request
-  never returned. A query runs no self query, but such an event is never recorded either, so it is refused there too.
-  The fix is to return a `ResourceEventResult<T>` with its data.
+- **A legacy `ResourceEvent` is refused (BPP012):** a `ResourceEvent`, `ResourceEvent<T>`, `ResourceCreated<T>`,
+  `ResourceUpdated<T>` or `ResourceDeleted<T>`. It is never written to a record, so the key would be silently ignored.
+  The fix is to return a `ResourceEventResult<T>` with its data. (Until ADR 0004 removed self queries, the reason was
+  that such an event's data was loaded by a self query after the save, so it could not be in the record that save wrote.)
 - **`SecureData` is never stored.** It is the event's bag for what must not be kept; a replay answers without it.
 - **A replay rebuilds the event**, regenerating its links, `href` and a created event's `Location`, and nothing is
   audited.
@@ -218,7 +216,7 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
 - **The key is read from the request, not a property**: `ApiOperationContext.IdempotencyKey`, an `IdempotencyKey?`, when
   the caller set it (an in-process execution, a test), else the request's `Idempotency-Key` header, its first value, read
   through the same check a declared key's header is (#250), its quoted Structured Field String form included: a header
-  that is not a key is the `idempotency_key_invalid` 400. A nested execution ignores it, as it ignores a declared key.
+  that is not a key is the `idempotency_key_invalid` 400.
 - **The steps are generated for every eligible command, and dormant** unless its descriptor says the app opted in. The
   lookup, the replay, the 422 and the record are a declared key's; the request hash leaves out no key property, as there
   is none, and the retention is the store-wide one.
@@ -267,15 +265,13 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   a request that sent no key. A key the call already has wins: one `ModifyRequest` set, the operation's own key property,
   or a forward's (so `[IdempotencyKey(Forwarded = true)]` and `[Expose]` gateways, which forward with their context, are
   left to the forward). A forward that passes its context
-  decides its key itself, so the client adds none to it: one from a nested execution, which ignores the root's key,
-  stays without one. The context found is the root's, so a call from an operation executed in-process
+  decides its key itself, so the client adds none to it. The context found is the root's, so a call from an operation executed in-process
   derives its key from the root operation, and work started from a request that runs beside it (a `Task.Run`) still
   sees that request and its key.
 - **OpenAPI** documents, for every opted-in eligible command, the `Idempotency-Key` header (optional unless forced, 1 to
   255 characters; amended 2026-12-07, #250: a header of 1 to 512 characters matching `IdempotencyKey.Pattern`, as a key of 255 may be sent quoted, under every naming, Legacy included, as a declared key's header is (#253 review)) and the 400 and 422, as it does a declared key's. A command the app did not cover gets neither.
-- **Resource events** are recorded and replayed as for a declared key (#213). A command whose event loads its data
-  with a self query after the save (a `DeferredResourceEventResult<T>`, a legacy `ResourceEvent`) is skipped, as BPP012
-  refuses a declared key on it: the record that save writes cannot hold the data.
+- **Resource events** are recorded and replayed as for a declared key (#213). A command that returns a legacy
+  `ResourceEvent` is skipped, as BPP012 refuses a declared key on it: it is never recorded.
 - **The Rebus inbox** (#239) is unaffected: it keys a delivered message by its message id under its own scope
   (`rebus-inbox`). Blueprint.Rebus marks a subscribed command anonymous, and an anonymous operation never takes the app-wide
   key, so a delivery runs as before even where `RequireIdempotencyKeys()` forces keys.
@@ -320,9 +316,9 @@ attempt and runs again rather than replaying; no code or configuration changes.
   retry does the work again.
 - A replay is not byte-identical: links are regenerated against the current request's base URI, and a resource
   event's `SecureData` is not answered. Its data is what the first request returned, never the resource as it is now.
-- A command that answers with a self-queried resource event returns a `ResourceEventResult<T>` with its data before it
+- A command that answers with a legacy `ResourceEvent` returns a `ResourceEventResult<T>` with its data before it
   can store a key.
-- Only the pipeline's own save is held to the key. A save the handler or a nested command makes before it commits on
+- Only the pipeline's own save is held to the key. A save the handler makes before it commits on
   its own, so two requests at once with one key both make it, and a root that then fails leaves it. An opted-in
   operation is written with one save, the pipeline's, with its outside writes in outbox messages (see Context).
 - The store is shaped for a Rebus inbox (a later piece under #199): a record with no content, scoped by handler, keyed
@@ -374,14 +370,14 @@ attempt and runs again rather than replaying; no code or configuration changes.
 - **Bring the rerun with an app-wide key always**, as a declared key does. Rejected: it would rerun every eligible command
   of every app on a refused save, changing behaviour for an app that never opted in.
 - **Refuse every resource event, and ask each command to return a result with stored content.** Rejected: most commands
-  of a typical app return a resource event, so adopting the store would wait on rewriting them. Only a self-queried
-  event is refused, as its data is not there to store.
+  of a typical app return a resource event, so adopting the store would wait on rewriting them. Only a legacy
+  `ResourceEvent` is refused, as it is never recorded.
 - **Store a self-queried event's data with a second write after the self query.** Rejected: that write could fail on
   its own and leave a record without data.
 - **Run the self query again on replay**, storing the self query in place of the data and adding the record before the
   self query's save, as #213 first did. Rejected on 2026-12-03, on review: it is not idempotent. A replay could differ
   from the first answer, returning different data, or fail if the resource had changed or been deleted since. A replay
-  answers only with what was stored, and a self-queried event is refused (BPP012).
+  answers only with what was stored. (Self queries are gone since ADR 0004; BPP012 still refuses a legacy event.)
 - **Run without idempotency when no store is registered**, with a warning. Rejected: it fails silently on exactly the
   path the key exists to protect.
 - **Hash the raw request body.** Simpler, but rejected: the body is not the whole request. A route or query value, such

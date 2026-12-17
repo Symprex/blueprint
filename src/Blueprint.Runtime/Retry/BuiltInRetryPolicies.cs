@@ -14,7 +14,7 @@ internal static class BuiltInRetryPolicies
     /// <remarks>
     /// The refusal is the <see cref="ApiException"/> whose inner exception is a <see cref="ConcurrencyConflictException"/>:
     /// what the pipeline's save throws (<c>PipelineHelpers.SaveUnitOfWorkAsync</c>), and what an attempt returns when its
-    /// handler hands on a nested command's refused save. A
+    /// handler hands on the refused save of an operation it executed in a scope of its own. A
     /// <see cref="ConcurrencyConflictException"/> that escapes a handler's own save is not wrapped so, and is not rerun.
     /// </remarks>
     public static RetryPolicy DbConcurrencyConflict { get; } = new(

@@ -98,11 +98,10 @@ public class RebusTransactionModuleTests
     }
 
     [Fact]
-    public void When_query_saves_a_unit_of_work_then_its_scope_opens_and_is_enlisted_unless_nested()
+    public void When_query_saves_a_unit_of_work_then_its_scope_opens_and_is_enlisted()
     {
         // R138: a query opens the scope and enlists as a command does (legacy Microsoft365AddOnConnectQueryExecutorPipeline.cs
-        // :114-119), except in a nested execution, which legacy ran without either
-        // (StartRebusTransactionScopeMiddleware and UseMartenAsOutboxMiddleware: SupportsNestedExecution => false).
+        // :114-119).
         var lines = GeneratePipelineLines(
             """
             public partial class GetOrderQuery : IQuery<string>
@@ -118,7 +117,7 @@ public class RebusTransactionModuleTests
         scopeLine.Should().BeGreaterThanOrEqualTo(0);
         scopeLine.Should().BeLessThan(handlerLine);
         lines.Skip(scopeLine).Take(4).Should().Equal(
-            "using var rebusTransactionScope = this._hasRebus && !context.IsNested ? new global::Rebus.Transport.RebusTransactionScope() : null;",
+            "using var rebusTransactionScope = this._hasRebus ? new global::Rebus.Transport.RebusTransactionScope() : null;",
             "if (rebusTransactionScope != null && this.HasUnitOfWork)",
             "{",
             "await global::Blueprint.Rebus.RebusTransactionEnlistment.EnlistAsync(rebusTransactionScope.TransactionContext, context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);");
@@ -162,7 +161,7 @@ public class RebusTransactionModuleTests
             """,
             includeBlueprintRebus: true);
 
-        lines.Should().Contain("using var rebusTransactionScope = this._hasRebus && !context.IsNested ? new global::Rebus.Transport.RebusTransactionScope() : null;");
+        lines.Should().Contain("using var rebusTransactionScope = this._hasRebus ? new global::Rebus.Transport.RebusTransactionScope() : null;");
         lines.Should().NotContain(static l => l.Contains("RebusTransactionEnlistment", StringComparison.Ordinal));
         lines.Should().NotContain(static l => l.Contains("SaveUnitOfWorkAsync", StringComparison.Ordinal));
     }
@@ -512,7 +511,7 @@ public class RebusTransactionModuleTests
         scopeLine.Should().BeGreaterThan(lastValidationLine, "legacy validated before it opened the scope");
 
         lines.Skip(scopeLine).Take(4).Should().Equal(
-            "using var rebusTransactionScope = this._hasRebus && !context.IsNested ? new global::Rebus.Transport.RebusTransactionScope() : null;",
+            "using var rebusTransactionScope = this._hasRebus ? new global::Rebus.Transport.RebusTransactionScope() : null;",
             "if (rebusTransactionScope != null && this.HasUnitOfWork)",
             "{",
             "await global::Blueprint.Rebus.RebusTransactionEnlistment.EnlistAsync(rebusTransactionScope.TransactionContext, context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);");

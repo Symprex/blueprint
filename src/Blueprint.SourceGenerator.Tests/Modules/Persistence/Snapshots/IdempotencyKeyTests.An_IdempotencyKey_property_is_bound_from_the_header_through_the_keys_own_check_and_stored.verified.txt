@@ -16,7 +16,7 @@ namespace Blueprint.Generated
     internal sealed partial class CreateWidgetCommandExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "AuthenticationModule", "ApiAuthoriserModule", "IdempotencyKeyModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "LinkGenerationModule", "PipelineReturnModule"];
+            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "AuthenticationModule", "ApiAuthoriserModule", "IdempotencyKeyModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "LinkGenerationModule", "PipelineReturnModule"];
         readonly Blueprint.Retry.RetryPolicy[] _retryPolicies;
         static readonly Blueprint.Retry.RetryPolicyUse[] _retryPolicyUses =
             [new("db-concurrency-conflict", 0)];
@@ -34,19 +34,16 @@ namespace Blueprint.Generated
 
             var httpContext = ((Blueprint.Runtime.Http.IHttpOperationContext)context).HttpContext;
 
-            if (!context.IsNested)
+            var _bodyResult = await ReadJsonBodyAsync(httpContext, context.OperationCancelled, operation, PopulateFromJsonBody, this.BodyJsonOptions).ConfigureAwait(false);
+            if (_bodyResult != null)
             {
-                var _bodyResult = await ReadJsonBodyAsync(httpContext, context.OperationCancelled, operation, PopulateFromJsonBody, this.BodyJsonOptions).ConfigureAwait(false);
-                if (_bodyResult != null)
-                {
-                    return _bodyResult;
-                }
+                return _bodyResult;
+            }
 
-                var _hv_IdempotencyKey = httpContext.Request.Headers["Idempotency-Key"];
-                if (_hv_IdempotencyKey.Count > 0)
-                {
-                    operation.IdempotencyKey = BindIdempotencyKeyHeader(_hv_IdempotencyKey[0]);
-                }
+            var _hv_IdempotencyKey = httpContext.Request.Headers["Idempotency-Key"];
+            if (_hv_IdempotencyKey.Count > 0)
+            {
+                operation.IdempotencyKey = BindIdempotencyKeyHeader(_hv_IdempotencyKey[0]);
             }
 
             // Tenant resolution (compile-time, no reflection, cached services)
@@ -78,7 +75,7 @@ namespace Blueprint.Generated
 
 
             // [IdempotencyKey]: a repeat of a request already answered is answered again, without running its handler
-            var idempotentRequest = context.IsNested ? null : CreateIdempotentRequest(context, operation.IdempotencyKey, "IdempotencyKey");
+            var idempotentRequest = CreateIdempotentRequest(context, operation.IdempotencyKey, "IdempotencyKey");
             if (idempotentRequest != null && await FindIdempotentReplayAsync<global::TestNamespace.WidgetApiResource>(context, idempotentRequest, this.Logger).ConfigureAwait(false) is { } idempotentReplay)
             {
                 await PopulateHateoasLinksAsync(context.ServiceProvider, context, idempotentReplay).ConfigureAwait(false);
@@ -104,17 +101,15 @@ namespace Blueprint.Generated
 
             if (this.HasMessageOutbox)
             {
-                await CommitMessageOutboxAsync(context).ConfigureAwait(false);
+                await CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
             }
 
             MarkCommitted(context, handlerResult);
 
             if (this.HasBackgroundTaskScheduler)
             {
-                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
+                await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
             }
-
-            await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 
             // Populate full HATEOAS links (skip 304 Not Modified)
             await PopulateHateoasLinksAsync(context.ServiceProvider, context, handlerResult).ConfigureAwait(false);

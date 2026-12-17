@@ -21,7 +21,6 @@ public sealed class OperationContextFeatureWireTests
 
         seen.Should().NotBeNull();
         seen!.Descriptor.OperationType.Should().Be<GetErrorContentTypeQuery>();
-        seen.IsNested.Should().BeFalse();
     }
 
     private static async Task<ApiOperationContext?> ServeAsync()
