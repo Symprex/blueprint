@@ -107,12 +107,12 @@ public sealed class DescriptorContributorContext
     }
 
     /// <summary>
-    /// Gets the <c>[BlueprintClient]</c> classes that include each operation, by the operation's metadata name.
+    /// Gets the compilation operations are looked up in.
     /// </summary>
-    /// <returns>The <c>global::</c>-qualified client types.</returns>
-    internal IReadOnlyDictionary<string, List<string>> GetGatewayClients()
+    /// <returns>The compilation, or <see langword="null"/> when the lookup gives none (<see cref="ICompilationLookup"/>).</returns>
+    internal Compilation? GetCompilation()
     {
-        return this._operationLookup.GatewayClients;
+        return (this._operationLookup as ICompilationLookup)?.Compilation;
     }
 
     /// <summary>

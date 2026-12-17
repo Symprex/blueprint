@@ -417,4 +417,17 @@ internal static class GatewayDiagnosticDescriptors
         category: Category,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
+
+    /// <summary>
+    /// BPGW039: the inner operation whose rel gates a gateway link shares that rel, on the same resource type, with another
+    /// operation of its service. An app registers one link per rel and resource type, the first, so the rel on a resource
+    /// may be there because the other operation's link checks passed. The gate still applies, as it can only hide a link.
+    /// </summary>
+    public static readonly DiagnosticDescriptor UpstreamRelIsShared = new(
+        id: "BPGW039",
+        title: "The rel that gates a gateway link is shared by another inner operation",
+        messageFormat: "Links to gateway operation '{0}' are gated on the '{2}' rel of '{1}' on '{3}', but '{4}' writes the same rel on that type, and the inner service registers only one of them, so the link may be shown on the checks of '{4}'. Give the two links different rels in the inner contract, or opt out with [IgnoreUpstreamLinks].",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
 }

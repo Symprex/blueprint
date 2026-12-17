@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using Blueprint.SourceGenerator.Helpers;
 using Blueprint.SourceGenerator.Planning;
 using Microsoft.CodeAnalysis;
@@ -17,6 +19,11 @@ namespace Blueprint.SourceGenerator.Modules.Gateway;
 internal sealed class UpstreamLinkGate
 {
     private const string UpstreamLinksAttributeMetadataName = "Blueprint.Model.Attributes.UpstreamLinksAttribute`1";
+
+    /// <summary>
+    /// The links of each client's service, by the client, found once for a compilation however many operations ask.
+    /// </summary>
+    private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<string, ILookup<(string ResourceType, string Rel), INamedTypeSymbol>>> _serviceLinks = new();
 
     private UpstreamLinkGate(string client, IReadOnlyList<(string ResourceType, ImmutableArray<string> Rels)> rels)
     {
@@ -237,6 +244,54 @@ internal sealed class UpstreamLinkGate
     }
 
     /// <summary>
+    /// Finds the rels the operation's gate looks for that another operation of the inner service also writes on the same
+    /// resource type. An app registers only the first link of a rel on a type, so such a rel may be there on the other
+    /// operation's checks. A rel <c>[UpstreamLinks&lt;TInner&gt;]</c> names that <c>TInner</c> writes nowhere is the
+    /// author's own claim, so is not asked about.
+    /// </summary>
+    /// <param name="operationType">The operation.</param>
+    /// <param name="compilation">The compilation the clients and inner contracts are found in.</param>
+    /// <returns>Each shared rel: the attribute to report it on, the resource type, the rel, the inner operation and the other.</returns>
+    public static IReadOnlyList<(AttributeData At, string Resource, string Rel, INamedTypeSymbol Inner, string Other)> FindSharedRels(
+        INamedTypeSymbol operationType,
+        Compilation compilation)
+    {
+        if (Resolve(operationType, () => GatewayForward.GetClientIndex(compilation)) is not { } gate
+            || FindGatedInnerType(operationType, out var explicitRel) is not { } innerType)
+        {
+            return [];
+        }
+
+        var serviceLinks = _serviceLinks.GetOrCreateValue(compilation).GetOrAdd(gate.Client, client => FindServiceLinks(client, compilation));
+        var shared = new List<(AttributeData, string, string, INamedTypeSymbol, string)>();
+
+        foreach (var innerLink in innerType.GetAttributes())
+        {
+            if (!TryGetLink(innerLink, innerType, out var resource, out var rel)
+                || (explicitRel is not null && rel != explicitRel))
+            {
+                continue;
+            }
+
+            var resourceName = resource.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+            // A rel of the attribute's own may gate a link to a type mapped from this one, so is reported on the attribute.
+            var at = explicitRel is not null && FindUpstreamLinks(operationType, out var upstreamLinks) is not null
+                ? upstreamLinks
+                : operationType.GetAttributes().FirstOrDefault(a =>
+                    TryGetLinkedResource(a, out _, out var linked) && linked.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == resourceName);
+
+            if (at is not null
+                && serviceLinks[(resourceName, rel)].FirstOrDefault(o => !SymbolEqualityComparer.Default.Equals(o, innerType)) is { } other)
+            {
+                shared.Add((at, resource.Name, rel, innerType, other.Name));
+            }
+        }
+
+        return shared;
+    }
+
+    /// <summary>
     /// Renders the statement that sets the gate on the descriptor.
     /// </summary>
     /// <returns>The statement.</returns>
@@ -248,6 +303,35 @@ internal sealed class UpstreamLinkGate
         return "this.SetFeatureData(new global::Blueprint.Model.UpstreamLinkGateFeatureData("
             + $"typeof({this.Client}), "
             + $"global::System.Collections.Immutable.ImmutableDictionary.CreateRange(new global::System.Collections.Generic.Dictionary<global::System.Type, global::System.Collections.Immutable.ImmutableArray<string>> {{ {string.Join(", ", entries)} }})));";
+    }
+
+    /// <summary>
+    /// Finds the operations that write each rel on each resource type in the service a client reads: those of the assemblies
+    /// that declare the operations it includes, whether it includes them or not, as the service writes their links either
+    /// way. Left out are one only other clients include, which is another service's; a gateway operation, where its
+    /// assembly is an inner contract's too; and an <c>[UnexposedOperation]</c>, which has no link written to it.
+    /// </summary>
+    private static ILookup<(string ResourceType, string Rel), INamedTypeSymbol> FindServiceLinks(string client, Compilation compilation)
+    {
+        var clientIndex = GatewayForward.GetClientIndex(compilation);
+        var assemblies = clientIndex
+            .Where(p => p.Value.Contains(client))
+            .Select(p => compilation.GetTypeByMetadataName(p.Key)?.ContainingAssembly)
+            .OfType<IAssemblySymbol>()
+            .ToImmutableHashSet<IAssemblySymbol>(SymbolEqualityComparer.Default);
+
+        return assemblies
+            .SelectMany(static a => GatewayForward.GetTypes(a.GlobalNamespace))
+            .SelectMany(static type => type.GetAttributes()
+                .Select(a => TryGetLink(a, type, out var resource, out var rel)
+                    ? (Type: type, Resource: resource.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), Rel: rel)
+                    : default)
+                .Where(static l => l.Type is not null))
+            .Where(l => !IsUnexposed(l.Type)
+                        && FindGatedInnerType(l.Type, out _) is null
+                        && (!clientIndex.TryGetValue(l.Type.ToFullMetadataName(), out var clients) || clients.Contains(client)))
+            .OrderBy(static l => l.Type.ToFullMetadataName(), StringComparer.Ordinal)
+            .ToLookup(static l => (l.Resource, l.Rel), static l => l.Type);
     }
 
     /// <summary>

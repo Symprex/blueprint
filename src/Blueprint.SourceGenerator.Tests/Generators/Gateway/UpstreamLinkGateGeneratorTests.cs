@@ -1,6 +1,8 @@
 using AwesomeAssertions;
 using Blueprint.SourceGenerator.Generators.Descriptors;
+using Blueprint.SourceGenerator.Generators.Pipelines;
 using Blueprint.SourceGenerator.Modules.Gateway;
+using Blueprint.SourceGenerator.Planning;
 using Microsoft.CodeAnalysis;
 
 namespace Blueprint.SourceGenerator.Tests.Generators.Gateway;
@@ -787,7 +789,144 @@ public class UpstreamLinkGateGeneratorTests
         joined.Should().NotBe(apart);
     }
 
-    private static string WithInnerLinks(string links)
+    [Fact]
+    public void A_rel_another_operation_of_the_inner_service_writes_on_the_same_resource_is_reported_by_BPGW039_and_still_gates()
+    {
+        // An inner app registers one link per rel and resource type, so the "archive" it writes may be the other operation's.
+        var run = RunAgainst(
+            WithInnerLinks("""[Link(typeof(WidgetResult), "/widgets/{Id}/a", Rel = "archive")]""", PurgeWidget("""[Link(typeof(WidgetResult), "/widgets/{Id}/purge", Rel = "archive")]""")),
+            LinkedExposedOperation);
+
+        var diagnostic = run.GeneratorDiagnostics.Should().ContainSingle(static d => d.Id == "BPGW039").Which;
+        diagnostic.Severity.Should().Be(DiagnosticSeverity.Warning);
+        diagnostic.GetMessage().Should().Contain("ArchiveGatewayWidgetCommand").And.Contain("ArchiveWidgetCommand").And.Contain("PurgeWidgetCommand").And.Contain("archive").And.Contain("WidgetResult");
+        Gate(run, "ArchiveGatewayWidgetCommand").Should().Contain("\"archive\"", "a gate can only hide a link, so dropping it would show more");
+    }
+
+    [Fact]
+    public void A_self_rel_two_inner_operations_share_is_reported_by_BPGW039()
+    {
+        var run = RunAgainst(
+            WithInnerLinks("""[SelfLink(typeof(WidgetResult), "/widgets/{Id}")]""", PurgeWidget("""[SelfLink(typeof(WidgetResult), "/widgets/by-name/{Id}")]""")),
+            LinkedExposedOperation);
+
+        run.GeneratorDiagnostics.Should().ContainSingle(static d => d.Id == "BPGW039")
+            .Which.GetMessage().Should().Contain("PurgeWidgetCommand").And.Contain("self");
+    }
+
+    [Fact]
+    public void An_explicit_rel_another_inner_operation_shares_is_reported_by_BPGW039()
+    {
+        var run = RunAgainst(
+            WithInnerLinks("""[Link(typeof(WidgetResult), "/widgets/{Id}/a", Rel = "archive")]""", PurgeWidget("""[Link(typeof(WidgetResult), "/widgets/{Id}/purge", Rel = "archive")]""")),
+            """[UpstreamLinks<Inner.ArchiveWidgetCommand>(Rel = "archive")]""" + "\n" + LinkedExposedOperation);
+
+        run.GeneratorDiagnostics.Should().ContainSingle(static d => d.Id == "BPGW039");
+    }
+
+    [Theory]
+    [InlineData("""[Link(typeof(WidgetResult), "/widgets/{Id}/purge", Rel = "purge")]""", "")]
+    [InlineData("""[Link(typeof(OtherResult), "/others/{Id}/purge", Rel = "archive")]""", "")]
+    [InlineData("""[UnexposedOperation, Link(typeof(WidgetResult), "/widgets/{Id}/purge", Rel = "archive")]""", "")]
+    [InlineData("""[Link(typeof(WidgetResult), "/widgets/{Id}/purge", Rel = "archive")]""", "[IgnoreUpstreamLinks]\n")]
+    public void A_rel_only_the_inner_operation_writes_or_that_gates_nothing_is_not_reported_by_BPGW039(string otherLink, string optOut)
+    {
+        var run = RunAgainst(
+            WithInnerLinks("""[Link(typeof(WidgetResult), "/widgets/{Id}/a", Rel = "archive")]""", PurgeWidget(otherLink)),
+            optOut + LinkedExposedOperation);
+
+        run.EmitErrors.Should().BeEmpty();
+        run.GeneratorDiagnostics.Should().NotContain(static d => d.Id == "BPGW039");
+    }
+
+    [Fact]
+    public void A_rel_an_operation_only_another_services_client_includes_writes_is_not_reported_by_BPGW039()
+    {
+        const string OtherClient = """
+            namespace Gateway
+            {
+                using Blueprint.HttpClient;
+
+                [BlueprintClient]
+                [BlueprintClientInclude(typeof(Inner.PurgeWidgetCommand))]
+                public partial class OtherApi;
+            }
+            """;
+
+        var run = RunAgainst(
+            WithInnerLinks("""[Link(typeof(WidgetResult), "/widgets/{Id}/a", Rel = "archive")]""", PurgeWidget("""[Link(typeof(WidgetResult), "/widgets/{Id}/purge", Rel = "archive")]""")),
+            LinkedExposedOperation,
+            OtherClient);
+
+        run.GeneratorDiagnostics.Should().NotContain(static d => d.Id == "BPGW039");
+    }
+
+    [Fact]
+    public void The_cache_key_changes_when_another_inner_operation_takes_the_rel()
+    {
+        const string Links = """[Link(typeof(WidgetResult), "/widgets/{Id}/a", Rel = "archive")]""";
+
+        var shared = GateKey(WithInnerLinks(Links, PurgeWidget("""[Link(typeof(WidgetResult), "/widgets/{Id}/purge", Rel = "archive")]""")));
+
+        shared.Should().NotBe(GateKey(WithInnerLinks(Links)));
+    }
+
+    [Fact]
+    public void The_pipeline_and_descriptor_generators_share_one_client_index()
+    {
+        var compilation = Run(LinkedExposedOperation).Output;
+
+        new ExternalHandlerIndex([], compilation).GatewayClients.Should().BeSameAs(GatewayForward.GetClientIndex(compilation));
+    }
+
+    [Fact]
+    public void A_companions_operation_lookup_that_finds_no_clients_is_accepted_and_reports_none_missing()
+    {
+        var compilation = Run(LinkedExposedOperation).Output;
+        var operation = OperationModel.Create(compilation.GetTypeByMetadataName("Gateway.ArchiveGatewayWidgetCommand")!);
+        var plan = new DescriptorPlan(operation);
+
+        new GatewayModule().ContributeToDescriptor(new DescriptorContributorContext(operation, plan, new CompanionLookup()));
+
+        // The lookup cannot say which clients there are, which is not that there are none (BPGW038).
+        plan.Diagnostics.Should().BeEmpty();
+    }
+
+    private static ExposeGeneratorTests.AllGeneratorsRun RunAgainst(string innerSource, string gatewayOperation, params string[] extraSources)
+    {
+        const string ArchiveClient = """
+            namespace Gateway
+            {
+                using Blueprint.HttpClient;
+
+                [BlueprintClient]
+                [BlueprintClientInclude(typeof(Inner.ArchiveWidgetCommand))]
+                public partial class WidgetApi;
+            }
+            """;
+
+        var gateway = "namespace Gateway\n{\n    using Blueprint.Model;\n    using Blueprint.Model.Attributes;\n\n" + gatewayOperation + "\n}";
+        var contract = TestHelpers.CreateReferenceFromSource<OperationDescriptorSourceGenerator>(innerSource, "InnerContract");
+
+        return ExposeGeneratorTests.RunAllGenerators([ArchiveClient, gateway, AppSource, .. extraSources], contract);
+    }
+
+    /// <summary>
+    /// A second inner operation, beside the one the gateway forwards to, with the links given.
+    /// </summary>
+    private static string PurgeWidget(string links)
+    {
+        return $$"""
+            {{links}}
+            [HttpPost]
+            public partial class PurgeWidgetCommand : ICommand<WidgetResult>
+            {
+                public string Id { get; set; } = "";
+            }
+            """;
+    }
+
+    private static string WithInnerLinks(string links, string otherOperation = "")
     {
         return $$"""
             namespace Inner
@@ -812,6 +951,8 @@ public class UpstreamLinkGateGeneratorTests
                 {
                     public string Id { get; set; } = "";
                 }
+
+                {{otherOperation}}
             }
             """;
     }
@@ -893,5 +1034,36 @@ public class UpstreamLinkGateGeneratorTests
         var end = Array.FindIndex(lines, start, static l => l.TrimEnd().EndsWith(");", StringComparison.Ordinal));
 
         return string.Join("\n", lines[start..(end + 1)]).Replace("\r", string.Empty);
+    }
+
+    /// <summary>
+    /// A lookup as a companion generator wrote one before gateway gating: the interface's members and no others.
+    /// </summary>
+    private sealed class CompanionLookup : IOperationLookup
+    {
+        public OperationModel? FindByMetadataName(string metadataName)
+        {
+            return null;
+        }
+
+        public OperationModel? Find(INamedTypeSymbol typeSymbol)
+        {
+            return null;
+        }
+
+        public INamedTypeSymbol? FindTypeByMetadataName(string metadataName)
+        {
+            return null;
+        }
+
+        public IReadOnlyList<SelfLinkBindingInfo> FindSelfLinksForResourceType(INamedTypeSymbol resourceType)
+        {
+            return [];
+        }
+
+        public SemanticModel? GetSemanticModel(SyntaxTree syntaxTree)
+        {
+            return null;
+        }
     }
 }

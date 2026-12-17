@@ -261,9 +261,10 @@ public class OperationDescriptorSourceGenerator : IIncrementalGenerator, ITracke
     }
 
     /// <summary>
-    /// What the descriptor's upstream link gate, BPGW036 and BPGW037 read of the inner contract and the clients, which may be
+    /// What the descriptor's upstream link gate and BPGW036 to BPGW039 read of the inner contract and the clients, which may be
     /// in another file or assembly: the gate itself, the links of the operation it cannot vouch for, with whether the inner
-    /// operation is unexposed, and why an <c>[UpstreamLinks&lt;TInner&gt;]</c> cannot gate it.
+    /// operation is unexposed, why an <c>[UpstreamLinks&lt;TInner&gt;]</c> cannot gate it, and the rels another inner
+    /// operation shares.
     /// </summary>
     /// <param name="type">The operation.</param>
     /// <param name="compilation">The compilation the clients are found in.</param>
@@ -277,8 +278,11 @@ public class OperationDescriptorSourceGenerator : IIncrementalGenerator, ITracke
         var misuse = UpstreamLinkGate.FindMisuse(type, ClientIndex)?.Cause;
         var unreachable = UpstreamLinkGate.FindUnreachableClient(type, ClientIndex)?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
+        var shared = UpstreamLinkGate.FindSharedRels(type, compilation);
+
         return Fingerprint.Join(
             gate,
+            Fingerprint.Join([.. shared.Select(static s => Fingerprint.Join(s.Resource, s.Rel, s.Other))]),
             Fingerprint.Join([.. unvouched.Select(static u => Fingerprint.Join(u.Resource.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), u.InnerUnexposed ? "!" : "?"))]),
             misuse,
             unreachable);

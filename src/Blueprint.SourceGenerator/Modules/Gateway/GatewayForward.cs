@@ -444,7 +444,12 @@ public static class GatewayForward
         }
     }
 
-    private static IEnumerable<INamedTypeSymbol> GetTypes(INamespaceSymbol ns)
+    /// <summary>
+    /// Gets the top-level types of a namespace and those under it.
+    /// </summary>
+    /// <param name="ns">The namespace.</param>
+    /// <returns>The types.</returns>
+    internal static IEnumerable<INamedTypeSymbol> GetTypes(INamespaceSymbol ns)
     {
         foreach (var member in ns.GetMembers())
         {
