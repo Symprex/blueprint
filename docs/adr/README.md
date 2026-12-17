@@ -17,6 +17,8 @@ title. Add the new ADR to the index below.
 
 | Date | Decision |
 |---|---|
+| [2025-07-18](2025-07-18-no-general-nested-execution.md) | No general nested operation execution |
+| [2026-09-15](2026-09-15-project-conditional-validators-into-openapi.md) | Project conditional validators into OpenAPI |
 | [2026-11-27](2026-11-27-rerunning-an-operation-after-a-refused-save.md) | Rerunning an operation after a refused save |
 | [2026-12-01](2026-12-01-nested-executions-leave-their-commits-to-the-root.md) | Nested executions leave their commits to the root (superseded 2026-12-15) |
 | [2026-12-01](2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md) | Replaying a repeated request from an idempotency store |

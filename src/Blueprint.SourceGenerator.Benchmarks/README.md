@@ -45,4 +45,4 @@ See `docs/observability-and-dev-experience.md` for the full results table. Summa
 - **Pipeline execution**: ~52–67 ns, 216 B allocation
 - **Validation fast-path**: 2.3–4.5 μs (40–60% faster than runtime fallback)
 - **App registration (500 ops)**: ~120 μs, 219 KB
-- **Endpoint mapping (100 ops)**: ~628 μs (under 1 ms for S365-sized API surface)
+- **Endpoint mapping (100 ops)**: ~628 μs (under 1 ms for a large consuming app's API surface)

@@ -1,8 +1,8 @@
 # Testing Migration Guide
 
-This document maps Signature 365's testing patterns to Blueprint.Testing equivalents, providing concrete migration steps for the 42 test projects in S365.
+This document maps the testing patterns of a large legacy Blueprint consumer ("the consumer" below) to Blueprint.Testing equivalents, providing concrete migration steps for its 42 test projects.
 
-## S365 Test Infrastructure Scale
+## Consumer Test Infrastructure Scale
 
 | Metric | Count |
 |--------|-------|
@@ -19,9 +19,9 @@ This document maps Signature 365's testing patterns to Blueprint.Testing equival
 
 ## Test Infrastructure Comparison
 
-### S365 Current Stack
+### Legacy Consumer Stack
 
-| Component | S365 Implementation | Purpose |
+| Component | Legacy Implementation | Purpose |
 |---|---|---|
 | `WebApiFixtureFactory<T>` | Creates `ApiFixture` instances | Test host factory |
 | `ApiFixture` | Wraps `TestServer` + auth + helpers | Per-test executor |
@@ -46,7 +46,7 @@ This document maps Signature 365's testing patterns to Blueprint.Testing equival
 
 ### Method-Level Mapping
 
-| S365 Method / Property | Blueprint.Testing Equivalent | Notes |
+| Legacy Method / Property | Blueprint.Testing Equivalent | Notes |
 |---|---|---|
 | `apiFactory.Create(s => ...)` | `factory.Create(s => ...)` | Same signature and semantics |
 | `fixture.CommandAsync<T>(cmd)` | `fixture.CommandAsync<T>(cmd)` | ✅ Direct match |
@@ -72,8 +72,8 @@ This document maps Signature 365's testing patterns to Blueprint.Testing equival
 | `fixture.Authentication.MakeAnonymous()` | `fixture.Authentication.MakeAnonymous()` | ✅ Direct match |
 | `fixture.RunAllPublishedMessagesAsync()` | `fixture.RunAllPublishedMessagesAsync()` | ✅ Direct match |
 | `fixture.RunAndConsumeAllPublishedMessagesAsync()` | `fixture.RunAndConsumeAllPublishedMessagesAsync()` | ✅ Direct match |
-| `AuthenticateAsTenantAdministrator()` | Consumer-owned helper using `Authentication.Set(claims)` | S365 keeps own helper |
-| `CreateTenantUser()` | Consumer-owned helper | S365 keeps own helper |
+| `AuthenticateAsTenantAdministrator()` | Consumer-owned helper using `Authentication.Set(claims)` | Consumer keeps own helper |
+| `CreateTenantUser()` | Consumer-owned helper | Consumer keeps own helper |
 | `fixture.CreateClient()` | Use `BlueprintHttpTestHost.CreateClient()` for HTTP-level tests | Different host type |
 
 ---
@@ -82,12 +82,12 @@ This document maps Signature 365's testing patterns to Blueprint.Testing equival
 
 ### Step 1: Update Test Host Setup
 
-S365 uses `TestApiOperationExecutor` (legacy Blueprint.Testing), not `WebApiFixtureFactory`.
+The consumer uses `TestApiOperationExecutor` (legacy Blueprint.Testing), not `WebApiFixtureFactory`.
 There are ~28 test files that need migration.
 
 ```csharp
-// ─── BEFORE (S365 — actual pattern) ───────────────────────────
-// S365 tests use TestApiOperationExecutor from legacy Blueprint:
+// ─── BEFORE (legacy — actual pattern) ─────────────────────────
+// The consumer's tests use TestApiOperationExecutor from legacy Blueprint:
 var executor = TestApiOperationExecutor.CreateStandalone(o => o
     .WithOperation<CreateTemplateCommand>()
     .AddAuthentication(a => a.UseContextLoader<TestUserAuthContextFactory>())
@@ -96,7 +96,7 @@ var executor = TestApiOperationExecutor.CreateStandalone(o => o
 var result = await executor.ExecuteWithAuth(
     new CreateTemplateCommand { Name = "Test" },
     new Claim("sub", "user-1"),
-    new Claim("Sig365TenantId", "tenant-1"),
+    new Claim("ContosoTenantId", "tenant-1"),
     new Claim("scope", "Template::Create"));
 
 // ─── AFTER (Blueprint) — Option A: Direct host (minimal change) ──
@@ -110,7 +110,7 @@ var result = await host.ExecuteAsync(
     ctx => ctx.WithUser(claims =>
     {
         claims.Add(new Claim("sub", "user-1"));
-        claims.Add(new Claim("Sig365TenantId", "tenant-1"));
+        claims.Add(new Claim("ContosoTenantId", "tenant-1"));
         claims.Add(new Claim("scope", "Template::Create"));
     }));
 
@@ -153,12 +153,12 @@ public class TemplateApiTests : IClassFixture<TemplateTestFixtureFactory>
 ### Step 2: Migrate Auth Helpers
 
 ```csharp
-// ─── BEFORE (S365 — actual pattern) ───────────────────────────
-// S365 uses ExecuteWithAuth which passes raw Claim objects:
+// ─── BEFORE (legacy — actual pattern) ─────────────────────────
+// The consumer uses ExecuteWithAuth which passes raw Claim objects:
 var result = await executor.ExecuteWithAuth(
     new CreateTemplateCommand { Name = "Test" },
     new Claim("sub", "user-1"),
-    new Claim("Sig365TenantId", "tenant-1"),
+    new Claim("ContosoTenantId", "tenant-1"),
     new Claim(ClaimTypes.Permission, "*", "Template::Create"));
 
 // ─── AFTER (Blueprint) ────────────────────────────────────────
@@ -167,7 +167,7 @@ await host.ExecuteAsync(new CreateTemplateCommand { Name = "Test" },
     ctx => ctx.WithUser(claims =>
     {
         claims.Add(new Claim("sub", "user-1"));
-        claims.Add(new Claim("Sig365TenantId", "tenant-1"));
+        claims.Add(new Claim("ContosoTenantId", "tenant-1"));
         claims.Add(new Claim("scope", "Template::Create"));
     }));
 
@@ -176,7 +176,7 @@ await host.ExecuteAsync(operation,
     ctx => ctx.WithUser(claims =>
     {
         claims.Add(new Claim("sub", "partner-user"));
-        claims.Add(new Claim("Sig365PartnerId", "partner-1"));
+        claims.Add(new Claim("ContosoPartnerId", "partner-1"));
         claims.Add(new Claim("scope", "Partner::Read"));
     }));
 
@@ -185,8 +185,8 @@ await host.ExecuteAsync(operation,
     ctx => ctx.WithUser(claims =>
     {
         claims.Add(new Claim("sub", "internal-user"));
-        claims.Add(new Claim("Sig365RoleGroup", "Internal"));
-        claims.Add(new Claim("scope", "Signature365Admin.ReadWrite.All"));
+        claims.Add(new Claim("ContosoRoleGroup", "Internal"));
+        claims.Add(new Claim("scope", "ContosoAdmin.ReadWrite.All"));
     }));
 
 // Skip auth entirely (focus on handler logic)
@@ -196,15 +196,15 @@ await host.ExecuteAsync(operation, ctx => ctx.SkipAuthorisation());
 await host.ExecuteAsync(query);  // no context = anonymous
 ```
 
-> **Migration tip:** S365 can define helper extension methods (e.g. `AsTenantAdmin(tenantId)`)
+> **Migration tip:** the consumer can define helper extension methods (e.g. `AsTenantAdmin(tenantId)`)
 > that build the appropriate claims array, keeping test code concise. These helpers live in
-> the S365 test infrastructure, not in Blueprint.
+> the consumer's test infrastructure, not in Blueprint.
 
 ### Step 3: Migrate Command/Query Execution
 
 ```csharp
-// ─── BEFORE (S365 — actual pattern) ───────────────────────────
-// S365 uses ExecuteAsync on TestApiOperationExecutor:
+// ─── BEFORE (legacy — actual pattern) ─────────────────────────
+// The consumer uses ExecuteAsync on TestApiOperationExecutor:
 var result = await executor.ExecuteAsync(new CreateTemplateCommand { Name = "Test" });
 var template = await executor.ExecuteAsync(new GetTemplateQuery { Id = "1" });
 
@@ -221,7 +221,7 @@ var template = await fixture.QueryAsync(new GetTemplateQuery { Id = "1" });
 ### Step 4: Migrate Result Assertions
 
 ```csharp
-// ─── BEFORE (S365) ─────────────────────────────────────────────
+// ─── BEFORE (legacy) ───────────────────────────────────────────
 result.Should().NotBeNull();
 result.Should().BeOfType<TemplateResource>();
 Assert.Equal("Test", result.Name);
@@ -257,8 +257,8 @@ result.ShouldBeForbidden();
 ### Step 5: Migrate Background Task Assertions
 
 ```csharp
-// ─── BEFORE (S365) ─────────────────────────────────────────────
-// S365 uses .Tasks.All with FluentAssertions:
+// ─── BEFORE (legacy) ───────────────────────────────────────────
+// The consumer uses .Tasks.All with FluentAssertions:
 api.Tasks.All.Should().Contain(t => t is SendNotificationTask);
 api.Tasks.All.Should().ContainEquivalentOf(new UpdateDomainInfoBackgroundTask { TenantId = id });
 api.Tasks.All.Should().BeEmpty();
@@ -281,8 +281,8 @@ _fixture.Tasks!.AssertNoneEnqueued<DeletedNotificationTask>();
 ### Step 6: Migrate Message Bus Assertions
 
 ```csharp
-// ─── BEFORE (S365) ─────────────────────────────────────────────
-// S365 uses FakeBus (Rebus.TestHelpers) with custom Should() assertions:
+// ─── BEFORE (legacy) ───────────────────────────────────────────
+// The consumer uses FakeBus (Rebus.TestHelpers) with custom Should() assertions:
 api.Bus.Should().HavePublishedSingle<TemplateCreatedEvent>();
 api.Bus.Should().NotHavePublished<TemplateDeletedEvent>();
 var events = api.Bus.Should().HavePublished<TemplateEditedEvent>();
@@ -292,7 +292,7 @@ var msg = api.Bus.Events.OfType<MessagePublished>()
     .SingleOrDefault(m => m.EventMessage is TemplateCreatedEvent);
 
 // ─── AFTER (Blueprint) ────────────────────────────────────────
-// S365-compatible Should() chain works directly (zero churn):
+// Legacy-compatible Should() chain works directly (zero churn):
 _fixture.Bus!.Should().HavePublishedSingle<TemplateCreatedEvent>();
 _fixture.Bus!.Should().NotHavePublished<TemplateDeletedEvent>();
 var events = _fixture.Bus!.Should().HavePublished<TemplateEditedEvent>();
@@ -398,21 +398,21 @@ _host = new BlueprintTestHostBuilder<PortalApp, PortalAppExecutor>()
 
 ---
 
-## S365-Specific Test Patterns
+## Consumer-Specific Test Patterns
 
 ### Authentication Helper Migration
 
-S365 uses an `Authentication` class on `ApiFixture` with `Set()` and scoped `As()` methods:
+The consumer uses an `Authentication` class on `ApiFixture` with `Set()` and scoped `As()` methods:
 
 ```csharp
-// ─── BEFORE (S365) ─────────────────────────────────────────────
+// ─── BEFORE (legacy) ───────────────────────────────────────────
 // Set for entire fixture
 api.Authentication.Set(new ClaimsIdentity(
     new[]
     {
         new Claim("sub", "user-1"),
-        new Claim("sig365_tenant_id", "tenant-1"),
-        new Claim("sig365_assigned_scope_pair", "Signature.Read"),
+        new Claim("contoso_tenant_id", "tenant-1"),
+        new Claim("contoso_assigned_scope_pair", "Signature.Read"),
     },
     "Bearer"));
 
@@ -424,17 +424,17 @@ using (api.Authentication.As(tenantAdminIdentity))
 }
 
 // ─── AFTER (Blueprint) ────────────────────────────────────────
-// Ambient auth on the fixture — matches S365 exactly:
+// Ambient auth on the fixture — matches the legacy fixture exactly:
 _fixture.Authentication.Set(new ClaimsIdentity(
     new[]
     {
         new Claim("sub", "user-1"),
-        new Claim("sig365_tenant_id", "tenant-1"),
-        new Claim("sig365_assigned_scope_pair", "Signature.Read"),
+        new Claim("contoso_tenant_id", "tenant-1"),
+        new Claim("contoso_assigned_scope_pair", "Signature.Read"),
     },
     "Bearer"));
 
-// Scoped (reverts on dispose) — same API as S365:
+// Scoped (reverts on dispose) — same API as the legacy fixture:
 using (_fixture.Authentication.As(tenantAdminIdentity))
 {
     var result = await _fixture.QueryAsync(new GetSignaturesQuery());
@@ -448,17 +448,17 @@ var result = await _fixture.ExecuteAsync(
         new[]
         {
             new Claim("sub", "user-1"),
-            new Claim("sig365_tenant_id", "tenant-1"),
+            new Claim("contoso_tenant_id", "tenant-1"),
         },
         "Bearer")));
 ```
 
 ### FakeBus Assertion Migration
 
-S365 uses custom FluentAssertions extensions on `FakeBus`:
+The consumer uses custom FluentAssertions extensions on `FakeBus`:
 
 ```csharp
-// ─── BEFORE (S365) ─────────────────────────────────────────────
+// ─── BEFORE (legacy) ───────────────────────────────────────────
 api.Bus.Should().HavePublishedSingle<UserCreatedEvent>();
 api.Bus.Should().HavePublished<SignatureUpdatedEvent>();
 api.Bus.Should().NotHavePublished<TenantDeletedEvent>();
@@ -466,13 +466,13 @@ api.Bus.Should().HaveSent<ProcessImportTask>();
 
 // ─── AFTER (Blueprint) ────────────────────────────────────────
 // The fixture.Bus property is an alias for fixture.Messages with
-// S365-compatible assertion method names:
+// legacy-compatible assertion method names:
 var evt = fixture.Bus!.HavePublishedSingle<UserCreatedEvent>();
 var events = fixture.Bus!.HavePublished<SignatureUpdatedEvent>();
 fixture.Bus!.NotHavePublished<TenantDeletedEvent>();
 var sent = fixture.Bus!.HaveSent<ProcessImportTask>();
 
-// Note: S365 uses FluentAssertions `.Should().HavePublishedSingle<T>()`.
+// Note: the consumer uses FluentAssertions `.Should().HavePublishedSingle<T>()`.
 // Blueprint uses direct method calls: `fixture.Bus!.HavePublishedSingle<T>()`.
 // The migration is a regex-replaceable transformation:
 //   api.Bus.Should().HavePublishedSingle  →  fixture.Bus!.HavePublishedSingle
@@ -484,7 +484,7 @@ var sent = fixture.Bus!.HaveSent<ProcessImportTask>();
 Both frameworks use `BackgroundTaskCollector` with the same API:
 
 ```csharp
-// ─── BEFORE (S365) ─────────────────────────────────────────────
+// ─── BEFORE (legacy) ───────────────────────────────────────────
 var tasks = api.Tasks.Enqueued.OfType<SendWelcomeEmailTask>();
 tasks.Should().HaveCount(1);
 tasks.First().UserId.Should().Be("user-1");
@@ -501,16 +501,16 @@ tasks.Should().HaveCount(1);
 
 ### Authorization Test Fixture Migration
 
-S365 has a sophisticated `OperationAuthTestFixture<T>` pattern with declarative expectations:
+The consumer has a sophisticated `OperationAuthTestFixture<T>` pattern with declarative expectations:
 
 ```csharp
-// ─── BEFORE (S365) ─────────────────────────────────────────────
+// ─── BEFORE (legacy) ───────────────────────────────────────────
 public class CreateUserAuthTest : OperationAuthTestFixture<CreateUserCommand>
 {
     public CreateUserAuthTest(PortalApiFixtureFactory factory) : base(factory)
     {
-        this.ExpectTenantUserAllowed(S365Roles.TenantAdministrator);
-        this.ExpectTenantUserAllowed(S365Roles.TenantUsersManage);
+        this.ExpectTenantUserAllowed(ContosoRoles.TenantAdministrator);
+        this.ExpectTenantUserAllowed(ContosoRoles.TenantUsersManage);
         // Remaining roles are implicitly expected to be denied
     }
 }
@@ -540,10 +540,10 @@ public async Task Admin_role_succeeds()
 
 ### Database Extension Migration
 
-S365 uses `ApiFixtureDbExtensions` for tenant-scoped Marten queries:
+The consumer uses `ApiFixtureDbExtensions` for tenant-scoped Marten queries:
 
 ```csharp
-// ─── BEFORE (S365) ─────────────────────────────────────────────
+// ─── BEFORE (legacy) ───────────────────────────────────────────
 var user = await api.LoadFromDatabaseAsync<User>(tenantId, userId);
 user.Should().NotBeNull();
 
@@ -619,10 +619,10 @@ public class TemplateQueryTests
 
 ## Checklist Per Test Project
 
-For each of the 42 S365 test projects:
+For each of the consumer's 42 test projects:
 
 - [ ] Create a `BlueprintTestFixtureFactory<TApp, TExec>` subclass (1:1 replacement for `WebApiFixtureFactory<T>`)
-- [ ] Register via `IClassFixture<YourFactory>` (same xUnit pattern as S365)
+- [ ] Register via `IClassFixture<YourFactory>` (same xUnit pattern as the legacy fixture)
 - [ ] `fixture.CommandAsync<T>(cmd)` works as-is — Blueprint provides same signature
 - [ ] `fixture.QueryAsync<T>(query)` works as-is — Blueprint provides same signature
 - [ ] `fixture.BackgroundTaskAsync(task)` works as-is — same signature, auto-clears auth
@@ -630,7 +630,7 @@ For each of the 42 S365 test projects:
 - [ ] `fixture.Bus.Should().HavePublishedSingle<T>()` works on `TestMessageCollector` (same API)
 - [ ] `fixture.Bus.Clear()` works on `TestMessageCollector` (same API)
 - [ ] `fixture.Tasks.All` / `Enqueued` / `Scheduled` work on `BackgroundTaskCollector` (same shape)
-- [ ] Replace auth helpers with claims-based equivalents (S365-specific helpers stay consumer-owned)
+- [ ] Replace auth helpers with claims-based equivalents (consumer-specific helpers stay consumer-owned)
 - [ ] Replace result assertions with `ResultAssertionExtensions` where needed
 - [ ] Verify Marten test session isolation (per-test `LightweightSession()` via DI)
 - [ ] Run all tests in the project and confirm green
@@ -728,7 +728,7 @@ attempting to connect to Hangfire during tests. Registered automatically.
 ## BlueprintTestFixture API Reference
 
 `BlueprintTestFixture<TApp, TExec>` wraps `BlueprintTestHost` and provides the
-high-level API that mirrors S365's `ApiFixture` pattern:
+high-level API that mirrors the legacy `ApiFixture` pattern:
 
 ### Properties
 
@@ -767,9 +767,9 @@ high-level API that mirrors S365's `ApiFixture` pattern:
 
 ---
 
-## Quick Reference: S365 → Blueprint API Mapping
+## Quick Reference: Legacy → Blueprint API Mapping
 
-| S365 (`ApiFixture`) | Blueprint (`BlueprintTestFixture`) | Churn |
+| Legacy (`ApiFixture`) | Blueprint (`BlueprintTestFixture`) | Churn |
 |---|---|---|
 | `fixture.CommandAsync(cmd)` | `fixture.CommandAsync(cmd)` | ✅ None |
 | `fixture.QueryAsync(query)` | `fixture.QueryAsync(query)` | ✅ None |
@@ -787,4 +787,4 @@ high-level API that mirrors S365's `ApiFixture` pattern:
 
 > **Note:** `fixture.Bus` returns a `TestMessageCollector` (not `FakeBus`) — it supports
 > the same assertion methods (`HavePublishedSingle<T>()`, `NotHavePublished<T>()`, etc.)
-> so S365 `api.Bus.Should().HavePublishedSingle<T>()` works unchanged.
+> so the legacy `api.Bus.Should().HavePublishedSingle<T>()` works unchanged.
