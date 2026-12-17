@@ -1,7 +1,7 @@
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Sample;
 using Blueprint.SourceGenerator.Sample.Api;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;

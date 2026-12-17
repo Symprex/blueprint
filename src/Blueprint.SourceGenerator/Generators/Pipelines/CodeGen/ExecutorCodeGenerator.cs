@@ -1,4 +1,4 @@
-using Blueprint.SourceGenerator.CodeWriter;
+using Blueprint.SourceGenerator.Emit;
 using Blueprint.SourceGenerator.Helpers;
 
 namespace Blueprint.SourceGenerator.Generators.Pipelines;
@@ -32,7 +32,11 @@ internal static class ExecutorCodeGenerator
             .WithBody(
                 writer =>
                 {
-                    writer.AppendLine("var pipelineServices = new Blueprint.Runtime.Exec.PipelineServices(serviceProvider);");
+                    // An app whose scan allows it to be empty has no pipelines to give the services to.
+                    if (model.Handlers.Count > 0)
+                    {
+                        writer.AppendLine("var pipelineServices = new Blueprint.Runtime.Exec.PipelineServices(serviceProvider);");
+                    }
 
                     foreach (var handler in model.Handlers)
                     {

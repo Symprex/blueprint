@@ -1,8 +1,8 @@
 using System.Text;
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Generators.Pipelines;
 using Blueprint.SourceGenerator.Modules;
 using Blueprint.SourceGenerator.Planning;
-using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -143,12 +143,12 @@ public class DualCompanionGeneratorCompositionTests
 
         // Verify descriptor generator produced output
         var descriptorSources = result.GetGeneratedSources(nameof(TestMessagingCompanionDescriptorSourceGenerator));
-        descriptorSources.Should().HaveCountGreaterOrEqualTo(1,
+        descriptorSources.Should().HaveCountGreaterThanOrEqualTo(1,
             "the companion descriptor generator should produce output");
 
         // Verify pipeline generator produced output
         var pipelineSources = result.GetGeneratedSources(nameof(TestMessagingCompanionPipelineSourceGenerator));
-        pipelineSources.Should().HaveCountGreaterOrEqualTo(1,
+        pipelineSources.Should().HaveCountGreaterThanOrEqualTo(1,
             "the companion pipeline generator should produce output");
 
         // Verify messaging steps only appear in the IMessageConsumer operation pipeline

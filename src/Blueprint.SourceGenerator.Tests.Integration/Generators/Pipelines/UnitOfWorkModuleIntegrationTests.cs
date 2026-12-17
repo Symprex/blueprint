@@ -1,8 +1,8 @@
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Persistence;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
@@ -201,26 +201,6 @@ public class UnitOfWorkModuleIntegrationTests
         await pipeline.ExecuteAsync(context);
 
         unitOfWork.Events.Should().Equal("begin", "save");
-    }
-
-    [Fact]
-    public async Task When_query_is_nested_then_unit_of_work_is_neither_begun_nor_saved()
-    {
-        // A nested query shares the unit of work its command has already begun, so the begin is skipped where the save is.
-        var app = new IntegrationTestBlueprintApp();
-        var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, NullServiceProvider.Instance);
-        var unitOfWork = new TestUnitOfWork();
-        var serviceProvider = new PersistenceTestServiceProvider(unitOfWork);
-
-        var parent = new ApiOperationContext(serviceProvider, app, PersistableCommand.Configure(), CancellationToken.None)
-        {
-            SkipAuthorisation = true,
-        };
-        var nested = parent.CreateNested(new PersistenceQueryProof(), skipAuthorisation: true);
-
-        await executor.GetPipeline(typeof(PersistenceQueryProof)).ExecuteAsync(nested);
-
-        unitOfWork.Events.Should().BeEmpty();
     }
 
     [Fact]

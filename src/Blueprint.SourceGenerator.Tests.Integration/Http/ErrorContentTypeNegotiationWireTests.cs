@@ -1,11 +1,11 @@
 using System.ComponentModel.DataAnnotations;
+using AwesomeAssertions;
 using Blueprint.Authorization;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -245,7 +245,7 @@ public sealed class ErrorContentTypeNegotiationWireTests
 
             builder.Services.AddSingleton<IApiAuthoriser, ErrorOutcomeAuthoriser>();
             builder.Services.Configure<BlueprintHttpOptions>(options => options.NegotiateErrorContentType = negotiate);
-            builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(
+            builder.Services.AddIntegrationTestBlueprintApi(
                 static blueprint => blueprint.AddResourceAuthorizationProvider<PermitAllResourceAuthorizationProvider>());
 
             var app = builder.Build();

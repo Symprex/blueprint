@@ -1,6 +1,6 @@
+using AwesomeAssertions;
 using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.BlueprintAppModel;
 
@@ -31,15 +31,16 @@ public class AppModelOpenApiDocumentBuilderContextTests
             "Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines.AlwaysExpandTestEmployee",
             "Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines.MultiExpandableTestEmployee",
             "Blueprint.SourceGenerator.Tests.Integration.Http.NodaTimeEchoResponse",
-            "Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines.SelfQueryTestApiResource",
             "Blueprint.SourceGenerator.Tests.Integration.Generators.BlueprintAppModel.SampleWidgetApiResource",
             "Blueprint.SourceGenerator.Tests.Integration.Generators.BlueprintAppModel.UnexposedFixtureApiResource",
+            "Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines.CreateAppWideRenamedHeaderBoundWidgetCommand",
             "Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape.LegacyShapeTenantApiResource",
             "Blueprint.Model.PagedApiResource<Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape.LegacyShapeTenantApiResource>",
             "Blueprint.Http.ResourceEvent<Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape.LegacyShapeTenantApiResource>",
             "Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape.LegacyShapeListApiResource<Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape.LegacyShapeCountryApiResource>",
             "Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape.LegacyShapeGatewayRunApiResource",
             "Blueprint.SourceGenerator.Sample.Contract.Api.TemplateApiResource",
+            "Blueprint.SourceGenerator.Sample.Contract.Api.ExportJobApiResource",
             "Blueprint.SourceGenerator.Tests.Integration.Upstream.UpstreamNoteApiResource",
             "Blueprint.SourceGenerator.Tests.Integration.Http.SchemaNameCollisions.CollisionHolderApiResource",
             "Blueprint.SourceGenerator.Tests.Integration.Http.SchemaNameCollisions.CollisionTrailApiResource",
@@ -64,6 +65,7 @@ public class AppModelOpenApiDocumentBuilderContextTests
             "Blueprint.SourceGenerator.Tests.Integration.Http.ConverterWrittenBodyId",
             "Blueprint.SourceGenerator.Tests.Integration.Http.HrefWidgetApiResource",
             "Blueprint.SourceGenerator.Tests.Integration.Http.HrefWidgetSecretPartialApiResource",
+            "Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines.IdempotentWidgetApiResource",
             "Blueprint.SourceGenerator.Tests.Integration.Http.HrefUnlinkedApiResource",
             "Blueprint.SourceGenerator.Tests.Integration.Http.DictionaryShapeApiResource",
             "Blueprint.SourceGenerator.Tests.Integration.Http.ExtensionShapeApiResource",

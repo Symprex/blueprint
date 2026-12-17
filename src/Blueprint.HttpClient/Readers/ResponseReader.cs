@@ -25,7 +25,7 @@ namespace Blueprint.HttpClient.Readers;
 /// <see cref="Blueprint.OperationResult"/> or <see cref="object"/>: <see cref="BodilessResultResponseReader{T}"/>.</description></item>
 /// <item><description><see cref="Blueprint.Runtime.Exec.OkResult{T}"/>, <see cref="Blueprint.Runtime.Exec.CreatedResult{T}"/>
 /// or <see cref="Blueprint.Runtime.Exec.AcceptedResult{T}"/>: <see cref="ContentResultResponseReader{TResult, TContent}"/>,
-/// which reads one alone exactly as <see cref="JsonResponseReader{T}"/> does and is needed only for a union's member.</description></item>
+/// which reads one from its content, alone or as a union's member.</description></item>
 /// <item><description>Anything else, <see cref="string"/> included: <see cref="JsonResponseReader{T}"/>.</description></item>
 /// </list>
 /// <para>

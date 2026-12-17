@@ -1,9 +1,9 @@
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Persistence;
 using Blueprint.Rebus;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -14,8 +14,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 
 /// <summary>
 /// Proves that a query's generated pipeline opens a Rebus transaction scope, enlists it and saves the unit of work, as a
-/// command's does, unless the query is marked <c>[DoNotSaveChanges]</c> — and that a query run nested, as a resource
-/// event's self query is, does none of that.
+/// command's does, unless the query is marked <c>[DoNotSaveChanges]</c>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -25,13 +24,6 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// <c>[NoRebusTransaction]</c> (<c>BlueprintRebus/StartRebusTransactionScopeMiddleware.cs:25-30</c>). Portal's
 /// <c>Microsoft365AddOnConnectQueryExecutorPipeline.cs:114-134</c> opens the scope, enlists the session, runs the handler,
 /// completes the scope and saves the session.
-/// </para>
-/// <para>
-/// All four middlewares declared <c>SupportsNestedExecution =&gt; false</c>, and legacy ran a nested context through the
-/// pipeline built without them (<c>Blueprint/CodeGennedExecutor.cs:99-100</c>): the same query's
-/// <c>ExecuteNestedAsync</c> (<c>:180-253</c>) has no scope, enlistment or save. A resource event's self query is the one
-/// nested execution this framework makes (<c>ResourceEventHandler.cs:116</c> in legacy), and it shares its command's scope
-/// and session.
 /// </para>
 /// </remarks>
 public class QueryUnitOfWorkIntegrationTests
@@ -63,21 +55,6 @@ public class QueryUnitOfWorkIntegrationTests
         log.HandlerAmbientTransaction.Should().NotBeNull("the query still runs in a Rebus transaction scope of its own");
     }
 
-    [Fact]
-    public async Task When_a_commands_self_query_runs_nested_then_it_neither_opens_a_scope_nor_enlists_nor_saves()
-    {
-        // The command enlists its own transaction, saves before its self query runs (so the query can read what it wrote)
-        // and saves again after its handler, then commits. The self query, GetSelfQueryTestResourceQuery, adds nothing: a
-        // scope of its own would add an "enlist" and a "commit", and a save of its own a "save".
-        await using var provider = BuildProvider();
-
-        var (result, log) = await ExecuteAsync<DeferredSelfQueryCommand>(provider);
-
-        result.WasSuccessful.Should().BeTrue();
-        ((IDeferredResourceEventResult)result).ResolvedContent.Should().NotBeNull("the self query ran");
-        log.Entries.Should().Equal("enlist", "save", "save", "commit");
-    }
-
     private static async Task<(OperationResult Result, EnlistmentLog Log)> ExecuteAsync<TOperation>(ServiceProvider provider)
     {
         var app = provider.GetRequiredService<IntegrationTestBlueprintApp>();
@@ -97,8 +74,7 @@ public class QueryUnitOfWorkIntegrationTests
     {
         var services = new ServiceCollection();
 
-        // The pipeline opens its Rebus scope only when an IBus is registered, and runs a self query through the executor
-        // it resolves from the root provider.
+        // The pipeline opens its Rebus scope only when an IBus is registered.
         services.AddSingleton(Substitute.For<IBus>());
         services.AddSingleton<IntegrationTestBlueprintApp>();
         services.AddSingleton<BlueprintAppExecutor>(static sp =>

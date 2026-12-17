@@ -16,8 +16,8 @@ namespace Blueprint.Rebus;
 /// </para>
 /// <list type="bullet">
 /// <item><description>
-/// a generated pipeline that saves a unit of work — any operation without <c>[DoNotSaveChanges]</c>, queries included,
-/// but not one run nested, which joins its root's transaction — with the transaction of the
+/// a generated pipeline that saves a unit of work — any operation without <c>[DoNotSaveChanges]</c>, queries included —
+/// with the transaction of the
 /// <c>RebusTransactionScope</c> it opens, and only when an <see cref="Persistence.IUnitOfWork"/> is registered. It
 /// enlists once the tenant is resolved and the operation authorised and validated, straight before the handler, as
 /// legacy did, so an enlistment resolving a tenant-scoped service gets the caller's tenant, and an operation that is
@@ -44,8 +44,8 @@ namespace Blueprint.Rebus;
 /// </para>
 /// <list type="bullet">
 /// <item><description>
-/// a generated pipeline commits the <see cref="Messaging.IMessageOutbox"/>, runs the audit sink and flushes the
-/// background tasks after the save and before it completes the scope, so a message any of them sends joins the
+/// a generated pipeline commits the <see cref="Messaging.IMessageOutbox"/>, records the resource-event audit and flushes
+/// the background tasks after the save and before it completes the scope, so a message any of them sends joins the
 /// transaction after the save. Legacy had no such window: it completed its scope before it saved its session, and
 /// flushed and audited after it had completed the scope, which was still ambient until the method returned (legacy
 /// <c>AzureAdOauthReturnCommandExecutorPipeline.cs:117</c>, <c>:133-149</c> at Signature365 <c>8b40ecc961</c>). A send

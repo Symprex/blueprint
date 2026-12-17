@@ -1,5 +1,5 @@
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Generators.ApiResources;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Generators.ApiResource;
 

@@ -186,6 +186,49 @@ public sealed class GatewayBindingTests(SampleSystemFixture system)
         partnerNote.Should().Equal("text");
     }
 
+    [Fact]
+    public async Task An_exposed_command_with_no_key_property_sends_the_callers_idempotency_key_on_to_the_inner_apps_app_wide_key()
+    {
+        // #242: neither AddGatewayTenantNoteCommand nor AddTenantNoteCommand declares a key. The gateway's forward sends the
+        // caller's Idempotency-Key header on, and the inner app, which opts in with UseIdempotencyKeys(), records the first
+        // answer under it and replays it for the repeat.
+        using var caller = system.Gateway.CreateClient(this.CreateToken(tenantId: "tenant-idem", accountId: "tenant-idem"));
+        var key = Guid.NewGuid().ToString("N");
+        var records = system.Inner.Services.GetRequiredService<Blueprint.Testing.InMemoryIdempotencyRecords>();
+
+        // The forward sends a key derived from the caller's, so the record is counted rather than looked up by key.
+        int NoteRecords() => records.Committed.Count(static record => record.Id.StartsWith("Blueprint.SourceGenerator.Sample.Contract.Api.AddTenantNoteCommand/", StringComparison.Ordinal));
+        var before = NoteRecords();
+
+        var first = await PostNoteAsync(caller, "gateway/tenant-notes", new { text = "Hello" }, key);
+        var afterFirst = NoteRecords();
+        var repeat = await PostNoteAsync(caller, "gateway/tenant-notes", new { text = "Hello" }, key);
+
+        repeat.GetRawText().Should().Be(first.GetRawText());
+        afterFirst.Should().Be(before + 1, "the inner app records the first answer");
+        NoteRecords().Should().Be(afterFirst, "the repeat is replayed, not run and recorded again");
+
+        var changed = await caller.SendAsync(new HttpRequestMessage(HttpMethod.Post, "gateway/tenant-notes")
+        {
+            Content = JsonContent.Create(new { text = "Changed" }),
+            Headers = { { "Idempotency-Key", key } },
+        });
+        changed.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity, "the inner app refuses the key reused for a different request, and the gateway passes it back");
+    }
+
+    private static async Task<JsonElement> PostNoteAsync(System.Net.Http.HttpClient caller, string path, object body, string key)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body) };
+        request.Headers.Add("Idempotency-Key", key);
+
+        using var response = await caller.SendAsync(request);
+        var text = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, text);
+
+        using var document = JsonDocument.Parse(text);
+        return document.RootElement.Clone();
+    }
+
     private static async Task<JsonElement> PostNoteAsync(System.Net.Http.HttpClient caller, string path, object body)
     {
         var response = await caller.PostAsJsonAsync(path, body);

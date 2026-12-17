@@ -1,4 +1,4 @@
-using Blueprint.SourceGenerator.CodeWriter;
+using Blueprint.SourceGenerator.Emit;
 
 namespace Blueprint.SourceGenerator.Generators.Pipelines;
 

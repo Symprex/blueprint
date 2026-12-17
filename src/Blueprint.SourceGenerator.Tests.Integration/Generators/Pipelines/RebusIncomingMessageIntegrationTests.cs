@@ -1,10 +1,10 @@
 using System.Collections.Concurrent;
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Persistence;
 using Blueprint.Rebus;
 using Blueprint.Retry;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Rebus.Activation;
 using Rebus.Bus;
@@ -275,7 +275,7 @@ public sealed class RebusIncomingMessageIntegrationTests : IDisposable
                 o.SetNumberOfWorkers(1);
                 o.SetMaxParallelism(maxParallelism);
             }));
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>();
+        services.AddIntegrationTestBlueprintApi();
 
         this._services = services.BuildServiceProvider();
 

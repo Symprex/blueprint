@@ -128,7 +128,10 @@ public partial class OperationExecutorPipelineSourceGenerator : IIncrementalGene
                         SourceText.From(pipelineSource, Encoding.UTF8));
                 }
 
-                if (successfulHandlers.Count == 0)
+                // An app with no operations gets an executor only when its scan allows that (AllowEmpty), so it registers
+                // through AddBlueprintApi; otherwise BP003 has already failed the build.
+                var isAllowedEmptyApp = compilationModel.Handlers.Count == 0 && compilationModel.AllowsEmpty;
+                if (successfulHandlers.Count == 0 && !isAllowedEmptyApp)
                 {
                     return;
                 }
@@ -166,16 +169,15 @@ public partial class OperationExecutorPipelineSourceGenerator : IIncrementalGene
             new ApiAuthoriserModule(),
             new ValidationModule(),
             new HandlerExecutionModule(),
+            new IdempotencyKeyModule(),
             new UnitOfWorkModule(),
             new MessageOutboxModule(),
             new AuditingModule(),
-            new ResourceEventSelfQueryModule(),
             new ResourceEventAuditModule(),
             new AuditingManifestModule(),
             new BackgroundTaskFlushModule(),
             new LinkGenerationModule(),
             new ResourceExpansionModule(),
-            new DeferredNestedEffectsModule(),
             new PipelineReturnModule(),
             new DefaultExceptionTranslationModule(),
             .. additionalModules,

@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -72,7 +72,7 @@ public sealed class ApiCatalogConcurrencyTests
     private static ServiceProvider CreateProvider()
     {
         var services = new ServiceCollection().AddLogging();
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(
+        services.AddIntegrationTestBlueprintApi(
             static blueprint => blueprint.AddResourceAuthorizationProvider<PermitAllResourceAuthorizationProvider>());
 
         return services.BuildServiceProvider();

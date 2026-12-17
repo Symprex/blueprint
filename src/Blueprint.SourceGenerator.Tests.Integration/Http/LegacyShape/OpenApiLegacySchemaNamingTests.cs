@@ -1,6 +1,6 @@
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Runtime.Http;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 

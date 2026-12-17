@@ -39,10 +39,11 @@ public sealed class ResourceExpansionModule : IBlueprintSourceGeneratorModule, I
 
     /// <inheritdoc />
     /// <remarks>
-    /// After <see cref="BackgroundTaskFlushModule"/> (1000) and before <see cref="ResourceEventAuditModule"/> (1020), as
-    /// legacy's <c>ResourceExpandMiddleware</c> ran after its background task runner and before its resource event handler
-    /// (Signature365 <c>8b40ecc961</c>, <c>AzureAdOauthReturnCommandExecutorPipeline.cs:139-149</c>). So a resource event is
-    /// audited with its data expanded.
+    /// After <see cref="BackgroundTaskFlushModule"/> (1000), as legacy's <c>ResourceExpandMiddleware</c> ran after its
+    /// background task runner (Signature365 <c>8b40ecc961</c>, <c>AzureAdOauthReturnCommandExecutorPipeline.cs:139-149</c>).
+    /// Legacy expanded before its resource event handler too, and so audited the event expanded; here
+    /// <see cref="ResourceEventAuditModule"/> (960) audits it at the commit, before it is expanded, so that a failed
+    /// expansion cannot leave it unaudited.
     /// </remarks>
     public int Order => 1010;
 
@@ -344,6 +345,18 @@ public sealed class ResourceExpansionModule : IBlueprintSourceGeneratorModule, I
 
             return hash.ToString("X8");
         }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="type"/> has an <c>Expandable&lt;T&gt;</c> property, or one on a complex type it holds, which
+    /// this module's expansion step would expand: the same walk, so a type that is expanded is a type that answers true.
+    /// </summary>
+    /// <param name="type">The content type.</param>
+    /// <param name="expandableOpenGeneric">The compilation's <c>Blueprint.Model.Expandable&lt;T&gt;</c>.</param>
+    /// <returns>Whether the type has an expandable property.</returns>
+    internal static bool HasExpandableProperty(INamedTypeSymbol type, INamedTypeSymbol expandableOpenGeneric)
+    {
+        return FindExpandableProperties(type, expandableOpenGeneric, alwaysExpandAttribute: null, currentPath: null, visited: []).Count > 0;
     }
 
     private static List<ExpandablePropertyInfo> FindExpandableProperties(

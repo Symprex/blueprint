@@ -1,8 +1,8 @@
 using System.ComponentModel.DataAnnotations;
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;

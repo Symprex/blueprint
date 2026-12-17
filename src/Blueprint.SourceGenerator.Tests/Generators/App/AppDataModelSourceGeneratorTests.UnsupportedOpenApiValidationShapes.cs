@@ -1,5 +1,5 @@
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Generators.App;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Generators.AppDataModel;
 

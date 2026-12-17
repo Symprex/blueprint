@@ -73,23 +73,27 @@ internal static class UpstreamLinkCapture
     /// <param name="client">The <c>[BlueprintClient]</c> class whose transport read it.</param>
     internal static void Commit<T>(T result, HttpStatusCode status, Type client)
     {
-        var content = (UnionMember<T>.Get is { } member ? member(result) : result) switch
+        // What a host links: an OkResult's, CreatedResult's or AcceptedResult's content, and a resource event's, never a
+        // NotFoundResult's. A value read as itself is the content of the result its status stands for.
+        var (content, emptyIsEvidence) = (UnionMember<T>.Get is { } member ? member(result) : result) switch
         {
-            // What a host links: an OkResult's content, and a resource event's, never a CreatedResult's, AcceptedResult's or
-            // NotFoundResult's.
-            OkResult ok => ok.Content,
-            ResourceEventResult resourceEventResult => resourceEventResult.Content,
-            ResourceEvent resourceEvent => resourceEvent.Data,
-            OperationResult => null,
-
-            // A value read as itself is the OkResult a host answers a plain value with when it is a 200; at another status,
-            // the content of a CreatedResult or AcceptedResult.
-            var value => status == HttpStatusCode.OK ? value : null,
+            OkResult ok => (ok.Content, true),
+            CreatedResult created => (created.Content, false),
+            AcceptedResult accepted => (accepted.Content, false),
+            ResourceEventResult resourceEventResult => (resourceEventResult.Content, true),
+            ResourceEvent resourceEvent => (resourceEvent.Data, true),
+            OperationResult => (null, false),
+            var value => status switch
+            {
+                HttpStatusCode.OK => (value, true),
+                HttpStatusCode.Created or HttpStatusCode.Accepted => (value, false),
+                _ => ((object?)null, false),
+            },
         };
 
         if (content is not null)
         {
-            Walk(content, client);
+            Walk(content, client, emptyIsEvidence);
         }
     }
 
@@ -97,9 +101,16 @@ internal static class UpstreamLinkCapture
     /// Walks a resource as <c>LinkGeneratorHandler.AddResourceLinksAsync</c> does: the resource, then a collection's items,
     /// each walked the same way, until the first that is neither a resource nor a collection.
     /// </summary>
-    private static void Walk(object resource, Type client)
+    /// <param name="resource">The resource or collection.</param>
+    /// <param name="client">The <c>[BlueprintClient]</c> class whose transport read it.</param>
+    /// <param name="emptyIsEvidence">
+    /// Whether a resource with no rels is evidence that the host hid them all. Not so for a <see cref="CreatedResult"/>'s or
+    /// <see cref="AcceptedResult"/>'s content: a host on a Blueprint before #262 wrote that with <c>"$links":{}</c> without
+    /// checking any link, and nothing in the response tells the two apart. A rel there shows that the host did check.
+    /// </param>
+    private static void Walk(object resource, Type client, bool emptyIsEvidence)
     {
-        if (resource is ApiResource { PendingUpstreamRels: { } rels } apiResource)
+        if (resource is ApiResource { PendingUpstreamRels: { } rels } apiResource && (emptyIsEvidence || rels.Any()))
         {
             apiResource.UpstreamLinkEvidence = new UpstreamLinkEvidence(client, rels);
             apiResource.PendingUpstreamRels = null;
@@ -119,7 +130,7 @@ internal static class UpstreamLinkCapture
                 break;
             }
 
-            Walk(item, client);
+            Walk(item, client, emptyIsEvidence);
         }
     }
 

@@ -1,3 +1,4 @@
+using Blueprint.SourceGenerator.Emit;
 using Blueprint.SourceGenerator.Generators.Pipelines.Model;
 using Blueprint.SourceGenerator.Helpers;
 using Microsoft.CodeAnalysis;
@@ -136,6 +137,18 @@ public readonly struct PipelineContributorContext
     }
 
     /// <summary>
+    /// Makes the generated pipeline rerun its body as <see cref="RetryOn"/> does, but only for a request that sent an
+    /// app-wide idempotency key to an app that opted in to them (#242), after the policies <see cref="RetryOn"/> added. Any
+    /// other request runs with those policies alone, as it would without the call.
+    /// </summary>
+    /// <param name="policy">The policy's name.</param>
+    /// <param name="times">How many reruns, 1 to 5; or 0, for as many as the registered policy says.</param>
+    public void RetryOnWhenAppWideIdempotencyKeySent(string policy, int times)
+    {
+        this._plan.AddAppWideIdempotencyKeyRetryPolicy(new RetryPolicyUse(policy, times));
+    }
+
+    /// <summary>
     /// Declares that the handler result variable is guaranteed to be a successful
     /// <c>OperationResult</c> at compile time (e.g. <c>OkResult&lt;T&gt;</c>
     /// or <c>NoResultOperationResult</c>). When set, the code generator omits the
@@ -217,11 +230,11 @@ public readonly struct PipelineContributorContext
 
     /// <summary>
     /// Registers a class-level helper method (or other member) on the generated pipeline class.
-    /// The callback is deferred until code generation applies it to the <see cref="CodeWriter.ClassBuilder"/>
+    /// The callback is deferred until code generation applies it to the <see cref="ClassBuilder"/>
     /// before the source is built, so the member is present alongside <c>ExecuteAsync</c>.
     /// </summary>
     /// <param name="configure">A callback that receives the pipeline class builder and adds the member.</param>
-    public void AddDeferredClassMember(Action<CodeWriter.ClassBuilder> configure)
+    public void AddDeferredClassMember(Action<ClassBuilder> configure)
     {
         this._plan.AddDeferredClassMember(configure);
     }

@@ -1,9 +1,9 @@
 using System.Text;
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Generators.Descriptors;
 using Blueprint.SourceGenerator.Generators.Pipelines;
 using Blueprint.SourceGenerator.Modules;
 using Blueprint.SourceGenerator.Planning;
-using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -51,7 +51,7 @@ public class MessageOutboxModuleTests
     }
 
     [Fact]
-    public void When_query_operation_then_pipeline_has_a_message_outbox_contribution_for_a_commit_left_it_by_a_nested_command()
+    public void When_query_operation_then_pipeline_has_no_message_outbox_contribution()
     {
         var compilation = CreateCompilation(
             """
@@ -80,8 +80,8 @@ public class MessageOutboxModuleTests
         result.Diagnostics.Should().BeEmpty();
         result.Value.Should().NotBeNull();
 
-        // It commits no outbox of its own, only one a command it executed nested left it (#204).
-        result.Value!.Contributions.Should().Contain(
+        // A query commits no outbox.
+        result.Value!.Contributions.Should().NotContain(
             static c => c.ContributorId == nameof(MessageOutboxModule));
     }
 
@@ -263,7 +263,7 @@ public class MessageOutboxModuleTests
         result.Diagnostics.Should().BeEmpty("the compilation should have no diagnostics");
 
         var pipelineSources = result.GetGeneratedSources(nameof(OperationExecutorPipelineSourceGenerator));
-        pipelineSources.Should().HaveCountGreaterOrEqualTo(1, "pipeline should be generated");
+        pipelineSources.Should().HaveCountGreaterThanOrEqualTo(1, "pipeline should be generated");
 
         var outputText = new StringBuilder();
         foreach (var s in pipelineSources.OrderBy(static s => s.HintName))

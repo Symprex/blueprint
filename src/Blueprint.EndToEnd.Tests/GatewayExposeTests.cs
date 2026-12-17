@@ -194,7 +194,7 @@ public sealed class GatewayExposeTests(SampleSystemFixture system)
     [Fact]
     public async Task An_exposed_delete_whose_inner_event_has_no_data_carries_the_gateways_href_for_the_resource()
     {
-        // Symprex/blueprint#188: the inner service answers with a ResourceDeleted<T> made from a self query, which it
+        // Symprex/blueprint#188: the inner service answers with a ResourceDeleted<T> made from a URL, which it
         // writes with its own href and no data. A forwarded one used to come back with no href at all, where a hand-written
         // gateway handler's own ResourceDeleted<T> carried the gateway's, which clients evict their cache by.
         var id = await this.SeedTemplateAsync("Discarded Template");
@@ -518,6 +518,142 @@ public sealed class GatewayExposeTests(SampleSystemFixture system)
         return operation.TryGetProperty("parameters", out var parameters)
             ? parameters.EnumerateArray().Select(static p => p.GetRawText()).ToList()
             : [];
+    }
+
+    [Fact]
+    public async Task An_exposed_command_passes_the_callers_idempotency_key_on_so_a_repeat_gets_the_first_answer()
+    {
+        // Symprex/blueprint#120: the gateway binds Idempotency-Key from its caller's header onto the inner command's
+        // [FromHeader] property, and the client used to send that property nowhere, so the inner service refused the
+        // forward as having no key.
+        using var caller = system.Gateway.CreateClient(system.CreateCallerToken());
+        var key = Guid.NewGuid().ToString("N");
+
+        var first = await PostExportAsync(caller, key);
+        var repeat = await PostExportAsync(caller, key);
+        var other = await PostExportAsync(caller, Guid.NewGuid().ToString("N"));
+
+        repeat.Should().Be(first, "a repeat of the same key is answered from the inner service's idempotency record");
+        other.Should().NotBe(first, "another key starts another job");
+
+        static async Task<string> PostExportAsync(System.Net.Http.HttpClient caller, string key)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "gateway/templates/export-jobs") { Content = JsonContent.Create(new { nameFilter = "x" }) };
+            request.Headers.Add("Idempotency-Key", key);
+
+            using var response = await caller.SendAsync(request);
+            var text = await response.Content.ReadAsStringAsync();
+            response.StatusCode.Should().Be(HttpStatusCode.OK, text);
+
+            using var body = JsonDocument.Parse(text);
+            return body.RootElement.GetProperty("jobId").GetString()!;
+        }
+    }
+
+    [Theory]
+    [InlineData("key\twith-a-tab")]
+    [InlineData(null)]
+    public async Task A_header_that_is_not_an_IdempotencyKey_is_refused_by_the_gateway_with_the_invalid_key_problem(string? key)
+    {
+        // #250: the inner command declares its key as an IdempotencyKey, and the gateway's copy keeps the type, so the
+        // gateway's own binding answers a header that is not a key, before anything is forwarded. Null stands for a key of
+        // 256 characters, one over the limit.
+        key ??= new string('k', 256);
+        using var caller = system.Gateway.CreateClient(system.CreateCallerToken());
+        using var request = new HttpRequestMessage(HttpMethod.Post, "gateway/templates/export-jobs") { Content = JsonContent.Create(new { nameFilter = "x" }) };
+        request.Headers.TryAddWithoutValidation("Idempotency-Key", key);
+
+        using var response = await caller.SendAsync(request);
+
+        var text = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, text);
+        using var problem = JsonDocument.Parse(text);
+        problem.RootElement.GetProperty("type").GetString().Should().Be("idempotency_key_invalid");
+    }
+
+    [Fact]
+    public async Task A_key_reused_for_a_different_request_reaches_the_gateways_caller_as_the_reused_key_problem()
+    {
+        // Symprex/blueprint#235: the inner service answers 422 idempotency_key_reused, which the client used to read as a
+        // validation failure, so the gateway's caller got an empty validation problem instead.
+        using var caller = system.Gateway.CreateClient(system.CreateCallerToken());
+        var key = Guid.NewGuid().ToString("N");
+
+        using var first = await PostExportAsync(caller, key, "first");
+        first.StatusCode.Should().Be(HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
+
+        using var reused = await PostExportAsync(caller, key, "changed");
+
+        var text = await reused.Content.ReadAsStringAsync();
+        reused.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity, text);
+        using var problem = JsonDocument.Parse(text);
+        problem.RootElement.GetProperty("type").GetString().Should().Be("idempotency_key_reused");
+        problem.RootElement.TryGetProperty("errors", out _).Should().BeFalse(text);
+
+        static Task<HttpResponseMessage> PostExportAsync(System.Net.Http.HttpClient caller, string key, string nameFilter)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, "gateway/templates/export-jobs") { Content = JsonContent.Create(new { nameFilter }) };
+            request.Headers.Add("Idempotency-Key", key);
+
+            return caller.SendAsync(request);
+        }
+    }
+
+    [Fact]
+    public async Task An_exposed_lone_accepted_result_is_answered_as_the_inner_job_with_202()
+    {
+        // Symprex/blueprint#262: the forward used to read the upstream's 202 body as the AcceptedResult wrapper, not as its
+        // content, so making the result threw and the gateway answered 500.
+        using var caller = system.Gateway.CreateClient(system.CreateCallerToken());
+
+        var response = await caller.PostAsJsonAsync("gateway/templates/exports", new { nameFilter = "x" });
+
+        var text = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.Accepted, text);
+        using var body = JsonDocument.Parse(text);
+        body.RootElement.GetProperty("jobId").GetString().Should().NotBeNullOrEmpty();
+        body.RootElement.GetProperty("estimatedSeconds").GetInt32().Should().Be(30);
+    }
+
+    [Fact]
+    public async Task An_exposed_lone_created_result_is_answered_as_the_inner_copy_with_201_and_gateway_links()
+    {
+        var id = await this.SeedTemplateAsync("Duplicated Template " + Guid.NewGuid().ToString("N"));
+        using var caller = system.Gateway.CreateClient(system.CreateCallerToken());
+
+        var response = await caller.PostAsJsonAsync("gateway/templates/duplicates", new { id });
+
+        var text = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.Created, text);
+        using var body = JsonDocument.Parse(text);
+        var copyId = body.RootElement.GetProperty("id").GetString();
+        copyId.Should().NotBe(id);
+        body.RootElement.GetProperty("name").GetString().Should().StartWith("Duplicated Template ");
+
+        // The link step links a created result's content as it does a bare resource: the gateway's own links, never the
+        // inner service's, which the content arrived with.
+        var links = body.RootElement.GetProperty("$links");
+        links.GetProperty("self").GetProperty("href").GetString()
+            .Should().Be(new Uri(system.Gateway.BaseAddress, $"gateway/templates/{copyId}").ToString());
+        links.EnumerateObject().Select(static link => link.Value.GetProperty("href").GetString())
+            .Should().OnlyContain(href => href!.StartsWith(system.Gateway.BaseAddress + "gateway/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_exposed_lone_ok_result_is_answered_as_the_inner_template_with_200_and_gateway_links()
+    {
+        var name = "Named Template " + Guid.NewGuid().ToString("N");
+        var id = await this.SeedTemplateAsync(name);
+        using var caller = system.Gateway.CreateClient(system.CreateCallerToken());
+
+        var response = await caller.GetAsync($"gateway/templates/by-name?name={Uri.EscapeDataString(name)}");
+
+        var text = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, text);
+        using var body = JsonDocument.Parse(text);
+        body.RootElement.GetProperty("id").GetString().Should().Be(id);
+        body.RootElement.GetProperty("$links").GetProperty("self").GetProperty("href").GetString()
+            .Should().Be(new Uri(system.Gateway.BaseAddress, $"gateway/templates/{id}").ToString());
     }
 
     /// <summary>

@@ -1,6 +1,6 @@
+using AwesomeAssertions;
 using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -71,7 +71,7 @@ public sealed class DeclaredApiMappingTests
     private static WebApplication CreateApp(Action<BlueprintServiceBuilder> declare)
     {
         var builder = WebApplication.CreateSlimBuilder();
-        builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(blueprint =>
+        builder.Services.AddIntegrationTestBlueprintApi(blueprint =>
         {
             blueprint.AddResourceAuthorizationProvider<PermitAllResourceAuthorizationProvider>();
             declare(blueprint);

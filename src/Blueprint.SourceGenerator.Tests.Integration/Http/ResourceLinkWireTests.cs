@@ -1,13 +1,13 @@
 using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.Http;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.Runtime.Expansion;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -315,7 +315,7 @@ public sealed class ResourceLinkWireTests
 
             // The one expander type every test expanding DepartmentResource uses (see TestDepartmentExpander's remarks).
             builder.Services.AddSingleton<IResourceExpander, TestDepartmentExpander>();
-            builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(blueprint =>
+            builder.Services.AddIntegrationTestBlueprintApi(blueprint =>
             {
                 blueprint.AddResourceAuthorizationProvider<PermitAllResourceAuthorizationProvider>();
                 configure?.Invoke(blueprint);

@@ -1,10 +1,10 @@
 using System.Text;
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -58,18 +58,6 @@ public sealed class ResponseBufferOwnershipTests
     }
 
     [Fact]
-    public async Task When_a_deferred_resource_event_body_write_is_still_pending_then_the_next_response_on_the_thread_does_not_change_it()
-    {
-        var (services, context) = CreateOperationContext();
-
-        await AssertFirstBodyKeptAsync(
-            services,
-            http => new HttpOperationResultExecutor().TryExecuteAsync(http, context, CreateDeferredEvent(FirstId)),
-            http => new HttpOperationResultExecutor().TryExecuteAsync(http, context, CreateDeferredEvent(SecondId)),
-            static body => body.RootElement.GetProperty("data").GetProperty("id").GetString());
-    }
-
-    [Fact]
     public async Task When_a_pipeline_written_ok_body_write_is_still_pending_then_the_next_response_on_the_thread_does_not_change_it()
     {
         var (services, context) = CreateOperationContext();
@@ -113,7 +101,7 @@ public sealed class ResponseBufferOwnershipTests
     {
         var services = new ServiceCollection()
             .AddLogging()
-            .AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>()
+            .AddIntegrationTestBlueprintApi()
             .BuildServiceProvider();
         var app = services.GetRequiredService<IntegrationTestBlueprintApp>();
 
@@ -124,14 +112,6 @@ public sealed class ResponseBufferOwnershipTests
     private static ResourceEventResult<LinkWireWidgetApiResource> CreateEvent(string id)
     {
         return new ResourceEventResult<LinkWireWidgetApiResource>(ChangeType.Updated, "linkWireWidget.updated", id, new LinkWireWidgetApiResource { Id = id });
-    }
-
-    private static DeferredResourceEventResult<LinkWireWidgetApiResource> CreateDeferredEvent(string id)
-    {
-        var result = new DeferredResourceEventResult<LinkWireWidgetApiResource>(ChangeType.Updated, "linkWireWidget.updated", id, new GetLinkWireWidgetQuery { Id = id });
-        result.SetResolvedContent(new LinkWireWidgetApiResource { Id = id });
-
-        return result;
     }
 
     /// <summary>

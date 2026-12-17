@@ -7,6 +7,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AwesomeAssertions;
 using Blueprint.Authorization;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
@@ -14,7 +15,6 @@ using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Tenancy;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -501,7 +501,7 @@ public sealed class TenantIdBindingWireTests
                 builder.Services.AddSingleton<IOperationAuthoriser, DenyingOtherTenantAuthoriser>();
             }
 
-            builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(
+            builder.Services.AddIntegrationTestBlueprintApi(
                 blueprint => blueprint.AddTenancy<AsyncLocalTenantAccessor, ClaimTenantResolver>());
 
             var app = builder.Build();

@@ -1,6 +1,6 @@
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Generators.ApiExceptionStatusIndex;
 using Blueprint.SourceGenerator.Generators.Descriptors;
-using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -52,7 +52,7 @@ public class ApiExceptionStatusIndexGeneratorTests
         result.Diagnostics.Should().BeEmpty();
 
         var generatedSources = result.GetGeneratedSources(nameof(ApiExceptionStatusIndexGenerator));
-        generatedSources.Should().HaveCountGreaterOrEqualTo(2, "should emit the attribute type and the assembly attributes");
+        generatedSources.Should().HaveCountGreaterThanOrEqualTo(2, "should emit the attribute type and the assembly attributes");
 
         var statusesSource = generatedSources
             .FirstOrDefault(s => s.HintName.Contains("ApiExceptionStatuses"));

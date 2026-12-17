@@ -1,11 +1,11 @@
 using System.Net;
 using System.Text;
+using AwesomeAssertions;
 using Blueprint.Auditing;
 using Blueprint.Http;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -76,7 +76,7 @@ public sealed class BodilessHttpResultForwardingWireTests
 
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Logging.ClearProviders();
-            builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(
+            builder.Services.AddIntegrationTestBlueprintApi(
                 static blueprint => blueprint.AddResourceAuthorizationProvider<PermitAllResourceAuthorizationProvider>());
 
             var app = builder.Build();

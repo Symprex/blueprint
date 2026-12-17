@@ -628,7 +628,8 @@ internal static class GatewayBindings
     {
         return property.SetMethod is { DeclaredAccessibility: Accessibility.Public }
             && !property.GetAttributes().Any(static a => a.AttributeClass is { Name: "FromQueryAttribute" or "FromBodyAttribute" or "FromHeaderAttribute" or "FromCookieAttribute" or "FromAuthContextAttribute" } attributeClass
-                && attributeClass.IsInNamespace("Blueprint", "Model", "Attributes"));
+                && attributeClass.IsInNamespace("Blueprint", "Model", "Attributes"))
+            && !PropertyOwnershipModule.IsImpliedIdempotencyKeyHeader(property);
     }
 
     /// <summary>

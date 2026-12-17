@@ -1,5 +1,5 @@
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Modules.Auditing;
-using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 

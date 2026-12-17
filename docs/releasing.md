@@ -32,6 +32,9 @@ applies the label from the type. Retitling a PR re-runs it and swaps the label, 
 never the label**. Bot PRs (the skills sync) are exempt and labelled `maintenance`. The rules live in
 `.github/scripts/pr-title.mjs`, with tests beside it.
 
+The workflow runs on `pull_request`, so a PR from a fork gets a read-only token: its title is still
+checked, but the label step fails. Label a fork's PR by hand from its title's type.
+
 Commits inside a PR need no particular format. The PR title is what reaches the release notes.
 
 ## Choosing the version

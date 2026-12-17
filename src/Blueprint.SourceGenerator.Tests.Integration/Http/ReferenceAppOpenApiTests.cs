@@ -1,9 +1,9 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Sample;
 using Blueprint.SourceGenerator.Sample.Api;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -1591,7 +1591,7 @@ public class ReferenceAppOpenApiTests
 
         using var doc = JsonDocument.Parse(json);
         var linkset = doc.RootElement.GetProperty("linkset");
-        linkset.GetArrayLength().Should().BeGreaterOrEqualTo(1);
+        linkset.GetArrayLength().Should().BeGreaterThanOrEqualTo(1);
 
         var first = linkset[0];
         first.GetProperty("anchor").GetString().Should().Be("https://api.example.com/");

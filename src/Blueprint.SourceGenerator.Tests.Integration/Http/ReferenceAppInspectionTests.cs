@@ -1,8 +1,8 @@
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Sample;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 
@@ -91,7 +91,7 @@ public class ReferenceAppInspectionTests
 
         var httpOperations = app.GetOperationsForHost("http");
 
-        httpOperations.Should().HaveCount(31, "all thirty-one sample operations should be exposed on the HTTP host");
+        httpOperations.Should().HaveCount(34, "all thirty-four sample operations should be exposed on the HTTP host");
         httpOperations.Select(static op => op.OperationType).Should().BeEquivalentTo(
         [
             typeof(GetTemplatesQuery),
@@ -112,6 +112,7 @@ public class ReferenceAppInspectionTests
             typeof(ArchiveTemplateCommand),
             typeof(BulkArchiveTemplatesCommand),
             typeof(ExportTemplatesCommand),
+            typeof(StartTemplateExportCommand),
             typeof(ChangePasswordCommand),
             typeof(GetTemplateHistoryQuery),
             typeof(HealthCheckQuery),
@@ -125,6 +126,8 @@ public class ReferenceAppInspectionTests
             typeof(SetTemplateNotificationPriorityCommand),
             typeof(AddTenantNoteCommand),
             typeof(DiscardTemplateCommand),
+            typeof(DuplicateTemplateCommand),
+            typeof(FindTemplateByNameQuery),
         ]);
     }
 

@@ -34,23 +34,20 @@ public class ResourceEvent : OperationResult
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="ResourceEvent"/> class with a self-query
-    /// that can be executed to load the associated resource.
+    /// Initializes a new instance of the <see cref="ResourceEvent"/> class with no resource body, whose href is made from
+    /// the URL it is given.
     /// </summary>
     /// <param name="changeType">The type of change.</param>
     /// <param name="eventId">The id of this specific event.</param>
     /// <param name="resourceType">The type of resource that has been modified.</param>
-    /// <param name="selfQuery">An operation that, when executed, will load the associated resource.</param>
-    public ResourceEvent(ResourceEventChangeType changeType, string eventId, Type resourceType, IQuery selfQuery)
+    /// <param name="givenHref">The URL the event's href is made from.</param>
+    internal ResourceEvent(ResourceEventChangeType changeType, string eventId, Type resourceType, GivenResourceEventHref givenHref)
     {
-        ArgumentNullException.ThrowIfNull(resourceType);
-        ArgumentNullException.ThrowIfNull(selfQuery);
-
         this.ChangeType = changeType;
         this.EventId = eventId;
         this.ResourceType = resourceType;
         this.ResourceObject = GetResourceTypeName(resourceType);
-        this.SelfQuery = selfQuery;
+        this.GivenHref = givenHref;
         this.Created = new DateTimeOffset(SystemTime.UtcNow, TimeSpan.Zero);
     }
 
@@ -103,12 +100,6 @@ public class ResourceEvent : OperationResult
     public DateTimeOffset Created { get; internal set; }
 
     /// <summary>
-    /// Gets the query that represents the operation that will load the resource this event represents.
-    /// </summary>
-    [JsonIgnore]
-    public IQuery? SelfQuery { get; }
-
-    /// <summary>
     /// Gets the type of resource represented.
     /// </summary>
     /// <remarks>
@@ -120,7 +111,7 @@ public class ResourceEvent : OperationResult
 
     /// <summary>
     /// Gets or sets the href of the resource this event represents, populated by the framework from the resource type's
-    /// self link and the event's data or self query.
+    /// self link and the event's data, or from the URL a deleted event was given.
     /// </summary>
     [JsonInclude]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -130,24 +121,15 @@ public class ResourceEvent : OperationResult
     /// Gets or sets the payload of this event — the actual resource that this represents.
     /// </summary>
     /// <remarks>
-    /// It is <see langword="null"/> when the handler gave none and no self query loaded one, as for a deleted event, whose
-    /// self query is never run. Such an event is written with no <c>data</c> key, as legacy Blueprint wrote it (Signature365
-    /// <c>8b40ecc961</c>, <c>Blueprint.Http/ResourceEvent.cs:122</c>, <c>NullValueHandling.Ignore</c>, and
-    /// <c>JsonConverterFactoryForResourceEventOfT.cs</c>, which wrote it only when it was not null).
+    /// It is <see langword="null"/> when the handler gave none, as for a deleted event made from a URL
+    /// (<see cref="ResourceDeleted{TResource}.ForHref"/>). Such an event is written with no <c>data</c> key, as legacy
+    /// Blueprint wrote it (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Http/ResourceEvent.cs:122</c>,
+    /// <c>NullValueHandling.Ignore</c>, and <c>JsonConverterFactoryForResourceEventOfT.cs</c>, which wrote it only when it
+    /// was not null).
     /// </remarks>
     [JsonInclude]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public object? Data { get; set; }
-
-    /// <summary>
-    /// Gets or sets a value indicating whether <see cref="Data"/> was loaded by executing <see cref="SelfQuery"/> rather
-    /// than returned by the handler.
-    /// </summary>
-    /// <remarks>
-    /// Resource expansion skips such data: legacy Blueprint expanded a resource event before resolving its self-query, so
-    /// the only expansion that data ever had was the one the self-query's own pipeline gave it.
-    /// </remarks>
-    internal bool IsDataFromSelfQuery { get; set; }
 
     /// <summary>
     /// Gets or sets a dictionary of previous values, used to identify what has actually changed
@@ -210,6 +192,17 @@ public class ResourceEvent : OperationResult
     internal Type ResourceType { get; set; }
 
     /// <summary>
+    /// Gets the URL the event was given for its href, or <see langword="null"/> when it was given none and the framework
+    /// makes the href from its self link.
+    /// </summary>
+    /// <remarks>
+    /// It is kept apart from <see cref="Href"/>, which the framework replaces whatever is there: a gateway must not send on
+    /// the href its inner service's event came with. It can be relative, so it is never written or audited itself.
+    /// </remarks>
+    [JsonIgnore]
+    internal GivenResourceEventHref? GivenHref { get; }
+
+    /// <summary>
     /// Derives a conventional resource-type name from a <see cref="Type"/>, removing the markers
     /// (<c>ApiResource</c>, <c>Resource</c>, <c>DTO</c>) wherever they occur and camelCasing the result.
     /// Delegates to <see cref="ApiResource.GetTypeName"/> for the canonical, cached implementation.
@@ -246,24 +239,6 @@ public class ResourceEvent : OperationResult
         return this;
     }
 
-    /// <summary>
-    /// Copies this event as its stamp leaves it, for an audit record written later: its own <see cref="Metadata"/> and
-    /// <see cref="SecureData"/>, so that a later stamp of this event cannot change the copy's operation or metadata. Its
-    /// <see cref="Data"/> is shared.
-    /// </summary>
-    /// <remarks>
-    /// A nested execution's record is written once its root has saved (Symprex/blueprint#204, ADR 0002), and a command
-    /// that runs another nested and hands on its event as its own stamps that same event again first.
-    /// </remarks>
-    /// <returns>A copy of the same runtime type.</returns>
-    internal ResourceEvent CopyForDeferredAudit()
-    {
-        var copy = (ResourceEvent)this.MemberwiseClone();
-        copy.Metadata = new Dictionary<string, object>(this.Metadata);
-        copy.SecureData = new Dictionary<string, object>(this.SecureData);
-        return copy;
-    }
-
     /// <inheritdoc />
     public override Task ExecuteAsync(ApiOperationContext context)
     {
@@ -286,21 +261,6 @@ public class ResourceEvent<TResource> : ResourceEvent
     where TResource : ApiResource
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="ResourceEvent{TResource}"/> class with
-    /// a self-query that loads the associated resource.
-    /// </summary>
-    /// <param name="changeType">The type of change.</param>
-    /// <param name="eventId">The specific event type.</param>
-    /// <param name="selfQuery">An operation that, when executed, returns the resource.</param>
-    public ResourceEvent(
-        ResourceEventChangeType changeType,
-        string eventId,
-        IQuery selfQuery)
-        : base(changeType, eventId, typeof(TResource), selfQuery)
-    {
-    }
-
-    /// <summary>
     /// Initializes a new instance of the <see cref="ResourceEvent{TResource}"/> class with an
     /// inline resource body.
     /// </summary>
@@ -313,6 +273,18 @@ public class ResourceEvent<TResource> : ResourceEvent
         string eventId,
         TResource data)
         : base(changeType, eventId, data)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ResourceEvent{TResource}"/> class with no resource body, whose href is
+    /// made from the URL it is given.
+    /// </summary>
+    /// <param name="changeType">The type of change.</param>
+    /// <param name="eventId">The specific event type.</param>
+    /// <param name="givenHref">The URL the event's href is made from.</param>
+    internal ResourceEvent(ResourceEventChangeType changeType, string eventId, GivenResourceEventHref givenHref)
+        : base(changeType, eventId, typeof(TResource), givenHref)
     {
     }
 
@@ -387,27 +359,6 @@ public class ResourceCreated<TResource> : ResourceEvent<TResource>
     where TResource : ApiResource
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="ResourceCreated{TResource}"/> class with
-    /// the default event sub-id of <c>created</c>.
-    /// </summary>
-    /// <param name="selfQuery">An operation that, when executed, returns the resource.</param>
-    public ResourceCreated(IQuery selfQuery)
-        : base(ResourceEventChangeType.Created, CreateId("created"), selfQuery)
-    {
-    }
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="ResourceCreated{TResource}"/> class with
-    /// a custom event sub-id.
-    /// </summary>
-    /// <param name="eventSubId">The event sub-id (e.g. <c>"signed-up"</c>).</param>
-    /// <param name="selfQuery">An operation that, when executed, returns the resource.</param>
-    public ResourceCreated(string eventSubId, IQuery selfQuery)
-        : base(ResourceEventChangeType.Created, CreateId(eventSubId), selfQuery)
-    {
-    }
-
-    /// <summary>
     /// Initializes a new instance of the <see cref="ResourceCreated{TResource}"/> class with an inline
     /// resource body and the default event sub-id.
     /// </summary>
@@ -447,27 +398,6 @@ public class ResourceCreated<TResource> : ResourceEvent<TResource>
 public class ResourceUpdated<TResource> : ResourceEvent<TResource>
     where TResource : ApiResource
 {
-    /// <summary>
-    /// Initializes a new instance of the <see cref="ResourceUpdated{TResource}"/> class with
-    /// the default event sub-id of <c>updated</c>.
-    /// </summary>
-    /// <param name="selfQuery">An operation that, when executed, returns the resource.</param>
-    public ResourceUpdated(IQuery selfQuery)
-        : base(ResourceEventChangeType.Updated, CreateId("updated"), selfQuery)
-    {
-    }
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="ResourceUpdated{TResource}"/> class with
-    /// a custom event sub-id.
-    /// </summary>
-    /// <param name="eventSubId">The event sub-id.</param>
-    /// <param name="selfQuery">An operation that, when executed, returns the resource.</param>
-    public ResourceUpdated(string eventSubId, IQuery selfQuery)
-        : base(ResourceEventChangeType.Updated, CreateId(eventSubId), selfQuery)
-    {
-    }
-
     /// <summary>
     /// Initializes a new instance of the <see cref="ResourceUpdated{TResource}"/> class with an inline
     /// resource body and the default event sub-id.
@@ -509,27 +439,6 @@ public class ResourceDeleted<TResource> : ResourceEvent<TResource>
     where TResource : ApiResource
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="ResourceDeleted{TResource}"/> class with
-    /// the default event sub-id of <c>deleted</c>.
-    /// </summary>
-    /// <param name="selfQuery">An operation that, when executed, returns the resource.</param>
-    public ResourceDeleted(IQuery selfQuery)
-        : base(ResourceEventChangeType.Deleted, CreateId("deleted"), selfQuery)
-    {
-    }
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="ResourceDeleted{TResource}"/> class with
-    /// a custom event sub-id.
-    /// </summary>
-    /// <param name="eventSubId">The event sub-id.</param>
-    /// <param name="selfQuery">An operation that, when executed, returns the resource.</param>
-    public ResourceDeleted(string eventSubId, IQuery selfQuery)
-        : base(ResourceEventChangeType.Deleted, CreateId(eventSubId), selfQuery)
-    {
-    }
-
-    /// <summary>
     /// Initializes a new instance of the <see cref="ResourceDeleted{TResource}"/> class with an inline
     /// resource body and the default event sub-id.
     /// </summary>
@@ -559,4 +468,42 @@ public class ResourceDeleted<TResource> : ResourceEvent<TResource>
     internal ResourceDeleted()
     {
     }
+
+    private ResourceDeleted(GivenResourceEventHref givenHref)
+        : base(ResourceEventChangeType.Deleted, CreateId("deleted"), givenHref)
+    {
+    }
+
+    /// <summary>
+    /// Makes a deleted event that carries no resource, with the default event sub-id of <c>deleted</c> and an href made from
+    /// the given URL.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Give it the URL generated on the GET query that holds the resource's self link, with every route property filled in:
+    /// <c>ResourceDeleted&lt;UserApiResource&gt;.ForHref(GetUserQuery.Http.BuildUrl(new GetUserQuery { Id = this.Id }))</c>.
+    /// A query that uses the name <c>Http</c> for something of its own has no generated <c>BuildUrl</c>: give the URL
+    /// <see cref="IApiLinkGenerator.CreateUrl(object)"/> makes for it instead.
+    /// </para>
+    /// <para>
+    /// A URL that starts with <c>http://</c> or <c>https://</c> becomes the event's <see cref="ResourceEvent.Href"/> as it
+    /// is. Any other is made absolute under the request's base URI, so an event raised outside a request is left with no
+    /// href. <see langword="null"/>, which <c>BuildUrl</c> returns when it cannot fill the URL, leaves the event with no
+    /// href and logs a warning: the deletion itself has succeeded, and an href made from the command's values instead could
+    /// name another resource. An <see cref="ResourceEvent.Href"/> set directly is replaced, as it is on every event.
+    /// </para>
+    /// </remarks>
+    /// <param name="href">The URL of the deleted resource: absolute, or relative to the API's base URI.</param>
+    /// <returns>A deleted event with no resource body.</returns>
+    public static ResourceDeleted<TResource> ForHref(string? href)
+    {
+        return new ResourceDeleted<TResource>(new GivenResourceEventHref(href));
+    }
 }
+
+/// <summary>
+/// The URL a resource event with no resource was given for its href. The event holds none at all when it was given none,
+/// which is not the same as having been given a <see langword="null"/> one: that one leaves the event with no href.
+/// </summary>
+/// <param name="Url">The URL, absolute or relative to the API's base URI, or <see langword="null"/> when it could not be made.</param>
+internal readonly record struct GivenResourceEventHref(string? Url);

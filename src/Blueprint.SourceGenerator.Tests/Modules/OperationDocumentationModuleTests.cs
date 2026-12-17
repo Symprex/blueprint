@@ -1,6 +1,6 @@
 using System.Text;
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Generators.Descriptors;
-using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 

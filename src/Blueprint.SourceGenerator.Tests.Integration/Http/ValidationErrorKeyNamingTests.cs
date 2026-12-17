@@ -1,11 +1,11 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text;
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Validation;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using BlueprintValidationException = Blueprint.Validation.ValidationException;
@@ -201,7 +201,7 @@ public sealed class ValidationErrorKeyNamingTests
     {
         await using var services = new ServiceCollection()
             .AddLogging()
-            .AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(
+            .AddIntegrationTestBlueprintApi(
                 blueprint => blueprint.ConfigureJson(json => configure(json.SerializerOptions)))
             .BuildServiceProvider();
 

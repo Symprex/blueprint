@@ -1,6 +1,14 @@
 <Project>
   <PropertyGroup>
     <OutputType>Library</OutputType>
+    <!-- Defaulted here because this file is imported before the SDK defaults Configuration, so
+         OutputPath below would otherwise read an empty one whenever no Configuration global
+         property is passed. A solution build always passes one; `dotnet format` (the pre-commit
+         hook) and a plain `dotnet build` of a single project do not. Without this they resolved
+         every project's output to bin\<tfm>\ instead of the bin\Debug\<tfm>\ the build wrote, so
+         the format workspace lost the CodeWriter reference and the source generator, and IDE0005
+         then stripped using directives the build needs. -->
+    <Configuration Condition="'$(Configuration)' == ''">Debug</Configuration>
     <OutputPath>bin\$(Configuration)\</OutputPath>
     <MSBuildWarningsAsMessages>NETSDK1069</MSBuildWarningsAsMessages>
 
@@ -30,7 +38,9 @@
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <TreatWarningsAsErrors Condition="'$(IsTestProject)' != 'true' and '$(TreatWarningsAsErrors)' == ''">true</TreatWarningsAsErrors>
 
-    <CodeAnalysisRuleset>$(MSBuildThisFileDirectory)Rules.ruleset</CodeAnalysisRuleset>
+    <!-- CS1591 is raised while the compiler reads documentation comments, which does not consult
+         .editorconfig severities, so the suppression has to be here rather than in src/.editorconfig. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
     <CodeAnalysisDictionary>$(MSBuildThisFileDirectory)CustomDictionary.xml</CodeAnalysisDictionary>
 
     <DefineConstants>$(DefineConstants);JETBRAINS_ANNOTATIONS</DefineConstants>
@@ -62,16 +72,16 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="StyleCop.Analyzers" Version="1.2.0-beta.556" PrivateAssets="All" IncludeAssets="runtime; build; native; contentfiles; analyzers"/>
+    <PackageReference Include="StyleCop.Analyzers" PrivateAssets="All" IncludeAssets="runtime; build; native; contentfiles; analyzers"/>
 
     <AdditionalFiles Include="$(MSBuildThisFileDirectory)Stylecop.json">
       <Link>Stylecop.json</Link>
     </AdditionalFiles>
-
-    <AdditionalFiles Include="$(MSBuildThisFileDirectory)Rules.ruleset">
-      <Link>Rules.ruleset</Link>
-    </AdditionalFiles>
   </ItemGroup>
+
+  <PropertyGroup>
+    <StrictAnalysis Condition="'$(StrictAnalysis)' == ''">false</StrictAnalysis>
+  </PropertyGroup>
 
   <!-- Every package carries the same short readme (nuget.org renders it on the package page, and
        its links are absolute because relative ones break there). It also carries the LICENSE and
@@ -114,7 +124,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="MinVer" Version="5.0.0" PrivateAssets="All" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive"/>
-    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="1.1.0-beta-20204-02" PrivateAssets="All" IncludeAssets="runtime; build; native; contentfiles; analyzers"/>
+    <PackageReference Include="MinVer" PrivateAssets="All" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive"/>
+    <PackageReference Include="Microsoft.SourceLink.GitHub" PrivateAssets="All" IncludeAssets="runtime; build; native; contentfiles; analyzers"/>
   </ItemGroup>
 </Project>

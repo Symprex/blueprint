@@ -1,5 +1,5 @@
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Modules.BackgroundTaskFlush;
-using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 

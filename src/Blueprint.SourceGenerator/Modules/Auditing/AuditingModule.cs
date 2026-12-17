@@ -1,32 +1,28 @@
 using Blueprint.SourceGenerator.Planning;
-using Microsoft.CodeAnalysis;
 
 namespace Blueprint.SourceGenerator.Modules;
 
 /// <summary>
-/// Contributes a PostExecution render step that writes an audit record via <c>IAuditSink</c> after
-/// successful handler execution. Auditing is best-effort: sink failures are caught and logged but
-/// do not propagate as pipeline failures.
+/// Contributes the PostExecution render step that marks the operation's commit point, with its handler's result, once its
+/// handler has succeeded, after its unit-of-work save and outbox commit, where it has them
+/// (<c>PipelineHelpers.MarkCommitted</c>).
 /// </summary>
 /// <remarks>
 /// <para>
-/// This module runs at Order=950, which places it after <see cref="UnitOfWorkModule"/> (Order=900)
-/// but before <see cref="BackgroundTaskFlushModule"/> (Order=1000). The rationale is that audit
-/// records should capture committed state, and background tasks should only run after auditing.
+/// The operation's own <c>IAuditSink</c> record is not written here: the completion observer <c>AddBlueprintApi</c> registers
+/// writes it when an <c>IAuditSink</c> is registered, once the executor shell has the final result (#241). That observer, not
+/// this module, honours <c>[DoNotAudit]</c> and emits the <c>blueprint.audit.*</c> events. What it records is the result this
+/// step marks, so that a step after the commit point that fails the execution, such as the background task flush, a
+/// resource expansion or the Rebus transaction's completion, does not leave it unaudited. An execution that never reaches this step is audited only when its
+/// final result is successful.
 /// </para>
 /// <para>
-/// <c>IAuditSink</c> implementations must persist independently of the ambient unit-of-work scope.
-/// If the sink needs transactional guarantees, it should manage its own persistence boundary.
-/// </para>
-/// <para>
-/// Operations decorated with <c>[DoNotAudit]</c> are excluded from audit recording regardless
-/// of whether a sink is registered.
-/// </para>
-/// <para>
-/// Generated audit events follow OpenTelemetry semantic conventions with the <c>blueprint.audit.*</c>
-/// naming prefix. Events carry the operation type name and, on failure, standard exception tags
-/// (<c>exception.type</c>, <c>exception.message</c>, <c>exception.stacktrace</c>) matching the
-/// pattern established by <c>BlueprintActivitySource.RecordException</c>.
+/// This module runs at Order=950, after <see cref="UnitOfWorkModule"/> (Order=900) and <see cref="MessageOutboxModule"/>
+/// (Order=920), and before <see cref="BackgroundTaskFlushModule"/> (Order=1000). Its step is success-guarded, so it is rendered
+/// with theirs, before the Rebus transaction completes and before resource expansion. Every pipeline has it, one with
+/// nothing to save included (a query's, a <c>[DoNotSaveChanges]</c> operation's, a gateway forward's): with no save or
+/// outbox commit to make, its commit point is straight after its handler, so such an execution that a later step fails
+/// is still marked, and so still audited.
 /// </para>
 /// </remarks>
 public sealed class AuditingModule : IBlueprintSourceGeneratorModule, IPipelineContributor
@@ -52,50 +48,16 @@ public sealed class AuditingModule : IBlueprintSourceGeneratorModule, IPipelineC
     /// <inheritdoc />
     public void ContributeToPipeline(PipelineContributorContext context)
     {
-        var operationType = context.Operation.TypeSymbol;
-
-        // Audit sink is cached by OperationExecutorShell base class — no CacheService needed.
-
-        var operationTypeName = context.Operation.TypeName;
-
         context.RequireVariable(
             new VariableKey(HandlerExecutionModule.HandlerResultTypeName, HandlerExecutionModule.HandlerResultPurpose),
             requiredBy: PipelineStage.PostExecution);
 
-        context.RequireAsync();
-
-        // [DoNotAudit] leaves out the operation's own record, not those operations it executed nested left it to write
-        // (#204, ADR 0002).
-        context.AddSuccessGuardedRenderStep(
-            PipelineStage.PostExecution,
-            HasDoNotAuditAttribute(operationType) ? RenderDeferredNestedAudits : ctx => RenderAuditSink(ctx, operationTypeName));
+        context.AddSuccessGuardedRenderStep(PipelineStage.PostExecution, RenderMarkCommitted);
     }
 
-    private static void RenderAuditSink(PipelineRenderContext context, string operationTypeName)
+    private static void RenderMarkCommitted(PipelineRenderContext context)
     {
         context.WriteBlankLine();
-
-        // Inline null check avoids method call + try/catch setup when no audit sink is registered. A nested execution's
-        // record is left to its root, which writes it after its own.
-        context.WriteStatement("if (this.AuditSink != null)");
-        context.WriteStatement("{");
-        context.WriteStatement(
-            $"    await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, \"{operationTypeName}\").ConfigureAwait(false);");
-        context.WriteStatement("}");
-
-        RenderDeferredNestedAudits(context);
-    }
-
-    private static void RenderDeferredNestedAudits(PipelineRenderContext context)
-    {
-        context.WriteBlankLine();
-        context.WriteStatement("await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);");
-    }
-
-    private static bool HasDoNotAuditAttribute(INamedTypeSymbol operationType)
-    {
-        return operationType.GetAttributes().Any(static attr =>
-            attr.AttributeClass?.Name is "DoNotAuditAttribute"
-            && attr.AttributeClass.ContainingNamespace is { Name: "Auditing", ContainingNamespace.Name: "Blueprint" });
+        context.WriteStatement("MarkCommitted(context, handlerResult);");
     }
 }

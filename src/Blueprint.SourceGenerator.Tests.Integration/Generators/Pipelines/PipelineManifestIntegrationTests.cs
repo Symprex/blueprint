@@ -1,6 +1,6 @@
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
@@ -32,7 +32,7 @@ public class PipelineManifestIntegrationTests
     }
 
     [Fact]
-    public void GetAppliedModules_keeps_AuditingModule_when_DoNotAudit_applied_for_the_records_of_nested_operations()
+    public void GetAppliedModules_keeps_AuditingModule_when_DoNotAudit_applied()
     {
         var app = new IntegrationTestBlueprintApp();
         var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, NullServiceProvider.Instance);
@@ -46,7 +46,7 @@ public class PipelineManifestIntegrationTests
         var modules = (IReadOnlyList<string>)method!.Invoke(null, null)!;
 
         modules.Should().Contain("HandlerExecutionModule");
-        modules.Should().Contain("AuditingModule", "DoNotAudit leaves out the operation's own record, not those of operations it ran nested (#204)");
+        modules.Should().Contain("AuditingModule", "DoNotAudit leaves out the operation's own audit record, not the module (#204)");
         modules.Should().Contain("BackgroundTaskFlushModule");
     }
 

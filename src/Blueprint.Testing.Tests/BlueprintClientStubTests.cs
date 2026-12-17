@@ -1,11 +1,11 @@
 using System.Net.Http.Headers;
+using AwesomeAssertions;
 using Blueprint.Http;
 using Blueprint.HttpClient;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Blueprint.Testing.Tests;
@@ -223,6 +223,26 @@ public sealed class BlueprintClientStubTests
         var thrown = (await act.Should().ThrowAsync<BlueprintApiException>()).Which;
         thrown.Type.Should().Be("template_archived");
         thrown.Extensions.Should().ContainKey("archivedBy");
+    }
+
+    [Fact]
+    public async Task A_thrown_api_exception_with_status_422_is_the_problem_it_is_not_a_validation_failure()
+    {
+        // Symprex/blueprint#235: the stub writes it as the host does, as its own problem, and the client keeps its type.
+        await using var provider = BuildProvider(out var upstream);
+        upstream.Respond<GetTemplateQuery>(static _ => throw new ApiException(
+            "Template locked",
+            "template_locked",
+            "The template is locked.",
+            422));
+
+        var act = () => provider.GetRequiredService<IStubbedTemplatesApi>().GetTemplateAsync(new GetTemplateQuery { Id = "t-1" });
+
+        var thrown = (await act.Should().ThrowAsync<BlueprintApiException>()).Which;
+        thrown.StatusCode.Should().Be(System.Net.HttpStatusCode.UnprocessableEntity);
+        thrown.Type.Should().Be("template_locked");
+        thrown.Title.Should().Be("Template locked");
+        thrown.Detail.Should().Be("The template is locked.");
     }
 
     [Fact]
@@ -517,6 +537,7 @@ public sealed class BlueprintClientStubTests
 [BlueprintClientInclude(typeof(CreateTemplateCommand))]
 [BlueprintClientInclude(typeof(ArchiveTemplateCommand))]
 [BlueprintClientInclude(typeof(IssueTemplateKeyCommand))]
+[BlueprintClientInclude(typeof(StartTemplateExportCommand))]
 public partial class StubbedTemplatesApi;
 
 /// <summary>

@@ -1,8 +1,8 @@
-using Blueprint.SourceGenerator.CodeWriter;
+using AwesomeAssertions;
+using Blueprint.SourceGenerator.Emit;
 using Blueprint.SourceGenerator.Generators.Pipelines;
 using Blueprint.SourceGenerator.Modules;
 using Blueprint.SourceGenerator.Planning;
-using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -395,6 +395,45 @@ public class OperationExecutorPipelineGeneratorIntegrationTests
 
         await Compile(source)
             .VerifySuccessAsync(SnapshotsFolder);
+    }
+
+    [Fact]
+    public async Task App_whose_scan_allows_empty_and_finds_no_operations_gets_an_executor_with_no_pipelines()
+    {
+        const string source = """
+                              using Blueprint;
+                              using Blueprint.Model;
+
+                              namespace TestNamespace;
+
+                              [BlueprintAppScan(AllowEmpty = true)]
+                              public partial class TestApp : BlueprintApp
+                              {
+                              }
+                              """;
+
+        await Compile(source)
+            .VerifySuccessAsync(SnapshotsFolder);
+    }
+
+    [Fact]
+    public void App_whose_scan_finds_no_operations_without_allowing_empty_gets_no_executor()
+    {
+        const string source = """
+                              using Blueprint;
+                              using Blueprint.Model;
+
+                              namespace TestNamespace;
+
+                              [BlueprintAppScan]
+                              public partial class TestApp : BlueprintApp
+                              {
+                              }
+                              """;
+
+        var result = Compile(source);
+
+        result.Output.Should().NotContain(static tree => tree.ToString().Contains("TestAppExecutor"));
     }
 
     [Fact]

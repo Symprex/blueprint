@@ -1,7 +1,7 @@
 using System.Text;
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.SourceGenerator.Sample;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 

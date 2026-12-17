@@ -1,7 +1,7 @@
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.Runtime.Exec;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 

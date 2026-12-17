@@ -1,10 +1,10 @@
+using AwesomeAssertions;
 using Blueprint.Authorization;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.Tenancy;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -378,7 +378,7 @@ public class TenantIsolationIntegrationTests
 
     /// <summary>
     /// Test double for <see cref="ITenantResolver"/> — extracts AccountId from the principal's claims.
-    /// <see cref="PipelineHelpers.ResolveTenant"/> feeds this return value into <see cref="ITenantAccessor.Current"/>.
+    /// <see cref="PipelineHelpers.ResolveTenant(ApiOperationContext, ITenantResolver, ITenantAccessor)"/> feeds this return value into <see cref="ITenantAccessor.Current"/>.
     /// </summary>
     private sealed class TestTenantResolver : ITenantResolver
     {

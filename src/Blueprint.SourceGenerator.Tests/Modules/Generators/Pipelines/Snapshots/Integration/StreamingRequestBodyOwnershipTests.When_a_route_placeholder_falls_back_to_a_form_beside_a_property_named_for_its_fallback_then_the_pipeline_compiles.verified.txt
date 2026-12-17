@@ -46,7 +46,7 @@ namespace Blueprint.Generated
     internal sealed partial class AttachItemCommandExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["AuthenticationModule", "PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "LinkGenerationModule", "PipelineReturnModule"];
+            ["AuthenticationModule", "PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "LinkGenerationModule", "PipelineReturnModule"];
 
         internal AttachItemCommandExecutorPipeline(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Blueprint.Runtime.Exec.PipelineServices pipelineServices)
             : base(loggerFactory, "AttachItemCommand", pipelineServices)
@@ -64,43 +64,40 @@ namespace Blueprint.Generated
             }
 
 
-            if (!context.IsNested)
+            var _formRead = await ReadFormAsync(httpContext, context.OperationCancelled).ConfigureAwait(false);
+            if (_formRead.Failure != null)
             {
-                var _formRead = await ReadFormAsync(httpContext, context.OperationCancelled).ConfigureAwait(false);
-                if (_formRead.Failure != null)
+                return _formRead.Failure;
+            }
+            if (_formRead.Form != null)
+            {
+                var _form = _formRead.Form;
+                var _fqv_NameFallback_0 = _form["name"];
+                if (_fqv_NameFallback_0.Count > 0)
                 {
-                    return _formRead.Failure;
+                    operation.Name = _fqv_NameFallback_0[0];
                 }
-                if (_formRead.Form != null)
+                var _fqv_NameFallback_1 = _form["nameFallback"];
+                if (_fqv_NameFallback_1.Count > 0)
                 {
-                    var _form = _formRead.Form;
-                    var _fqv_NameFallback_0 = _form["name"];
-                    if (_fqv_NameFallback_0.Count > 0)
-                    {
-                        operation.Name = _fqv_NameFallback_0[0];
-                    }
-                    var _fqv_NameFallback_1 = _form["nameFallback"];
-                    if (_fqv_NameFallback_1.Count > 0)
-                    {
-                        operation.NameFallback = _fqv_NameFallback_1[0];
-                    }
-                    var _file_File_2 = _form.Files.GetFile("file");
-                    if (_file_File_2 != null)
-                    {
-                        operation.File = _file_File_2;
-                    }
+                    operation.NameFallback = _fqv_NameFallback_1[0];
                 }
+                var _file_File_2 = _form.Files.GetFile("file");
+                if (_file_File_2 != null)
+                {
+                    operation.File = _file_File_2;
+                }
+            }
 
-                if (httpContext.Request.RouteValues["Name"] is string routeStr_Name)
-                {
-                    operation.Name = routeStr_Name;
-                }
+            if (httpContext.Request.RouteValues["Name"] is string routeStr_Name)
+            {
+                operation.Name = routeStr_Name;
             }
 
             // Tenant resolution (compile-time, no reflection, cached services)
             if (this.TenantResolver != null && this.TenantAccessor != null)
             {
-                ResolveTenant(this.TenantResolver, this.TenantAccessor, context.UserPrincipal);
+                ResolveTenant(context, this.TenantResolver, this.TenantAccessor);
             }
 
             var applicablePopulators = this.GetApplicablePropertyPopulators(context.Descriptor);
@@ -134,22 +131,15 @@ namespace Blueprint.Generated
 
             if (this.HasMessageOutbox)
             {
-                await CommitMessageOutboxAsync(context).ConfigureAwait(false);
+                await CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
             }
 
-            if (this.AuditSink != null)
-            {
-                await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, "AttachItemCommand").ConfigureAwait(false);
-            }
-
-            await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+            MarkCommitted(context, handlerResult);
 
             if (this.HasBackgroundTaskScheduler)
             {
-                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
+                await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
             }
-
-            await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 
             // Populate full HATEOAS links (skip 304 Not Modified)
             await PopulateHateoasLinksAsync(context.ServiceProvider, context, handlerResult).ConfigureAwait(false);

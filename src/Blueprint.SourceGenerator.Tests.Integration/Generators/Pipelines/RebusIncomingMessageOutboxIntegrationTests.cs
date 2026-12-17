@@ -1,10 +1,10 @@
 using System.Collections.Concurrent;
+using AwesomeAssertions;
 using Blueprint.Marten;
 using Blueprint.Model;
 using Blueprint.Persistence;
 using Blueprint.Rebus;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;
 using Rebus.Bus;
@@ -113,7 +113,7 @@ public sealed class RebusIncomingMessageOutboxIntegrationTests : IDisposable
                 o.SetMaxParallelism(1);
                 o.Decorate<ITransport>(c => new OutboxTransport(c.Get<ITransport>(), this._probe));
             }));
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>();
+        services.AddIntegrationTestBlueprintApi();
 
         this._services = services.BuildServiceProvider();
 

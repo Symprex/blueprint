@@ -1,7 +1,7 @@
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 
@@ -77,7 +77,7 @@ public class OpenApiResourceEventEnvelopeTests
             "Gets the change type of this event, indicating whether the resource was created, updated or deleted.");
         properties.GetProperty("href").GetProperty("description").GetString().Should().Be(
             "Gets or sets the href of the resource this event represents, populated by the framework from the resource type's\n"
-            + "self link and the event's data or self query.");
+            + "self link and the event's data, or from the URL a deleted event was given.");
     }
 
     private static JsonElement EnvelopeProperties(JsonDocument document, string componentName)

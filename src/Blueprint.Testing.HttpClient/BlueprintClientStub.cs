@@ -1,12 +1,15 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Blueprint.Http;
 using Blueprint.HttpClient;
+using Blueprint.Idempotency;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Http;
@@ -14,8 +17,8 @@ using Blueprint.Runtime.Http;
 namespace Blueprint.Testing;
 
 /// <summary>
-/// A test double of the upstream a <c>[BlueprintClient]</c> calls, answered and recorded by operation type, so that a test
-/// of a typed-client call or of an <c>[Expose&lt;TInner&gt;]</c> gateway's forward never restates the upstream's routes.
+/// A test double of the upstream a <c language="csharp">[BlueprintClient]</c> calls, answered and recorded by operation type, so that a test
+/// of a typed-client call or of an <c language="csharp">[Expose&lt;TInner&gt;]</c> gateway's forward never restates the upstream's routes.
 /// Register it with <see cref="BlueprintClientStubServiceCollectionExtensions.StubBlueprintClient{TClient}"/>.
 /// </summary>
 /// <remarks>
@@ -39,6 +42,12 @@ namespace Blueprint.Testing;
 /// <see cref="BlueprintApiException"/>. <see langword="null"/> is a 204.
 /// </para>
 /// <para>
+/// An operation is recorded, and handed to its response, with its <see cref="IdempotencyKeyAttribute"/> property holding
+/// the key the upstream received in the <c language="csharp">Idempotency-Key</c> header, so a test reads what was sent: a forward sends a key
+/// derived from its caller's, not the key the operation was built with. When the two differ, the operation recorded is a
+/// shallow copy, and the one the caller built is left as it was.
+/// </para>
+/// <para>
 /// A request for an operation given no response fails the call with an <see cref="InvalidOperationException"/> naming it,
 /// and is still recorded. Responses and records may be added and read from any thread.
 /// </para>
@@ -48,6 +57,12 @@ public sealed class BlueprintClientStub<TClient>
     where TClient : class, IBlueprintClient<TClient>
 {
     private const string ValidationTitle = "One or more validation errors occurred.";
+    private const string IdempotencyKeyHeader = "Idempotency-Key";
+
+    private static readonly MethodInfo _memberwiseClone =
+        typeof(object).GetMethod(nameof(MemberwiseClone), BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+    private static readonly ConcurrentDictionary<Type, PropertyInfo?> _idempotencyKeyProperties = new();
 
     private readonly ConcurrentDictionary<Type, Func<IOperation, object?>> _responders = new();
     private readonly List<BlueprintClientStubRequest> _requests = [];
@@ -62,6 +77,8 @@ public sealed class BlueprintClientStub<TClient>
     /// <summary>
     /// Gets the base address the named client is given when nothing else gives it one.
     /// </summary>
+    [SuppressMessage("Design", "CA1000:Do not declare static members on generic types", Justification = "The address is named for TClient, so it is per-client by design, and changing it would change the public API.")]
+    [SuppressMessage("Design", "MA0018:Do not declare static members on generic types", Justification = "The deprecated twin of CA1000, suppressed for the same reason.")]
     public static Uri DefaultBaseAddress { get; } = new($"http://{typeof(TClient).Name.ToLowerInvariant()}.stub.invalid/");
 
     /// <summary>
@@ -97,7 +114,9 @@ public sealed class BlueprintClientStub<TClient>
     }
 
     /// <summary>
-    /// Gets each <typeparamref name="TOperation"/> sent so far, in order, as the caller built it.
+    /// Gets each <typeparamref name="TOperation"/> sent so far, in order, as the caller built it, except that its
+    /// <see cref="IdempotencyKeyAttribute"/> property holds the key the upstream received: a forward sends a key derived from
+    /// its caller's, so the key the operation was built with is not what the upstream sees.
     /// </summary>
     /// <typeparam name="TOperation">The operation type.</typeparam>
     /// <returns>The operations.</returns>
@@ -149,7 +168,7 @@ public sealed class BlueprintClientStub<TClient>
     /// Gets the metadata the host writes a body of <paramref name="type"/> with: the client's serializer context's own
     /// when it covers the type, so that a member it cannot write fails as it does on the host, and otherwise the
     /// reflection fallback the host gives an uncovered root. A resource event or problem details root always takes the
-    /// fallback, registered or not, as the host's <c>SerializerContextTypeInfoCache.Resolve</c> gives it: what its bags
+    /// fallback, registered or not, as the host's <c language="csharp">SerializerContextTypeInfoCache.Resolve</c> gives it: what its bags
     /// hold is open by design, so no context could register it.
     /// </summary>
     private static System.Text.Json.Serialization.Metadata.JsonTypeInfo BodyTypeInfo(Type type, JsonSerializerOptions jsonOptions)
@@ -176,10 +195,10 @@ public sealed class BlueprintClientStub<TClient>
 
     /// <summary>
     /// Writes a <see cref="ResourceEventResult"/> as the host's event envelope at its change type's status, a created one
-    /// with its content's self link as the <c>Location</c>, and a deleted one as an empty 204, as the host writes it.
+    /// with its content's self link as the <c language="csharp">Location</c>, and a deleted one as an empty 204, as the host writes it.
     /// </summary>
     /// <remarks>
-    /// The envelope has no <c>href</c>: the host fills one from its app's registered links, which a stub of the upstream
+    /// The envelope has no <c language="csharp">href</c>: the host fills one from its app's registered links, which a stub of the upstream
     /// has none of, and the client reads none back into the result. The content is written as the host writes it (see
     /// <see cref="BodyTypeInfo"/>), and the metadata bags, whose values are open-ended, with the reflection fallback.
     /// </remarks>
@@ -354,6 +373,60 @@ public sealed class BlueprintClientStub<TClient>
         return headers;
     }
 
+    /// <summary>
+    /// Gets <paramref name="operation"/> as the upstream received it: when its <see cref="IdempotencyKeyAttribute"/> property
+    /// does not hold the key the request sent in its <c language="csharp">Idempotency-Key</c> header, or holds one the request did not send, a
+    /// shallow copy whose property does, so the caller's own instance is never changed. The header is bound as the host binds
+    /// it (<see cref="PipelineHelpers.BindIdempotencyKeyHeader"/>), from the one line its values are sent on, with the spaces and tabs around it dropped, so an empty one
+    /// is no key; a header the host would refuse
+    /// with a 400 leaves the operation as it was built, as the property can hold only a valid key.
+    /// </summary>
+    private static IOperation WithSentIdempotencyKey(IOperation operation, Dictionary<string, string[]> headers)
+    {
+        if (_idempotencyKeyProperties.GetOrAdd(operation.GetType(), FindIdempotencyKeyProperty) is not { } property)
+        {
+            return operation;
+        }
+
+        IdempotencyKey? sent = null;
+
+        if (headers.TryGetValue(IdempotencyKeyHeader, out var values))
+        {
+            try
+            {
+                // Bound as the host binds it: HttpClient sends a custom header's values on one line joined by ", ", which
+                // the host reads as one value with the spaces and tabs around it dropped (RFC 9110's optional whitespace),
+                // and an empty key, bare or quoted, is no key.
+                sent = PipelineHelpers.BindIdempotencyKeyHeader(string.Join(", ", values).Trim(' ', '\t'));
+            }
+            catch (ApiException)
+            {
+                return operation;
+            }
+        }
+
+        if (Equals(property.GetValue(operation), sent))
+        {
+            return operation;
+        }
+
+        var copy = (IOperation)_memberwiseClone.Invoke(operation, null)!;
+        property.SetValue(copy, sent);
+
+        return copy;
+    }
+
+    /// <summary>
+    /// Finds the operation's settable <see cref="IdempotencyKeyAttribute"/> property, which the generator allows only as an
+    /// <see cref="IdempotencyKey"/>?.
+    /// </summary>
+    private static PropertyInfo? FindIdempotencyKeyProperty(Type operationType)
+    {
+        return operationType
+            .GetProperties(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(static p => p.PropertyType == typeof(IdempotencyKey?) && p.CanWrite && p.IsDefined(typeof(IdempotencyKeyAttribute), inherit: false));
+    }
+
     private async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, StubHandler handler, CancellationToken cancellationToken)
     {
         if (!request.Options.TryGetValue(BlueprintRequestOptions.Operation, out var operation))
@@ -364,6 +437,8 @@ public sealed class BlueprintClientStub<TClient>
 
         var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         request.Options.TryGetValue(BlueprintRequestOptions.RequestAuthorization, out var requestAuthorization);
+        var headers = SnapshotHeaders(request);
+        operation = WithSentIdempotencyKey(operation, headers);
 
         lock (this._requests)
         {
@@ -371,7 +446,7 @@ public sealed class BlueprintClientStub<TClient>
                 operation,
                 request.Method,
                 request.RequestUri,
-                SnapshotHeaders(request),
+                headers,
                 request.Headers.Authorization,
                 requestAuthorization,
                 body));

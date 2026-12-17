@@ -107,8 +107,7 @@ public sealed class EntityOperationResourceLinkGenerator : IResourceLinkGenerato
                 this._logger.LogTrace("All checks passed. Adding link. operation_type={OperationType}", entityOperationName);
             }
 
-            // Skip if this rel was already populated — by the handler, by another generator, or by the nested self query's
-            // pipeline that loaded the resource.
+            // Skip if this rel was already populated — by the handler, or by another generator.
             if (linkableResource.Links.ContainsKey(link.Rel))
             {
                 if (traceLogEnabled)

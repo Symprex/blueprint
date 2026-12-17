@@ -1,13 +1,10 @@
 using System.Collections;
-
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Expansion;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-
-using FluentAssertions;
-
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -243,6 +240,9 @@ public sealed class TestDepartmentExpander : IResourceExpander
     /// </remarks>
     public List<object> Responses { get; } = [];
 
+    /// <summary>Gets or sets a failure <see cref="ExpandAsync"/> fails with instead of expanding.</summary>
+    public Exception? Failure { get; set; }
+
     /// <inheritdoc />
     public bool CanExpand(Type type)
     {
@@ -258,6 +258,11 @@ public sealed class TestDepartmentExpander : IResourceExpander
     {
         this.ExpandCallCount++;
         this.Responses.Add(response);
+
+        if (this.Failure is { } failure)
+        {
+            return ValueTask.FromException(failure);
+        }
 
         foreach (var entity in entities)
         {

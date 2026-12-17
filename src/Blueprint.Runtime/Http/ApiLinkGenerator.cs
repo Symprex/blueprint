@@ -210,6 +210,16 @@ public sealed class ApiLinkGenerator : IApiLinkGenerator
                 $"Cannot construct URL for operation '{operationType.Name}' — required placeholder values are missing.");
         }
 
+        return this.CreateAbsoluteUrl(relativeUrl);
+    }
+
+    /// <summary>
+    /// Makes a relative URL absolute under the base URI, with one slash between them.
+    /// </summary>
+    /// <param name="relativeUrl">A URL relative to the base URI, with or without a leading slash.</param>
+    /// <returns>A fully-qualified URL.</returns>
+    internal string CreateAbsoluteUrl(string relativeUrl)
+    {
         return this._baseUri + relativeUrl.TrimStart('/');
     }
 

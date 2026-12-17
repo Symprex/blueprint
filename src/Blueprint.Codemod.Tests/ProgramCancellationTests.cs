@@ -1,5 +1,5 @@
+using AwesomeAssertions;
 using Blueprint.Migration.Analyzers;
-using FluentAssertions;
 
 namespace Blueprint.Codemod.Tests;
 

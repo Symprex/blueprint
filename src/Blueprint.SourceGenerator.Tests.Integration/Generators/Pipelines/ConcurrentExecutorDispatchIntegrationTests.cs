@@ -1,9 +1,9 @@
 extern alias benchmarks;
 
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using BenchmarkBlueprintAppExecutor = benchmarks::Blueprint.SourceGenerator.Benchmarks.RuntimeExec.BenchmarkBlueprintAppExecutor;
 using BlueprintAppBenchmarkScenarioFactory = benchmarks::Blueprint.SourceGenerator.Benchmarks.RuntimeModel.BlueprintAppBenchmarkScenarioFactory;

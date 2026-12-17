@@ -4,13 +4,13 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using AwesomeAssertions;
 using Blueprint.Http;
 using Blueprint.HttpClient.Readers;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
 using Blueprint.Validation;
-using FluentAssertions;
 
 namespace Blueprint.HttpClient.Tests;
 
@@ -374,7 +374,6 @@ public sealed class BlueprintHttpClientTransportTests
         result.EventId.Should().Be("template.created");
         result.ChangeType.Should().Be(ResourceEventChangeType.Created);
         result.Created.Should().Be(default, "an event the wire carries no created date for has none");
-        result.SelfQuery.Should().BeNull();
         result.Data!.Name.Should().Be("Found Template");
         result.Metadata.Should().BeEmpty("an event the wire carries no metadata for has none");
     }
@@ -582,17 +581,74 @@ public sealed class BlueprintHttpClientTransportTests
     }
 
     [Fact]
-    public async Task A_standalone_content_result_is_read_with_the_wrapper_metadata_it_was_given()
+    public async Task A_standalone_ok_result_is_read_from_its_content()
+    {
+        // Symprex/blueprint#262: the host writes a lone result as its content, which the reader used to deserialise as the
+        // wrapper, so its content came back null and making the result threw.
+        var client = CreateClient(static _ => Json(HttpStatusCode.OK, TemplateJson));
+
+        var result = await SendArchiveAsync(client, new ContentResultResponseReader<OkResult<TemplateApiResource>, TemplateApiResource>());
+
+        result.Should().BeOfType<OkResult<TemplateApiResource>>();
+        result.Content.Name.Should().Be("Found Template");
+    }
+
+    [Fact]
+    public async Task A_standalone_created_result_is_read_from_its_content()
+    {
+        var client = CreateClient(static _ => Json(HttpStatusCode.Created, TemplateJson));
+
+        var result = await SendArchiveAsync(client, new ContentResultResponseReader<CreatedResult<TemplateApiResource>, TemplateApiResource>());
+
+        result.Content.Name.Should().Be("Found Template");
+    }
+
+    [Fact]
+    public async Task A_standalone_accepted_result_is_read_from_its_content()
+    {
+        var client = CreateClient(static _ => Json(HttpStatusCode.Accepted, TemplateJson));
+
+        var result = await SendArchiveAsync(client, new ContentResultResponseReader<AcceptedResult<TemplateApiResource>, TemplateApiResource>());
+
+        result.Content.Name.Should().Be("Found Template");
+    }
+
+    [Fact]
+    public async Task A_standalone_content_result_is_read_with_the_content_metadata_it_was_given()
     {
         // The transport's own options are camelCase, so "html_source" can only be read by the snake_case metadata the reader
-        // was given for the wrapper, which a standalone read deserialises (it has no union to take it out of).
-        var client = CreateClient(static _ => Json(HttpStatusCode.OK, """{"content":{"id":"t-1","name":"N","html_source":"<p>snake</p>"}}"""));
+        // was given.
+        var client = CreateClient(static _ => Json(HttpStatusCode.Accepted, """{"id":"t-1","name":"N","html_source":"<p>snake</p>"}"""));
+        var contentTypeInfo = (JsonTypeInfo<TemplateApiResource>)SnakeCaseOptions().GetTypeInfo(typeof(TemplateApiResource));
+        var reader = new ContentResultResponseReader<AcceptedResult<TemplateApiResource>, TemplateApiResource>(contentTypeInfo);
+
+        var result = await SendArchiveAsync(client, reader);
+
+        result.Content.HtmlSource.Should().Be("<p>snake</p>");
+    }
+
+    [Fact]
+    public async Task A_standalone_content_result_given_only_the_wrapper_metadata_reads_its_content_with_that_metadatas_options()
+    {
+        // A typed client generated before #262 gives a lone result's reader the wrapper's metadata alone; its content is read
+        // with the options that metadata came from, so a client's serializer context and naming policy still apply.
+        var client = CreateClient(static _ => Json(HttpStatusCode.OK, """{"id":"t-1","name":"N","html_source":"<p>snake</p>"}"""));
         var wrapperTypeInfo = (JsonTypeInfo<OkResult<TemplateApiResource>>)SnakeCaseOptions().GetTypeInfo(typeof(OkResult<TemplateApiResource>));
         var reader = new ContentResultResponseReader<OkResult<TemplateApiResource>, TemplateApiResource>(resultTypeInfo: wrapperTypeInfo);
 
         var result = await SendArchiveAsync(client, reader);
 
         result.Content.HtmlSource.Should().Be("<p>snake</p>");
+    }
+
+    [Fact]
+    public async Task A_standalone_content_result_with_a_null_body_is_an_empty_response()
+    {
+        var client = CreateClient(static _ => Json(HttpStatusCode.Accepted, "null"));
+
+        var act = () => SendArchiveAsync(client, new ContentResultResponseReader<AcceptedResult<TemplateApiResource>, TemplateApiResource>());
+
+        (await act.Should().ThrowAsync<BlueprintApiException>()).Which.Type.Should().Be("response_empty");
     }
 
     [Fact]

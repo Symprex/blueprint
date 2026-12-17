@@ -1,8 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json.Serialization;
+using AwesomeAssertions;
 using Blueprint.Http;
-using FluentAssertions;
 using Microsoft.Extensions.Options;
 
 namespace Blueprint.HttpClient.Tests;

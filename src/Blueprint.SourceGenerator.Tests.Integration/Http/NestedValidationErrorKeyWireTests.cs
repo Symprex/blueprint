@@ -1,10 +1,10 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text;
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -76,7 +76,7 @@ public sealed class NestedValidationErrorKeyWireTests
 
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Logging.ClearProviders();
-            builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(blueprint => blueprint
+            builder.Services.AddIntegrationTestBlueprintApi(blueprint => blueprint
                 .AddResourceAuthorizationProvider<PermitAllResourceAuthorizationProvider>()
                 .ConfigureJson(json => configure(json.SerializerOptions)));
 

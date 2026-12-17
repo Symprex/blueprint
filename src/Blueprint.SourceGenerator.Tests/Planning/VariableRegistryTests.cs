@@ -1,5 +1,5 @@
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Planning;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Planning;
 

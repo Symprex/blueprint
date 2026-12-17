@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Rebus.Transport;
 
 namespace Blueprint.Rebus.Tests;

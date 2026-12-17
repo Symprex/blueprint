@@ -1,10 +1,11 @@
+using AwesomeAssertions;
 using Blueprint.Auditing;
 using Blueprint.Http;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Expansion;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
+using Blueprint.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -21,13 +22,17 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// (<c>Data.Department</c>), and Signature365's <c>AzureAdGroupApiResourceExpander</c> finds its add-on through
 /// <c>response is ResourceEvent&lt;Microsoft365AddOnApiResource&gt;</c>.
 /// </para>
-/// <para>
-/// Legacy expanded before its resource event handler resolved a <see cref="ResourceEvent.SelfQuery"/>, so data loaded by
-/// the self-query was never expanded by the command's pipeline, only by the query's own.
-/// </para>
 /// </remarks>
 public class ResourceEventExpansionIntegrationTests
 {
+    /// <summary>Which step after the commit, if any, fails.</summary>
+    public enum FailingAfterTheCommit
+    {
+        None,
+        Flush,
+        Expansion,
+    }
+
     [Fact]
     public async Task When_resource_event_data_has_an_always_expand_property_then_it_is_expanded_with_the_event_as_the_response()
     {
@@ -67,49 +72,48 @@ public class ResourceEventExpansionIntegrationTests
     }
 
     [Fact]
-    public async Task When_resource_event_data_comes_from_its_self_query_then_only_the_querys_pipeline_expands_it()
-    {
-        var (context, pipeline, expander) = Create<UpdateAlwaysExpandEmployeeViaSelfQueryCommand>(new DefaultHttpContext());
-
-        var result = await pipeline.ExecuteAsync(context);
-
-        var resourceEvent = result.Should().BeOfType<ResourceEvent<AlwaysExpandTestEmployee>>().Subject;
-        resourceEvent.Data!.Department.Value.Should().NotBeNull("the self-query's own pipeline expands its [AlwaysExpand] property");
-        expander.Responses.Should().ContainSingle("the command's pipeline must not expand the self-query's data a second time")
-            .Which.Should().BeSameAs(resourceEvent.Data, "the call is the query's, whose response is its own resource");
-    }
-
-    [Fact]
-    public async Task When_an_outer_handler_returns_an_event_an_inner_pipeline_loaded_by_its_self_query_then_the_outer_pipeline_expands_it()
+    public async Task When_a_handler_returns_an_event_another_execution_expanded_then_its_own_pipeline_expands_it_too()
     {
         // Legacy's ResourceExpandMiddleware expanded the data of the event its operation returned whenever that data was
-        // there to expand (Signature365 8b40ecc961, Common/Api/ResourceExpandMiddleware.cs:53-84, :110-129). Only the
-        // pipeline whose self query loaded the data did not, as it expanded before loading it. A command that hands on an
-        // event another command's pipeline returned finds its data loaded, so its pipeline expanded it: once by the self
-        // query's pipeline, once by the outer command's.
+        // there to expand (Signature365 8b40ecc961, Common/Api/ResourceExpandMiddleware.cs:53-84, :110-129), whichever
+        // pipeline had made the event.
         var (context, pipeline, expander) = Create<PassOnAlwaysExpandEmployeeEventCommand>(new DefaultHttpContext());
 
         var result = await pipeline.ExecuteAsync(context);
 
         var resourceEvent = result.Should().BeOfType<ResourceEvent<AlwaysExpandTestEmployee>>().Subject;
-        expander.Responses.Should().HaveCount(2, "the self query's pipeline expands its resource, and the outer pipeline the event it hands on");
-        expander.Responses[0].Should().BeSameAs(resourceEvent.Data, "the first call is the self query's, whose response is its own resource");
-        expander.Responses[1].Should().BeSameAs(resourceEvent, "the second is the outer pipeline's, whose response is the event");
+        expander.Responses.Should().HaveCount(2, "the other execution expands its event, and this pipeline the event it hands on");
+        expander.Responses[^1].Should().BeSameAs(resourceEvent, "the last is this pipeline's, whose response is the returned event");
     }
 
     [Fact]
-    public async Task When_an_outer_query_returns_an_event_an_inner_pipeline_loaded_by_its_self_query_then_the_outer_pipeline_expands_it()
+    public async Task An_event_carrying_another_operations_stamp_is_stamped_and_audited_as_the_operation_that_returns_it()
+    {
+        var sink = new SnapshottingResourceEventAuditSink();
+        var (context, pipeline, _) = Create<PassOnAlwaysExpandEmployeeEventCommand>(new DefaultHttpContext(), sink);
+
+        var result = await pipeline.ExecuteAsync(context);
+
+        var resourceEvent = result.Should().BeOfType<ResourceEvent<AlwaysExpandTestEmployee>>().Subject;
+        resourceEvent.Operation.Should().BeSameAs(context.Operation, "the other execution stamped the event as its own operation, which this one replaces");
+        resourceEvent.Operation.Should().BeOfType<PassOnAlwaysExpandEmployeeEventCommand>();
+        sink.OperationTypesWhenRecorded.Should().Equal(
+            [typeof(UpdateAlwaysExpandEmployeeCommand), typeof(PassOnAlwaysExpandEmployeeEventCommand)],
+            "the other execution audits the event as its operation, and this one as the operation that returns it");
+    }
+
+    [Fact]
+    public async Task When_a_query_returns_an_event_another_execution_expanded_then_its_own_pipeline_expands_it_too()
     {
         // As above, for a query: legacy's ResourceExpandMiddleware matched every operation (ResourceExpandMiddleware.cs:21-24),
-        // queries included, although its ResourceEventHandler, which ran self queries, matched commands only
-        // (ResourceEventHandlerMiddlewareBuilder.cs:12-15).
+        // queries included.
         var (context, pipeline, expander) = Create<HandOnAlwaysExpandEmployeeEventQuery>(new DefaultHttpContext());
 
         var result = await pipeline.ExecuteAsync(context);
 
         var resourceEvent = result.Should().BeOfType<ResourceEvent<AlwaysExpandTestEmployee>>().Subject;
-        expander.Responses.Should().HaveCount(2, "the self query's pipeline expands its resource, and the outer query's pipeline the event it hands on");
-        expander.Responses[1].Should().BeSameAs(resourceEvent, "the second is the outer pipeline's, whose response is the event");
+        expander.Responses.Should().HaveCount(2, "the other execution expands its event, and the query's pipeline the event it hands on");
+        expander.Responses[^1].Should().BeSameAs(resourceEvent, "the last is the query pipeline's, whose response is the returned event");
     }
 
     [Fact]
@@ -125,33 +129,55 @@ public class ResourceEventExpansionIntegrationTests
     }
 
     [Fact]
-    public async Task When_resource_event_data_is_expanded_then_the_resource_event_audit_sink_is_given_it_expanded()
+    public async Task When_resource_event_data_is_expanded_then_the_resource_event_audit_sink_was_given_it_as_committed_before_its_expansion()
     {
-        // Legacy expanded an event before auditing it. In its generated pipeline ResourceExpandMiddleware
-        // (Signature365 8b40ecc961, Portal/.../AzureAdOauthReturnCommandExecutorPipeline.cs:142-144) ran before
-        // ResourceEventHandlerMiddlewareBuilder (:146-149), whose ResourceEventHandler.HandleAsync handed that same event
-        // to IResourceEventAuditRepository.AddAsync (Blueprint.Http/Middleware/ResourceEventHandler.cs:72-77).
-        // Signature365's repository serialises the event's data as it receives it (EventStore.Contract/Messages/
-        // EventMapper.cs:30), so what it is given must already be expanded. The sink copies the value out when it is
-        // called, because the pipeline goes on to mutate the same event object.
+        // Legacy expanded an event before auditing it (Signature365 8b40ecc961, Portal/.../
+        // AzureAdOauthReturnCommandExecutorPipeline.cs:142-149), and the sink used to be given it expanded too. It is
+        // audited at the commit now, before the expansion, so that a failure after the commit cannot leave it unaudited.
+        // The sink copies the value out when it is called, because the pipeline goes on to mutate the same event object.
         var sink = new SnapshottingResourceEventAuditSink();
         var (context, pipeline, _) = Create<UpdateAlwaysExpandEmployeeCommand>(new DefaultHttpContext(), sink);
 
-        await pipeline.ExecuteAsync(context);
+        var result = await pipeline.ExecuteAsync(context);
 
         sink.DepartmentNamesWhenRecorded.Should().Equal(
-            ["Engineering"],
-            "the event is audited once, and after its [AlwaysExpand] data has been expanded");
+            ["(not expanded)"],
+            "the event is audited once, as committed, before its [AlwaysExpand] data is expanded");
+        result.Should().BeOfType<ResourceEvent<AlwaysExpandTestEmployee>>()
+            .Which.Data!.Department.Value!.Name.Should().Be("Engineering", "the event is still answered expanded");
+    }
+
+    [Theory]
+    [InlineData(FailingAfterTheCommit.Flush)]
+    [InlineData(FailingAfterTheCommit.Expansion)]
+    public async Task When_a_step_after_the_commit_fails_then_the_resource_event_has_been_audited(FailingAfterTheCommit failing)
+    {
+        // The audit used to come last, after the background task flush and the expansion, so either failing left the
+        // committed change unaudited
+        var sink = new SnapshottingResourceEventAuditSink();
+        var (context, pipeline, _) = Create<UpdateAlwaysExpandEmployeeCommand>(new DefaultHttpContext(), sink, failing);
+
+        var result = await pipeline.ExecuteAsync(context);
+
+        result.Should().BeOfType<UnhandledExceptionResult>().Which.Exception.Message.Should().Be($"The {failing} failed");
+        sink.DepartmentNamesWhenRecorded.Should().Equal(["(not expanded)"]);
     }
 
     private static (ApiOperationContext Context, IOperationExecutorPipeline Pipeline, TestDepartmentExpander Expander) Create<TOperation>(
         HttpContext httpContext,
-        IResourceEventAuditSink? resourceEventAuditSink = null)
+        IResourceEventAuditSink? resourceEventAuditSink = null,
+        FailingAfterTheCommit failing = FailingAfterTheCommit.None)
         where TOperation : IOperation
     {
         var app = new IntegrationTestBlueprintApp();
-        var expander = new TestDepartmentExpander();
-        var serviceProvider = new ExpansionServiceProvider(expander, resourceEventAuditSink);
+        var expander = new TestDepartmentExpander
+        {
+            Failure = failing == FailingAfterTheCommit.Expansion ? new InvalidOperationException($"The {failing} failed") : null,
+        };
+        var serviceProvider = new ExpansionServiceProvider(
+            expander,
+            resourceEventAuditSink,
+            failing == FailingAfterTheCommit.Flush ? new FailingScheduler() : null);
         var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, serviceProvider);
         serviceProvider.Executor = executor;
 
@@ -172,7 +198,10 @@ public class ResourceEventExpansionIntegrationTests
         return httpContext;
     }
 
-    private sealed class ExpansionServiceProvider(IResourceExpander expander, IResourceEventAuditSink? resourceEventAuditSink) : IServiceProvider
+    private sealed class ExpansionServiceProvider(
+        IResourceExpander expander,
+        IResourceEventAuditSink? resourceEventAuditSink,
+        IBackgroundTaskScheduler? scheduler) : IServiceProvider
     {
         public BlueprintAppExecutor? Executor { get; set; }
 
@@ -188,7 +217,53 @@ public class ResourceEventExpansionIntegrationTests
                 return resourceEventAuditSink;
             }
 
+            if (serviceType == typeof(IBackgroundTaskScheduler))
+            {
+                return scheduler;
+            }
+
+            if (serviceType == typeof(Microsoft.Extensions.DependencyInjection.IServiceScopeFactory))
+            {
+                return new SameProviderScopeFactory(this);
+            }
+
             return serviceType == typeof(BlueprintAppExecutor) ? this.Executor : null;
+        }
+    }
+
+    /// <summary>Makes a scope whose services are this provider's, so <c>ExecuteWithNewScopeAsync</c> reaches the same expander.</summary>
+    private sealed class SameProviderScopeFactory(IServiceProvider provider) : Microsoft.Extensions.DependencyInjection.IServiceScopeFactory
+    {
+        public Microsoft.Extensions.DependencyInjection.IServiceScope CreateScope()
+        {
+            return new Scope(provider);
+        }
+
+        private sealed class Scope(IServiceProvider provider) : Microsoft.Extensions.DependencyInjection.IServiceScope
+        {
+            public IServiceProvider ServiceProvider => provider;
+
+            public void Dispose()
+            {
+            }
+        }
+    }
+
+    private sealed class FailingScheduler : IBackgroundTaskScheduler
+    {
+        public IScheduledBackgroundTask Enqueue(IBackgroundTask task)
+        {
+            throw new NotSupportedException();
+        }
+
+        public IScheduledBackgroundTask Schedule(IBackgroundTask task, TimeSpan delay)
+        {
+            throw new NotSupportedException();
+        }
+
+        public ValueTask RunNowAsync()
+        {
+            return ValueTask.FromException(new InvalidOperationException($"The {FailingAfterTheCommit.Flush} failed"));
         }
     }
 
@@ -200,10 +275,13 @@ public class ResourceEventExpansionIntegrationTests
     {
         public List<string> DepartmentNamesWhenRecorded { get; } = [];
 
+        public List<Type> OperationTypesWhenRecorded { get; } = [];
+
         public Task RecordAsync(string eventId, string resourceId, OperationResult handlerResult, ApiOperationContext context, CancellationToken cancellationToken)
         {
             if (handlerResult is ResourceEvent<AlwaysExpandTestEmployee> resourceEvent)
             {
+                this.OperationTypesWhenRecorded.Add(context.Operation.GetType());
                 this.DepartmentNamesWhenRecorded.Add(resourceEvent.Data?.Department.Value?.Name ?? "(not expanded)");
             }
 
@@ -212,7 +290,11 @@ public class ResourceEventExpansionIntegrationTests
     }
 }
 
-/// <summary>Returns a resource event whose inline data has an <c>[AlwaysExpand]</c> property.</summary>
+/// <summary>
+/// Returns a resource event whose inline data has an <c>[AlwaysExpand]</c> property. It allows anonymous access so that
+/// another operation can execute it with no user, as <c>ExecuteWithNewScopeAsync</c> does.
+/// </summary>
+[Blueprint.Model.Attributes.AllowAnonymous]
 public partial class UpdateAlwaysExpandEmployeeCommand : ICommand<ResourceEvent<AlwaysExpandTestEmployee>>
 {
     public static ResourceEvent<AlwaysExpandTestEmployee> Handle(UpdateAlwaysExpandEmployeeCommand operation)
@@ -236,29 +318,27 @@ public partial class UpdateExpandableEmployeeCommand : ICommand<ResourceEvent<Ex
     }
 }
 
-/// <summary>Hands on the event another command's pipeline returned, whose data that pipeline's self query loaded.</summary>
+/// <summary>Hands on the event another execution's pipeline returned, whose data that pipeline expanded.</summary>
 public partial class PassOnAlwaysExpandEmployeeEventCommand : ICommand<ResourceEvent<AlwaysExpandTestEmployee>>
 {
     public static async Task<ResourceEvent<AlwaysExpandTestEmployee>> HandleAsync(PassOnAlwaysExpandEmployeeEventCommand operation, ApiOperationContext context)
     {
-        // A nested operation is authorised by default and these tests have no user; expansion, not authorisation, is tested.
         var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
-        var inner = await executor.ExecuteAsync(context.CreateNested(new UpdateAlwaysExpandEmployeeViaSelfQueryCommand(), skipAuthorisation: true));
+        var other = await executor.ExecuteWithNewScopeAsync(new UpdateAlwaysExpandEmployeeCommand(), context.ServiceProvider);
 
-        return (ResourceEvent<AlwaysExpandTestEmployee>)inner;
+        return (ResourceEvent<AlwaysExpandTestEmployee>)other;
     }
 }
 
-/// <summary>A query that hands on the event a command's pipeline returned, whose data that pipeline's self query loaded.</summary>
+/// <summary>A query that hands on the event a command's pipeline returned, whose data that pipeline expanded.</summary>
 public partial class HandOnAlwaysExpandEmployeeEventQuery : IQuery<ResourceEvent<AlwaysExpandTestEmployee>>
 {
     public static async Task<ResourceEvent<AlwaysExpandTestEmployee>> HandleAsync(HandOnAlwaysExpandEmployeeEventQuery operation, ApiOperationContext context)
     {
-        // As PassOnAlwaysExpandEmployeeEventCommand: authorisation is not what is tested.
         var executor = (BlueprintAppExecutor)context.ServiceProvider.GetService(typeof(BlueprintAppExecutor))!;
-        var inner = await executor.ExecuteAsync(context.CreateNested(new UpdateAlwaysExpandEmployeeViaSelfQueryCommand(), skipAuthorisation: true));
+        var other = await executor.ExecuteWithNewScopeAsync(new UpdateAlwaysExpandEmployeeCommand(), context.ServiceProvider);
 
-        return (ResourceEvent<AlwaysExpandTestEmployee>)inner;
+        return (ResourceEvent<AlwaysExpandTestEmployee>)other;
     }
 }
 
@@ -269,17 +349,5 @@ public partial class UpdateAlwaysExpandEmployeeAsEitherEventCommand
     public static Results<ResourceEvent<AlwaysExpandTestEmployee>, ResourceUpdated<AlwaysExpandTestEmployee>> Handle(UpdateAlwaysExpandEmployeeAsEitherEventCommand operation)
     {
         return new ResourceUpdated<AlwaysExpandTestEmployee>(new AlwaysExpandTestEmployee { Department = new Expandable<DepartmentResource>("dept-either") });
-    }
-}
-
-/// <summary>Returns a resource event whose data is loaded by its self-query, which expands it itself.</summary>
-public partial class UpdateAlwaysExpandEmployeeViaSelfQueryCommand : ICommand<ResourceEvent<AlwaysExpandTestEmployee>>
-{
-    public static ResourceEvent<AlwaysExpandTestEmployee> Handle(UpdateAlwaysExpandEmployeeViaSelfQueryCommand operation)
-    {
-        return new ResourceEvent<AlwaysExpandTestEmployee>(
-            ResourceEventChangeType.Updated,
-            "updated",
-            new GetAlwaysExpandResourceQuery { Id = "emp-self-query" });
     }
 }

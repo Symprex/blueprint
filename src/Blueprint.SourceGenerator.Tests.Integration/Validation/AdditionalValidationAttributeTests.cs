@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
+using AwesomeAssertions;
 using Blueprint.Validation;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Validation;
 

@@ -1,7 +1,7 @@
+using AwesomeAssertions;
 using Blueprint.Marten.Tests.Postgres;
 using Blueprint.Model;
 using Blueprint.Rebus;
-using FluentAssertions;
 using Marten;
 using Marten.Exceptions;
 using Microsoft.Extensions.DependencyInjection;

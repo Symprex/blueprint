@@ -1,6 +1,6 @@
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -155,7 +155,7 @@ public sealed class ProblemExtensionKeyNamingWireTests
                 builder.Logging.AddProvider(new EnabledLoggerProvider());
             }
 
-            builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(blueprint => blueprint
+            builder.Services.AddIntegrationTestBlueprintApi(blueprint => blueprint
                 .AddResourceAuthorizationProvider<PermitAllResourceAuthorizationProvider>()
                 .ConfigureJson(json => configure(json.SerializerOptions)));
 

@@ -1,9 +1,9 @@
 using System.Text;
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -119,7 +119,7 @@ public sealed class LargeResponseBodyTests
     {
         var services = new ServiceCollection()
             .AddLogging()
-            .AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>()
+            .AddIntegrationTestBlueprintApi()
             .BuildServiceProvider();
         var app = services.GetRequiredService<IntegrationTestBlueprintApp>();
 

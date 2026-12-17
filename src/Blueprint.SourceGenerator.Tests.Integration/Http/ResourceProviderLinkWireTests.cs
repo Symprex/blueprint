@@ -2,12 +2,12 @@ using System.Collections.Concurrent;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.Authorization;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -121,7 +121,7 @@ public sealed class ResourceProviderLinkWireTests
             builder.Logging.ClearProviders();
 
             builder.Services.AddSingleton<IResourceAuthorizationProvider>(new GrantingProvider(requests));
-            builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>();
+            builder.Services.AddIntegrationTestBlueprintApi();
 
             var app = builder.Build();
 

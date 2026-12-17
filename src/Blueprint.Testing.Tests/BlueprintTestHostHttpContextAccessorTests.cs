@@ -1,9 +1,9 @@
 using System.Net;
+using AwesomeAssertions;
 using Blueprint.Persistence;
 using Blueprint.SourceGenerator.Sample;
 using Blueprint.SourceGenerator.Sample.Api;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -35,6 +35,7 @@ public sealed class BlueprintTestHostHttpContextAccessorTests : IDisposable
                 services.AddSingleton<TemplateStore>();
                 services.AddSingleton<AccessorRecords>();
                 services.AddScoped<IUnitOfWork, AccessorRecordingUnitOfWork>();
+                services.AddInMemoryIdempotencyStore();
             })
             .Build();
     }

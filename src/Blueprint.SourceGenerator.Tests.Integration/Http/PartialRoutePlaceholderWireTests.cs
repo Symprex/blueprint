@@ -1,8 +1,8 @@
 using System.Net.Http.Headers;
 using System.Text;
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -126,7 +126,7 @@ public sealed class PartialRoutePlaceholderWireTests
 
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Logging.ClearProviders();
-            builder.Services.AddBlueprintApi<Generators.OperationDescriptors.IntegrationTestBlueprintApp, Generators.OperationDescriptors.IntegrationTestBlueprintAppExecutor>(
+            builder.Services.AddIntegrationTestBlueprintApi(
                 static blueprint => blueprint.AddResourceAuthorizationProvider<PermitAllResourceAuthorizationProvider>());
 
             var app = builder.Build();

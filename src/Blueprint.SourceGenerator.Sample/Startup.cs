@@ -1,4 +1,5 @@
 using Blueprint.SourceGenerator.Sample.Api;
+using Blueprint.Testing;
 
 namespace Blueprint.SourceGenerator.Sample;
 
@@ -49,6 +50,10 @@ public class Startup
             blueprint.AddBackgroundTaskScheduleProvider<SampleHangfireTaskProvider>();
             blueprint.AddBackgroundTaskContextProvider<SampleTenantContextProvider>();
             blueprint.AddUnitOfWork<SampleMartenUnitOfWork>();
+
+            // Every eligible command takes the app-wide idempotency key (ADR 0003, #242): a request that sends an
+            // Idempotency-Key header gets the first answer again when it repeats, with no key property on the command.
+            blueprint.UseIdempotencyKeys();
             blueprint.AddMessageOutbox<SampleRebusMessageOutbox>();
 
             // User context: converts ClaimsIdentity → IUserAuthorisationContext,
@@ -111,6 +116,12 @@ public class Startup
                 };
             });
         });
+
+        // Idempotency: StartTemplateExportCommand has an [IdempotencyKey], so the host will not start without a store. The
+        // sample's unit of work is a logging stand-in with no database, so the in-memory store from Blueprint.Testing keeps
+        // the records and commits them with that unit of work's save. A real app registers AddMartenIdempotencyStore()
+        // (Blueprint.Marten) with its Marten unit of work instead.
+        services.AddInMemoryIdempotencyStore();
     }
 
     /// <summary>

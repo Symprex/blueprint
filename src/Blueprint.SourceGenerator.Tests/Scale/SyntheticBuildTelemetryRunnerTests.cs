@@ -1,6 +1,6 @@
 using System.Diagnostics;
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Artifacts;
-using FluentAssertions;
 using Newtonsoft.Json.Linq;
 
 namespace Blueprint.SourceGenerator.Tests.Scale;

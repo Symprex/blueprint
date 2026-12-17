@@ -46,7 +46,10 @@ namespace Blueprint.Generated
     internal sealed partial class UpdateDocCommandExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["MartenScopeModule", "TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "RebusTransactionModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
+            ["MartenScopeModule", "TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "IdempotencyKeyModule", "UnitOfWorkModule", "RebusTransactionModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "PipelineReturnModule"];
+        readonly Blueprint.Retry.RetryPolicy[] _appWideIdempotencyKeyRetryPolicies;
+        static readonly Blueprint.Retry.RetryPolicyUse[] _appWideIdempotencyKeyRetryPolicyUses =
+            [new("db-concurrency-conflict", 0)];
         readonly bool _hasRebus;
 
         internal UpdateDocCommandExecutorPipeline(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Blueprint.Runtime.Exec.PipelineServices pipelineServices)
@@ -54,9 +57,10 @@ namespace Blueprint.Generated
         {
             var serviceProvider = pipelineServices.ServiceProvider;
             this._hasRebus = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<global::Rebus.Bus.IBus>(serviceProvider) != null;
+            this._appWideIdempotencyKeyRetryPolicies = ResolveRetryPolicies(serviceProvider, "UpdateDocCommand", _appWideIdempotencyKeyRetryPolicyUses);
         }
 
-        protected override async System.Threading.Tasks.ValueTask<Blueprint.OperationResult> ExecuteCoreAsync(Blueprint.Runtime.Exec.ApiOperationContext context)
+        private async System.Threading.Tasks.ValueTask<Blueprint.OperationResult> ExecuteAttemptAsync(Blueprint.Runtime.Exec.ApiOperationContext context)
         {
             var operation = (global::TestNamespace.UpdateDocCommand)context.Operation;
 
@@ -65,7 +69,7 @@ namespace Blueprint.Generated
             // Tenant resolution (compile-time, no reflection, cached services)
             if (this.TenantResolver != null && this.TenantAccessor != null)
             {
-                ResolveTenant(this.TenantResolver, this.TenantAccessor, context.UserPrincipal);
+                ResolveTenant(context, this.TenantResolver, this.TenantAccessor);
             }
 
             var applicablePopulators = this.GetApplicablePropertyPopulators(context.Descriptor);
@@ -85,18 +89,30 @@ namespace Blueprint.Generated
             }
 
 
+            // App-wide idempotency key (UseIdempotencyKeys()): a repeat of a request already answered is answered again, without running its handler
+            var idempotentRequest = CreateAppWideIdempotentRequest(context);
+            if (idempotentRequest != null && await FindIdempotentReplayAsync<string>(context, idempotentRequest, this.Logger).ConfigureAwait(false) is { } idempotentReplay)
+            {
+                return idempotentReplay;
+            }
+
             if (this.HasUnitOfWork)
             {
                 await BeginUnitOfWorkAsync(context).ConfigureAwait(false);
             }
 
-            using var rebusTransactionScope = this._hasRebus && !context.IsNested ? new global::Rebus.Transport.RebusTransactionScope() : null;
+            using var rebusTransactionScope = this._hasRebus ? new global::Rebus.Transport.RebusTransactionScope() : null;
             if (rebusTransactionScope != null && this.HasUnitOfWork)
             {
                 await global::Blueprint.Rebus.RebusTransactionEnlistment.EnlistAsync(rebusTransactionScope.TransactionContext, context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
             }
             var handlerResult = (Blueprint.OperationResult)new Blueprint.Runtime.Exec.OkResult<string>(await global::TestNamespace.UpdateDocCommand.HandleAsync(operation).ConfigureAwait(false));
 
+
+            if (idempotentRequest != null)
+            {
+                AddIdempotencyRecord(context, idempotentRequest, handlerResult);
+            }
 
             if (this.HasUnitOfWork)
             {
@@ -105,26 +121,29 @@ namespace Blueprint.Generated
 
             if (this.HasMessageOutbox)
             {
-                await CommitMessageOutboxAsync(context).ConfigureAwait(false);
+                await CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
             }
 
-            if (this.AuditSink != null)
-            {
-                await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, "UpdateDocCommand").ConfigureAwait(false);
-            }
-
-            await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+            MarkCommitted(context, handlerResult);
 
             if (this.HasBackgroundTaskScheduler)
             {
-                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
+                await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
             }
 
             if (rebusTransactionScope != null) await rebusTransactionScope.CompleteAsync().ConfigureAwait(false);
 
-            await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
-
             return handlerResult;
+        }
+
+        protected override System.Threading.Tasks.ValueTask<Blueprint.OperationResult> ExecuteCoreAsync(Blueprint.Runtime.Exec.ApiOperationContext context)
+        {
+            if (UsesAppWideIdempotencyKey(context))
+            {
+                return ExecuteRetryingAsync(this, context, this._appWideIdempotencyKeyRetryPolicies, static (pipeline, attemptContext) => pipeline.ExecuteAttemptAsync(attemptContext), this.Logger);
+            }
+
+            return this.ExecuteAttemptAsync(context);
         }
 
         public static System.Collections.Generic.IReadOnlyList<string> GetAppliedModules()

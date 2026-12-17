@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-11-27)
 - **Date:** 2026-11-27
-- **Issues:** Symprex/blueprint#200, part of #199. Builds on #197 / #198.
+- **Issues:** Symprex/blueprint#200, part of #199. Builds on #197 / #198. Amended by #205, #220 and #270.
 
 ## Context
 
@@ -23,12 +23,13 @@ The generated pipeline, for an operation that saves (no `[DoNotSaveChanges]`), r
 1. tenant, population, user context, authorisation, validation;
 2. `BeginUnitOfWorkAsync`;
 3. `using var rebusTransactionScope = new RebusTransactionScope()` (when Rebus is registered, the operation has no
-   `[NoRebusTransaction]` and the context is not nested), enlisted when a unit of work is registered;
+   `[NoRebusTransaction]`), enlisted when a unit of work is registered;
 4. the handler;
-5. a resource event's self query, which saves first (`ResolveResourceEventSelfQueryAsync`);
-6. `SaveUnitOfWorkAsync` — **the refusal is thrown here, or at step 5**;
-7. `CommitMessageOutboxAsync`, the audit sink, `FlushBackgroundTasksAsync`;
-8. `rebusTransactionScope.CompleteAsync()`.
+5. (a resource event's self query, which saved first, until ADR 0004 removed it; the numbers below are unchanged);
+6. `SaveUnitOfWorkAsync` — **the refusal is thrown here**;
+7. `CommitMessageOutboxAsync`, `FlushBackgroundTasksAsync`;
+8. `rebusTransactionScope.CompleteAsync()`;
+9. after the pipeline returns, the audit sink, called by the completion observer `AddBlueprintApi` registers, applying when an `IAuditSink` is registered (since #241; before it, it was at step 7).
 
 Steps 7 and 8 are success-guarded: a refused save throws past them.
 
@@ -42,9 +43,8 @@ that a registry of named policies can add more names later without changing the 
 `"db-concurrency-conflict"` is one built-in policy among others, and the rest of this section describes it as the policy
 the attribute was first made for (see *Named retry policies* below for the others).
 An operation opts in with **`[RetryOn("db-concurrency-conflict", Times = n)]`** (`Times` defaults to 1, at most 5). When an attempt throws the refused
-save's problem (an `ApiException` whose inner exception is `ConcurrencyConflictException`, from step 5 or 6), or
-returns it as its result (a handler handing on a nested command's refused save, which the nested shell returned as an
-`UnhandledExceptionResult`), Blueprint:
+save's problem (an `ApiException` whose inner exception is `ConcurrencyConflictException`, from step 6), or
+returns it as its result, Blueprint:
 
 1. disposes the refused attempt's scope, which rolls back any transaction its unit of work still holds, then creates a
    **fresh DI scope** from the operation's `IServiceScopeFactory` and points the context's `ServiceProvider` at it;
@@ -58,29 +58,27 @@ message's). Blueprint cannot dispose the host's scope, so a first attempt run in
 until the host finished: a unit of work over a relational session, which opens its transaction in `BeginAsync` and
 leaves the rollback to disposal, would hold the refused attempt's locks while the rerun ran and could block it. The
 last attempt's scope stays the context's until the host is done with the result: registered with
-`HttpResponse.RegisterForDisposeAsync` when there is an `HttpContext`, otherwise disposed when the pipeline returns and
-the host's provider restored. A context whose provider has no `IServiceScopeFactory` runs once, in the host's scope,
-and is not rerun.
+`HttpResponse.RegisterForDisposeAsync` when there is an `HttpContext`, otherwise disposed, and the host's provider
+restored, when the pipeline returns or, when completion observers are told of the operation (the audit sink's among
+them), once the executor shell has told them, so they see the services the handler had (#241). A context whose provider
+has no `IServiceScopeFactory` runs once, in the host's scope, and is not rerun.
 
-Only a **root** execution is rerun. A nested execution (`context.IsNested`) lets the refusal through to its root,
-whose scope and unit of work it shares: rerunning just the nested part would rerun it against a session the root
-has already written to. A cancelled operation is not rerun.
+Every execution is a root, so every execution is rerun, unless it is cancelled. (Until ADR 0004 a nested execution let
+the refusal through to its root.)
 
 ### What each side effect does on a rerun
 
 | Side effect | What happens to the refused attempt's | Why (code) | Blueprint |
 | --- | --- | --- | --- |
 | **Store writes** in the unit of work | Discarded | `MartenUnitOfWork.SaveChangesAsync` is one transaction; the refusal rolls it back. The rerun gets a fresh session from the fresh scope, with none of the refused attempt's tracked documents. | Enforced: fresh scope. |
-| **Writes a handler saved part-way** (its own `SaveChangesAsync`, or a nested command's save on the shared session) | **Kept** — committed before the refusal | A nested command saves its root's session (`UnitOfWorkModule.IsSkippedWhenNested` is false for commands). | Documented. The rerun must tolerate them, as a find-or-create does by finding them. |
+| **Writes a handler saved part-way** (its own `SaveChangesAsync`) | **Kept** — committed before the refusal | A save the handler makes commits on its own. | Documented. The rerun must tolerate them, as a find-or-create does by finding them. |
 | **Outbox: Rebus sends and publishes** (`IBus`, inside the pipeline's `RebusTransactionScope`) | Discarded | The scope is `using`-declared inside the attempt and is completed only at step 8; a refusal disposes it uncompleted, and Rebus drops its outgoing messages. The ambient context is set inside the async attempt, so it does not leak to the rerun. | Enforced: the generator refuses `[RetryOn]` with `[NoRebusTransaction]`, where sends join the host's transaction and survive the refusal. |
 | **A deferred or forwarded copy of the message being handled** (`bus.Advanced.TransportMessage.Defer` / `Forward`) | Discarded | `IncomingMessageAwareBus` sends the copy in the received message's transaction, past the pipeline's scope, and a rerun commits that transaction. In an attempt (`RetryAttempt.IsRunning`) it holds the copy back until the attempt's own Rebus transaction commits, so a failed attempt's copy is never sent. | Enforced: `RebusIncomingMessageIntegrationTests`. |
 | **Outbox rows a drain writes into the session** (`AddBlueprintOutboxListener`) | Discarded | Written during the refused save, in its transaction. | Enforced by the store transaction. |
 | **`IMessageOutbox`** (`MessageOutboxModule`) | Discarded | `CommitAsync` is success-guarded after the save; the contract says an uncommitted outbox discards on dispose. It is scoped, so the rerun gets an empty one. | Enforced: fresh scope. Documented: an `IMessageOutbox` must be scoped (as `IMessageOutbox`'s docs already say). |
 | **Domain events** (`DomainEventDispatchingSessionListener`, `OutboxPublishingSessionListener`) | In-process handlers **ran**; their store writes and bus publishes are discarded as above | They run in `BeforeSaveChangesAsync`, inside the refused save. | Documented: an in-process domain event handler is part of the operation for this rule; its outside calls repeat (below). |
 | **Background tasks** (`BackgroundTaskFlushModule`) | Discarded | `BackgroundTaskScheduler` buffers per scope and dispatches in `RunNowAsync`, success-guarded after the save. Blueprint registers it scoped. | Enforced: fresh scope. Documented: a custom scheduler must be scoped. |
-| **Audit** (`AuditingModule`, resource event audit) | Not written | The audit sink runs success-guarded after the save. A refusal is not audited; the attempt that succeeds is audited once. | Enforced by the pipeline order. |
-| **Nested operations' Rebus sends** | Discarded | A nested execution opens no Rebus scope of its own (`RebusTransactionModule`, for every kind of operation since #204: a nested command used to open and complete one), so its sends join the attempt's, which the refusal disposes uncompleted. | Enforced: the attempt's Rebus scope (ADR 0002). |
-| **What a nested operation used to commit when it returned**: the shared `IMessageOutbox`, the shared background tasks, its own audit record | Discarded | Since #204 a nested execution commits none of them: it leaves the outbox commit and the task flush to its root's own steps, and queues its audit record on the root context, which writes it after its own. All run after the root's save, and a refusal disposes them with the attempt; the retry wrapper clears the queue before each attempt. | Enforced: ADR 0002. A nested command's messages follow the root, not its part-way save. |
+| **Audit** (`AuditingModule`, resource event audit) | Not written | The operation's own `IAuditSink` record is written by a completion observer once the pipeline has returned, for the result the attempt's commit point marked (`AuditingModule`, after the save and the outbox commit, where it has them), or for a success; the retry wrapper clears the mark before each attempt. The `IResourceEventAuditSink` entry is a pipeline step at the commit point. A refusal reaches none of them; the attempt that commits is audited once. | Enforced by the pipeline order. |
 | **Direct outside calls** (HTTP, Chargebee, email, anything not through the above) | **Repeated** | Nothing Blueprint holds can take them back. | Documented, with the rule below. Not detectable at compile time in general. |
 
 ### The rule for outside calls
@@ -133,7 +131,9 @@ Run time:
   policies*);
 - during a request, `HttpContext.RequestServices` is the attempt's scope too, so what resolves from it (a handler, or a
   service through `IHttpContextAccessor`) gets the instances the pipeline commits;
-- each rerun starts from the host's user authorisation context and context data, not the refused attempt's (the data is shared with nested executions, which keep state in it, such as a self query's depth);
+- each rerun starts from the host's user authorisation context and context data, not the refused attempt's (the attempts
+  share the context's data, so it is reset to the host's entries before each rerun: an entry a handler adds does not
+  survive, nor does the count of the attempt's forwards);
 - each rerun logged and recorded on the operation's activity (`blueprint.operation.retry`, tagged with the policy).
 
 Everything else in the table is documented, in `docs/integration-packages.md` and the `using-blueprint` skill.
@@ -160,9 +160,10 @@ The proposal is on #200. Building it is a separate decision.
   generator refuses `[RetryOn("db-concurrency-conflict")]` on a background task (BPRT005), and the task runner's own retry, which restores
   the context each time, covers it. A consumer host that seeds a scope must carry that state on the context instead.
 - In a Rebus handler, Rebus's own redelivery still follows if the last rerun is refused.
-- Only what the unit of work raises as a concurrency conflict is rerun. With Marten that is a version clash or a lost
-  `Insert`, not a unique-index violation (PostgreSQL `23505`), which escapes as a 500. A find-or-create keyed on a unique
-  index must insert by id, or catch the violation itself.
+- Only what the unit of work raises as a concurrency conflict is rerun. With Marten that is a version clash, or a
+  document write refused as a duplicate, on its id or on any unique index (see *Unique-index violations*). A unique
+  violation of SQL queued with `QueueSqlCommand` is one only on a constraint the application names (see *Unique
+  violations of queued SQL*); any other, and a stream started under an id already taken, escape as a 500.
 - A conflict the caller can force, such as a write checked against a client-supplied version or ETag, fails every
   attempt the same way, at the cost of up to `Times` + 1 pipeline runs with no backoff. Such an operation should not opt
   in.
@@ -174,7 +175,7 @@ The proposal is on #200. Building it is a separate decision.
   Marten session still tracks the refused documents. Rejected: it makes the outbox unsafe, which is the one guarantee
   the retry must keep.
 - **Rerun from the host** (the HTTP endpoint, the Rebus activator, re-dispatching with a new scope). Each host knows
-  how to build its scope, but each would need its own retry, and a nested or in-process `ExecuteAsync` caller would
+  how to build its scope, but each would need its own retry, and an in-process `ExecuteAsync` caller would
   get none. Rejected for now; the scope seeding consequence above is the cost of not doing this.
 - **Rely on the client or Rebus to retry.** Rebus already redelivers a failed message, but an HTTP caller gets a 409
   it must understand, and every client of every find-or-create must. Rejected: the server knows the rerun is safe.
@@ -248,8 +249,7 @@ that the failure that reruns an operation is no longer fixed. Each decision belo
   audits and flushes its background tasks: a `TimeoutException` from the outbox commit, which an app's
   `On<TimeoutException>()` matches, comes once the save has committed, and a rerun would write the attempt's documents and
   send its messages again. `PipelineHelpers.SaveUnitOfWorkAsync` records, on the attempt `ExecuteRetryingAsync` is running,
-  that a save made with that attempt's own scope succeeded (the root's, a self query's, or a nested command's on the
-  shared session), and keeps the mark; every attempt starts with none. A save's own failure is still rerun, however many
+  that a save made with that attempt's own scope succeeded (the pipeline's own), and keeps the mark; every attempt starts with none. A save's own failure is still rerun, however many
   saves succeeded before it, and only that exception, thrown or handed on: a refusal the handler catches does not free a
   later failure, which another policy matches, to rerun what was committed before it. So `db-concurrency-conflict`, whose refusal is the save's own failure, and a `transient-db` failure of the
   save are unaffected, and what was saved part-way stays the rerun's to tolerate, as the table above says. A save made in a
@@ -259,9 +259,8 @@ that the failure that reruns an operation is no longer fixed. Each decision belo
   audit record (general or resource-event, though a failed write is swallowed), or as
   `FlushBackgroundTasksAsync` begins to dispatch its tasks (one by one, so a failure may follow a task already queued),
   each marking the attempt first. That holds though nothing was saved, as with `[DoNotSaveChanges]` or no unit of work,
-  and for a save's own failure too, such as a nested command's that a resource expander runs after the root published: a
-  rerun would publish the messages or queue the tasks again. A nested operation leaves its outbox and tasks to the root
-  (ADR 0002), so the root's own save comes before any of them.
+  and for a save's own failure too, if one follows the publishing: a
+  rerun would publish the messages or queue the tasks again. The root's own save comes before any of them.
 - **Telemetry.** Each rerun is logged (`OperationRetry`, event 35) and recorded on the activity as the
   `blueprint.operation.retry` event, before the wait begins, with the tags `blueprint.retry.policy`,
   `blueprint.operation.rerun`, `blueprint.retry.times` and `blueprint.retry.cooldown_ms`: #202's event and tags, with
@@ -284,12 +283,135 @@ is what `DeferOnException` will be. A policy name means the same failures in bot
 - **A cross-policy cap**, a limit on all reruns of one operation whichever policies cause them, as Wolverine's
   `[MaximumAttempts]`. Each policy counts its own for now.
 
+## Unique-index violations
+
+#220, part of #199. Recorded 2026-12-02.
+
+### Context
+
+#220 took it that a find-or-create keyed on a natural key held unique by an index, not on the document id (for example,
+an external system's id for the record), lost its race with a 500: that Marten raised the
+PostgreSQL `23505` as a `MartenCommandException`, which `MartenUnitOfWork` does not map. It asked whether every `23505`
+should be a concurrency conflict, or only those of indexes or policies that opt in, so that a genuine duplicate from user
+input did not silently become a rerun and a 409 instead of a validation error.
+
+Pinned against a real PostgreSQL (`MartenUnitOfWorkConcurrencyConflictPostgresTests`), Marten 6.4.2 raises what a save
+of `Store`, `Insert` or `Update` meets on any unique index as a `DocumentAlreadyExistsException` around the
+`PostgresException` (`23505`, its `ConstraintName` the index's): in a lightweight or identity session, with optimistic
+concurrency, per tenant on a conjoined index, and for two documents in one batch. #198 already maps that exception. Only
+SQL queued with `QueueSqlCommand` reaches the save as a `MartenCommandException` around the `23505`. A stream started
+under an id already taken is an `ExistingStreamIdCollisionException`, which is not mapped either.
+
+Handlers that tell a race from a duplicate themselves do it in one of three ways, none of them by the exception's type:
+insert a claim document under the key as its id and catch `DocumentAlreadyExistsException` in a session of their own;
+match the `23505` and their own index's `ConstraintName`; or match any `23505` and then read the winner, rethrowing when
+there is none.
+
+### Decision
+
+**Every unique violation of a document write stays a concurrency conflict, as it already was; nothing opts in.**
+Blueprint's mapping is unchanged. A find-or-create keyed on a unique index is rerun by
+`[RetryOn("db-concurrency-conflict")]` and answers with the winner (`RetryOnPostgresIntegrationTests`), and without the
+attribute is answered with its 409, as one keyed on the id is.
+
+A duplicate from user input is no different at the save: the row was not there when the handler read, or the handler
+never looked. A handler that checks the key, as its validation should, gets that validation error on the rerun, whose
+check now finds the row. One that does not check gets the 409, a fair answer to a duplicate. An operation that must
+answer a duplicate with its own error checks for it, rather than relying on how a refused save is mapped.
+
+A unique violation of queued SQL stays unmapped and escapes as before: that SQL is a consumer's own table, such as an
+outbox's, where a clash is not a race a rerun gets past. (Amended by *Unique violations of queued SQL*: one on a
+constraint the application names is a conflict.)
+
+### Alternatives considered
+
+- **Narrow `DocumentAlreadyExistsException` to id clashes, and let a unique index opt in by name** (the
+  `ConstraintName` match above, as a list on the unit of work). Rejected: today's 409 for a unique index would become a 500
+  for every operation that did not opt in, to guard against a duplicate the handler's own check already answers.
+- **A separate named `[RetryOn]` policy for unique violations.** Rejected: an application can already register one
+  (`AddRetryPolicy(name, p => p.On<PostgresException>(e => e.SqlState == "23505"))`, matched inside the save's failure by
+  D3) for queued SQL if it needs it, and for documents it would duplicate `db-concurrency-conflict`.
+- **Map every `23505`, queued SQL included.** Rejected for the reason above; it can be added, by constraint name, when a
+  consumer needs it.
+
+### Later
+
+- **`ExistingStreamIdCollisionException`.** A stream started under an id another request started first is the event
+  store's lost `Insert`, but is not mapped. A separate issue.
+
+## Unique violations of queued SQL
+
+#270. Recorded 2026-12-14. Amends *Unique-index violations*, which left these unmapped until a consumer needed one.
+
+### Context
+
+An application can keep an append-only event table of its own, with a primary key `(stream_id, version)` that is the
+expected-version check: two writers appending at the same version race, and the database refuses the loser on that key.
+It writes the table with `QueueSqlCommand`, not with Marten's event store, so that it keeps working when the data layer
+moves off Marten to Symprex.DocumentStore, which is not an event store. The loser's save then fails with a PostgreSQL
+`23505`, which escaped the unit of work as a 500 and was never rerun.
+
+Pinned against a real PostgreSQL (`MartenUnitOfWorkConcurrencyConflictPostgresTests`), Marten 6.4.2 raises it from
+`SaveChangesAsync` as a `MartenCommandException` around the `PostgresException`, whose `SqlState` is `23505`,
+`ConstraintName` the constraint's name and `SchemaName` its table's schema, and rolls back the session's other queued
+writes.
+
+A unique violation of queued SQL is not always a race. A key the request itself supplies twice, or an outbox row written
+twice by mistake, is a genuine duplicate that every rerun meets again.
+
+### Decision
+
+**A unique violation of SQL the save runs is a concurrency conflict only when its constraint is one the application
+names.** The application names it where it registers the integration,
+`services.AddBlueprintMarten(marten => marten.TreatUniqueViolationAsConcurrencyConflict("stream_events_pkey"))` (or
+`AddBlueprintMartenWithTenancy`), on `BlueprintMartenOptions`,
+and `MartenUnitOfWork` raises a `23505` on it as a
+`ConcurrencyConflictException`, keeping the store's exception as the cause. So `[RetryOn("db-concurrency-conflict")]`
+reruns the operation, whose rerun reads the winner's row and appends after it, and without the attribute the answer is
+the operation's 409 (`RetryOnPostgresIntegrationTests`). Every other `23505` of queued SQL escapes as before, as a 500.
+
+- `TreatUniqueViolationAsConcurrencyConflict(constraint)` matches the constraint in any schema;
+  `TreatUniqueViolationAsConcurrencyConflict(schema, constraint)` only on a table in that schema. The schema and the
+  constraint are compared each on its own, exactly as PostgreSQL reports them, with no case folding, and never joined:
+  a `schema.constraint` string would be ambiguous, since PostgreSQL allows a dot in a quoted name, so `ledger.events.pkey`
+  could be schema `ledger` with constraint `events.pkey` or schema `ledger.events` with constraint `pkey`.
+- The `PostgresException` is recognised as Marten raises it, inside a `MartenCommandException`, or bare, as a command on
+  the session's connection that the save runs raises it. In an `AggregateException` every failure must be a conflict, as
+  before.
+- Only `23505` (`unique_violation`). An exclusion constraint's `23P01` is not mapped.
+- A document write's unique violation needs no name: it stays a conflict whatever its index (*Unique-index violations*).
+- `ConcurrencyConflictException`'s public shape is unchanged.
+- A command the handler runs on the session's connection itself, before the save, throws in the handler, not from the
+  save, so it is not mapped: write through `QueueSqlCommand` to have the save raise it.
+
+**On Symprex.DocumentStore** (Symprex/document-store#165) the same rule must hold. The store reports a unique violation of
+queued SQL or a raw command in the save in a shape that still carries the `PostgresException` (SQLSTATE `23505`,
+`ConstraintName`, `SchemaName`), as a `MartenCommandException` around it in the compatibility layer, as Marten does, and
+leaves the decision to Blueprint's named constraints. If the store instead raises its own concurrency exception for
+every `23505`, an outbox's duplicate would be rerun and answered with a 409; it must not, or it must take the same list of
+names.
+
+### Alternatives considered
+
+- **Every `23505` of the save** (the issue's other option). Rejected: a duplicate a rerun meets again would be rerun
+  `Times` over and answered with a 409 instead of a 500, hiding a bug in the application's own SQL behind a "try again".
+- **The application registers its own `[RetryOn]` policy on `PostgresException`** (*Unique-index violations*). Kept
+  possible, but it reruns without the 409 for an operation that does not opt in, and each operation must name the
+  policy. A constraint is a race or not wherever it is written, so it is named once, at registration.
+- **Name the table rather than the constraint.** Rejected: a table can carry more than one unique constraint, and only
+  the expected-version key is a race.
+- **A standalone `services.TreatUniqueViolationAsConcurrencyConflict(...)` extension.** Rejected in review: the
+  integration's settings belong where it is registered, `AddBlueprintMarten`, as Blueprint's other settings are given
+  to `AddBlueprintApi`'s builder, not on a loose extension a reader has to know to look for.
+- **One `schema.constraint` string.** Rejected in review: PostgreSQL allows a dot in a quoted name, so the string is
+  ambiguous (see above).
+
 ## Later
 
 - **Carry a background task's restored context on the operation context**, as the Rebus host carries a message's,
   instead of writing it into scoped services. Then an attempt's scope needs nothing seeded, BPRT005 can go, and a task
   reads its context where a Wolverine-style handler reads its envelope's.
-- ~~**Defer a nested execution's commits to its root** (#204).~~ Done: ADR 0002.
+- ~~**Defer a nested execution's commits to its root** (#204).~~ Done: ADR 0002, which ADR 0004 supersedes by removing nested execution.
 - **An attempt-stable operation key.** A key Blueprint gives every root execution, kept across reruns: the
   `Idempotency-Key` header when the caller sent one, the Rebus message id for a message, otherwise one made once per
   execution. Handlers derive outside-call keys from it.

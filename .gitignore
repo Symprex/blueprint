@@ -24,5 +24,5 @@ BenchmarkDotNet.Artifacts/
 # Symprex prototype harness: working files
 .symprex/prototypes/**
 
-# Symprex QA instructions: per-session output
+# Symprex complete stage: per-session QA instructions
 .symprex/QA.md

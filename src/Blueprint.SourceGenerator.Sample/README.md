@@ -34,6 +34,7 @@ Operations span the `Templates` group (via `[ApiOperations("Templates")]`) and s
 | `ArchiveTemplateCommand` | DELETE | `/templates/{Id}` | `KeyOnlyResourceEventResult` |
 | `BulkArchiveTemplatesCommand` | POST | `/templates/bulk-archive` | `StatusCodeResult.Accepted` |
 | `ExportTemplatesCommand` | POST | `/templates/export` | `ExportJobApiResource` |
+| `StartTemplateExportCommand` | POST | `/templates/export-jobs` | `ExportJobApiResource` |
 | `UpdateTemplateSettingsCommand` | PUT | `/tenants/{TenantId}/templates/{Id}/settings` | `OkResult` |
 | `GetMyAuthManifestQuery` | GET | `/me/authManifest` | `AuthManifestApiResource` |
 | `ChangePasswordCommand` | PUT | `/account/password` | `NoResultOperationResult` |

@@ -3,7 +3,7 @@
 This folder is the detailed source of truth for repository-specific architecture, principles, and AI-agent workflow.
 
 The root `README.md` is the entry point for people using Blueprint. It covers what Blueprint is, how it works and
-how to use it. `.github/copilot-instructions.md` is the entry point for people changing it. The durable detail lives
+how to use it. `AGENTS.md` is the entry point for people and agents changing it. The durable detail lives
 here. When a change alters the consumer contract the README describes, update the README too.
 
 ## Start here
@@ -29,7 +29,7 @@ here. When a change alters the consumer contract the README describes, update th
 - Keep docs repo-specific and actionable. Link to concrete types, files, generators, diagnostics, and tests whenever possible.
 - Prefer deterministic rules over vague advice. If the repo wants something enforced, document both the principle and the harness that should enforce it.
 - When human feedback or tool output exposes a repeated mistake, strengthen the guidance or harness instead of relying on memory.
-- If `README.md`, `.github/copilot-instructions.md`, and `/docs` disagree, reconcile them immediately. `/docs` should carry the detailed truth.
+- If `README.md`, `AGENTS.md`, and `/docs` disagree, reconcile them immediately. `/docs` should carry the detailed truth.
 
 ## Document map
 

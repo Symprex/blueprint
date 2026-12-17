@@ -15,13 +15,9 @@ namespace Blueprint.SourceGenerator.Modules;
 /// This is legacy's rule: Signature365's <c>SaveMartenChangesMiddleware</c> matched any operation whose type had no
 /// <c>[DoNotSaveChanges]</c> (Signature365 <c>8b40ecc961</c>, <c>Common/Data/Marten/SaveMartenChangesMiddleware.cs:24-29</c>),
 /// so a query's pipeline saved its session too (Portal <c>Microsoft365AddOnConnectQueryExecutorPipeline.cs:133-134</c>).
-/// Legacy left the save out of a nested execution (<c>SupportsNestedExecution =&gt; false</c>), which this framework
-/// makes only for a resource event's self query, sharing its command's session. So a query's save, and that of any
-/// operation that is neither a command nor a background task (<see cref="IsSkippedWhenNested"/>), is skipped when the
-/// context is nested. A command's and a background task's save runs nested or not, as it always has here.
 /// </para>
 /// <para>
-/// The begin step follows the save's rule, nested skip included. It is rendered once the operation is authorised and
+/// The begin step follows the save's rule. It is rendered once the operation is authorised and
 /// validated, so a refused or invalid request begins nothing, and before the Rebus transaction scope opens (a Consumer
 /// module, so later in the stage), so a unit of work enlisted in that scope has already begun. It lets a unit of work over
 /// a relational session open its transaction before the handler writes, as Timestamp's legacy
@@ -82,14 +78,29 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     {
         var operationType = context.Operation.TypeSymbol;
 
-        // Checked whether or not this pipeline saves: a resource event's self query saves before it runs, even under
-        // [DoNotSaveChanges], and answers a conflict with the same factory.
+        // Checked whether or not this pipeline saves, so a name that is wrong is reported before [DoNotSaveChanges] is
+        // removed rather than when it is.
         var concurrencyConflictFactory = ResolveConcurrencyConflictFactory(context, operationType);
 
         // Before the save is looked for: a policy other than db-concurrency-conflict reruns an operation that does not save.
         foreach (var retryPolicy in ResolveRetryPolicyUses(context, operationType))
         {
             context.RetryOn(retryPolicy.Policy, retryPolicy.Times);
+        }
+
+        // A key the operation stores brings the rerun that answers a concurrent duplicate with the first request's result
+        // (ADR 0003), after the operation's own policies. One it names itself keeps its Times; one that cannot be rerun is
+        // BPP009, which IdempotencyKeyModule reports.
+        if (ImpliesConcurrencyConflictRetry(operationType))
+        {
+            context.RetryOn(DbConcurrencyConflictPolicy, PolicyTimes);
+        }
+        else if (!NamesConcurrencyConflictRetry(operationType)
+            && IdempotencyKeyModule.IsAppWideIdempotencyKeyEligible(operationType, context.FindTypeByMetadataName))
+        {
+            // #242: an app-wide key brings the same rerun, but only to a request that sent one to an app that opted in, so
+            // an app that did not, and a request without a key, are rerun only as the operation itself says.
+            context.RetryOnWhenAppWideIdempotencyKeySent(DbConcurrencyConflictPolicy, PolicyTimes);
         }
 
         if (!SavesUnitOfWork(operationType))
@@ -101,16 +112,15 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
             new VariableKey(HandlerExecutionModule.HandlerResultTypeName, HandlerExecutionModule.HandlerResultPurpose),
             requiredBy: PipelineStage.PostExecution);
 
-        var isSkippedWhenNested = IsSkippedWhenNested(operationType);
         var saveArguments = concurrencyConflictFactory is null
             ? "context.ServiceProvider, context.OperationCancelled"
             : "context.ServiceProvider, context.OperationCancelled, " + concurrencyConflictFactory;
 
         context.RequireAsync();
-        context.AddRenderStep(PipelineStage.Validation, isSkippedWhenNested ? RenderBeginUnlessNested : RenderBegin);
+        context.AddRenderStep(PipelineStage.Validation, RenderBegin);
         context.AddSuccessGuardedRenderStep(
             PipelineStage.PostExecution,
-            ctx => RenderSaveChanges(ctx, isSkippedWhenNested ? "if (this.HasUnitOfWork && !context.IsNested)" : "if (this.HasUnitOfWork)", saveArguments));
+            ctx => RenderSaveChanges(ctx, saveArguments));
     }
 
     /// <summary>
@@ -282,11 +292,11 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     /// <summary>
     /// The expression for the factory the operation's <c>[ConcurrencyConflictError]</c> names, when it names one the generated
     /// pipeline can read (see <see cref="ResolveConcurrencyConflictFactory"/>); otherwise <see langword="null"/>, and this module
-    /// reports why. Shared with the resource event self query, whose save before the query is answered the same way.
+    /// reports why.
     /// </summary>
     /// <param name="operationType">The operation type.</param>
     /// <returns>The expression, or <see langword="null"/>.</returns>
-    internal static string? GetConcurrencyConflictFactoryExpression(INamedTypeSymbol operationType)
+    private static string? GetConcurrencyConflictFactoryExpression(INamedTypeSymbol operationType)
     {
         if (ApiExceptionFactoryResolver.GetConcurrencyConflictError(operationType).FirstOrDefault() is not { } factory)
         {
@@ -351,23 +361,56 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     }
 
     /// <summary>
-    /// Whether the unit of work begin and save are left out of a nested execution of
-    /// the pipeline generated for <paramref name="operationType"/>: any operation that is neither a command nor a
-    /// background task.
+    /// Why the operation cannot be rerun on a refused save, the clause BPP009 quotes, or <see langword="null"/> when it can:
+    /// the conditions <c>[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]</c> is held to (BPRT001, BPRT002, BPRT004, BPRT005).
     /// </summary>
-    /// <remarks>
-    /// Legacy left all of them out of every nested execution (<c>SupportsNestedExecution =&gt; false</c> on
-    /// <c>SaveMartenChangesMiddleware</c>, <c>UseMartenAsOutboxMiddleware</c> and the Rebus scope middlewares;
-    /// <c>Blueprint/CodeGennedExecutor.cs:99-100</c>). The one nested execution this framework makes is a resource event's
-    /// self query, which shares its command's scope and session, so a query must not save it there. Commands and background
-    /// tasks took part before queries did, nested or not, and still save part-way when nested (ADR 0001, ADR 0002). The Rebus
-    /// transaction scope is left out of every nested execution (#204).
-    /// </remarks>
     /// <param name="operationType">The operation type.</param>
-    /// <returns><see langword="true"/> when the generated code checks <c>context.IsNested</c> first.</returns>
-    internal static bool IsSkippedWhenNested(INamedTypeSymbol operationType)
+    /// <returns>The reason, or <see langword="null"/>.</returns>
+    internal static string? GetConcurrencyRerunRefusal(INamedTypeSymbol operationType)
     {
-        return !IsCommand(operationType) && !IsBackgroundTask(operationType);
+        if (!SavesUnitOfWork(operationType))
+        {
+            return "it has [DoNotSaveChanges], so there is no save to write the record with or to refuse a duplicate's";
+        }
+
+        if (RebusTransactionModule.HasNoRebusTransactionAttribute(operationType))
+        {
+            return "it has [NoRebusTransaction], so a message a refused attempt sends would not be discarded with it";
+        }
+
+        if (IsBackgroundTask(operationType))
+        {
+            return "it is a background task, which is never rerun";
+        }
+
+        if (FindStreamProperty(operationType) is { } stream)
+        {
+            return $"it reads the Stream property '{stream.Name}', which a rerun would find already read";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Whether the pipeline adds the <c>db-concurrency-conflict</c> rerun for the key the operation stores: it has one, does
+    /// not name the policy itself, and can be rerun.
+    /// </summary>
+    private static bool ImpliesConcurrencyConflictRetry(INamedTypeSymbol operationType)
+    {
+        return IdempotencyKeyModule.FindIdempotencyKeyProperty(operationType) is not null
+            && !NamesConcurrencyConflictRetry(operationType)
+            && GetConcurrencyRerunRefusal(operationType) is null;
+    }
+
+    /// <summary>
+    /// Whether the operation names the <c>db-concurrency-conflict</c> rerun in its own <c>[RetryOn]</c>.
+    /// </summary>
+    private static bool NamesConcurrencyConflictRetry(INamedTypeSymbol operationType)
+    {
+        return operationType.GetAttributes().Any(static attribute =>
+            attribute.AttributeClass is { Name: "RetryOnAttribute" } attributeClass
+            && attributeClass.IsInNamespace("Blueprint", "Retry")
+            && attribute.ConstructorArguments is [{ Value: DbConcurrencyConflictPolicy }]);
     }
 
     private static void RenderBegin(PipelineRenderContext context)
@@ -379,25 +422,21 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
         context.WriteStatement("}");
     }
 
-    private static void RenderBeginUnlessNested(PipelineRenderContext context)
+    private static void RenderSaveChanges(PipelineRenderContext context, string arguments)
     {
         context.WriteBlankLine();
-        context.WriteStatement("if (this.HasUnitOfWork && !context.IsNested)");
-        context.WriteStatement("{");
-        context.WriteStatement("    await BeginUnitOfWorkAsync(context).ConfigureAwait(false);");
-        context.WriteStatement("}");
-    }
-
-    private static void RenderSaveChanges(PipelineRenderContext context, string guard, string arguments)
-    {
-        context.WriteBlankLine();
-        context.WriteStatement(guard);
+        context.WriteStatement("if (this.HasUnitOfWork)");
         context.WriteStatement("{");
         context.WriteStatement("    await SaveUnitOfWorkAsync(" + arguments + ").ConfigureAwait(false);");
         context.WriteStatement("}");
     }
 
-    private static bool IsCommand(INamedTypeSymbol operationType)
+    /// <summary>
+    /// Whether the operation implements <c>ICommand</c>.
+    /// </summary>
+    /// <param name="operationType">The operation type.</param>
+    /// <returns>Whether it is a command.</returns>
+    internal static bool IsCommand(INamedTypeSymbol operationType)
     {
         return operationType.AllInterfaces.Any(static candidate =>
             candidate.Name is "ICommand"

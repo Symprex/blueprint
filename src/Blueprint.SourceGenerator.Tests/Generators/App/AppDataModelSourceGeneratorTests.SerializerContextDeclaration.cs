@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Generators.AppDataModel;
 

@@ -1,7 +1,7 @@
 using System.Text;
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Generators.Descriptors;
 using Blueprint.SourceGenerator.Generators.Pipelines;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Modules.Persistence;
 
@@ -195,8 +195,8 @@ public class ConcurrencyConflictErrorTests
     [Fact]
     public void When_an_operation_that_does_not_save_names_no_static_factory_then_BPP002_still()
     {
-        // Its resource event's self query still saves first, and used to answer with the default with nothing reported
-        // (PR #198 review).
+        // A wrong name used to go unreported here, and would have answered with the default once [DoNotSaveChanges] was
+        // removed (PR #198 review).
         const string source = """
             using Blueprint;
             using Blueprint.Model;

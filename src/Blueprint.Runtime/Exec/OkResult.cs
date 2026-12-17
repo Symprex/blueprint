@@ -96,8 +96,15 @@ public class OkResult : OperationResult
     /// <exception cref="InvalidCastException">If the object is not the correct type.</exception>
     public override T1 Unwrap<T1>()
     {
-        return this.Content is T1 result
-            ? result
+        if (this.Content is T1 result)
+        {
+            return result;
+        }
+
+        // The declared result itself, or a union holding it: a test that executes an operation in-process unwraps to its
+        // declared result.
+        return this.TryUnwrapResult<T1>(out var self)
+            ? self
             : throw new InvalidCastException("Cannot cast object of type " + this.Content.GetType().Name + " to " + typeof(T1).Name);
     }
 }

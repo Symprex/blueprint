@@ -33,7 +33,7 @@ public interface IUnitOfWork
     /// <remarks>
     /// <para>
     /// Called by the generated pipeline on the same rule as <see cref="SaveChangesAsync"/> — every operation without
-    /// <c>[DoNotSaveChanges]</c>, left out of a nested execution where the save is — after authorisation and validation,
+    /// <c>[DoNotSaveChanges]</c> — after authorisation and validation,
     /// so a refused or invalid request begins nothing. A unit of work over a relational session opens its transaction
     /// here, so that writes the session issues before the save (an identity-keyed insert, an auto-flush before a query)
     /// commit with it, or not at all when the handler throws.

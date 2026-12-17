@@ -1,8 +1,8 @@
+using AwesomeAssertions;
 using Blueprint.Authorization;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -52,7 +52,7 @@ public sealed class ResourceAuthorizationProviderStartupTests
         var builder = WebApplication.CreateSlimBuilder();
 
         builder.Logging.ClearProviders();
-        builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(configure);
+        builder.Services.AddIntegrationTestBlueprintApi(configure);
 
         return builder.Build();
     }

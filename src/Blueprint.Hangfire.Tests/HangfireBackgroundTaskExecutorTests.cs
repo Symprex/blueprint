@@ -1,7 +1,7 @@
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Tasks;
-using FluentAssertions;
 
 namespace Blueprint.Hangfire.Tests;
 

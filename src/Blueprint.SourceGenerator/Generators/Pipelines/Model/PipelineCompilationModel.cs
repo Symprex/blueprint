@@ -20,6 +20,12 @@ public sealed record PipelineCompilationModel(
     /// </summary>
     public string? TenantIdTypeName { get; init; }
 
+    /// <summary>
+    /// Gets a value indicating whether one of the app's <c>[BlueprintAppScan]</c>s sets <c>AllowEmpty</c>, so an app with no
+    /// operations still gets an executor.
+    /// </summary>
+    public bool AllowsEmpty { get; init; }
+
     /// <inheritdoc />
     public bool Equals(PipelineCompilationModel? other)
     {
@@ -30,12 +36,13 @@ public sealed record PipelineCompilationModel(
             : this.AppTypeName == other.AppTypeName &&
                this.AppNamespace == other.AppNamespace &&
                this.Handlers == other.Handlers &&
-               this.TenantIdTypeName == other.TenantIdTypeName;
+               this.TenantIdTypeName == other.TenantIdTypeName &&
+               this.AllowsEmpty == other.AllowsEmpty;
     }
 
     /// <inheritdoc />
     public override int GetHashCode()
     {
-        return System.HashCode.Combine(this.AppTypeName, this.AppNamespace, this.Handlers, this.TenantIdTypeName);
+        return System.HashCode.Combine(this.AppTypeName, this.AppNamespace, this.Handlers, this.TenantIdTypeName, this.AllowsEmpty);
     }
 }

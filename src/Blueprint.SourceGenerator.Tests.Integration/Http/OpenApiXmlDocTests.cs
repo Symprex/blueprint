@@ -1,9 +1,9 @@
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 
@@ -92,7 +92,7 @@ public sealed class OpenApiXmlDocTests
     [InlineData("changeType", "Gets the change type of this event, indicating whether the resource was created, updated or deleted.")]
     [InlineData("created", "Gets the created date of this event.")]
     [InlineData("resourceObject", "Gets the type of resource represented.")]
-    [InlineData("href", "Gets or sets the href of the resource this event represents, populated by the framework from the resource type's\nself link and the event's data or self query.")]
+    [InlineData("href", "Gets or sets the href of the resource this event represents, populated by the framework from the resource type's\nself link and the event's data, or from the URL a deleted event was given.")]
     [InlineData("changedValues", "Gets or sets a dictionary of previous values, used to identify what has actually changed\nbetween two resources, keyed on the property name with the previous value of the resource\nbeing the value.")]
     [InlineData("metadata", "Gets the metadata dictionary of this resource event, a simple bag of key value pairs\nof useful information that can be stored free-form against an event.")]
     [InlineData("secureData", "Gets a dictionary of security-related data that will NOT be persisted anywhere.")]

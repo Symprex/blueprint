@@ -1,7 +1,7 @@
 using System.Net.Http.Headers;
+using AwesomeAssertions;
 using Blueprint.HttpClient;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;

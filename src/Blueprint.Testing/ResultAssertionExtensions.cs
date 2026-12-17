@@ -6,7 +6,7 @@ namespace Blueprint.Testing;
 
 /// <summary>
 /// Provides assertion helper methods for <see cref="OperationResult"/> instances in test code.
-/// These are framework-agnostic (no dependency on FluentAssertions or xUnit) so any test
+/// These are framework-agnostic (no dependency on AwesomeAssertions or xUnit) so any test
 /// framework can use them.
 /// </summary>
 public static class ResultAssertionExtensions

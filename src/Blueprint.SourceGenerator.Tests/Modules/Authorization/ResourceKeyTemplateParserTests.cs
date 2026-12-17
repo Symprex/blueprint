@@ -1,5 +1,5 @@
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Modules.Authorization;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Modules.Authorization;
 

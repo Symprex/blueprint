@@ -1,11 +1,11 @@
 using System.Collections.Concurrent;
 using System.Net;
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 using Blueprint.Tasks;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -138,7 +138,7 @@ public sealed class TaskRunnerWireTests
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Logging.ClearProviders();
             builder.Services.AddSingleton(log);
-            builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(
+            builder.Services.AddIntegrationTestBlueprintApi(
                 static blueprint => blueprint
                     .AddResourceAuthorizationProvider<PermitAllResourceAuthorizationProvider>()
                     .AddBackgroundTaskScheduleProvider<RecordingScheduleProvider>());

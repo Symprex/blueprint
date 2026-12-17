@@ -1,10 +1,10 @@
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Generators.ApiExceptionStatusIndex;
 using Blueprint.SourceGenerator.Generators.ApiResources;
 using Blueprint.SourceGenerator.Generators.App;
 using Blueprint.SourceGenerator.Generators.Descriptors;
 using Blueprint.SourceGenerator.Generators.Pipelines;
 using Blueprint.SourceGenerator.Generators.ResourceEvents;
-using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 

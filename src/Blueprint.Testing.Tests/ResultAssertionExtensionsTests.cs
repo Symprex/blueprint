@@ -1,8 +1,8 @@
 using System.ComponentModel.DataAnnotations;
+using AwesomeAssertions;
 using Blueprint.Http;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
-using FluentAssertions;
 
 namespace Blueprint.Testing.Tests;
 

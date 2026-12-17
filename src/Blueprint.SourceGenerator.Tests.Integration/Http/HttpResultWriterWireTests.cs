@@ -1,10 +1,10 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.Authorization;
 using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -574,7 +574,7 @@ public sealed class HttpResultWriterWireTests
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Logging.ClearProviders();
             builder.Services.AddSingleton<IApiAuthoriser, AuthorisationDenialWireTests.OutcomeApiAuthoriser>();
-            builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, TExec>(blueprint =>
+            builder.Services.AddIntegrationTestBlueprintApi<TExec>(blueprint =>
             {
                 blueprint.AddResourceAuthorizationProvider<PermitAllResourceAuthorizationProvider>();
                 configure(blueprint);
@@ -789,7 +789,7 @@ public partial class ResultWriterProxyQuery : Blueprint.Model.IQuery<Blueprint.H
 
 /// <summary>
 /// As <see cref="ResultWriterProxyQuery"/>, but with no HTTP route, so it is executed only outside an HTTP request, as a
-/// background task or a nested call executes an operation.
+/// background task executes an operation.
 /// </summary>
 [Blueprint.Model.Attributes.AllowAnonymous]
 [Blueprint.Auditing.DoNotAudit]

@@ -1,6 +1,6 @@
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Rebus;
-using FluentAssertions;
 using Marten;
 using Marten.Services;
 using Microsoft.Extensions.DependencyInjection;

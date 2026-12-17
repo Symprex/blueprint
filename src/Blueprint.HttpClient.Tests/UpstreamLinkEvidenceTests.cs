@@ -1,11 +1,11 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.Http;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
-using FluentAssertions;
 using Microsoft.Extensions.Options;
 
 namespace Blueprint.HttpClient.Tests;
@@ -62,30 +62,55 @@ public sealed class UpstreamLinkEvidenceTests
         EvidenceOf(template).Rels.Should().BeEquivalentTo("self", "archive");
     }
 
-    [Fact]
-    public async Task Content_its_host_answers_without_linking_records_nothing()
+    [Theory]
+    [InlineData(HttpStatusCode.Created)]
+    [InlineData(HttpStatusCode.Accepted)]
+    public async Task Created_or_accepted_content_its_host_linked_records_its_rels(HttpStatusCode status)
     {
-        // A host links an OkResult's content (a plain value is answered as one, at 200), never a CreatedResult's,
-        // AcceptedResult's or NotFoundResult's, which it writes with "$links":{}.
-        const string Linked = """{"$links":{"self":{"href":"/t-1"},"archive":{"href":"/t-1/archive"}},"id":"t-1"}""";
+        await using var provider = CreateProvider(_ => Json(
+            status,
+            """{"$links":{"self":{"href":"/t-1"}},"id":"t-1"}"""));
+        var transport = BlueprintClientTransport.Create<SampleContractApi>(provider);
 
-        await using var created = CreateProvider(static _ => Json(HttpStatusCode.Created, Linked));
-        var plainCreated = await BlueprintClientTransport.Create<SampleContractApi>(created)
-            .ForwardAsync<GetTemplateQuery, TemplateApiResource>(new GetTemplateQuery { Id = "t-1" });
-        var typedCreated = await BlueprintClientTransport.Create<SampleContractApi>(created)
-            .ForwardAsync<GetTemplateQuery, Results<CreatedResult<TemplateApiResource>, NotFoundResult<TemplateApiResource>>>(new GetTemplateQuery { Id = "t-1" });
+        var plain = await transport.ForwardAsync<GetTemplateQuery, TemplateApiResource>(new GetTemplateQuery { Id = "t-1" });
+        var wrapped = status == HttpStatusCode.Created
+            ? (await transport.ForwardAsync<GetTemplateQuery, Results<CreatedResult<TemplateApiResource>, NotFoundResult<TemplateApiResource>>>(new GetTemplateQuery { Id = "t-1" })).AsT1.Content
+            : (await transport.ForwardAsync<GetTemplateQuery, Results<AcceptedResult<TemplateApiResource>, NotFoundResult<TemplateApiResource>>>(new GetTemplateQuery { Id = "t-1" })).AsT1.Content;
 
-        await using var accepted = CreateProvider(static _ => Json(HttpStatusCode.Accepted, Linked));
-        var plainAccepted = await BlueprintClientTransport.Create<SampleContractApi>(accepted)
-            .ForwardAsync<GetTemplateQuery, TemplateApiResource>(new GetTemplateQuery { Id = "t-1" });
+        // "archive" is hidden: the host that wrote "self" checked its links.
+        EvidenceOf(plain).Rels.Should().Equal("self");
+        EvidenceOf(wrapped).Rels.Should().Equal("self");
+    }
 
-        await using var notFound = CreateProvider(static _ => Json(HttpStatusCode.NotFound, Linked));
-        var missing = await BlueprintClientTransport.Create<SampleContractApi>(notFound)
+    [Theory]
+    [InlineData(HttpStatusCode.Created)]
+    [InlineData(HttpStatusCode.Accepted)]
+    public async Task Created_or_accepted_content_with_no_links_records_nothing_as_an_older_host_never_checked_any(HttpStatusCode status)
+    {
+        // A host on a Blueprint before #262 wrote a CreatedResult's and an AcceptedResult's content with "$links":{} whatever
+        // its link checkers would have said, so an empty $links there is no evidence that a link was hidden.
+        await using var provider = CreateProvider(_ => Json(
+            status,
+            """[{"$links":{"self":{"href":"/t-1"}},"id":"t-1"},{"$links":{},"id":"t-2"},{"id":"t-3"}]"""));
+
+        var items = await BlueprintClientTransport.Create<SampleContractApi>(provider)
+            .ForwardAsync<GetTemplateQuery, TemplateApiResource[]>(new GetTemplateQuery { Id = "t-1" });
+
+        EvidenceOf(items[0]).Rels.Should().Equal("self");
+        items[1].UpstreamLinkEvidence.Should().BeNull();
+        items[2].UpstreamLinkEvidence.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Not_found_content_records_nothing_as_its_host_never_links_it()
+    {
+        await using var provider = CreateProvider(static _ => Json(
+            HttpStatusCode.NotFound,
+            """{"$links":{"self":{"href":"/t-1"}},"id":"t-1"}"""));
+
+        var missing = await BlueprintClientTransport.Create<SampleContractApi>(provider)
             .ForwardAsync<GetTemplateQuery, Results<OkResult<TemplateApiResource>, NotFoundResult<TemplateApiResource>>>(new GetTemplateQuery { Id = "t-1" });
 
-        plainCreated.UpstreamLinkEvidence.Should().BeNull("a 201's content is a CreatedResult's");
-        typedCreated.AsT1.Content.UpstreamLinkEvidence.Should().BeNull();
-        plainAccepted.UpstreamLinkEvidence.Should().BeNull("a 202's content is an AcceptedResult's");
         missing.AsT2.Content.UpstreamLinkEvidence.Should().BeNull();
     }
 

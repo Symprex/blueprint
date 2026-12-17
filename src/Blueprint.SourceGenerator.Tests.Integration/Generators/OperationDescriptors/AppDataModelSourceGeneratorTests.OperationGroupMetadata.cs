@@ -1,5 +1,5 @@
+using AwesomeAssertions;
 using Blueprint.Model;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
 

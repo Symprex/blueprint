@@ -1,8 +1,8 @@
 using System.Net;
 using System.Text;
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 
@@ -25,18 +25,6 @@ public sealed class KestrelBodylessStatusTests
 
         using var content = new StringContent("""{"resourceId":"del-001"}""", Encoding.UTF8, "application/json");
         using var response = await host.Client.PostAsync("api/e2e/events-delete", content);
-
-        await ShouldBeBodilessAsync(host, response, HttpStatusCode.NoContent);
-        host.ServerErrors.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_deleted_deferred_resource_event_is_a_204_with_no_body()
-    {
-        await using var host = await KestrelTestHost.StartAsync();
-
-        using var content = new StringContent("{}", Encoding.UTF8, "application/json");
-        using var response = await host.Client.PostAsync("api/e2e/deferred-events-delete", content);
 
         await ShouldBeBodilessAsync(host, response, HttpStatusCode.NoContent);
         host.ServerErrors.Should().BeEmpty();
@@ -74,25 +62,6 @@ public sealed class KestrelBodylessStatusTests
         (await response.Content.ReadAsByteArrayAsync()).Should().BeEmpty();
         response.Content.Headers.ContentType.Should().BeNull();
         (response.Content.Headers.ContentLength ?? 0).Should().Be(0);
-    }
-}
-
-/// <summary>Deletes a resource, returning a deferred event whose self query names it.</summary>
-[Blueprint.Model.Attributes.RootLink("/e2e/deferred-events-delete")]
-[Blueprint.Model.Attributes.HttpPost]
-[Blueprint.Model.Attributes.AllowAnonymous]
-[Blueprint.Auditing.DoNotAudit]
-public partial class E2EDeferredResourceEventDeleteCommand : ICommand<DeferredResourceEventResult<Generators.Pipelines.SelfQueryTestApiResource>>
-{
-    /// <summary>Returns a deferred resource event with the Deleted change type.</summary>
-    /// <param name="command">The command.</param>
-    /// <returns>The deferred event.</returns>
-    public static DeferredResourceEventResult<Generators.Pipelines.SelfQueryTestApiResource> Handle(E2EDeferredResourceEventDeleteCommand command)
-    {
-        return new DeferredResourceEventResult<Generators.Pipelines.SelfQueryTestApiResource>(
-            ChangeType.Deleted,
-            "selfquery-test-resource.deleted",
-            new Generators.Pipelines.GetSelfQueryTestResourceQuery { Id = "test-42" });
     }
 }
 

@@ -29,7 +29,7 @@
 
   <!-- Test-project specific settings. Including additional global usings -->
   <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
-    <Using Include="FluentAssertions" />
+    <Using Include="AwesomeAssertions" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

@@ -1,8 +1,8 @@
+using AwesomeAssertions;
 using Blueprint.Persistence;
 using Blueprint.Retry;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -25,7 +25,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// </para>
 /// <para>
 /// Where it can matter, a case runs with the attempt's failure thrown and with it returned, as an
-/// <see cref="UnhandledExceptionResult"/> from a handler that hands on a nested operation's failure.
+/// <see cref="UnhandledExceptionResult"/> from a handler that hands on the failure of an operation it executed in a scope of
+/// its own.
 /// </para>
 /// </remarks>
 public class RetryPolicyIntegrationTests
@@ -244,23 +245,10 @@ public class RetryPolicyIntegrationTests
     }
 
     [Fact]
-    public async Task A_failure_after_a_nested_operation_has_saved_the_shared_unit_of_work_is_not_rerun()
+    public async Task A_save_refused_after_an_earlier_save_of_the_same_attempt_is_still_rerun()
     {
-        // A nested command's pipeline saves the unit of work it shares with its root, which commits the root's writes too.
-        await using var provider = BuildProvider(static b => b.AddRetryPolicy(Flaky, static p => p.On<TimeoutException>().Times(2)), withUnitOfWork: true);
-        var attempts = new SavingAttempts(returned: false, Failing.AfterTheSave, Failing.AfterTheSave, Failing.AfterTheSave) { SavesNested = true };
-
-        var outcome = await RunAsync(provider, [new RetryPolicyUse(Flaky, 0)], attempts.RunAsync);
-
-        attempts.Runs.Should().Be(1);
-        outcome.Failure.Should().BeOfType<TimeoutException>();
-    }
-
-    [Fact]
-    public async Task A_save_refused_after_a_nested_operation_saved_the_shared_unit_of_work_is_still_rerun()
-    {
-        // db-concurrency-conflict's refusal is the save's own failure, so it reruns as it always has, though a nested
-        // command saved part-way first (ADR 0001: the rerun must tolerate what was saved part-way).
+        // db-concurrency-conflict's refusal is the save's own failure, so it reruns as it always has, though the attempt
+        // saved part-way first (ADR 0001: the rerun must tolerate what was saved part-way).
         var saves = new Queue<bool>([true, false, true, true]);
         await using var provider = BuildProvider(static _ => { }, services => services.AddScoped<IUnitOfWork>(_ => new ScriptedUnitOfWork(saves)));
         var runs = 0;
@@ -271,8 +259,7 @@ public class RetryPolicyIntegrationTests
             async context =>
             {
                 runs++;
-                var nested = context.CreateNested(new NotRetryingEnsureCommand(), skipAuthorisation: true);
-                await PipelineHelpers.SaveUnitOfWorkAsync(nested.ServiceProvider, nested.OperationCancelled);
+                await PipelineHelpers.SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled);
                 await PipelineHelpers.SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled);
 
                 return NoResultOperationResult.Instance;
@@ -312,8 +299,8 @@ public class RetryPolicyIntegrationTests
     [Fact]
     public async Task A_save_refused_after_the_attempt_has_published_is_not_rerun()
     {
-        // A nested command a resource expander runs saves after the root's outbox commit. Its refusal is the save's own, but
-        // a rerun would publish the root's messages again.
+        // The refusal is the save's own, which is rerun even after an earlier save, but a rerun here would publish the
+        // attempt's messages again.
         var saves = new Queue<bool>([false, true]);
         await using var provider = BuildProvider(
             static _ => { },
@@ -898,9 +885,6 @@ public class RetryPolicyIntegrationTests
     {
         public int Runs { get; private set; }
 
-        /// <summary>Gets a value indicating whether the save is made by a nested operation, of the unit of work it shares.</summary>
-        public bool SavesNested { get; init; }
-
         public async ValueTask<OperationResult> RunAsync(ApiOperationContext context)
         {
             var failingAt = this.Runs < failing.Length ? failing[this.Runs] : Failing.No;
@@ -911,8 +895,7 @@ public class RetryPolicyIntegrationTests
                 return this.Fail();
             }
 
-            var saving = this.SavesNested ? context.CreateNested(new NotRetryingEnsureCommand(), skipAuthorisation: true) : context;
-            await PipelineHelpers.SaveUnitOfWorkAsync(saving.ServiceProvider, saving.OperationCancelled);
+            await PipelineHelpers.SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled);
 
             return failingAt == Failing.AfterTheSave ? this.Fail() : NoResultOperationResult.Instance;
         }

@@ -83,6 +83,9 @@ public sealed class BlueprintTestHostBuilder<TApp, TExec>
 
         var rootProvider = services.BuildServiceProvider();
 
+        // A provider starts no hosted services, so the store check a host runs at start is run here.
+        Blueprint.Runtime.Idempotency.IdempotencyStoreStartupCheck.Verify(rootProvider);
+
         var app = rootProvider.GetRequiredService<TApp>();
         var executor = rootProvider.GetRequiredService<TExec>();
 

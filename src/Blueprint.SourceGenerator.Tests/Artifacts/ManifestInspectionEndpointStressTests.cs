@@ -1,7 +1,7 @@
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Benchmarks.RuntimeModel;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Routing;

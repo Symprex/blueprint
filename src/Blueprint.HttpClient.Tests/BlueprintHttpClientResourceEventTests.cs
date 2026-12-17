@@ -2,13 +2,13 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using AwesomeAssertions;
 using Blueprint.Http;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Sample;
 using Blueprint.SourceGenerator.Sample.Contract.Api;
-using FluentAssertions;
 
 namespace Blueprint.HttpClient.Tests;
 
@@ -128,10 +128,10 @@ public sealed class BlueprintHttpClientResourceEventTests : IClassFixture<Sample
     [Fact]
     public async Task When_the_host_wrote_a_deleted_event_with_no_data_then_every_reader_reads_no_resource()
     {
-        // A deleted event's self query is never run, so it has no data, and the host writes no data key for it, as legacy
-        // did (JsonConverterFactoryForResourceEventOfT.cs, the Data != null check). Each reader reads that as it read the
+        // A deleted event made from a URL has no data, and the host writes no data key for it, as legacy did
+        // (JsonConverterFactoryForResourceEventOfT.cs, the Data != null check). Each reader reads that as it read the
         // "data": null the host used to write: no resource, not the envelope itself read as one.
-        var written = Stamp(new ResourceDeleted<TemplateApiResource>(new GetTemplateQuery { Id = "t-1" }));
+        var written = Stamp(ResourceDeleted<TemplateApiResource>.ForHref(GetTemplateQuery.Http.BuildUrl(new GetTemplateQuery { Id = "t-1" })));
         var (body, mediaType) = await this.WriteAsTheHostWritesAsync(written);
         var client = this._fixture.CreateClient(new FakeHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {

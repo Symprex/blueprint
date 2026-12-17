@@ -680,6 +680,8 @@ The control-attribute story is complete and does not need to be rediscovered ser
 S365’s higher-level HATEOAS patterns all map cleanly now. `[Link]` and `[SelfLink]` are supported, `StateBasedLinkChecker<TOperation, TResource>` has the same API S365 expects, resource expansion works through `IResourceExpander<T>`, and self-link duplication in generated pipelines was removed so multiple operations that declare the same self route do not emit duplicate `AddLink("self")` calls. The shared host-exposure helper also centralized route extraction across link and HTTP metadata flows.
 
 ### Nested execution and executor flow
+> **Superseded (2026-12-15).** Nested execution was removed in 4.0: `CreateNested`, `Parent` and `IsNested` no longer exist, and neither do resource-event self queries. `ExecuteWithNewScopeAsync` remains. See [ADR 0004](adr/0004-resource-events-carry-their-own-data.md). The paragraph below is kept as the record of the time.
+
 Nested execution is not a missing feature. Blueprint already supports `ApiOperationContext.CreateNested(...)`, `ExecuteAsync(...)`, and `ExecuteWithNewScopeAsync(...)`, which covers S365’s internal operation chaining in places like task dispatch and post-create resource fetches. The `CreateNested()` data-dictionary bug called out in the original file was fixed so nested contexts now share the parent data bag correctly.
 
 ### ApiId, binding, and compile-time ownership
@@ -899,7 +901,7 @@ Resource events are already partially source-generated via `ResourceEventFamilyS
 - `@ResourceEventReason(ChangeType, reason)` marks nested event records
 - Source gen emits stable `EventId` constants and implicit conversion operators
 - `ResourceEventMetadataModule` (Order=56) extracts compile-time metadata for OpenAPI/discrimination
-- `ResourceEventAuditModule` (Order=1020, after `ResourceExpansionModule` at 1010) injects post-execution auditing
+- `ResourceEventAuditModule` (Order=960, at the commit, before `ResourceExpansionModule` at 1010) injects post-execution auditing
 - `ResourceEventSelfQueryModule` (Order=-5) resolves `SelfQuery` before link generation
 
 ### S365 resource event usage

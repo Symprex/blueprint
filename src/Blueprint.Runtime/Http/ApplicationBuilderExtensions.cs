@@ -638,6 +638,10 @@ public static class EndpointRouteBuilderExtensions
                 BaseUri = this.GetBaseUri(httpRequest),
             };
 
+            // Code serving the request that is not handed the context finds it here, through IHttpContextAccessor, such as
+            // a client registered with ForwardIdempotencyKey() finding the key to send on (#251).
+            httpContext.Features.Set(apiContext);
+
             // Pipeline.ExecuteAsync never throws in generated code — it wraps all exceptions in
             // OperationResult internally. However, guard defensively in case a custom or hand-rolled
             // pipeline violates this contract (e.g., constructor validation throws synchronously).

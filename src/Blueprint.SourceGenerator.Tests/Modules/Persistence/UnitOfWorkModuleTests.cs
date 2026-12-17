@@ -1,9 +1,9 @@
 using System.Text;
+using AwesomeAssertions;
 using Blueprint.SourceGenerator.Generators.Descriptors;
 using Blueprint.SourceGenerator.Generators.Pipelines;
 using Blueprint.SourceGenerator.Modules;
 using Blueprint.SourceGenerator.Planning;
-using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -269,7 +269,7 @@ public class UnitOfWorkModuleTests
         result.Diagnostics.Should().BeEmpty("the compilation should have no diagnostics");
 
         var pipelineSources = result.GetGeneratedSources(nameof(OperationExecutorPipelineSourceGenerator));
-        pipelineSources.Should().HaveCountGreaterOrEqualTo(1, "pipeline should be generated");
+        pipelineSources.Should().HaveCountGreaterThanOrEqualTo(1, "pipeline should be generated");
 
         var outputText = new StringBuilder();
         foreach (var s in pipelineSources.OrderBy(static s => s.HintName))
@@ -285,11 +285,9 @@ public class UnitOfWorkModuleTests
     }
 
     [Fact]
-    public async Task When_query_then_pipeline_snapshot_includes_unit_of_work_save_unless_nested()
+    public async Task When_query_then_pipeline_snapshot_includes_unit_of_work_save()
     {
-        // R138: a query saves as a command does, except in a nested execution (a resource event's self query), which
-        // legacy ran through a pipeline without the save (SaveMartenChangesMiddleware.SupportsNestedExecution => false,
-        // CodeGennedExecutor.cs:99-100 at Signature365 8b40ecc961).
+        // R138: a query saves as a command does (SaveMartenChangesMiddleware matched any operation, Signature365 8b40ecc961).
         const string source = """
             using Blueprint;
             using Blueprint.Model;
@@ -324,7 +322,7 @@ public class UnitOfWorkModuleTests
         result.Diagnostics.Should().BeEmpty("the compilation should have no diagnostics");
 
         var pipelineSources = result.GetGeneratedSources(nameof(OperationExecutorPipelineSourceGenerator));
-        pipelineSources.Should().HaveCountGreaterOrEqualTo(1, "pipeline should be generated");
+        pipelineSources.Should().HaveCountGreaterThanOrEqualTo(1, "pipeline should be generated");
 
         var outputText = new StringBuilder();
         foreach (var s in pipelineSources.OrderBy(static s => s.HintName))
@@ -340,11 +338,8 @@ public class UnitOfWorkModuleTests
     }
 
     [Fact]
-    public void When_query_saves_then_the_save_is_skipped_in_a_nested_execution_and_a_commands_is_not()
+    public void When_query_saves_then_its_save_is_guarded_as_a_commands_is()
     {
-        // R138: legacy left the save out of every nested pipeline (SupportsNestedExecution => false). A query's is new, so it
-        // is skipped when nested, as a self query's was; a command's and a background task's save runs as it did before,
-        // nested or not.
         const string source = """
             using Blueprint;
             using Blueprint.Model;
@@ -385,7 +380,7 @@ public class UnitOfWorkModuleTests
 
         var pipelines = result.GetGeneratedSources(nameof(OperationExecutorPipelineSourceGenerator));
 
-        SaveGuardOf(pipelines, "GetOrdersQueryExecutorPipeline").Should().Be("if (this.HasUnitOfWork && !context.IsNested)");
+        SaveGuardOf(pipelines, "GetOrdersQueryExecutorPipeline").Should().Be("if (this.HasUnitOfWork)");
         SaveGuardOf(pipelines, "SaveOrderCommandExecutorPipeline").Should().Be("if (this.HasUnitOfWork)");
         SaveGuardOf(pipelines, "ProcessOrderTaskExecutorPipeline").Should().Be("if (this.HasUnitOfWork)");
     }
@@ -487,7 +482,7 @@ public class UnitOfWorkModuleTests
 
         var pipelines = result.GetGeneratedSources(nameof(OperationExecutorPipelineSourceGenerator));
 
-        GuardOf(pipelines, "GetOrdersQueryExecutorPipeline", "await BeginUnitOfWorkAsync(").Should().Be("if (this.HasUnitOfWork && !context.IsNested)");
+        GuardOf(pipelines, "GetOrdersQueryExecutorPipeline", "await BeginUnitOfWorkAsync(").Should().Be("if (this.HasUnitOfWork)");
         GuardOf(pipelines, "SaveOrderCommandExecutorPipeline", "await BeginUnitOfWorkAsync(").Should().Be("if (this.HasUnitOfWork)");
         GuardOf(pipelines, "ProcessOrderTaskExecutorPipeline", "await BeginUnitOfWorkAsync(").Should().Be("if (this.HasUnitOfWork)");
         pipelines.Single(static s => s.HintName.EndsWith("DryRunCommandExecutorPipeline.g.cs", StringComparison.Ordinal))

@@ -1,0 +1,30 @@
+<Project>
+  <!-- Opt-in strict analysis, off by default: a project sets StrictAnalysis to true (or a build passes
+       -p:StrictAnalysis=true) to turn on every analyser rule as an error. With it off none of this
+       applies, so the default build is unchanged. This lives in Directory.Build.targets, not
+       Directory.Build.props, because a project sets StrictAnalysis in its own csproj, which is read
+       after the props file but before the targets file. IDE1006 lives in a global config because the
+       editorconfig switches the whole Style category off. PublicAPI.Shipped.txt and
+       PublicAPI.Unshipped.txt live in each opted-in project. -->
+  <PropertyGroup Condition="'$(StrictAnalysis)' == 'true'">
+    <AnalysisMode>AllEnabledByDefault</AnalysisMode>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <CodeAnalysisTreatWarningsAsErrors>true</CodeAnalysisTreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(StrictAnalysis)' == 'true'">
+    <PackageReference Include="Meziantou.Analyzer" PrivateAssets="All" IncludeAssets="runtime; build; native; contentfiles; analyzers"/>
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="All" IncludeAssets="runtime; build; native; contentfiles; analyzers"/>
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="All" IncludeAssets="runtime; build; native; contentfiles; analyzers"/>
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" />
+  </ItemGroup>
+
+  <!-- The Roslyn targets copy GlobalAnalyzerConfigFiles into EditorConfigFiles while they are
+       evaluated, which is before this file, so the global config goes into EditorConfigFiles
+       directly, at execution time. -->
+  <Target Name="AddStrictAnalysisGlobalConfig" BeforeTargets="CoreCompile;GenerateMSBuildEditorConfigFileCore" Condition="'$(StrictAnalysis)' == 'true'">
+    <ItemGroup>
+      <EditorConfigFiles Include="$(MSBuildThisFileDirectory).globalconfig.strict" />
+    </ItemGroup>
+  </Target>
+</Project>

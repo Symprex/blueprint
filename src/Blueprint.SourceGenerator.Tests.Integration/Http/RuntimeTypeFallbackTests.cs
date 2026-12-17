@@ -2,9 +2,9 @@ using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Runtime.Http;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -235,7 +235,7 @@ public sealed class RuntimeTypeFallbackTests
 
         var hostServices = new ServiceCollection()
             .AddLogging()
-            .AddBlueprintApi<Generators.OperationDescriptors.IntegrationTestBlueprintApp, Generators.OperationDescriptors.IntegrationTestBlueprintAppExecutor>()
+            .AddIntegrationTestBlueprintApi()
             .BuildServiceProvider();
         var descriptor = hostServices.GetRequiredService<Generators.OperationDescriptors.IntegrationTestBlueprintApp>()
             .FindOperation(typeof(GetLinkWireWidgetQuery));

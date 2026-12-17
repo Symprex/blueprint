@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 
 namespace Blueprint.Migration.Analyzers.Tests;
 

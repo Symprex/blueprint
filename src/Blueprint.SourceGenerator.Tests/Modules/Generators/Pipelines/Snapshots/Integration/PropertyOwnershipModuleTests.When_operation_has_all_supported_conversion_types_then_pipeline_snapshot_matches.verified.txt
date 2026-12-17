@@ -47,7 +47,7 @@ namespace Blueprint.Generated
     internal sealed partial class AllTypesGetQueryExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "AuthenticationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "LinkGenerationModule", "PipelineReturnModule"];
+            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "AuthenticationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "AuditingModule", "BackgroundTaskFlushModule", "LinkGenerationModule", "PipelineReturnModule"];
 
         internal AllTypesGetQueryExecutorPipeline(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Blueprint.Runtime.Exec.PipelineServices pipelineServices)
             : base(loggerFactory, "AllTypesGetQuery", pipelineServices)
@@ -60,137 +60,134 @@ namespace Blueprint.Generated
 
             var httpContext = ((Blueprint.Runtime.Http.IHttpOperationContext)context).HttpContext;
 
-            if (!context.IsNested)
+            var _qv_Term = httpContext.Request.Query["term"];
+            if (_qv_Term.Count > 0)
             {
-                var _qv_Term = httpContext.Request.Query["term"];
-                if (_qv_Term.Count > 0)
-                {
-                    operation.Term = _qv_Term[0];
-                }
-                var _qvErr_PageSize = BindQueryValue(httpContext.Request.Query, "pageSize", out var _parsed_PageSize, out var _qvFound_PageSize, static (string _s, out int _v) => int.TryParse(_s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _v));
-                if (_qvErr_PageSize != null)
-                {
-                    return _qvErr_PageSize;
-                }
-                if (_qvFound_PageSize)
-                {
-                    operation.PageSize = _parsed_PageSize;
-                }
-                var _qvErr_Offset = BindQueryValue(httpContext.Request.Query, "offset", out var _parsed_Offset, out var _qvFound_Offset, static (string _s, out long _v) => long.TryParse(_s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _v));
-                if (_qvErr_Offset != null)
-                {
-                    return _qvErr_Offset;
-                }
-                if (_qvFound_Offset)
-                {
-                    operation.Offset = _parsed_Offset;
-                }
-                var _qvErr_MinRating = BindQueryValue(httpContext.Request.Query, "minRating", out var _parsed_MinRating, out var _qvFound_MinRating, static (string _s, out double _v) => double.TryParse(_s, System.Globalization.NumberStyles.Float | System.Globalization.NumberStyles.AllowThousands, System.Globalization.CultureInfo.InvariantCulture, out _v));
-                if (_qvErr_MinRating != null)
-                {
-                    return _qvErr_MinRating;
-                }
-                if (_qvFound_MinRating)
-                {
-                    operation.MinRating = _parsed_MinRating;
-                }
-                var _qvErr_IncludeDeleted = BindQueryValue(httpContext.Request.Query, "includeDeleted", out var _parsed_IncludeDeleted, out var _qvFound_IncludeDeleted, static (string _s, out bool _v) => bool.TryParse(_s, out _v));
-                if (_qvErr_IncludeDeleted != null)
-                {
-                    return _qvErr_IncludeDeleted;
-                }
-                if (_qvFound_IncludeDeleted)
-                {
-                    operation.IncludeDeleted = _parsed_IncludeDeleted;
-                }
-                var _qvErr_MinPrice = BindQueryValue(httpContext.Request.Query, "minPrice", out var _parsed_MinPrice, out var _qvFound_MinPrice, static (string _s, out decimal _v) => decimal.TryParse(_s, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out _v));
-                if (_qvErr_MinPrice != null)
-                {
-                    return _qvErr_MinPrice;
-                }
-                if (_qvFound_MinPrice)
-                {
-                    operation.MinPrice = _parsed_MinPrice;
-                }
-                var _qvErr_FilterId = BindQueryValue(httpContext.Request.Query, "filterId", out var _parsed_FilterId, out var _qvFound_FilterId, static (string _s, out System.Guid _v) => System.Guid.TryParse(_s, out _v));
-                if (_qvErr_FilterId != null)
-                {
-                    return _qvErr_FilterId;
-                }
-                if (_qvFound_FilterId)
-                {
-                    operation.FilterId = _parsed_FilterId;
-                }
-                var _qvErr_Since = BindQueryValue(httpContext.Request.Query, "since", out var _parsed_Since, out var _qvFound_Since, static (string _s, out System.DateTime _v) => System.DateTime.TryParse(_s, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _v));
-                if (_qvErr_Since != null)
-                {
-                    return _qvErr_Since;
-                }
-                if (_qvFound_Since)
-                {
-                    operation.Since = _parsed_Since;
-                }
-                var _qvErr_ModifiedAfter = BindQueryValue(httpContext.Request.Query, "modifiedAfter", out var _parsed_ModifiedAfter, out var _qvFound_ModifiedAfter, static (string _s, out System.DateTimeOffset _v) => System.DateTimeOffset.TryParse(_s, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _v));
-                if (_qvErr_ModifiedAfter != null)
-                {
-                    return _qvErr_ModifiedAfter;
-                }
-                if (_qvFound_ModifiedAfter)
-                {
-                    operation.ModifiedAfter = _parsed_ModifiedAfter;
-                }
-                var _qvErr_MaxResults = BindQueryValue(httpContext.Request.Query, "maxResults", out var _parsed_MaxResults, out var _qvFound_MaxResults, static (string _s, out int _v) => int.TryParse(_s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _v));
-                if (_qvErr_MaxResults != null)
-                {
-                    return _qvErr_MaxResults;
-                }
-                if (_qvFound_MaxResults)
-                {
-                    operation.MaxResults = _parsed_MaxResults;
-                }
-                var _qvErr_MaxPrice = BindQueryValue(httpContext.Request.Query, "maxPrice", out var _parsed_MaxPrice, out var _qvFound_MaxPrice, static (string _s, out double _v) => double.TryParse(_s, System.Globalization.NumberStyles.Float | System.Globalization.NumberStyles.AllowThousands, System.Globalization.CultureInfo.InvariantCulture, out _v));
-                if (_qvErr_MaxPrice != null)
-                {
-                    return _qvErr_MaxPrice;
-                }
-                if (_qvFound_MaxPrice)
-                {
-                    operation.MaxPrice = _parsed_MaxPrice;
-                }
-                var _qv_Tags = httpContext.Request.Query["tags"];
-                if (_qv_Tags.Count > 0)
-                {
-                    operation.Tags = _qv_Tags.ToArray();
-                }
-                var _qaErr_CategoryIds = BindQueryArray(httpContext.Request.Query, "categoryIds", out var _arr_CategoryIds, static (string _s, out int _v) => int.TryParse(_s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _v));
-                if (_qaErr_CategoryIds != null)
-                {
-                    return _qaErr_CategoryIds;
-                }
-                if (_arr_CategoryIds != null)
-                {
-                    operation.CategoryIds = _arr_CategoryIds;
-                }
+                operation.Term = _qv_Term[0];
+            }
+            var _qvErr_PageSize = BindQueryValue(httpContext.Request.Query, "pageSize", out var _parsed_PageSize, out var _qvFound_PageSize, static (string _s, out int _v) => int.TryParse(_s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _v));
+            if (_qvErr_PageSize != null)
+            {
+                return _qvErr_PageSize;
+            }
+            if (_qvFound_PageSize)
+            {
+                operation.PageSize = _parsed_PageSize;
+            }
+            var _qvErr_Offset = BindQueryValue(httpContext.Request.Query, "offset", out var _parsed_Offset, out var _qvFound_Offset, static (string _s, out long _v) => long.TryParse(_s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _v));
+            if (_qvErr_Offset != null)
+            {
+                return _qvErr_Offset;
+            }
+            if (_qvFound_Offset)
+            {
+                operation.Offset = _parsed_Offset;
+            }
+            var _qvErr_MinRating = BindQueryValue(httpContext.Request.Query, "minRating", out var _parsed_MinRating, out var _qvFound_MinRating, static (string _s, out double _v) => double.TryParse(_s, System.Globalization.NumberStyles.Float | System.Globalization.NumberStyles.AllowThousands, System.Globalization.CultureInfo.InvariantCulture, out _v));
+            if (_qvErr_MinRating != null)
+            {
+                return _qvErr_MinRating;
+            }
+            if (_qvFound_MinRating)
+            {
+                operation.MinRating = _parsed_MinRating;
+            }
+            var _qvErr_IncludeDeleted = BindQueryValue(httpContext.Request.Query, "includeDeleted", out var _parsed_IncludeDeleted, out var _qvFound_IncludeDeleted, static (string _s, out bool _v) => bool.TryParse(_s, out _v));
+            if (_qvErr_IncludeDeleted != null)
+            {
+                return _qvErr_IncludeDeleted;
+            }
+            if (_qvFound_IncludeDeleted)
+            {
+                operation.IncludeDeleted = _parsed_IncludeDeleted;
+            }
+            var _qvErr_MinPrice = BindQueryValue(httpContext.Request.Query, "minPrice", out var _parsed_MinPrice, out var _qvFound_MinPrice, static (string _s, out decimal _v) => decimal.TryParse(_s, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out _v));
+            if (_qvErr_MinPrice != null)
+            {
+                return _qvErr_MinPrice;
+            }
+            if (_qvFound_MinPrice)
+            {
+                operation.MinPrice = _parsed_MinPrice;
+            }
+            var _qvErr_FilterId = BindQueryValue(httpContext.Request.Query, "filterId", out var _parsed_FilterId, out var _qvFound_FilterId, static (string _s, out System.Guid _v) => System.Guid.TryParse(_s, out _v));
+            if (_qvErr_FilterId != null)
+            {
+                return _qvErr_FilterId;
+            }
+            if (_qvFound_FilterId)
+            {
+                operation.FilterId = _parsed_FilterId;
+            }
+            var _qvErr_Since = BindQueryValue(httpContext.Request.Query, "since", out var _parsed_Since, out var _qvFound_Since, static (string _s, out System.DateTime _v) => System.DateTime.TryParse(_s, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _v));
+            if (_qvErr_Since != null)
+            {
+                return _qvErr_Since;
+            }
+            if (_qvFound_Since)
+            {
+                operation.Since = _parsed_Since;
+            }
+            var _qvErr_ModifiedAfter = BindQueryValue(httpContext.Request.Query, "modifiedAfter", out var _parsed_ModifiedAfter, out var _qvFound_ModifiedAfter, static (string _s, out System.DateTimeOffset _v) => System.DateTimeOffset.TryParse(_s, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _v));
+            if (_qvErr_ModifiedAfter != null)
+            {
+                return _qvErr_ModifiedAfter;
+            }
+            if (_qvFound_ModifiedAfter)
+            {
+                operation.ModifiedAfter = _parsed_ModifiedAfter;
+            }
+            var _qvErr_MaxResults = BindQueryValue(httpContext.Request.Query, "maxResults", out var _parsed_MaxResults, out var _qvFound_MaxResults, static (string _s, out int _v) => int.TryParse(_s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _v));
+            if (_qvErr_MaxResults != null)
+            {
+                return _qvErr_MaxResults;
+            }
+            if (_qvFound_MaxResults)
+            {
+                operation.MaxResults = _parsed_MaxResults;
+            }
+            var _qvErr_MaxPrice = BindQueryValue(httpContext.Request.Query, "maxPrice", out var _parsed_MaxPrice, out var _qvFound_MaxPrice, static (string _s, out double _v) => double.TryParse(_s, System.Globalization.NumberStyles.Float | System.Globalization.NumberStyles.AllowThousands, System.Globalization.CultureInfo.InvariantCulture, out _v));
+            if (_qvErr_MaxPrice != null)
+            {
+                return _qvErr_MaxPrice;
+            }
+            if (_qvFound_MaxPrice)
+            {
+                operation.MaxPrice = _parsed_MaxPrice;
+            }
+            var _qv_Tags = httpContext.Request.Query["tags"];
+            if (_qv_Tags.Count > 0)
+            {
+                operation.Tags = _qv_Tags.ToArray();
+            }
+            var _qaErr_CategoryIds = BindQueryArray(httpContext.Request.Query, "categoryIds", out var _arr_CategoryIds, static (string _s, out int _v) => int.TryParse(_s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _v));
+            if (_qaErr_CategoryIds != null)
+            {
+                return _qaErr_CategoryIds;
+            }
+            if (_arr_CategoryIds != null)
+            {
+                operation.CategoryIds = _arr_CategoryIds;
+            }
 
-                if (httpContext.Request.RouteValues["OrgSlug"] is string routeStr_OrgSlug)
+            if (httpContext.Request.RouteValues["OrgSlug"] is string routeStr_OrgSlug)
+            {
+                operation.OrgSlug = routeStr_OrgSlug;
+            }
+            if (httpContext.Request.RouteValues.ContainsKey("CategoryId"))
+            {
+                var _routeErr_CategoryId = BindRouteValue(httpContext.Request.RouteValues, "CategoryId", out var _parsed_CategoryId, static (string _s, out int _v) => int.TryParse(_s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _v));
+                if (_routeErr_CategoryId != null)
                 {
-                    operation.OrgSlug = routeStr_OrgSlug;
+                    return _routeErr_CategoryId;
                 }
-                if (httpContext.Request.RouteValues.ContainsKey("CategoryId"))
-                {
-                    var _routeErr_CategoryId = BindRouteValue(httpContext.Request.RouteValues, "CategoryId", out var _parsed_CategoryId, static (string _s, out int _v) => int.TryParse(_s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _v));
-                    if (_routeErr_CategoryId != null)
-                    {
-                        return _routeErr_CategoryId;
-                    }
-                    operation.CategoryId = _parsed_CategoryId;
-                }
+                operation.CategoryId = _parsed_CategoryId;
             }
 
             // Tenant resolution (compile-time, no reflection, cached services)
             if (this.TenantResolver != null && this.TenantAccessor != null)
             {
-                ResolveTenant(this.TenantResolver, this.TenantAccessor, context.UserPrincipal);
+                ResolveTenant(context, this.TenantResolver, this.TenantAccessor);
             }
 
             var applicablePopulators = this.GetApplicablePropertyPopulators(context.Descriptor);
@@ -215,36 +212,24 @@ namespace Blueprint.Generated
             }
 
 
-            if (this.HasUnitOfWork && !context.IsNested)
+            if (this.HasUnitOfWork)
             {
                 await BeginUnitOfWorkAsync(context).ConfigureAwait(false);
             }
             var handlerResult = (Blueprint.OperationResult)new Blueprint.Runtime.Exec.OkResult<string>(await global::TestNamespace.AllTypesGetQuery.HandleAsync(operation).ConfigureAwait(false));
 
 
-            if (this.HasUnitOfWork && !context.IsNested)
+            if (this.HasUnitOfWork)
             {
                 await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
             }
 
-            if (this.HasMessageOutbox)
-            {
-                await CommitDeferredMessageOutboxAsync(context).ConfigureAwait(false);
-            }
-
-            if (this.AuditSink != null)
-            {
-                await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, "AllTypesGetQuery").ConfigureAwait(false);
-            }
-
-            await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+            MarkCommitted(context, handlerResult);
 
             if (this.HasBackgroundTaskScheduler)
             {
-                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
+                await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
             }
-
-            await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 
             // Populate full HATEOAS links (skip 304 Not Modified)
             await PopulateHateoasLinksAsync(context.ServiceProvider, context, handlerResult).ConfigureAwait(false);
@@ -281,55 +266,57 @@ namespace Blueprint.Generated
     internal sealed partial class AllTypesPostCommandExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "AuthenticationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "DeferredNestedEffectsModule", "LinkGenerationModule", "PipelineReturnModule"];
+            ["PropertyOwnershipModule", "TenantModule", "PropertyPopulationModule", "AuthenticationModule", "ApiAuthoriserModule", "IdempotencyKeyModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "LinkGenerationModule", "PipelineReturnModule"];
+        readonly Blueprint.Retry.RetryPolicy[] _appWideIdempotencyKeyRetryPolicies;
+        static readonly Blueprint.Retry.RetryPolicyUse[] _appWideIdempotencyKeyRetryPolicyUses =
+            [new("db-concurrency-conflict", 0)];
 
         internal AllTypesPostCommandExecutorPipeline(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Blueprint.Runtime.Exec.PipelineServices pipelineServices)
             : base(loggerFactory, "AllTypesPostCommand", pipelineServices)
         {
+            var serviceProvider = pipelineServices.ServiceProvider;
+            this._appWideIdempotencyKeyRetryPolicies = ResolveRetryPolicies(serviceProvider, "AllTypesPostCommand", _appWideIdempotencyKeyRetryPolicyUses);
         }
 
-        protected override async System.Threading.Tasks.ValueTask<Blueprint.OperationResult> ExecuteCoreAsync(Blueprint.Runtime.Exec.ApiOperationContext context)
+        private async System.Threading.Tasks.ValueTask<Blueprint.OperationResult> ExecuteAttemptAsync(Blueprint.Runtime.Exec.ApiOperationContext context)
         {
             var operation = (global::TestNamespace.AllTypesPostCommand)context.Operation;
 
             var httpContext = ((Blueprint.Runtime.Http.IHttpOperationContext)context).HttpContext;
 
-            if (!context.IsNested)
+            var _bodyResult = await ReadJsonBodyAsync(httpContext, context.OperationCancelled, operation, PopulateFromJsonBody, this.BodyJsonOptions).ConfigureAwait(false);
+            if (_bodyResult != null)
             {
-                var _bodyResult = await ReadJsonBodyAsync(httpContext, context.OperationCancelled, operation, PopulateFromJsonBody, this.BodyJsonOptions).ConfigureAwait(false);
-                if (_bodyResult != null)
-                {
-                    return _bodyResult;
-                }
+                return _bodyResult;
+            }
 
-                if (httpContext.Request.RouteValues["OrgSlug"] is string routeStr_OrgSlug)
+            if (httpContext.Request.RouteValues["OrgSlug"] is string routeStr_OrgSlug)
+            {
+                operation.OrgSlug = routeStr_OrgSlug;
+            }
+            if (httpContext.Request.RouteValues.ContainsKey("ProjectId"))
+            {
+                var _routeErr_ProjectId = BindRouteValue(httpContext.Request.RouteValues, "ProjectId", out var _parsed_ProjectId, static (string _s, out int _v) => int.TryParse(_s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _v));
+                if (_routeErr_ProjectId != null)
                 {
-                    operation.OrgSlug = routeStr_OrgSlug;
+                    return _routeErr_ProjectId;
                 }
-                if (httpContext.Request.RouteValues.ContainsKey("ProjectId"))
+                operation.ProjectId = _parsed_ProjectId;
+            }
+            if (httpContext.Request.RouteValues.ContainsKey("ItemGuid"))
+            {
+                var _routeErr_ItemGuid = BindRouteValue(httpContext.Request.RouteValues, "ItemGuid", out var _parsed_ItemGuid, static (string _s, out System.Guid _v) => System.Guid.TryParse(_s, out _v));
+                if (_routeErr_ItemGuid != null)
                 {
-                    var _routeErr_ProjectId = BindRouteValue(httpContext.Request.RouteValues, "ProjectId", out var _parsed_ProjectId, static (string _s, out int _v) => int.TryParse(_s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _v));
-                    if (_routeErr_ProjectId != null)
-                    {
-                        return _routeErr_ProjectId;
-                    }
-                    operation.ProjectId = _parsed_ProjectId;
+                    return _routeErr_ItemGuid;
                 }
-                if (httpContext.Request.RouteValues.ContainsKey("ItemGuid"))
-                {
-                    var _routeErr_ItemGuid = BindRouteValue(httpContext.Request.RouteValues, "ItemGuid", out var _parsed_ItemGuid, static (string _s, out System.Guid _v) => System.Guid.TryParse(_s, out _v));
-                    if (_routeErr_ItemGuid != null)
-                    {
-                        return _routeErr_ItemGuid;
-                    }
-                    operation.ItemGuid = _parsed_ItemGuid;
-                }
+                operation.ItemGuid = _parsed_ItemGuid;
             }
 
             // Tenant resolution (compile-time, no reflection, cached services)
             if (this.TenantResolver != null && this.TenantAccessor != null)
             {
-                ResolveTenant(this.TenantResolver, this.TenantAccessor, context.UserPrincipal);
+                ResolveTenant(context, this.TenantResolver, this.TenantAccessor);
             }
 
             var applicablePopulators = this.GetApplicablePropertyPopulators(context.Descriptor);
@@ -354,12 +341,25 @@ namespace Blueprint.Generated
             }
 
 
+            // App-wide idempotency key (UseIdempotencyKeys()): a repeat of a request already answered is answered again, without running its handler
+            var idempotentRequest = CreateAppWideIdempotentRequest(context);
+            if (idempotentRequest != null && await FindIdempotentReplayAsync<string>(context, idempotentRequest, this.Logger).ConfigureAwait(false) is { } idempotentReplay)
+            {
+                await PopulateHateoasLinksAsync(context.ServiceProvider, context, idempotentReplay).ConfigureAwait(false);
+                return idempotentReplay;
+            }
+
             if (this.HasUnitOfWork)
             {
                 await BeginUnitOfWorkAsync(context).ConfigureAwait(false);
             }
             var handlerResult = (Blueprint.OperationResult)new Blueprint.Runtime.Exec.OkResult<string>(await global::TestNamespace.AllTypesPostCommand.HandleAsync(operation).ConfigureAwait(false));
 
+
+            if (idempotentRequest != null)
+            {
+                AddIdempotencyRecord(context, idempotentRequest, handlerResult);
+            }
 
             if (this.HasUnitOfWork)
             {
@@ -368,27 +368,30 @@ namespace Blueprint.Generated
 
             if (this.HasMessageOutbox)
             {
-                await CommitMessageOutboxAsync(context).ConfigureAwait(false);
+                await CommitMessageOutboxAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
             }
 
-            if (this.AuditSink != null)
-            {
-                await ExecuteAuditSinkAsync(this.AuditSink, context, handlerResult, "AllTypesPostCommand").ConfigureAwait(false);
-            }
-
-            await WriteDeferredNestedAuditsAsync(context).ConfigureAwait(false);
+            MarkCommitted(context, handlerResult);
 
             if (this.HasBackgroundTaskScheduler)
             {
-                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
+                await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
             }
-
-            await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 
             // Populate full HATEOAS links (skip 304 Not Modified)
             await PopulateHateoasLinksAsync(context.ServiceProvider, context, handlerResult).ConfigureAwait(false);
 
             return handlerResult;
+        }
+
+        protected override System.Threading.Tasks.ValueTask<Blueprint.OperationResult> ExecuteCoreAsync(Blueprint.Runtime.Exec.ApiOperationContext context)
+        {
+            if (UsesAppWideIdempotencyKey(context))
+            {
+                return ExecuteRetryingAsync(this, context, this._appWideIdempotencyKeyRetryPolicies, static (pipeline, attemptContext) => pipeline.ExecuteAttemptAsync(attemptContext), this.Logger);
+            }
+
+            return this.ExecuteAttemptAsync(context);
         }
 
         public static System.Collections.Generic.IReadOnlyList<string> GetAppliedModules()

@@ -3,10 +3,10 @@ extern alias benchmarks;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Text.Json;
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Runtime.Exec;
 using Blueprint.Runtime.Http;
-using FluentAssertions;
 using BlueprintAppBenchmarkScenarioFactory = benchmarks::Blueprint.SourceGenerator.Benchmarks.RuntimeModel.BlueprintAppBenchmarkScenarioFactory;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.BlueprintAppModel;

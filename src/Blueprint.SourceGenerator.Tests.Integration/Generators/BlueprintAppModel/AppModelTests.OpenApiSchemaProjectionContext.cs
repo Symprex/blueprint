@@ -1,6 +1,6 @@
+using AwesomeAssertions;
 using Blueprint.Runtime.Http;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Generators.BlueprintAppModel;
 
@@ -51,6 +51,7 @@ public class AppModelOpenApiSchemaProjectionContextTests
             "ExpandableOfLocation",
             "ExpandableOfOwner",
             "ExpandableTestEmployee",
+            "ExportJobApiResource",
             "ExtensionBucketJsonElement",
             "ExtensionBucketNonNullDictionary",
             "ExtensionBucketNonNullValues",
@@ -61,6 +62,7 @@ public class AppModelOpenApiSchemaProjectionContextTests
             "HrefUnlinkedApiResource",
             "HrefWidgetApiResource",
             "HrefWidgetSecretPartialApiResource",
+            "IdempotentWidgetApiResource",
             "LegacyEventWidgetApiResource",
             "LegacyShapeAddress",
             "LegacyShapeBillingAccount",

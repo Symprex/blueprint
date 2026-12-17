@@ -10,6 +10,7 @@ If the compiler or generator can detect a bad configuration, it should do so wit
 
 - `BP001` comes from `ApiResourceSourceGenerator` and enforces partial resource types when the generator needs to synthesize the `Object` property (`src\Blueprint.SourceGenerator\Generators\ApiResources\ApiResourceSourceGenerator.cs`).
 - `BP002`, `BP003`, and `BP004` come from `AppDataModelSourceGenerator` and cover app registration shape and scan issues (`src\Blueprint.SourceGenerator\Generators\App\AppDataModelSourceGenerator.cs`).
+  - `BP003` fails a `[BlueprintAppScan]` that finds no operations, because that is usually a scan pointed at the wrong assembly (a mistyped `FromAssemblyOf`). An app that genuinely has no operations yet, such as one that only handles bus messages over a contract assembly that declares none, sets `[BlueprintAppScan(AllowEmpty = true)]`: that scan then reports nothing when it finds nothing, and the generator still emits the app and an executor with no operations, so the app registers through `AddBlueprintApi<TApp, TExec>` like any other and its first operation needs no change to that registration. `AllowEmpty` belongs to the scan it is set on: another scan on the same app that finds nothing is still `BP003`. It does nothing once a scan finds operations.
 - `BP006` now also comes from `AppDataModelSourceGenerator` and fails HTTP-visible app registrations when the declared `[BlueprintAppSerializerContext(JsonSerializerContextType = typeof(...))]` omits one or more descriptor-derived response body payload types. The generator reuses the shared descriptor-planning path before app registration emits source, and it now persists the declared `JsonSerializable(...)` body-type inventory on the generated app model, so later OpenAPI/schema slices can trust the app-owned serializer contract without rediscovering HTTP body shapes in a second code path.
 - `BP007` now also comes from `AppDataModelSourceGenerator` and fails HTTP-visible app registrations when descriptor-derived serializer coverage requirements exist but the app root declares no `[BlueprintAppSerializerContext(JsonSerializerContextType = typeof(...))]` at all. That missing-configuration diagnostic stays on the app-owned declaration seam instead of routing through runtime host options or executor inspection.
 - `BP012` comes from `AppDataModelSourceGenerator` (`AppDataModelSourceGenerator.OpenTypedMembers.cs`, called beside `BP006`/`BP008` in `FindOperations`) and fails an app when a member reachable from a declared response root does not say what it holds. A declared root is written by the app-owned context alone (`SerializerContextTypeInfoCache`), so behind an `object`/`dynamic` member — or a collection, array or dictionary of them, or a non-generic collection — a value is written as its runtime type, and one the context does not register used to fail the response with a `NotSupportedException` while it was written (a 500, Symprex/blueprint#94). Behind an interface or abstract class without `[JsonPolymorphic]`/`[JsonDerivedType]` the value is written as the declared type, silently dropping whatever the runtime type adds, so those are reported too. The walk recurses through the members the context's contract writes — public properties and `[JsonInclude]` ones, fields only with `[JsonInclude]` or the context's `IncludeFields`, inherited ones included, less ones `[JsonIgnore]`d `Always` or `WhenWriting` and read-only non-collections the context's `IgnoreReadOnlyProperties`/`IgnoreReadOnlyFields` drop (unless `JsonIgnoreCondition.Never`; a getter-only collection is still written), a non-public member, or one renamed to another JSON name, never hiding a base one — and through element, value, `KeyValuePair` key and value, and generic argument types, and `[JsonDerivedType]` types, and reports each member once, at the member. A collection of itself (`Tree : List<Tree>`) is followed once.
@@ -74,7 +75,7 @@ Migration diagnostics should be paired with machine-readable reporting such as S
 
 This is the clearest current example of the repository principle that string literals should be validated against symbols when possible.
 
-`BPLG004` additionally warns when multiple self-link URL templates target the same resource type, creating ambiguity in link population.
+`BPLG004` additionally warns when multiple self-link URL templates target the same resource type, creating ambiguity in link population. It is reported on each operation that returns that resource: bare, or as the content of an `OkResult<T>`, `CreatedResult<T>` or `AcceptedResult<T>`, alone or as a `Results<T1, T2>` member.
 
 `BPLG007` is a cross-operation route collision diagnostic raised in `AppDataModelSourceGenerator.FindOperations`. It fires when two distinct operations declare the same route template and HTTP method combination across their link attributes. Both endpoints would be registered by ASP.NET Core, causing an `AmbiguousMatchException` at request time. The runtime already logs this situation, but this diagnostic catches it at build time. It is a **Warning** rather than an Error because temporary collisions may exist during migration.
 
@@ -212,8 +213,7 @@ Retry diagnostics refuse a `[RetryOn]` the generated pipeline could not rerun sa
 Retry IDs:
 
 - `BPRT001` (error) reports `[RetryOn("db-concurrency-conflict")]` on an operation with `[DoNotSaveChanges]`, whose pipeline makes no save
-  of its own after the handler to be refused and rerun (a resource event's self query still saves, but its refusal is
-  not rerun). Other policies rerun on what the operation throws, and are allowed there.
+  of its own after the handler to be refused and rerun. Other policies rerun on what the operation throws, and are allowed there.
 - `BPRT002` (error) reports `[RetryOn]`, whatever its policy, on an operation with `[NoRebusTransaction]`: without the pipeline's own
   Rebus transaction, a failed attempt's sends join the host's and are not discarded with it.
 - `BPRT003` (error) reports `[RetryOn]` with `Times` outside 1 to 5. Leave `Times` out for as many as the policy says.
@@ -228,6 +228,29 @@ Retry IDs:
 - `BPP001` (retired in v1.0.3) warned that `[DoNotSaveChanges]` on a non-command operation had no effect. The
   `UnitOfWorkModule` now saves after any operation without `[DoNotSaveChanges]`, queries included, as legacy
   Blueprint's save middleware did, so the attribute has effect on every operation and nothing is reported.
+- `BPP009` (error) reports an `[IdempotencyKey]` operation that cannot be rerun on a refused save: one with
+  `[DoNotSaveChanges]` or `[NoRebusTransaction]`, a `Stream` property, or a background task. A stored key brings the
+  `db-concurrency-conflict` rerun with it, after any policies the operation's `[RetryOn]` names, because only that rerun
+  answers a concurrent duplicate with the first request's result. A key marked `Forwarded = true` stores nothing and is
+  not checked.
+- `BPP010` (error) reports an `[IdempotencyKey]` operation that is `[AllowAnonymous]`: a key is scoped to the caller, and an
+  anonymous request has none. `[AllowAnonymous]` is not inherited either, so one on a base class leaves the operation
+  authenticated and is not reported. The `[IdempotencyKey]` property itself may be declared on a base class.
+- `BPP011` (error) reports an operation with more than one `[IdempotencyKey]` property, one that is not an `IdempotencyKey?` (a `string`, which 3.4.0 allowed, and a non-nullable `IdempotencyKey` included, as a request without a key would leave it with no value), one with a `[StringLength]`, `[MaxLength]` or `[MinLength]` of its own, forwarded or stored (a key's lengths are `IdempotencyKey`'s, 1 to 255), or a `RetainForHours` that is not between 1 and 87600 (ten years). A key is always bound from the `Idempotency-Key` header, which `[IdempotencyKey]` alone implies, so it also reports a key with any other binding: `[FromHeader]` of another name, `[FromQuery]`, `[FromBody]`, `[FromCookie]`, `[FromRoute]` or `[FromAuthContext]` (`[FromHeader("Idempotency-Key")]` is accepted but redundant). It also reports a key property that a derived type hides with a member of the same name, or one that is an explicit interface implementation: the pipeline reads `operation.<Name>`, which would not be the key.
+- `BPP012` (error) reports an `[IdempotencyKey]` operation whose declared result cannot be stored and replayed: a file, stream,
+  proxied or plain text result; a resource event with no declared resource type (a non-generic `ResourceEventResult` or
+  `ResourceEvent`, whose data a replay cannot read back as one type); a legacy `ResourceEvent` family
+  result (`ResourceEvent`, `ResourceEvent<T>`, `ResourceCreated<T>`, `ResourceUpdated<T>` or `ResourceDeleted<T>`), on a
+  command or a query, which is never written to an idempotency record, so its key would be silently ignored (return a
+  `ResourceEventResult<T>` with its data instead); content with `Expandable<T>` properties,
+  a resource event's resource included;
+  content that is an abstract class or an interface other than a collection, which a replay cannot read back; or a
+  `Results<>` union of more than one content type. An `[Expose]` forwarder is not opted in, so none of these apply to one.
+- `BPP013` (warning) reports an `[IdempotencyKey]` operation whose declared result, or a member of its `Results<>`
+  union, is a `RedirectResult` or an `HttpResult` other than a plain text or proxied one. It writes its own response,
+  which a record does not store, so nothing is recorded and a repeat with the same key runs its handler again. Nothing
+  is answered wrongly, which is why it is a warning: the key accepted such a result when it shipped. Suppress it on its
+  own, or return a result with JSON content to have repeats replayed. `UseIdempotencyKeys()` skips such a command.
 
 ### Messaging diagnostics
 

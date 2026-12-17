@@ -1,7 +1,7 @@
 using System.Text.Json.Serialization;
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
-using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Blueprint.Testing.Tests;

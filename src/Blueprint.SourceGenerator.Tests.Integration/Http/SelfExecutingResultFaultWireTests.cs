@@ -1,6 +1,6 @@
+using AwesomeAssertions;
 using Blueprint.Runtime.Exec;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -87,7 +87,7 @@ public sealed class SelfExecutingResultFaultWireTests
                 options.NegotiateErrorContentType = true;
                 options.ExposeExceptionDetailsInErrorResponses = true;
             });
-            builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, SelfExecutingFaultExecutor>(
+            builder.Services.AddIntegrationTestBlueprintApi<SelfExecutingFaultExecutor>(
                 static blueprint => blueprint.AddResourceAuthorizationProvider<PermitAllResourceAuthorizationProvider>());
 
             var app = builder.Build();

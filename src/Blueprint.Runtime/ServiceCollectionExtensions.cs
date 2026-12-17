@@ -42,7 +42,7 @@ public static class ServiceCollectionExtensions
         // read-only, before the app is ever resolved.
         services.AddSingleton(sp => new BlueprintAppSerializerContextInstaller<TApp>(
             sp,
-            () => ApplyOperationDescriptorConventions(new TApp { HateoasLinksDisabled = builder.HateoasLinksDisabled }, sp)));
+            () => ApplyOperationDescriptorConventions(ForceIdempotencyKeys(UseAppWideIdempotencyKeys(new TApp { HateoasLinksDisabled = builder.HateoasLinksDisabled }, builder.IdempotencyKeysUsed), builder.IdempotencyKeysRequired), sp)));
         services.AddSingleton<IPostConfigureOptions<BlueprintJsonOptions>>(static sp => sp.GetRequiredService<BlueprintAppSerializerContextInstaller<TApp>>());
         services.AddSingleton<TApp>(static sp => sp.GetRequiredService<BlueprintAppSerializerContextInstaller<TApp>>().ResolveApp());
         services.AddSingleton<BlueprintApp>(static sp => sp.GetRequiredService<TApp>());
@@ -58,7 +58,7 @@ public static class ServiceCollectionExtensions
         });
 
         // Register the base executor type so handlers and infrastructure can inject
-        // BlueprintAppExecutor for nested operation execution without knowing the concrete type.
+        // BlueprintAppExecutor for programmatic operation execution without knowing the concrete type.
         services.AddSingleton<BlueprintAppExecutor>(sp => sp.GetRequiredService<TExec>());
 
         // Default link generation infrastructure.
@@ -119,10 +119,15 @@ public static class ServiceCollectionExtensions
         // checks every BlueprintApp the provider has.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Microsoft.Extensions.Hosting.IHostedService, Blueprint.Retry.RetryPolicyValidator>());
 
+        Blueprint.Auditing.AuditSinkCompletionObserver.Register(services);
+
         // What configure declares about where the API is mapped and how it is described, for MapBlueprintApi and for the
         // BlueprintEmitOpenApi build target, which runs the app only until its host is built, to write that document.
         services.AddKeyedSingleton<BlueprintApiMapping>(typeof(TApp), builder.Mapping);
         BlueprintOpenApiDocumentMode.EnableIfRequested<TApp>(services);
+
+        // Refuses to start a host whose app has an operation with an [IdempotencyKey] and no IIdempotencyStore registered.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, Blueprint.Runtime.Idempotency.IdempotencyStoreStartupCheck>());
 
         configure?.Invoke(builder);
 
@@ -138,6 +143,46 @@ public static class ServiceCollectionExtensions
     /// It runs inside the app's one-time creation, from the service provider, so a convention registered after
     /// <c>AddBlueprintApi</c> applies as well as one registered before it.
     /// </remarks>
+    /// <summary>
+    /// Gives each eligible command of <paramref name="app"/> the app-wide idempotency key when its own registration asked for
+    /// it with <see cref="BlueprintServiceBuilder.UseIdempotencyKeys"/>, and so needs a store; another app in the host is left as it is.
+    /// </summary>
+    private static TApp UseAppWideIdempotencyKeys<TApp>(TApp app, bool used)
+        where TApp : BlueprintApp
+    {
+        if (used)
+        {
+            foreach (var descriptor in app.Operations)
+            {
+                if (descriptor.AppWideIdempotencyKeyEligible)
+                {
+                    descriptor.AppWideIdempotencyKey = true;
+                    descriptor.IdempotencyStoreRequired = true;
+                }
+            }
+        }
+
+        return app;
+    }
+
+    /// <summary>
+    /// Forces the idempotency key of every operation of <paramref name="app"/> when its own registration asked for it with
+    /// <see cref="BlueprintServiceBuilder.RequireIdempotencyKeys"/>; another app in the same host is left as it is.
+    /// </summary>
+    private static TApp ForceIdempotencyKeys<TApp>(TApp app, bool required)
+        where TApp : BlueprintApp
+    {
+        if (required)
+        {
+            foreach (var descriptor in app.Operations)
+            {
+                descriptor.IdempotencyKeyForced = true;
+            }
+        }
+
+        return app;
+    }
+
     private static TApp ApplyOperationDescriptorConventions<TApp>(TApp app, IServiceProvider services)
         where TApp : BlueprintApp
     {
@@ -229,14 +274,78 @@ public sealed class BlueprintServiceBuilder
     }
 
     /// <summary>
+    /// Makes every operation's idempotency key required, as <c>[IdempotencyKey(Required = true)]</c> makes one operation's:
+    /// a request without a key is answered with a 400 (<c>idempotency_key_invalid</c>), and the OpenAPI document marks the
+    /// <c>Idempotency-Key</c> header required. By default the key is optional, so an older client that sends none keeps
+    /// working. Use it for an app whose clients are under the same control as the API. Operations without a key are not
+    /// affected.
+    /// </summary>
+    /// <returns>This builder for chaining.</returns>
+    public BlueprintServiceBuilder RequireIdempotencyKeys()
+    {
+        this.IdempotencyKeysRequired = true;
+        return this;
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether <see cref="RequireIdempotencyKeys"/> has been called. Only the app registered with this
+    /// builder is forced: another <c>AddBlueprintApi</c> in the same host, a public API say, keeps its keys optional.
+    /// </summary>
+    internal bool IdempotencyKeysRequired { get; private set; }
+
+    /// <summary>
+    /// Gives every eligible command of this app the app-wide idempotency key (#242, ADR 0003): a request that sends an
+    /// <c>Idempotency-Key</c> header, or an in-process caller that sets <c>ApiOperationContext.IdempotencyKey</c>, is answered
+    /// from the <c>IIdempotencyStore</c> when it repeats one already answered, with no change to any operation. A command is
+    /// eligible when it would be accepted with an <c>[IdempotencyKey]</c> property and declares none; any other operation runs
+    /// as before. The key is optional unless <see cref="RequireIdempotencyKeys"/> forces it, and the host needs a store.
+    /// </summary>
+    /// <returns>This builder for chaining.</returns>
+    public BlueprintServiceBuilder UseIdempotencyKeys()
+    {
+        this.IdempotencyKeysUsed = true;
+        return this;
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether <see cref="UseIdempotencyKeys"/> has been called. Only the app registered with this
+    /// builder takes the app-wide key.
+    /// </summary>
+    internal bool IdempotencyKeysUsed { get; private set; }
+
+    /// <summary>
     /// Registers a general-purpose audit sink that records completed operation executions.
     /// </summary>
+    /// <remarks>
+    /// The sink is told of each successful execution of an operation not marked
+    /// <see cref="Blueprint.Auditing.DoNotAuditAttribute"/> by the <see cref="Blueprint.Runtime.Exec.IOperationCompletionObserver"/>
+    /// that <c>AddBlueprintApi</c> registers once, however the sink is registered, so after the operation's background
+    /// tasks are flushed, not before.
+    /// </remarks>
     /// <typeparam name="T">The <see cref="Blueprint.Auditing.IAuditSink"/> implementation type.</typeparam>
     /// <returns>This builder for chaining.</returns>
     public BlueprintServiceBuilder AddAuditSink<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>()
         where T : class, Blueprint.Auditing.IAuditSink
     {
         this.Services.AddSingleton<Blueprint.Auditing.IAuditSink, T>();
+        return this;
+    }
+
+    /// <summary>
+    /// Registers an <see cref="Blueprint.Runtime.Exec.IOperationCompletionObserver"/>, as a singleton, to be told of the
+    /// outcome of every execution of the operations it applies to, success or failure. Each call adds an observer; those
+    /// that apply to an operation are told one after another, in registration order.
+    /// </summary>
+    /// <remarks>
+    /// An operation no observer applies to executes exactly as it would with none registered. An observer that throws is
+    /// recorded on the operation's activity and never changes its result.
+    /// </remarks>
+    /// <typeparam name="T">The <see cref="Blueprint.Runtime.Exec.IOperationCompletionObserver"/> implementation type.</typeparam>
+    /// <returns>This builder for chaining.</returns>
+    public BlueprintServiceBuilder AddOperationCompletionObserver<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>()
+        where T : class, Blueprint.Runtime.Exec.IOperationCompletionObserver
+    {
+        this.Services.AddSingleton<Blueprint.Runtime.Exec.IOperationCompletionObserver, T>();
         return this;
     }
 
@@ -603,7 +712,7 @@ public sealed class BlueprintServiceBuilder
     /// the default, but no tool can see a call that is absent.
     /// </para>
     /// <para>
-    /// Every pipeline of the app skips the link step, nested ones (such as a resource event's self query) included, and
+    /// Every pipeline of the app skips the link step and
     /// no registered <c>IResourceLinkGenerator</c> runs. Links a handler adds itself are kept. A resource event's
     /// <c>href</c>, the root-metadata document, the OpenAPI <c>x-links</c>, and <c>IApiLinkGenerator</c> for handlers are
     /// unaffected, as legacy's were. A <c>201</c>'s <c>Location</c> header, which is taken from the created resource's
@@ -648,8 +757,11 @@ public sealed class BlueprintServiceBuilder
     /// </summary>
     /// <remarks>
     /// The repository is registered scoped and resolved from each operation's own services. The generated pipeline calls
-    /// <see cref="Blueprint.Http.IResourceEventAuditRepository.AddAsync"/> last of its post-execution steps, once the event
-    /// is stamped with its correlation id and operation, has its href and has its data expanded. It is called beside any
+    /// <see cref="Blueprint.Http.IResourceEventAuditRepository.AddAsync"/> at the command's commit point, after its
+    /// unit-of-work save and outbox commit and before its background task flush, its resource expansion and the completion
+    /// of its Rebus transaction, once the event is stamped with its correlation id and operation and has its href. Its data
+    /// is not yet expanded by the command's pipeline there, so data the handler gave the event arrives unexpanded,
+    /// <c>[AlwaysExpand]</c> properties included. It is called beside any
     /// <see cref="Blueprint.Auditing.IResourceEventAuditSink"/>, not in place of one, and best-effort: a repository that
     /// throws, or cannot be constructed, does not fail the operation, and is logged at Error by the operation's pipeline
     /// logger, as legacy's generated pipeline logged it. An app that registers none audits nothing and is not told, as a

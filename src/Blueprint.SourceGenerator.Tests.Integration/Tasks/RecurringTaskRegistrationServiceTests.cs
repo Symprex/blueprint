@@ -1,6 +1,5 @@
-using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
+using AwesomeAssertions;
 using Blueprint.Tasks;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -125,7 +124,7 @@ public class RecurringTaskRegistrationServiceTests
         // The provider's reschedule job names RecurringTaskManager, which the job activator resolves from the container.
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(
+        services.AddIntegrationTestBlueprintApi(
             static blueprint => blueprint.AddRecurringTaskProvider<TestRecurringTaskProvider>());
         services.AddSingleton<IRecurringTaskScheduler>(new TestRecurringTaskScheduler("periodic", "0 4 * * *"));
 
@@ -157,7 +156,7 @@ public class RecurringTaskRegistrationServiceTests
             services.AddScoped<IRecurringTaskProvider>(_ => new ScopedRecurringTaskProvider(registered));
         }
 
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(
+        services.AddIntegrationTestBlueprintApi(
             static blueprint => blueprint.AddRecurringTaskProvider<TestRecurringTaskProvider>());
 
         if (scopedRegisteredLast)

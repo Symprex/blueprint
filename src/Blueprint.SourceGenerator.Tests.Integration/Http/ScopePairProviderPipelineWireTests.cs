@@ -1,10 +1,10 @@
 using System.Net.Http.Headers;
 using System.Security.Claims;
+using AwesomeAssertions;
 using Blueprint.Authorization;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -88,7 +88,7 @@ public sealed class ScopePairProviderPipelineWireTests
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Logging.ClearProviders();
 
-            builder.Services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(blueprint =>
+            builder.Services.AddIntegrationTestBlueprintApi(blueprint =>
                 blueprint.AddResourceAuthorizationProvider(
                     new ScopePairClaimAuthorizationProvider(
                         scopeClaimType: "scope",

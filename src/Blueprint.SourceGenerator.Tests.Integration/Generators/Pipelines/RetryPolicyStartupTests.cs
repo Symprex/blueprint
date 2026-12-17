@@ -1,7 +1,7 @@
+using AwesomeAssertions;
 using Blueprint.Model;
 using Blueprint.Retry;
 using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptors;
-using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -200,7 +200,9 @@ public class RetryPolicyStartupTests
     private static ServiceProvider Build(BlueprintApp[] apps, Action<BlueprintServiceBuilder>? configure = null)
     {
         var services = new ServiceCollection().AddLogging();
-        services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(configure);
+
+        // The integration app holds idempotent fixtures, so it is registered with the stand-in store the idempotency check asks for.
+        services.AddIntegrationTestBlueprintApi(configure);
 
         foreach (var app in apps)
         {

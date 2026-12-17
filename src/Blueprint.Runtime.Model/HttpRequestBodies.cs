@@ -111,17 +111,27 @@ public static class HttpRequestBodies
         }
     }
 
+    /// <summary>
+    /// Writes a value as the host's generated binding parses it back, with the invariant culture.
+    /// <see cref="HttpRequestHeaderValues"/> writes a header or a cookie the same way, as the host parses those alike.
+    /// </summary>
+    /// <typeparam name="T">The value's type.</typeparam>
+    /// <param name="value">The value.</param>
+    /// <returns>The text, or <see langword="null"/> for a <see langword="null"/> value.</returns>
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code",
         Justification = "The host's generated binding looks up the same TypeConverter for the property's type to read the field back, so the type and its converter are already preserved.")]
     [UnconditionalSuppressMessage("Trimming", "IL2087", Justification = "As above: the host preserves the property's type for its own converter lookup.")]
-    private static string? FormatField<T>(T? value)
+    internal static string? FormatField<T>(T? value)
     {
         return value switch
         {
             null => null,
             string text => text,
+
+            // A key whose value starts and ends with a quote is written quoted, so the host does not read it unquoted.
+            Blueprint.Idempotency.IdempotencyKey key => key.ToHeaderValue(),
             bool flag => flag ? "true" : "false",
             DateTime dateTime => dateTime.ToString("O", CultureInfo.InvariantCulture),
             DateTimeOffset dateTimeOffset => dateTimeOffset.ToString("O", CultureInfo.InvariantCulture),
