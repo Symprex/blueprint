@@ -1,12 +1,23 @@
 name: Symprex Skills Sync
 
-# Vendors the agnostic Symprex packs into .claude/skills/, and the path-scoped rules
-# generated from them into .claude/rules/ and .github/instructions/. Both Claude Code
-# and GitHub Copilot read those paths, so this is the only route the guidance takes —
-# the packs are not published to any marketplace.
+# Vendors the agnostic Symprex packs into .agents/skills/ and .claude/skills/, and the
+# path-scoped rules generated from them into .claude/rules/ and .github/instructions/.
+# Claude Code, Codex and GitHub Copilot read those paths, so this is the only route the
+# guidance takes: the packs are not published to any marketplace.
 #
-# Written by Symprex tooling. Your schedule is yours to change; the rest is worth
-# leaving as it is.
+# Why this file runs the job itself instead of calling
+# Symprex/ai-engineering/.github/workflows/sync-agent-skills.yml@v1 like other Symprex
+# repositories: this repository is public and ai-engineering is private, and GitHub does
+# not let a public repository call a reusable workflow in a private one. The call failed
+# at startup, with no job run, on every schedule from the day the repository went public.
+#
+# The job below is that workflow's `vendor` job at v1
+# (e997805acffe26fb005ebd54af1e7df744f4ab43), with its inputs and secrets filled in. When
+# v1 moves, copy the job again rather than editing it here.
+#
+# It still needs the symprex-skills-sync GitHub App's organization secrets, which this
+# repository can read. They only reach scheduled and hand-started runs, never a fork's
+# pull request.
 
 on:
   schedule:
@@ -19,23 +30,185 @@ concurrency:
   group: sync-agent-skills
   cancel-in-progress: false
 
+env:
+  # `stable` moves on every merge that changes a pack version. Pin an immutable
+  # skills-<date>-<sha> tag to hold this repository back deliberately.
+  SOURCE_REF: stable
+  # Branch the sync pull request is raised from.
+  SYNC_BRANCH: chore/sync-agent-skills
+
 jobs:
-  # This job's id is half of what a run list shows — "agent-skills / vendor" — so it
-  # says what is being synced rather than repeating the workflow name.
   agent-skills:
-    uses: Symprex/ai-engineering/.github/workflows/sync-agent-skills.yml@v1
-    with:
-      # `stable` moves on every merge that changes a pack version. Pin an immutable
-      # skills-<date>-<sha> tag to hold this repository back deliberately.
-      ref: stable
-    secrets:
-      # Organization secrets, for the symprex-skills-sync GitHub App. The source
-      # repository is private, so this repo's own GITHUB_TOKEN cannot check it out;
-      # the reusable workflow mints an hour-long token from these instead. Both are
-      # required — without them the run fails at the mint step.
-      client-id: ${{ secrets.SYMPREX_SKILLS_CLIENT_ID }}
-      app-key: ${{ secrets.SYMPREX_SKILLS_APP_KEY }}
+    # Named, because a run list shows "<caller's job id> / <this job's name>" and
+    # two jobs both called sync read as "sync / sync", which says nothing.
+    name: vendor
+    runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
+    steps:
+      - name: Check out the consuming repository
+        uses: actions/checkout@v7
 
+      - name: Mint a token that can read the skill source
+        id: source-token
+        # Pinned to a commit, not a tag: this action is handed a private key that
+        # can read every repository the App is installed on, and a moveable tag on
+        # a third-party-shaped supply chain is the one place that is not worth the
+        # convenience. GitHub-owned, which is why it is acceptable here at all —
+        # the pull-request step below deliberately uses `gh` instead of an action.
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ secrets.SYMPREX_SKILLS_CLIENT_ID }}
+          private-key: ${{ secrets.SYMPREX_SKILLS_APP_KEY }}
+          # Without these the token is scoped to the *calling* repository, where the
+          # App is not installed, and it fails looking like a bad key.
+          owner: Symprex
+          repositories: ai-engineering
+
+      - name: Check out the skill source at the pinned ref
+        uses: actions/checkout@v7
+        with:
+          repository: Symprex/ai-engineering
+          ref: ${{ env.SOURCE_REF }}
+          path: .symprex-source
+          token: ${{ steps.source-token.outputs.token }}
+
+      - name: Export
+        id: export
+        shell: pwsh
+        # Writes into the working tree, so the diff below is the whole test of whether
+        # anything changed. The exporter only removes skills a previous export owned,
+        # per its MANIFEST.json — a consuming repository's own skills live in the same
+        # directory and are equally entitled to be there.
+        run: |
+          ./.symprex-source/scripts/Export-AgentSkills.ps1 -Destination .
+          $manifest = Get-Content ./.agents/skills/MANIFEST.json -Raw | ConvertFrom-Json
+          $versions = ($manifest.plugins.PSObject.Properties | ForEach-Object { "$($_.Name) $($_.Value)" }) -join ', '
+          "versions=$versions" >> $env:GITHUB_OUTPUT
+          "commit=$($manifest.commit)" >> $env:GITHUB_OUTPUT
+
+      - name: Stop if nothing changed
+        id: diff
+        shell: pwsh
+        # Every path the export owns, not just the skills. Scoping this to one directory
+        # meant a change confined to a RULES.md regenerated the rule layers and then
+        # reported "already up to date", so the rules never synced at all.
+        #
+        # Still scoped rather than bare, so the source checkout sitting untracked in the
+        # tree is not mistaken for a change.
+        run: |
+          # .gitattributes too: the export owns a delimited block in it, and a pack
+          # dropped from the selection shows up there before it shows up anywhere else.
+          #
+          # Published as a step output rather than repeated in the commit step, because
+          # the two lists drifted the moment .gitattributes was added to one of them: the
+          # diff saw the block, the commit never staged it, and the sync raised a pull
+          # request missing exactly the file the change was for.
+          $owned = '.agents/skills', '.claude/skills', '.claude/rules', '.github/instructions', '.gitattributes'
+          "owned=$($owned -join ' ')" >> $env:GITHUB_OUTPUT
+
+          # The list above and the exporter's own list of discovery roots have to agree,
+          # and nothing made them. When `.agents/skills` was added as a second root the
+          # exporter wrote it and this list did not stage it, so every run since exported
+          # 31 skills to two roots, committed one, and exited 0 — a green sync silently
+          # dropping a whole root, in every consuming repository, for three weeks.
+          #
+          # The manifest records the roots the export actually wrote, so the two lists
+          # can be compared rather than kept in step by hand. Failing here is the point:
+          # the next root added upstream should turn this red, not repeat that.
+          $roots = (Get-Content ./.agents/skills/MANIFEST.json -Raw | ConvertFrom-Json).roots
+          $unstaged = @($roots | Where-Object { $_ -notin $owned })
+          if ($unstaged.Count -gt 0) {
+            throw ("the export wrote $($unstaged -join ', ') but this workflow does not stage " +
+                   "$(if ($unstaged.Count -eq 1) { 'it' } else { 'them' }). Add the path to `$owned` " +
+                   'above — the sync would otherwise commit a subset of what it exported and still pass.')
+          }
+
+          $changed = git status --porcelain -- $owned
+          if (-not $changed) {
+            Write-Host '::notice::the vendored packs and their rules are already up to date.'
+            "changed=false" >> $env:GITHUB_OUTPUT
+          }
+          else {
+            Write-Host $changed
+            "changed=true" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Open a sync pull request
+        if: steps.diff.outputs.changed == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ env.SYNC_BRANCH }}
+          SOURCE_REF: ${{ env.SOURCE_REF }}
+          VERSIONS: ${{ steps.export.outputs.versions }}
+          SOURCE_COMMIT: ${{ steps.export.outputs.commit }}
+        # gh rather than a third-party action: this runs in every product repository
+        # with contents: write, and the fewer things that have that, the better.
+        run: |
+          git config user.name 'symprex-sync'
+          git config user.email 'engineering@symprex.com'
+          git checkout -B $env:BRANCH
+          # The same list the diff step used, so the two cannot disagree about what
+          # this workflow owns.
+          git add -- ${{ steps.diff.outputs.owned }}
+          git commit -m '[Repo] Sync the Symprex agent skills'
+          if ($LASTEXITCODE -ne 0) { throw 'the sync commit failed; nothing was staged or git refused' }
+
+          # The lease cannot come from a remote-tracking ref here. actions/checkout clones
+          # single-branch, so `remote.origin.fetch` does not cover the sync branch, and git
+          # rejects a lease it cannot verify with "stale info" — the moment the branch
+          # already exists. The first run creates the branch and succeeds; every run after
+          # it fails at the push. Fetching the ref by hand does not help either, because
+          # the configured refspec still does not cover it.
+          #
+          # `git ls-remote` reads the branch's current sha without a fetch and without
+          # touching the tracking configuration, and the explicit lease form takes that
+          # sha directly. Both properties were checked against a scratch remote: the push
+          # succeeds when the branch is where we last looked, and is still refused when
+          # something else moved it in between.
+          # The exit code is what separates "the branch is not there yet", which is a
+          # legitimate create, from "we could not ask", which is not. Both print nothing:
+          # an absent branch exits 0 with no output, an unreachable remote exits 128 with
+          # no output. Treating the second as the first would drop the lease for a reason
+          # that has nothing to do with the branch.
+          $lsRemote = git ls-remote origin "refs/heads/$env:BRANCH"
+          if ($LASTEXITCODE -ne 0) { throw "could not read $env:BRANCH from origin, so there is no way to know whether it exists; refusing to push without a lease" }
+
+          $remote = if ($lsRemote) { ($lsRemote -split '\s+')[0] } else { $null }
+          if ($remote) { git push --force-with-lease="refs/heads/$($env:BRANCH):$remote" origin $env:BRANCH }
+          else         { git push origin $env:BRANCH }
+
+          # A failed push has to fail the run. It did not, and the step went on to report
+          # "updated existing pull request" for a push that never landed — a sync that
+          # looks identical to a successful one and leaves the pull request stale.
+          if ($LASTEXITCODE -ne 0) { throw "pushing $env:BRANCH failed; see the git output above" }
+
+          $body = @"
+          The vendored copies of the agnostic Symprex packs under ``.agents/skills/``
+          and ``.claude/skills/``, and the path-scoped rules generated from them, are
+          behind ``$env:SOURCE_REF``. This brings them level.
+
+          **Packs:** $env:VERSIONS
+          **Source commit:** ``$env:SOURCE_COMMIT``
+
+          This repository is the only place the agents read them from. The packs are
+          not published to a marketplace: Codex takes them from ``.agents/skills/``,
+          Claude Code from ``.claude/skills/``, and Copilot prefers the former.
+
+          Nothing here is hand-edited: ``Export-AgentSkills.ps1`` copies the packs
+          byte-for-byte, so review this as a version bump rather than as prose.
+
+          🤖 Generated with [Claude Code](https://claude.com/claude-code)
+          "@
+
+          # An open pull request on this branch is updated by the push above; a second
+          # create would fail the run for no reason.
+          $existing = gh pr list --head $env:BRANCH --state open --json number --jq '.[0].number'
+          if ($existing) {
+            Write-Host "::notice::updated existing pull request #$existing"
+          }
+          else {
+            gh pr create --title 'Sync the Symprex agent skills' --body $body --head $env:BRANCH
+          }
