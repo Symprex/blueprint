@@ -228,10 +228,9 @@ public class RebusCommitAmbientContextTests
     }
 
     // Legacy's generated pipeline flushed background tasks and audited after it had completed its RebusTransactionScope,
-    // which stayed ambient to the end of the method (Signature365 8b40ecc961, AzureAdOauthReturnCommandExecutorPipeline.cs:117,
-    // :133-149). Its transport sent through the same GetOrAdd-then-OnCommit pattern (Common/Rebus/Outbox/
-    // OutboxClientTransportDecorator.cs:39-43, and Rebus 8.6's own AbstractRebusTransport.Send when there was no outbox
-    // connection), so what a send in that window did depended on whether the scope had sent before. These pin both.
+    // which stayed ambient to the end of the method. Its transport sent through the same GetOrAdd-then-OnCommit pattern
+    // (a consuming app's OutboxClientTransportDecorator, and Rebus 8.6's own AbstractRebusTransport.Send when there was no
+    // outbox connection), so what a send in that window did depended on whether the scope had sent before. These pin both.
     [Fact]
     public async Task A_first_send_in_a_RebusTransactionScope_after_it_completed_is_refused()
     {

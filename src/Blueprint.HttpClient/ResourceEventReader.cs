@@ -10,9 +10,8 @@ namespace Blueprint.HttpClient;
 
 /// <summary>
 /// Reads a resource event the host wrote into the resource event type the caller asked for, as legacy Blueprint's
-/// <c>JsonConverterFactoryForResourceEventOfT</c> did (Signature365 <c>8b40ecc961</c>,
-/// <c>Blueprint.Http/JsonConverterFactoryForResourceEventOfT.cs</c>), which legacy's client read every response with
-/// (<c>Common.Core/Api/BlueprintHttpClient.cs:40-44</c>, <c>:201-210</c>).
+/// <c>JsonConverterFactoryForResourceEventOfT</c> did, which legacy's
+/// client read every response with.
 /// </summary>
 /// <remarks>
 /// <para>

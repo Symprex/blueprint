@@ -4,9 +4,8 @@ namespace Blueprint.Rebus;
 
 /// <summary>
 /// Marks the descriptor of every message a consumer subscribes to as a Rebus message — one that allows anonymous access
-/// and is not exposed — as the app is made, as legacy Signature365's <c>RebusScannerConvention</c> marked every subscribed
-/// message at start-up (Signature365 <c>8b40ecc961</c>,
-/// <c>Symprex.Signature365.BlueprintRebus/RebusScannerConvention.cs:30-44</c>).
+/// and is not exposed — as the app is made, as legacy Blueprint's <c>RebusScannerConvention</c> marked every subscribed
+/// message at start-up.
 /// </summary>
 /// <remarks>
 /// A message is executed with no user, so were it not marked before it first executes it would be refused as an anonymous

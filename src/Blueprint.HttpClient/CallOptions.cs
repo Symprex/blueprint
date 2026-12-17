@@ -4,7 +4,7 @@ namespace Blueprint.HttpClient;
 
 /// <summary>
 /// Options that modify an outgoing HTTP request before it is sent by
-/// <see cref="BlueprintHttpClient{TApp}"/>. Gateway services in S365 pass
+/// <see cref="BlueprintHttpClient{TApp}"/>. Gateway services pass
 /// <see cref="CallOptions"/> through their generated typed client methods
 /// to add authentication headers, idempotency keys, or other per-request customisations.
 /// </summary>

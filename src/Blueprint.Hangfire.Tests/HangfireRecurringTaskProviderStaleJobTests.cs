@@ -20,9 +20,9 @@ namespace Blueprint.Hangfire.Tests;
 /// <remarks>
 /// <para>
 /// Legacy's <c>UpdateAsync</c> read every recurring job from storage and removed each one whose id the current set did
-/// not contain, excepting only <c>{DefaultQueue}:Scheduler</c> (Signature365 <c>8b40ecc961</c>,
-/// <c>Blueprint.Tasks.Hangfire/HangfireRecurringTaskProvider.cs:52-66</c>). What scoped that to one app was the storage:
-/// Signature365's <c>RecurringJobPartitionedSqlServerStorage</c> rewrites Hangfire's recurring job set to the app's own.
+/// not contain, excepting only <c>{DefaultQueue}:Scheduler</c> (legacy Blueprint's
+/// <c>HangfireRecurringTaskProvider</c>). What scoped that to one app was the storage: a consuming app's partitioned
+/// storage (a <c>RecurringJobPartitionedSqlServerStorage</c>) rewrites Hangfire's recurring job set to the app's own.
 /// </para>
 /// <para>
 /// That scope is what removes the jobs of a schedule deleted from code, of a scheduler that now declares nothing, and of

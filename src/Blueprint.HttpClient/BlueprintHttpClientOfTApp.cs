@@ -190,7 +190,7 @@ public sealed class BlueprintHttpClient<TApp> : BlueprintHttpClient
     /// this method returns the complete event envelope including <c>ChangeType</c>, <c>EventId</c>,
     /// <c>Href</c>, <c>Metadata</c> etc.
     /// <para>
-    /// Gateway services in S365 call upstream commands that return <c>ResourceEvent&lt;T&gt;</c> and need
+    /// Gateway services in a consuming app call upstream commands that return <c>ResourceEvent&lt;T&gt;</c> and need
     /// access to the envelope metadata to construct their own response. This method provides that.
     /// </para>
     /// </summary>
