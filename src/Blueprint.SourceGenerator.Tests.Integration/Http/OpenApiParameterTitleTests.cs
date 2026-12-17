@@ -16,7 +16,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// schema, which NJsonSchema titles with its schema name generator: legacy's <c>BlueprintSchemaNameGenerator</c>, NJsonSchema's
 /// <c>DefaultSchemaNameGenerator</c> with <c>"ApiResource"</c> and <c>"PagedOf"</c> replaced. It names the type a
 /// <see cref="Nullable{T}"/> wraps. Every expected title here is legacy's, from NJsonSchema 11.1 run with legacy's settings
-/// on the same types; Signature365's committed documents title its <c>ApiId</c> parameters <c>"ApiId"</c>.
+/// on the same types; a consuming estate's committed documents title its <c>ApiId</c> parameters <c>"ApiId"</c>.
 /// </remarks>
 public sealed class OpenApiParameterTitleTests
 {

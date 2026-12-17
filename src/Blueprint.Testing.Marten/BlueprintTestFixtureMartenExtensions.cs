@@ -7,7 +7,7 @@ namespace Blueprint.Testing.Marten;
 /// <summary>
 /// Marten database extension methods for <see cref="BlueprintTestFixture{TApp,TExec}"/> that provide
 /// multi-tenant document session access during integration tests. These methods mirror the
-/// Signature 365 <c>ApiFixtureDbExtensions</c> patterns so S365-owned test helpers can delegate
+/// legacy <c>ApiFixtureDbExtensions</c> patterns so consumer-owned test helpers can delegate
 /// to these without changing every test file.
 /// <para>
 /// Tenant-aware overloads resolve <see cref="IDocumentStore"/> from DI and open a lightweight

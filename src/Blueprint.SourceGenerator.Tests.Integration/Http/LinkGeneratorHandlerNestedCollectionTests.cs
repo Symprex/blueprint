@@ -8,7 +8,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// <summary>
 /// Tests proving <see cref="LinkGeneratorHandler"/> recurses into a resource collection
 /// (<see cref="IApiResourceCollection"/>) found nested inside an enumerated item, rather than
-/// stopping at the outer enumeration. Reproduces Signature365 commit 286bcab22a.
+/// stopping at the outer enumeration. Reproduces a legacy Blueprint fix.
 /// </summary>
 public class LinkGeneratorHandlerNestedCollectionTests
 {

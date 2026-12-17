@@ -21,7 +21,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Legacy registered <c>RootMetadataOperation</c> in every HTTP app (Signature365 <c>8b40ecc961</c>,
+/// Legacy registered <c>RootMetadataOperation</c> in every HTTP app (legacy Blueprint,
 /// <c>Blueprint.Http/BlueprintApiBuilderExtensions.cs:84-92</c>). It was <c>[RootLink("/", Rel = "self")]</c>,
 /// <c>[AllowAnonymous]</c>, <c>[DoNotAudit]</c> and <c>[UnexposedOperation]</c> (<c>RootMetadataOperation.cs:10-14</c>), and
 /// returned a <c>RootResource</c> (<c>$object</c> <c>"root"</c>, <c>ApiResource.cs:68-77</c>) with one link per root link —
@@ -36,8 +36,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// trimmed (<c>Blueprint.Http/ApplicationBuilderExtensions.cs:45</c>, <c>:105</c>; <c>Blueprint/ApiOperationLink.cs:48</c>).
 /// </para>
 /// <para>
-/// Signature365's only consumer test of the document is VCard.Gateway's, mounted at <c>"/"</c>
-/// (<c>backend/tests/Symprex.Signature365.VCard.Gateway.Tests/Api/RootMetadataTests.cs:27-34</c>).
+/// A large consuming estate's only test of the document is its vCard gateway's, mounted at <c>"/"</c>.
 /// </para>
 /// </remarks>
 public sealed class RootMetadataDocumentTests
@@ -168,7 +167,7 @@ public sealed class RootMetadataDocumentTests
     [Fact]
     public async Task When_a_path_base_and_public_host_apply_then_root_hrefs_are_made_from_them()
     {
-        // Legacy made every href from the request's base URI (ApiLinkGenerator.cs:30, :92-118), as Signature365's gateways
+        // Legacy made every href from the request's base URI (ApiLinkGenerator.cs:30, :92-118), as a consuming estate's gateways
         // are reached behind a path base and a public host.
         await using var host = await RootMetadataHost.StartAsync("api/", pathBase: "/gw", publicHost: "public.example.com");
 
@@ -345,7 +344,7 @@ public sealed class RootMetadataDocumentTests
 // --- Fixtures, hosted by IntegrationTestBlueprintApp, which removes "Sample" from operation names ---
 
 /// <summary>
-/// Root-linked as Signature365's VCard.Gateway operation is, and named with the "Sample" the app removes, so its root
+/// Root-linked as a consuming vCard gateway's operation is, and named with the "Sample" the app removes, so its root
 /// link's rel is seen to be the name legacy gave it before the app renamed it: <c>SampleGenerateRootvCard</c>.
 /// </summary>
 [AllowAnonymous]
@@ -362,7 +361,7 @@ public partial class SampleGenerateRootVCardQuery : IQuery<string>
     }
 }
 
-/// <summary>A root link with an explicit rel, as Signature365's <c>/messages/bulk-delete</c> has.</summary>
+/// <summary>A root link with an explicit rel, as a consuming admin app's <c>/messages/bulk-delete</c> has.</summary>
 [AllowAnonymous]
 [RootLink("/root-metadata/bulk-delete", Rel = "bulk-delete")]
 public partial class RootMetadataExplicitRelQuery : IQuery<string>

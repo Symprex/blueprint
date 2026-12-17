@@ -20,11 +20,11 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// covers a deleted event given a URL instead.
 /// </summary>
 /// <remarks>
-/// Legacy's <c>ResourceEventHandler</c> (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Http/Middleware/ResourceEventHandler.cs:54-65</c>)
+/// Legacy's <c>ResourceEventHandler</c> (legacy Blueprint, <c>Blueprint.Http/Middleware/ResourceEventHandler.cs:54-65</c>)
 /// set it to <c>apiLinkGenerator.CreateUrl</c> of <c>DataModel.GetLinkFor(ResourceType, "self")</c>, filled from the event's
 /// data or, failing that, the GET query it named, and left it alone when no self link was registered. <c>CreateUrl</c> is
 /// the base URI (<c>{scheme}://{host}{pathBase}/{basePath}/</c>) followed by the link's URL with its placeholders filled. It
-/// read neither the resource's own <c>$links</c> nor the operation's URL. Signature365 stores the href with every audited
+/// read neither the resource's own <c>$links</c> nor the operation's URL. A consuming app stores the href with every audited
 /// event (<c>ResourceEventCreatedEvent.Href</c>, <c>ApiEvent.Href</c>) and its clients read it from the response.
 /// </remarks>
 public sealed class ResourceEventHrefTests
@@ -74,7 +74,7 @@ public sealed class ResourceEventHrefTests
     [Fact]
     public async Task A_resource_event_whose_handler_gave_it_an_href_is_given_its_self_link_href_instead()
     {
-        // Legacy set the href unconditionally when a self link was registered (Signature365 8b40ecc961,
+        // Legacy set the href unconditionally when a self link was registered (legacy Blueprint,
         // Blueprint.Http/Middleware/ResourceEventHandler.cs:54-65, the assignment at :64), whatever the handler had put there.
         await using var host = await KestrelTestHost.StartAsync();
 
@@ -93,9 +93,9 @@ public sealed class ResourceEventHrefTests
     [Fact]
     public async Task A_resource_event_under_a_path_base_and_a_public_host_is_given_its_href_under_both()
     {
-        // Legacy's base URI was {scheme}://{PublicHost ?? Host}{PathBase}/{basePath} (Signature365 8b40ecc961,
+        // Legacy's base URI was {scheme}://{PublicHost ?? Host}{PathBase}/{basePath} (legacy Blueprint,
         // Blueprint.Http/ApplicationBuilderExtensions.cs:232-234), which the href was made under (ResourceEventHandler.cs:64,
-        // ApiLinkGenerator.cs:92-110): Signature365's gateways serve each API under a path prefix and advertise a public host.
+        // ApiLinkGenerator.cs:92-110): a consuming estate's gateways serve each API under a path prefix and advertise a public host.
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
@@ -122,7 +122,7 @@ public sealed class ResourceEventHrefTests
     public async Task A_resource_event_executed_outside_a_request_keeps_the_href_its_handler_gave_it()
     {
         // Not legacy-derived. Legacy never reached the href outside a request: its ResourceEventHandler first ran the
-        // registered IContextMetadataProviders (Signature365 8b40ecc961, ResourceEventHandler.cs:41-46), and the
+        // registered IContextMetadataProviders (legacy Blueprint, ResourceEventHandler.cs:41-46), and the
         // HttpContextMetadataProvider every HTTP app registered read context.GetHttpContext(), which throws without one
         // (HttpContextMetadataProvider.cs:16; BlueprintApiBuilderExtensions.cs:80). So this pins the framework's own choice:
         // outside a request there is no base URI to make the href under. The link generator registered for such hosts
@@ -257,7 +257,7 @@ public partial class DeleteHrefLegacyWidgetCommand : ICommand<ResourceDeleted<Hr
 
 /// <summary>
 /// Rotates a widget's secret, reporting it with a legacy event that carries only the secret but belongs to the widget, as
-/// Signature365's <c>ResourceEventHelpers.CreatePartialApiResourceEvent</c> makes its add-on client-secret events.
+/// a consuming app's <c>ResourceEventHelpers.CreatePartialApiResourceEvent</c> makes its add-on client-secret events.
 /// </summary>
 [AllowAnonymous]
 [RootLink("/href-events/legacy/widgets/{Id}/secret")]

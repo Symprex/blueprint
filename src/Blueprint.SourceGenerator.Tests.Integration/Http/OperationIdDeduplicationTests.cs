@@ -13,7 +13,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Legacy's builder set every route's <c>operationId</c> to the operation's name (Signature365 <c>8b40ecc961</c>,
+/// Legacy's builder set every route's <c>operationId</c> to the operation's name (legacy Blueprint,
 /// <c>Blueprint.OpenApi/OpenApiDocumentBuilder.cs:94-109</c>), walking its <c>Links</c> in declaration order
 /// (<c>Blueprint/Configuration/OperationScanner.cs:294-298</c>, every <c>LinkAttribute</c> kind). NSwag 14.2.0's
 /// <c>OpenApiDocument.ToJson</c> then made the ids unique (<c>GenerateOperationIds</c>, called at <c>ToJson</c>), in the
@@ -28,11 +28,11 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// whole rule runs again.</description></item>
 /// </list>
 /// <para>
-/// So the Portal's <c>CheckTenantDomainsCommand</c>, <c>[Link]</c>ed at <c>/domains/check</c> and then
+/// So a consuming portal's <c>CheckTenantDomainsCommand</c>, <c>[Link]</c>ed at <c>/domains/check</c> and then
 /// <c>/add-ons/microsoft365/check-domains</c>, was <c>CheckTenantDomains</c> and <c>CheckTenantDomains2</c>, and the
-/// Portal's client calls <c>checkTenantDomains2</c>. The Admin Portal's <c>AdminPortalGetAccountInjectionStatusQuery</c>
+/// portal's client calls <c>checkTenantDomains2</c>. Its admin app's account-injection-status query
 /// had <c>GetAccountInjectionStatus</c> and <c>GetAccountInjectionStatus2</c> in the same way (both in their committed
-/// <c>Spec/openapi.json</c>).
+/// legacy documents).
 /// </para>
 /// </remarks>
 public sealed class OperationIdDeduplicationTests
@@ -163,13 +163,13 @@ public partial class GetOperationIdTripleQuery : IQuery<string>
     }
 }
 
-/// <summary>A resource an operation links to itself as, shaped as the resource of the Admin Portal's <c>AdminPortalGetAccountInjectionQuery</c>.</summary>
+/// <summary>A resource an operation links to itself as, shaped as the resource of a real admin app's account-injection query.</summary>
 public partial class OperationIdMixedLinkApiResource : ApiResource
 {
     public string? Name { get; init; }
 }
 
-/// <summary>A query declaring a <c>[SelfLink]</c> and then a <c>[RootLink]</c>, as the Admin Portal's <c>AdminPortalGetAccountInjectionQuery</c> does.</summary>
+/// <summary>A query declaring a <c>[SelfLink]</c> and then a <c>[RootLink]</c>, as a real admin app's account-injection query does.</summary>
 [SelfLink(typeof(OperationIdMixedLinkApiResource), "/operation-ids/mixed/self")]
 [RootLink("/operation-ids/mixed/root", Rel = "root")]
 public partial class GetOperationIdMixedLinkQuery : IQuery<OperationIdMixedLinkApiResource>

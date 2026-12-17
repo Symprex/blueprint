@@ -22,9 +22,9 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Legacy (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Tasks.AspNetCore/TaskRunnerMiddleware.cs:32-36</c>) awaited the
+/// Legacy (<c>Blueprint.Tasks.AspNetCore/TaskRunnerMiddleware.cs:32-36</c>) awaited the
 /// rest of the pipeline and then called <c>RunNowAsync()</c> on the request's scheduler, whatever the status, and not at all
-/// when the rest of the pipeline threw. Signature365's IdentityServer registered it (<c>Startup.cs:374</c>) for its Razor
+/// when the rest of the pipeline threw. A consuming identity app registered it for its Razor
 /// pages and email verification services.
 /// </para>
 /// <para>

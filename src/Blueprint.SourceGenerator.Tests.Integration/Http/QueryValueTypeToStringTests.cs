@@ -8,7 +8,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 
 /// <summary>
 /// Proves the typed <c>Http.AppendQueryString</c> skips a value-type query property, whose
-/// <c>ToString()</c> is null or empty, as it does a reference type. Signature365's <c>ApiId</c> returns null from
+/// <c>ToString()</c> is null or empty, as it does a reference type. The <c>ApiId</c> legacy consumers use returns null from
 /// <c>ToString()</c> when default; the builder used to throw <see cref="ArgumentNullException"/> from
 /// <c>Uri.EscapeDataString</c> before anything was sent, and an empty one used to send <c>key=</c>, which the server rejects.
 /// </summary>

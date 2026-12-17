@@ -49,9 +49,9 @@ public sealed class OpenApiRequiredPropertiesTests
     {
         // Legacy's Newtonsoft.Json contract knew nothing of the C# required keyword: NJsonSchema 11.1 with legacy's settings
         // leaves a `required string?` property out of `required` and documents it nullable (scratchpad njs-minlength-probe).
-        // So Signature365's `public required IEnumerable<Expandable<AzureAdGroupApiResource>>? LimitToGroups`
-        // (Microsoft365.Contract/Api/Resources/ImportMicrosoft365Capability.cs:37) is missing from legacy Portal's
-        // ImportMicrosoft365Capability.required, and documented nullable (Portal/Spec/openapi.json at 8b40ecc961).
+        // So a consuming app's `public required IEnumerable<Expandable<AzureAdGroupApiResource>>? LimitToGroups`
+        // (on its ImportMicrosoft365Capability resource) is missing from its legacy portal document's
+        // ImportMicrosoft365Capability.required, and documented nullable.
         using var document = Render(OpenApiRequiredProperties.NonNullable);
         var component = Component(document, "RequiredShapeApiResource");
 

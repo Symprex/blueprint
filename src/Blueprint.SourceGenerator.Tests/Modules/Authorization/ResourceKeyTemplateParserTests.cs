@@ -257,15 +257,15 @@ public class ResourceKeyTemplateParserTests
     [Fact]
     public void GenerateExpansionExpression_with_context_falls_back_for_unknown_claim()
     {
-        var template = "/raw/{Auth.s365_tenant_id}";
+        var template = "/raw/{Auth.app_tenant_id}";
         var tokens = ResourceKeyTemplateParser.ParseTokens(template);
 
         var expression = ResourceKeyTemplateParser.GenerateExpansionExpression(
             template, tokens, "operation", "principal", "context");
 
-        // s365_tenant_id is NOT a well-known context property, so no context resolution
+        // app_tenant_id is NOT a well-known context property, so no context resolution
         expression.Should().NotContain("UserAuthorisationContext");
-        expression.Should().Contain("principal.FindFirst(\"s365_tenant_id\")?.Value");
+        expression.Should().Contain("principal.FindFirst(\"app_tenant_id\")?.Value");
     }
 
     [Fact]

@@ -17,7 +17,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// sent: from the query string of a GET and from the body of a POST, through the real router and through a typed client.
 /// </summary>
 /// <remarks>
-/// Legacy Blueprint decided this per request: it read the body of every request but a GET (Signature365 <c>8b40ecc961</c>,
+/// Legacy Blueprint decided this per request: it read the body of every request but a GET (legacy Blueprint,
 /// <c>Blueprint.Http/MessagePopulation/HttpBodyMessagePopulationSource.cs:145-147</c>) and the query string of a GET alone
 /// (<c>BlueprintApiBuilderExtensions.cs:68-73</c>). The generator used to decide it once per operation, so such a property
 /// was bound from the body only and a GET lost it, as did the typed client, which sends such an operation as GET

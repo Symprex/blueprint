@@ -17,7 +17,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Legacy's <c>HttpRouteMessagePopulationSource.GetOwnedProperties</c> (Signature365 <c>8b40ecc961</c>,
+/// Legacy's <c>HttpRouteMessagePopulationSource.GetOwnedProperties</c> (legacy Blueprint,
 /// <c>Blueprint.Http/MessagePopulation/HttpRouteMessagePopulationSource.cs:33-40</c>) owned a placeholder property
 /// exclusively only when it was in <em>every</em> of the operation's links — "if it is in ALL links we know we always
 /// 'own' the property, otherwise we do not and therefore allow it to be filled by other sources" (:34-35). Its own

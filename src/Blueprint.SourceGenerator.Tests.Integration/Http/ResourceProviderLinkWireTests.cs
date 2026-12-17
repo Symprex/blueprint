@@ -59,7 +59,7 @@ public sealed class ResourceProviderLinkWireTests
     public async Task A_resource_that_has_the_primary_property_never_falls_back_even_when_its_value_is_null()
     {
         // LinkAuthUserApiResource has UserTenantId (null here) and TenantId (granted ten_1). The fallback is chosen by whether
-        // the property exists, as Signature 365 chooses it, so the key is /LinkAuth/Tenants/ and the link is hidden.
+        // the property exists, as a legacy consumer chooses it, so the key is /LinkAuth/Tenants/ and the link is hidden.
         await using var host = await LinkAuthHost.StartAsync();
 
         using var body = JsonDocument.Parse(await host.GetAsync("link-auth/user"));
