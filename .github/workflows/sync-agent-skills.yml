@@ -1,23 +1,19 @@
 name: Symprex Skills Sync
 
-# Vendors the agnostic Symprex packs into .agents/skills/ and .claude/skills/, and the
-# path-scoped rules generated from them into .claude/rules/ and .github/instructions/.
-# Claude Code, Codex and GitHub Copilot read those paths, so this is the only route the
-# guidance takes: the packs are not published to any marketplace.
+# Vendors the agnostic Symprex packs into .agents/skills/ for Codex and
+# .claude/skills/ for Claude Code. Copilot gives the .agents copy precedence. The
+# path-scoped rules generated from the same source land in .claude/rules/ and
+# .github/instructions/. The packs are not published to any marketplace.
 #
-# Why this file runs the job itself instead of calling
-# Symprex/ai-engineering/.github/workflows/sync-agent-skills.yml@v1 like other Symprex
-# repositories: this repository is public and ai-engineering is private, and GitHub does
-# not let a public repository call a reusable workflow in a private one. The call failed
-# at startup, with no job run, on every schedule from the day the repository went public.
+# This is the version for a PUBLIC or INTERNAL repository. GitHub lets those call
+# only public (and, for internal, internal) reusable workflows, and the source is
+# private, so instead of calling its sync workflow this runs a copy of its job.
 #
-# The job below is that workflow's `vendor` job at v1
-# (e997805acffe26fb005ebd54af1e7df744f4ab43), with its inputs and secrets filled in. When
-# v1 moves, copy the job again rather than editing it here.
-#
-# It still needs the symprex-skills-sync GitHub App's organization secrets, which this
-# repository can read. They only reach scheduled and hand-started runs, never a fork's
-# pull request.
+# Written by Symprex tooling (Add-SkillSync.ps1, or Install-AgentSkills.ps1), and
+# generated upstream from the reusable workflow. Your schedule and the env values
+# are yours to change. Do not edit anything from `jobs:` down: the job compares
+# itself with the current generated copy on every run and warns when they differ,
+# and the fix for that warning is to regenerate, which would discard an edit.
 
 on:
   schedule:
@@ -34,9 +30,12 @@ env:
   # `stable` moves on every merge that changes a pack version. Pin an immutable
   # skills-<date>-<sha> tag to hold this repository back deliberately.
   SOURCE_REF: stable
-  # Branch the sync pull request is raised from.
   SYNC_BRANCH: chore/sync-agent-skills
 
+# The job also needs SYMPREX_SKILLS_CLIENT_ID and SYMPREX_SKILLS_APP_KEY, the
+# symprex-skills-sync GitHub App's organisation secrets, visible to this repository.
+# The source repository is private, so this repository's own GITHUB_TOKEN cannot
+# check it out; the job mints an hour-long token from those instead.
 jobs:
   agent-skills:
     # Named, because a run list shows "<caller's job id> / <this job's name>" and
@@ -74,15 +73,80 @@ jobs:
           path: .symprex-source
           token: ${{ steps.source-token.outputs.token }}
 
+      # Not in the reusable workflow. This job is a generated copy of it, for a
+      # repository that cannot call it, and a copy is only as current as the last time it was written.
+      # Compare it with what the source generates, and say so when it is behind: an
+      # edit pushed from here would need a token this job does not hold, so the
+      # regeneration is a person's job, and this is what tells them.
+      #
+      # Compared at the workflow channel, v1, not at SOURCE_REF. SOURCE_REF is the pack
+      # content ref, and `stable` moves only when a pack version changes, so a release
+      # of the workflow alone would never reach it and this would compare against a
+      # stale template. v1 is what moves when a compatible workflow ships — the ref a
+      # private caller runs — so it is the one a copy has to keep level with.
+      - name: Check this workflow against the source
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ steps.source-token.outputs.token }}
+          WORKFLOW_CHANNEL: v1
+        run: |
+          $own = './.github/workflows/sync-agent-skills.yml'
+          function Get-JobsBlock([string] $Text) {
+            $normal = $Text -replace "`r`n", "`n"
+            $at = $normal.IndexOf("`njobs:`n")
+            if ($at -lt 0) { return $null }
+            # Trailing whitespace is not drift: Set-Content adds a final newline, and an
+            # editor may add or strip one.
+            return $normal.Substring($at).TrimEnd()
+          }
+          $template = gh api -H 'Accept: application/vnd.github.raw' `
+            "repos/Symprex/ai-engineering/contents/plugins/symprex/scripts/templates/sync-agent-skills.standalone.yml?ref=$env:WORKFLOW_CHANNEL" 2>$null |
+            Out-String
+          if ($LASTEXITCODE -ne 0 -or -not $template.Trim() -or -not (Test-Path -LiteralPath $own)) {
+            Write-Host "::notice::no generated sync job at $env:WORKFLOW_CHANNEL to compare this workflow with."
+            return
+          }
+          if ((Get-JobsBlock $template) -ne (Get-JobsBlock ([System.IO.File]::ReadAllText($own)))) {
+            $message = "this workflow's job differs from the Symprex sync job at $env:WORKFLOW_CHANNEL. " +
+                       'Regenerate it with Add-SkillSync.ps1 -Force (or /symprex:onboard) and commit the result.'
+            Write-Host "::warning::$message"
+            "### Sync workflow out of date`n`n$message" >> $env:GITHUB_STEP_SUMMARY
+          }
+
       - name: Export
         id: export
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         # Writes into the working tree, so the diff below is the whole test of whether
         # anything changed. The exporter only removes skills a previous export owned,
         # per its MANIFEST.json — a consuming repository's own skills live in the same
         # directory and are equally entitled to be there.
         run: |
-          ./.symprex-source/scripts/Export-AgentSkills.ps1 -Destination .
+          # Not in the reusable workflow: a public repository may only take the packs
+          # agnostic-plugins.json lists as publicSafe, which name no internal product.
+          # Refused here, at export, because this is the one step every route to
+          # publishing them passes through. Treated as public when GitHub cannot say.
+          $exportArgs = @{ Destination = '.' }
+          $visibility = gh api "repos/$env:GITHUB_REPOSITORY" --jq .visibility 2>$null
+          if ($LASTEXITCODE -ne 0 -or -not $visibility) { $visibility = 'public' }
+          if ($visibility -eq 'public') {
+            $safe = @((Get-Content ./.symprex-source/scripts/agnostic-plugins.json -Raw | ConvertFrom-Json).publicSafe)
+            # Either discovery root, first found, as the exporter selects.
+            $manifestPath = @('./.agents/skills/MANIFEST.json', './.claude/skills/MANIFEST.json' |
+              Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1)
+            $selected = if ($manifestPath.Count -gt 0) {
+              @((Get-Content -LiteralPath $manifestPath[0] -Raw | ConvertFrom-Json).plugins.PSObject.Properties.Name)
+            } else { $safe }
+            $unsafe = @($selected | Where-Object { $_ -notin $safe })
+            if ($unsafe.Count -gt 0 -or $selected.Count -eq 0) {
+              throw ("this repository is public, and $(if ($unsafe) { $unsafe -join ', ' } else { 'no pack' }) is not cleared " +
+                     "for a public repository: only $($safe -join ', ') names no internal product. Narrow the " +
+                     'selection with Install-AgentSkills.ps1 -Packs and commit the manifest.')
+            }
+            $exportArgs.Packs = $selected
+          }
+          ./.symprex-source/scripts/Export-AgentSkills.ps1 @exportArgs
           $manifest = Get-Content ./.agents/skills/MANIFEST.json -Raw | ConvertFrom-Json
           $versions = ($manifest.plugins.PSObject.Properties | ForEach-Object { "$($_.Name) $($_.Value)" }) -join ', '
           "versions=$versions" >> $env:GITHUB_OUTPUT
