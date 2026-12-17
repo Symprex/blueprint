@@ -164,9 +164,9 @@ public class ResourceEventJsonSerializationTests
     {
         // Legacy's converter wrote data only when it was not null (Signature365 8b40ecc961,
         // Blueprint.Http/JsonConverterFactoryForResourceEventOfT.cs, the Data != null check), as did its Newtonsoft
-        // contract (Blueprint.Http/ResourceEvent.cs:122, NullValueHandling.Ignore), so a deleted event, whose self query was
-        // never run, had no key; here it was written as "data": null.
-        var resourceEvent = new ResourceEvent(ResourceEventChangeType.Deleted, "test.deleted", typeof(TestResource), new GetHrefWidgetQuery { Id = "widget-1" });
+        // contract (Blueprint.Http/ResourceEvent.cs:122, NullValueHandling.Ignore), so a deleted event, which
+        // carried none, had no key; here it was written as "data": null.
+        var resourceEvent = new ResourceEvent(ResourceEventChangeType.Deleted, "test.deleted", new TestResource { Id = "res-8" }) { Data = null };
 
         using var doc = JsonDocument.Parse(JsonSerializer.Serialize(resourceEvent, _options));
 
@@ -177,7 +177,7 @@ public class ResourceEventJsonSerializationTests
     public void Generic_ResourceEvent_without_data_omits_the_data_key_whichever_type_it_is_written_as()
     {
         // ResourceEvent<T> hides ResourceEvent's Data with its own, and System.Text.Json writes the declared type's.
-        var resourceEvent = new ResourceDeleted<HrefWidgetApiResource>(new GetHrefWidgetQuery { Id = "widget-1" });
+        var resourceEvent = ResourceDeleted<HrefWidgetApiResource>.ForHref("/href-events/widgets/widget-1");
 
         using var asDeleted = JsonDocument.Parse(JsonSerializer.Serialize(resourceEvent, _options));
         using var asGeneric = JsonDocument.Parse(JsonSerializer.Serialize<ResourceEvent<HrefWidgetApiResource>>(resourceEvent, _options));

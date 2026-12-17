@@ -3,7 +3,7 @@ using JetBrains.Annotations;
 namespace Blueprint.Rebus;
 
 /// <summary>
-/// Options for the Rebus inbox, which drops a redelivered message rather than handle it again (ADR 0004).
+/// Options for the Rebus inbox, which drops a redelivered message rather than handle it again (ADR 0005).
 /// </summary>
 /// <remarks>
 /// Configure with <c>services.Configure&lt;RebusInboxOptions&gt;(...)</c>.

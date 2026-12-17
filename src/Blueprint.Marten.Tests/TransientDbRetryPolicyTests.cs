@@ -7,7 +7,7 @@ using Npgsql;
 namespace Blueprint.Marten.Tests;
 
 /// <summary>
-/// Issue #205: the <c>transient-db</c> retry policy <see cref="MartenServiceCollectionExtensions.AddBlueprintMarten"/>
+/// Issue #205: the <c>transient-db</c> retry policy <see cref="MartenServiceCollectionExtensions.AddBlueprintMarten(IServiceCollection)"/>
 /// registers, and the failures <see cref="MartenRetryPolicies.IsTransient"/> accepts.
 /// </summary>
 /// <remarks>

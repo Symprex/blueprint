@@ -1,5 +1,5 @@
 using System.Collections.Immutable;
-using Blueprint.SourceGenerator.CodeWriter;
+using Blueprint.SourceGenerator.Emit;
 using Blueprint.SourceGenerator.Helpers;
 using Blueprint.SourceGenerator.Planning;
 using Microsoft.CodeAnalysis;

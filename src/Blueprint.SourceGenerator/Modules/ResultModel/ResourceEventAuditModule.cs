@@ -23,9 +23,8 @@ namespace Blueprint.SourceGenerator.Modules;
 /// and <see cref="ResourceExpansionModule"/> (1010). Its step is success-guarded, so it is rendered with theirs, before the
 /// Rebus transaction completes, and a step after the commit that fails, the flush or an expansion, no longer leaves what
 /// was saved unaudited. So the event is stamped, given its href and audited as it was committed, before this pipeline
-/// expands it: data the handler gave it unexpanded, and data its self query loaded as that query's own pipeline expanded
-/// it. Legacy's <c>ResourceEventHandlerMiddlewareBuilder</c> ran last, after its save,
-/// background task runner and <c>ResourceExpandMiddleware</c> (Signature365 <c>8b40ecc961</c>,
+/// expands it. Legacy's <c>ResourceEventHandlerMiddlewareBuilder</c> ran last, after its save, background task
+/// runner and <c>ResourceExpandMiddleware</c> (Signature365 <c>8b40ecc961</c>,
 /// <c>AzureAdOauthReturnCommandExecutorPipeline.cs:136-149</c>), and so audited the event expanded
 /// (<c>Blueprint.Http/Middleware/ResourceEventHandler.cs:38-39</c>, <c>:54-65</c>, <c>:72-77</c>). That parity no longer
 /// holds, and is given up for an audit that a later failure cannot lose: the response is still expanded, after the
@@ -161,13 +160,6 @@ public sealed class ResourceEventAuditModule : IBlueprintSourceGeneratorModule, 
                 if (current.Name == "KeyOnlyResourceEventResult")
                 {
                     return "Blueprint.Runtime.Exec.KeyOnlyResourceEventResult";
-                }
-
-                // DeferredResourceEventResult<T> is mutated in-place (ResolvedContent populated),
-                // so the audit module still needs to activate and extract event info from it
-                if (current.Name == "DeferredResourceEventResult")
-                {
-                    return "Blueprint.Runtime.Exec.IDeferredResourceEventResult";
                 }
             }
 

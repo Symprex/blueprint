@@ -11,7 +11,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 
 /// <summary>
 /// Proves that a sink registered with <c>AddAuditSink</c> is called by the built-in completion observer: on
-/// success only, never for <c>[DoNotAudit]</c> or a nested operation, with the <c>blueprint.audit.*</c> events on
+/// success only, never for <c>[DoNotAudit]</c>, with the <c>blueprint.audit.*</c> events on
 /// the context's activity, and best-effort (sink exceptions do not break the pipeline).
 /// </summary>
 public class AuditingModuleIntegrationTests
@@ -130,43 +130,6 @@ public class AuditingModuleIntegrationTests
     }
 
     [Fact]
-    public async Task When_an_operation_is_nested_then_only_the_root_is_audited()
-    {
-        // The nested operation's record used to be queued on the root and written ahead of the root's own
-        var log = new AuditLog();
-        await using var provider = BuildProvider(log, static b => b.AddAuditSink<TestAuditSink>());
-        var (pipeline, context) = CreateContext(provider, new NestingCompletionObserverQuery());
-
-        var result = await pipeline.ExecuteAsync(context);
-
-        result.Should().BeOfType<OkResult<string>>();
-        log.Records.Should().Equal([(typeof(NestingCompletionObserverQuery), false)]);
-    }
-
-    [Fact]
-    public async Task When_the_audit_sink_executes_an_operation_nested_then_the_root_is_audited_once_and_nothing_is_left_for_it_to_write()
-    {
-        // The sink is told after the root's pipeline has written what its nested operations left it. A nested operation
-        // the sink executed used to queue its record on the root all the same, where it was never written.
-        var log = new AuditLog();
-        await using var provider = BuildProvider(log, static b => b.AddAuditSink<NestingAuditSink>());
-        var (pipeline, context) = CreateContext(provider, new AuditableQuery());
-
-        var result = await pipeline.ExecuteAsync(context);
-
-        result.Should().BeOfType<OkResult<string>>();
-        ((NestingAuditSink)provider.GetRequiredService<IAuditSink>()).NestedResults
-            .Should().ContainSingle().Which.Should().BeOfType<OkResult<string>>().Which.Content.Should().Be("auditable-result");
-
-        // Whatever is left on the root is completed, as its pipeline's last step completes it
-        await PipelineHelpers.CompleteDeferredNestedEffectsAsync(context, result);
-
-        log.Records.Should().Equal(
-            [(typeof(AuditableQuery), false)],
-            "the root is audited once, and the operation its sink executed nested is not audited at all");
-    }
-
-    [Fact]
     public async Task When_tenancy_is_registered_then_the_sink_records_under_the_tenant_the_operation_ran_under()
     {
         // Before #241 the sink ran inside the pipeline, after its tenant resolution; it runs after the pipeline now, whose
@@ -274,7 +237,7 @@ public class AuditingModuleIntegrationTests
         var services = new ServiceCollection().AddLogging();
         services.AddSingleton(log);
 
-        // The nested operation's handler takes the host's clock
+        // CompletionObserverQuery's handler takes the host's clock
         services.AddSingleton(TimeProvider.System);
         services.AddBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>(configure);
 
@@ -310,8 +273,8 @@ public sealed class AuditLog
     /// <summary>Gets or sets the last result passed to RecordAsync.</summary>
     public OperationResult? LastResult { get; set; }
 
-    /// <summary>Gets the operation type and nesting of each call, in order.</summary>
-    public List<(Type OperationType, bool IsNested)> Records { get; } = [];
+    /// <summary>Gets the operation type of each call, in order.</summary>
+    public List<Type> Records { get; } = [];
 
     /// <summary>Gets the ambient tenant of each call a <see cref="TenantRecordingAuditSink"/> was given, in order.</summary>
     public List<string?> Tenants { get; } = [];
@@ -341,34 +304,10 @@ public sealed class TestAuditSink(AuditLog log) : IAuditSink
     /// <inheritdoc />
     public Task RecordAsync(ApiOperationContext context, OperationResult result, CancellationToken cancellationToken)
     {
-        log.Records.Add((context.Descriptor.OperationType, context.IsNested));
+        log.Records.Add(context.Descriptor.OperationType);
         log.LastContext = context;
         log.LastResult = result;
         return Task.CompletedTask;
-    }
-}
-
-/// <summary>
-/// Test audit sink that records calls as <see cref="TestAuditSink"/> does and, recording a root operation, executes
-/// <see cref="AuditableQuery"/> nested in it, as a sink that looks something up through an operation would.
-/// </summary>
-/// <param name="log">Where the calls are recorded.</param>
-public sealed class NestingAuditSink(AuditLog log) : IAuditSink
-{
-    /// <summary>Gets the results of the operations the sink executed nested, in order.</summary>
-    public List<OperationResult> NestedResults { get; } = [];
-
-    /// <inheritdoc />
-    public async Task RecordAsync(ApiOperationContext context, OperationResult result, CancellationToken cancellationToken)
-    {
-        log.Records.Add((context.Descriptor.OperationType, context.IsNested));
-
-        if (!context.IsNested)
-        {
-            // Resolved as the sink runs: the executor resolves the sink as it is made
-            var executor = context.ServiceProvider.GetRequiredService<BlueprintAppExecutor>();
-            this.NestedResults.Add(await executor.ExecuteAsync(context.CreateNested(new AuditableQuery(), skipAuthorisation: true)));
-        }
     }
 }
 

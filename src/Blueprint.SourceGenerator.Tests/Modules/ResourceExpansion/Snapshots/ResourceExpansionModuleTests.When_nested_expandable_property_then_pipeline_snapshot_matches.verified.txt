@@ -46,7 +46,7 @@ namespace Blueprint.Generated
     internal sealed partial class GetTopQueryExecutorPipeline : Blueprint.OperationExecutorShell
     {
         static readonly string[] _appliedModuleIds =
-            ["TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "MessageOutboxModule", "AuditingModule", "BackgroundTaskFlushModule", "ResourceExpansionModule", "DeferredNestedEffectsModule", "PipelineReturnModule"];
+            ["TenantModule", "PropertyPopulationModule", "ApiAuthoriserModule", "UnitOfWorkModule", "HandlerExecutionModule", "AuditingModule", "BackgroundTaskFlushModule", "ResourceExpansionModule", "PipelineReturnModule"];
 
         internal GetTopQueryExecutorPipeline(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Blueprint.Runtime.Exec.PipelineServices pipelineServices)
             : base(loggerFactory, "GetTopQuery", pipelineServices)
@@ -81,28 +81,23 @@ namespace Blueprint.Generated
             }
 
 
-            if (this.HasUnitOfWork && !context.IsNested)
+            if (this.HasUnitOfWork)
             {
                 await BeginUnitOfWorkAsync(context).ConfigureAwait(false);
             }
             var handlerResult = (Blueprint.OperationResult)new Blueprint.Runtime.Exec.OkResult<global::TestNamespace.TopResource>(await global::TestNamespace.GetTopQuery.HandleAsync(operation).ConfigureAwait(false));
 
 
-            if (this.HasUnitOfWork && !context.IsNested)
+            if (this.HasUnitOfWork)
             {
                 await SaveUnitOfWorkAsync(context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);
-            }
-
-            if (this.HasMessageOutbox)
-            {
-                await CommitDeferredMessageOutboxAsync(context).ConfigureAwait(false);
             }
 
             MarkCommitted(context, handlerResult);
 
             if (this.HasBackgroundTaskScheduler)
             {
-                await FlushBackgroundTasksAsync(context).ConfigureAwait(false);
+                await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);
             }
 
             if (handlerResult is global::Blueprint.Runtime.Exec.OkResult<global::TestNamespace.TopResource> okResult_A2EBCF80)
@@ -114,8 +109,6 @@ namespace Blueprint.Generated
                     await global::Blueprint.Runtime.Expansion.ResourceExpansionRuntime.TryExpandAsync(context, handlerResult, expansionContent_A2EBCF80?.Groups, "Groups", typeof(global::TestNamespace.GroupResource), true).ConfigureAwait(false);
                 }
             }
-
-            await CompleteDeferredNestedEffectsAsync(context, handlerResult).ConfigureAwait(false);
 
             return handlerResult;
         }

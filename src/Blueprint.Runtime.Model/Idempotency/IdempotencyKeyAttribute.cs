@@ -22,11 +22,12 @@ namespace Blueprint.Idempotency;
 /// </para>
 /// <para>
 /// The key is scoped to the operation, the caller (<c>IUserAuthorisationContext.Id</c>) and the tenant, so one caller never
-/// gets another's result. A nested execution ignores it: its root owns the save. A stored key brings the
+/// gets another's result. A stored key brings the
 /// <c>db-concurrency-conflict</c> rerun with it, so a concurrent duplicate, whose insert of the record is refused, is rerun
-/// and replays the winner's record. A replay answers with what was stored, never with the resource loaded again, so a
-/// resource event whose data a self query loads after the save is refused (BPP012). Being a property, the key travels
-/// through an <c>[Expose]</c> gateway as any other header-bound property does. See <c>docs/adr/0003-replaying-a-repeated-request-from-an-idempotency-store.md</c>.
+/// and replays the winner's record. A replay answers with what was stored, never with the resource loaded again. A
+/// legacy <c>ResourceEvent</c> is never stored, so a key on an operation that returns one is refused (BPP012). Being a
+/// property, the key travels through an <c>[Expose]</c> gateway as any other header-bound property does. See
+/// <c>docs/adr/0003-replaying-a-repeated-request-from-an-idempotency-store.md</c>.
 /// </para>
 /// </remarks>
 [PublicAPI]

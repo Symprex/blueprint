@@ -46,7 +46,6 @@ public partial class IntegrationTestBlueprintApp : BlueprintApp;
 [JsonSerializable(typeof(AlwaysExpandTestEmployee))]
 [JsonSerializable(typeof(MultiExpandableTestEmployee))]
 [JsonSerializable(typeof(Blueprint.SourceGenerator.Tests.Integration.Http.NodaTimeEchoResponse))]
-[JsonSerializable(typeof(SelfQueryTestApiResource))]
 [JsonSerializable(typeof(SampleWidgetApiResource))]
 [JsonSerializable(typeof(UnexposedFixtureApiResource))]
 [JsonSerializable(typeof(Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines.CreateAppWideRenamedHeaderBoundWidgetCommand))]

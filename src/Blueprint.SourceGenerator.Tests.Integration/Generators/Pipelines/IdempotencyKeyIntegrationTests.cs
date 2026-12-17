@@ -116,6 +116,34 @@ public partial class IdempotencyKeyIntegrationTests
         provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(1);
     }
 
+    public static TheoryData<string, Func<string, IOperation>> WrappedWidgets => new()
+    {
+        { "an OkResult", static key => Widget(key) },
+        { "a CreatedResult", static key => new CreateIdempotentCreatedWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse(key), Name = "first" } },
+        { "an AcceptedResult", static key => new AcceptIdempotentWidgetCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse(key) } },
+        { "a union's AcceptedResult member", static key => new AcceptIdempotentWidgetOrOkCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse(key) } },
+    };
+
+    [Theory]
+    [MemberData(nameof(WrappedWidgets))]
+    public async Task Wrapped_content_is_linked_on_the_first_run_and_again_on_replay(string wrapper, Func<string, IOperation> operation)
+    {
+        // Symprex/blueprint#262: the link step used to link only an OkResult's content, so a [Link] declared for a resource
+        // returned in a CreatedResult or an AcceptedResult, alone or as a union's member, was never added.
+        await using var provider = BuildProvider();
+        var app = new IntegrationTestBlueprintApp();
+
+        var first = await SendAsync(provider, app, operation("key-1"), baseUri: "https://first.example.test/");
+        var replay = await SendAsync(provider, app, operation("key-1"), baseUri: "https://second.example.test/");
+
+        first.Result.Unwrap<IdempotentWidgetApiResource>().Links.Should().ContainKey("self", wrapper)
+            .WhoseValue.Href.Should().Be("https://first.example.test/idempotency/widgets/widget-1");
+        replay.Result.Unwrap<IdempotentWidgetApiResource>().Links.Should().ContainKey("self", wrapper)
+            .WhoseValue.Href.Should().Be("https://second.example.test/idempotency/widgets/widget-1");
+        replay.Context.HttpContext!.Response.Headers["Idempotent-Replayed"].ToString().Should().Be("true");
+        provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(1);
+    }
+
     [Fact]
     public async Task A_replay_restores_each_value_of_a_header_the_result_set_more_than_once()
     {
@@ -261,32 +289,6 @@ public partial class IdempotencyKeyIntegrationTests
 
         replay.Result.Should().BeAssignableTo<StatusCodeResult>().Which.StatusCode.Should().Be(207);
         provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(1);
-    }
-
-    [Fact]
-    public async Task A_nested_execution_ignores_the_key_its_root_owns_the_save()
-    {
-        await using var provider = BuildProvider();
-        var app = new IntegrationTestBlueprintApp();
-        await using var scope = provider.CreateAsyncScope();
-        var root = new ApiOperationContext(scope.ServiceProvider, app, app.FindOperation(typeof(ArchiveIdempotentWidgetsCommand)), CancellationToken.None)
-        {
-            HttpContext = new DefaultHttpContext(),
-            BaseUri = "https://api.example.test/",
-            UserAuthorisationContext = User("user-1"),
-        };
-        var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, provider);
-
-        for (var i = 0; i < 2; i++)
-        {
-            var nested = root.CreateNested(Widget("key-1"), skipAuthorisation: true);
-            var result = await executor.GetPipeline(typeof(CreateIdempotentWidgetCommand)).ExecuteAsync(nested);
-
-            result.Should().BeOfType<OkResult<IdempotentWidgetApiResource>>();
-        }
-
-        provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(2);
-        provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().BeEmpty();
     }
 
     [Fact]
@@ -738,7 +740,7 @@ public partial class IdempotencyKeyIntegrationTests
 
         replay.Context.HttpContext!.Response.Headers["Idempotent-Replayed"].ToString().Should().Be("true");
         log.RecordCallCount.Should().Be(1, "only the request that ran its handler is audited");
-        log.Records[0].OperationType.Should().Be<CreateIdempotentWidgetCommand>();
+        log.Records[0].Should().Be<CreateIdempotentWidgetCommand>();
         commits.IsCommitted.Should().Equal([true, false], "a replay commits nothing: its answer was committed by the request it came from");
     }
 
@@ -1116,6 +1118,49 @@ public partial class CreateIdempotentCreatedWidgetCommand : ICommand<CreatedResu
     {
         return Task.FromResult(new CreatedResult<IdempotentWidgetApiResource>(
             new IdempotentWidgetApiResource { Id = "widget-" + probe.Handle(), Name = command.Name }));
+    }
+}
+
+/// <summary>Accepts a widget for later, answering with it in a 202.</summary>
+[RootLink("/idempotency/accepted-widgets")]
+[HttpPost]
+[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
+public partial class AcceptIdempotentWidgetCommand : ICommand<AcceptedResult<IdempotentWidgetApiResource>>
+{
+    /// <summary>Gets or sets the client's idempotency key.</summary>
+    [IdempotencyKey]
+    public IdempotencyKey? IdempotencyKey { get; set; }
+
+    /// <summary>Handles the command.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="probe">The probe.</param>
+    /// <returns>The widget, accepted.</returns>
+    public static Task<AcceptedResult<IdempotentWidgetApiResource>> HandleAsync(AcceptIdempotentWidgetCommand command, IdempotencyProbe probe)
+    {
+        return Task.FromResult(new AcceptedResult<IdempotentWidgetApiResource>(new IdempotentWidgetApiResource { Id = "widget-" + probe.Handle() }));
+    }
+}
+
+/// <summary>Accepts a widget for later, answering with it as the accepted member of a union.</summary>
+[RootLink("/idempotency/accepted-or-ok-widgets")]
+[HttpPost]
+[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]
+public partial class AcceptIdempotentWidgetOrOkCommand : ICommand<Results<OkResult<IdempotentWidgetApiResource>, AcceptedResult<IdempotentWidgetApiResource>>>
+{
+    /// <summary>Gets or sets the client's idempotency key.</summary>
+    [IdempotencyKey]
+    public IdempotencyKey? IdempotencyKey { get; set; }
+
+    /// <summary>Handles the command.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="probe">The probe.</param>
+    /// <returns>The widget, accepted.</returns>
+    public static Task<Results<OkResult<IdempotentWidgetApiResource>, AcceptedResult<IdempotentWidgetApiResource>>> HandleAsync(
+        AcceptIdempotentWidgetOrOkCommand command,
+        IdempotencyProbe probe)
+    {
+        return Task.FromResult<Results<OkResult<IdempotentWidgetApiResource>, AcceptedResult<IdempotentWidgetApiResource>>>(
+            new AcceptedResult<IdempotentWidgetApiResource>(new IdempotentWidgetApiResource { Id = "widget-" + probe.Handle() }));
     }
 }
 

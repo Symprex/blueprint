@@ -21,7 +21,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// <summary>
 /// Issue #206: an operation delivered as a Rebus message is in the inbox of an app that registers an
 /// <see cref="IMessageInbox"/>. Its message id is recorded in the inbox with the pipeline's own save, and a redelivery
-/// of the same id to the same queue is acknowledged and dropped without running the handler (ADR 0004).
+/// of the same id to the same queue is acknowledged and dropped without running the handler (ADR 0005).
 /// </summary>
 /// <remarks>
 /// Each test runs a real bus on the in-memory transport, through <c>AddBlueprintRebus</c>, the real
@@ -265,24 +265,6 @@ public sealed class RebusInboxIntegrationTests : IDisposable
 
         this._probe.Handled.Should().Be(2, "two different messages are each handled");
         this.Records.Committed.Should().HaveCount(2);
-    }
-
-    [Fact]
-    public async Task A_nested_commands_save_does_not_mark_the_message_handled_when_the_root_then_fails()
-    {
-        // The nested command saves the unit of work the root shares. A record added before the root's handler ran would be
-        // committed by that save, and the retry of the root's failure would be dropped, its work never finished.
-        this.StartBus(maxDeliveryAttempts: 2);
-        this._probe.FailNext = 1;
-        var messageId = Guid.NewGuid().ToString();
-
-        await this.Bus.SendLocal(new NestingInboxRebusCommand(), WithMessageId(messageId));
-        await this.WaitForAsync(() => this._probe.Handled >= 2);
-        await this.SendMarkerAndWaitAsync();
-
-        this.ErrorDetails().Should().BeNull();
-        this._probe.Handled.Should().Be(2, "the retry of the root's failure runs it again");
-        this.Records.Committed.Should().ContainSingle("the retry that succeeded recorded the message");
     }
 
     [Fact]
@@ -726,30 +708,6 @@ public partial class InboxMarkerRebusCommand : ICommand
     public static void Handle(InboxMarkerRebusCommand operation, RebusInboxProbe probe)
     {
         probe.RecordMarker();
-    }
-}
-
-/// <summary>A message in the inbox whose handler runs a nested command, which saves, before it records its own run.</summary>
-public partial class NestingInboxRebusCommand : ICommand
-{
-    public static async Task HandleAsync(NestingInboxRebusCommand operation, ApiOperationContext context, BlueprintAppExecutor executor, RebusInboxProbe probe)
-    {
-        var nested = await executor.ExecuteAsync(context.CreateNested(new NestedSavingInboxCommand(), skipAuthorisation: true));
-
-        if (nested is UnhandledExceptionResult { Exception: { } exception })
-        {
-            throw exception;
-        }
-
-        probe.RecordHandled();
-    }
-}
-
-/// <summary>A command run nested, whose pipeline saves the unit of work it shares with its root.</summary>
-public partial class NestedSavingInboxCommand : ICommand
-{
-    public static void Handle(NestedSavingInboxCommand operation)
-    {
     }
 }
 

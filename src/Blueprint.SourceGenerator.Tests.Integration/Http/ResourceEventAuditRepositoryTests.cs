@@ -265,11 +265,10 @@ public sealed class ResourceEventAuditRepositoryTests
     }
 
     [Fact]
-    public async Task A_commands_self_query_reuses_the_user_context_the_command_loaded()
+    public async Task A_command_loads_the_users_context_once()
     {
-        // Legacy's ExecuteNestedAsync ran the self query's pipeline on a context copied from the command's, user context
-        // included, so the user was loaded once per request. A second load is a wasted factory call (Signature365's builds
-        // a claims-expanded context, about 28 KB) and, as the nested context is copied from the parent, an identical one.
+        // Signature365's factory builds a claims-expanded context, about 28 KB, so a second load of the same request's user
+        // is a wasted factory call.
         var factory = new CountingUserContextFactory();
         await using var host = await AuditingHost.StartAsync(
             new AuditRecords(),
@@ -277,8 +276,8 @@ public sealed class ResourceEventAuditRepositoryTests
 
         using var body = JsonDocument.Parse(await host.PutAsync("api/audited-events/widgets/widget-11", (AuditingHost.TestUserHeader, "user-1")));
 
-        body.RootElement.GetProperty("data").GetProperty("id").GetString().Should().Be("widget-11", "the event's self query ran");
-        factory.Calls.Should().Be(1, "the self query's nested pipeline reuses the user context copied from the command's");
+        body.RootElement.GetProperty("data").GetProperty("name").GetString().Should().Be("Renamed widget", "the command ran");
+        factory.Calls.Should().Be(1, "the command's pipeline loads the user context once");
         host.ServerErrors.Should().BeEmpty();
     }
 
@@ -335,35 +334,39 @@ public sealed class ResourceEventAuditRepositoryTests
     }
 
     [Fact]
-    public async Task A_commands_resource_event_whose_data_its_self_query_loaded_is_audited_with_the_links_that_query_gave_it()
+    public async Task A_mapper_definitions_event_is_answered_and_audited_with_the_resource_its_mapper_made()
     {
-        // Legacy loaded the data through the self query's nested pipeline (ResourceEventHandler.cs:49-52, :113-125), which
-        // linked its own result (LinkGeneratorMiddlewareBuilder.cs:14, SupportsNestedExecution), before the outer event
-        // was audited. So data a self query loaded was audited with its links, each made as every link was: the request's
-        // base URI and the link's filled URL (EntityOperationResourceLinkGenerator.cs:86, :104-107; ApiLinkGenerator.cs:
-        // 92-110). Signature365 stores the audited data, links and all (EventMapper.cs:30).
+        // What replaces an event that loaded its resource after the save: the handler has the entity, and the definition's
+        // mapper makes the resource from it. It is linked and audited as any data the handler gives an event is.
         var records = new AuditRecords();
         await using var host = await AuditingHost.StartAsync(records, static blueprint => blueprint.AddResourceEventAuditRepository<RecordingResourceEventAuditRepository>());
 
-        await host.PutAsync("api/audited-events/widgets/widget-11");
+        using var body = JsonDocument.Parse(await host.PutAsync("api/audited-events/widgets/widget-11"));
+
+        var href = new Uri(host.Client.BaseAddress!, "api/href-events/widgets/widget-11").AbsoluteUri;
+        body.RootElement.GetProperty("eventId").GetString().Should().Be("hrefWidget.renamed");
+        body.RootElement.GetProperty("changeType").GetString().Should().Be("Updated");
+        body.RootElement.GetProperty("href").GetString().Should().Be(href);
+        var data = body.RootElement.GetProperty("data");
+        data.GetProperty("id").GetString().Should().Be("widget-11");
+        data.GetProperty("name").GetString().Should().Be("Renamed widget");
+        data.GetProperty("$links").GetProperty("self").GetProperty("href").GetString().Should().Be(href);
 
         var record = records.Repository.Should().ContainSingle().Subject;
-        record.DataLinkRels.Should().Equal(
-            ["self"],
-            "the self query's own pipeline linked the widget it loaded before the event was audited");
-        record.DataLinkHrefs["self"].Should().Be(
-            new Uri(host.Client.BaseAddress!, "api/href-events/widgets/widget-11").AbsoluteUri,
-            "the self query's pipeline made the link under this request's base URI");
+        record.OperationType.Should().Be(typeof(UpdateAuditedWidgetCommand));
+        record.Href.Should().Be(href);
+        record.DataId.Should().Be("widget-11");
+        record.DataName.Should().Be("Renamed widget", "the repository is given the resource the mapper made");
         host.ServerErrors.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task A_commands_resource_event_whose_data_its_self_query_loaded_is_audited_with_no_links_when_its_app_disables_them()
+    public async Task A_commands_resource_event_is_answered_and_audited_with_no_links_when_its_app_disables_them()
     {
         // In an app that never called AddHateoasLinks() (BlueprintApiBuilderExtensions.cs:101-111) no pipeline had a link
-        // step, the self query's nested one included (EventStore's generated pipelines have none), so the data was audited
-        // with no links, "$links":{} (EventStore.Tests/Handlers/ResourceEventCreatedEventHandlerTests.cs:70). The href was
-        // made from the resource type's self link whatever the app (ResourceEventHandler.cs:54-65).
+        // step (EventStore's generated pipelines have none), so the data was audited with no links, "$links":{}
+        // (EventStore.Tests/Handlers/ResourceEventCreatedEventHandlerTests.cs:70). The href was made from the resource
+        // type's self link whatever the app (ResourceEventHandler.cs:54-65).
         var records = new AuditRecords();
         await using var host = await AuditingHost.StartAsync(
             records,
@@ -372,19 +375,18 @@ public sealed class ResourceEventAuditRepositoryTests
         using var body = JsonDocument.Parse(await host.PutAsync("api/audited-events/widgets/widget-11"));
 
         var record = records.Repository.Should().ContainSingle().Subject;
-        record.DataLinkRels.Should().BeEmpty("the self query's own pipeline has no link step in an app that does not link");
         record.Href.Should().Be(new Uri(host.Client.BaseAddress!, "api/href-events/widgets/widget-11").AbsoluteUri);
         body.RootElement.GetProperty("data").GetProperty("$links").EnumerateObject().Should().BeEmpty();
         host.ServerErrors.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task A_commands_resource_event_that_is_a_member_of_its_results_union_is_resolved_stamped_given_its_href_and_audited()
+    public async Task A_commands_resource_event_that_is_a_member_of_its_results_union_is_stamped_given_its_href_and_audited()
     {
         // Legacy's ResourceEventHandler matched the result its command returned, an OkResult whose content was a
         // ResourceEvent (Signature365 8b40ecc961, ResourceEventHandler.cs:26-30), not the command's declared type, so an
-        // event was loaded through its self query (:49-52), stamped (:38-39), given its href (:54-65) and audited (:72-77)
-        // whatever the command declared. A Results<,> is only declared: the handler returns one of its members.
+        // event was stamped (:38-39), given its href (:54-65) and audited (:72-77) whatever the command declared. A
+        // Results<,> is only declared: the handler returns one of its members.
         var records = new AuditRecords();
         await using var host = await AuditingHost.StartAsync(records, static blueprint => blueprint.AddResourceEventAuditRepository<RecordingResourceEventAuditRepository>());
 
@@ -394,7 +396,7 @@ public sealed class ResourceEventAuditRepositoryTests
         record.OperationType.Should().Be(typeof(UpdateAuditedWidgetOrNotFoundCommand));
         record.CorrelationId.Should().StartWith($"00-{TraceId}-");
         record.Href.Should().Be(new Uri(host.Client.BaseAddress!, "api/href-events/widgets/widget-12").AbsoluteUri);
-        record.DataId.Should().Be("widget-12", "the event's self query loaded its data");
+        record.DataId.Should().Be("widget-12");
         host.ServerErrors.Should().BeEmpty();
     }
 
@@ -427,19 +429,19 @@ public sealed class ResourceEventAuditRepositoryTests
     /// <param name="CorrelationId">The stamped correlation id.</param>
     /// <param name="Href">The event's href.</param>
     /// <param name="DataId">The id of the widget the event carries.</param>
+    /// <param name="DataName">The name of the widget the event carries.</param>
     /// <param name="DepartmentName">The name of the department the employee the event carries belongs to, if expanded.</param>
     /// <param name="Metadata">The event's metadata, in its dictionary's order, each value as its string.</param>
     /// <param name="DataLinkRels">The rels of the links the event's data carried when it was audited.</param>
-    /// <param name="DataLinkHrefs">The hrefs of those links, by rel.</param>
     public sealed record AuditRecord(
         Type? OperationType,
         string? CorrelationId,
         string? Href,
         string? DataId,
+        string? DataName,
         string? DepartmentName,
         IReadOnlyList<(string Key, string? Value)> Metadata,
-        IReadOnlyList<string> DataLinkRels,
-        IReadOnlyDictionary<string, string?> DataLinkHrefs);
+        IReadOnlyList<string> DataLinkRels);
 
     /// <summary>A repository, registered scoped as <c>AddResourceEventAuditRepository</c> registers it, that records what it is given.</summary>
     public sealed class RecordingResourceEventAuditRepository(AuditRecords records) : IResourceEventAuditRepository
@@ -458,10 +460,10 @@ public sealed class ResourceEventAuditRepositoryTests
                 resourceEvent.CorrelationId,
                 resourceEvent.Href,
                 (resourceEvent.Data as HrefWidgetApiResource)?.Id,
+                (resourceEvent.Data as HrefWidgetApiResource)?.Name,
                 (resourceEvent.Data as AlwaysExpandTestEmployee)?.Department.Value?.Name,
                 resourceEvent.Metadata.Select(static m => (m.Key, m.Value?.ToString())).ToArray(),
-                links?.Keys.ToArray() ?? [],
-                links?.ToDictionary(static l => l.Key, static l => (string?)l.Value.Href) ?? []));
+                links?.Keys.ToArray() ?? []));
 
             return Task.CompletedTask;
         }
@@ -799,23 +801,36 @@ public partial class CreateAnnotatedAuditedWidgetCommand : ICommand<ResourceCrea
     }
 }
 
-/// <summary>Updates a widget, reporting it with a legacy updated event that names the widget by its self query.</summary>
+/// <summary>A widget as its service stores it.</summary>
+/// <param name="Reference">What its resource's <see cref="HrefWidgetApiResource.Id"/> is made from.</param>
+/// <param name="Title">What its resource's <see cref="HrefWidgetApiResource.Name"/> is made from.</param>
+public sealed record AuditedWidget(string Reference, string Title);
+
+/// <summary>The events of a widget, each made from the stored widget by one mapper.</summary>
+public static class AuditedWidgetEvents
+{
+    /// <summary>A widget was renamed.</summary>
+    public static readonly ResourceEventDefinitionWithMapper<HrefWidgetApiResource, AuditedWidget> Renamed =
+        ResourceEventDefinition.For(static (AuditedWidget widget) => new HrefWidgetApiResource { Id = widget.Reference, Name = widget.Title }).Updated("renamed");
+}
+
+/// <summary>Updates a widget, reporting it with a legacy event a mapper-backed definition makes from the stored widget.</summary>
 [AllowAnonymous]
 [RootLink("/audited-events/widgets/{Id}")]
 [HttpPut]
-public partial class UpdateAuditedWidgetCommand : ICommand<ResourceUpdated<HrefWidgetApiResource>>
+public partial class UpdateAuditedWidgetCommand : ICommand<ResourceEvent<HrefWidgetApiResource>>
 {
     public string Id { get; set; } = null!;
 
-    public static ResourceUpdated<HrefWidgetApiResource> Handle(UpdateAuditedWidgetCommand command)
+    public static ResourceEvent<HrefWidgetApiResource> Handle(UpdateAuditedWidgetCommand command)
     {
-        return new ResourceUpdated<HrefWidgetApiResource>(new GetHrefWidgetQuery { Id = command.Id });
+        return AuditedWidgetEvents.Renamed.New(new AuditedWidget(command.Id, "Renamed widget"));
     }
 }
 
 /// <summary>
-/// Updates a widget, reporting it with a legacy updated event that names the widget by its self query, from a command that
-/// declares it could instead find no widget.
+/// Updates a widget, reporting it with a legacy updated event carrying the widget, from a command that declares it could
+/// instead find no widget.
 /// </summary>
 [AllowAnonymous]
 [RootLink("/audited-events/union-widgets/{Id}")]
@@ -827,7 +842,7 @@ public partial class UpdateAuditedWidgetOrNotFoundCommand
 
     public static Results<ResourceUpdated<HrefWidgetApiResource>, NotFoundResult<HrefWidgetApiResource>> Handle(UpdateAuditedWidgetOrNotFoundCommand command)
     {
-        return new ResourceUpdated<HrefWidgetApiResource>(new GetHrefWidgetQuery { Id = command.Id });
+        return new ResourceUpdated<HrefWidgetApiResource>(new HrefWidgetApiResource { Id = command.Id });
     }
 }
 

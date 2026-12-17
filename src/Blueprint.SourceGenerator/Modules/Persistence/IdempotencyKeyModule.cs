@@ -19,7 +19,7 @@ namespace Blueprint.SourceGenerator.Modules;
 /// </para>
 /// <para>
 /// The record is added ahead of <see cref="UnitOfWorkModule"/>'s save, inside the same success guard, so it is written by
-/// that save, with the change, and only for a successful result. A nested execution does neither: its root owns the save.
+/// that save, with the change, and only for a successful result.
 /// </para>
 /// <para>
 /// The key is a property the operation, or a base of it, declares in source. A property an <c>[Expose&lt;TInner&gt;]</c>
@@ -102,7 +102,7 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             }
 
             var retainForHours = GetRetainForHours(keyProperty);
-            requestExpression = $"context.IsNested ? null : CreateIdempotentRequest(context, operation.{Generators.Clients.OperationClientShape.EscapeIdentifier(keyProperty.Name)}, \"{keyProperty.Name}\"{(retainForHours is { } hours ? $", {hours}" : string.Empty)})";
+            requestExpression = $"CreateIdempotentRequest(context, operation.{Generators.Clients.OperationClientShape.EscapeIdentifier(keyProperty.Name)}, \"{keyProperty.Name}\"{(retainForHours is { } hours ? $", {hours}" : string.Empty)})";
             comment = "// [IdempotencyKey]: a repeat of a request already answered is answered again, without running its handler";
         }
         else if (IsAppWideIdempotencyKeyEligible(operationType, context.FindTypeByMetadataName))
@@ -335,6 +335,15 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             ? unionMembers
             : [declared];
 
+        // The pipeline records no legacy ResourceEvent (PipelineHelpers.AddIdempotencyRecord), whatever its change type and
+        // whatever kind of operation returns it, so the key is refused rather than accepted and ignored. This is said before
+        // anything about its content, as no content would make it one that is recorded.
+        if (members.Any(IsLegacyResourceEvent))
+        {
+            return "is a ResourceEvent, or derives from one (as ResourceDeleted<T> does), which is never recorded, so a repeat with the "
+                + "same key would run the handler again. Remove [IdempotencyKey], or return a ResourceEventResult<T> with its data";
+        }
+
         string? contentTypeName = null;
 
         foreach (var member in members)
@@ -375,31 +384,21 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
             }
         }
 
-        // A replay answers with what was stored, never with the resource loaded again: a later change would answer the repeat
-        // with something the first request never returned. A self query loads its data after the save, so the data cannot
-        // be in the record that save writes. A query's pipeline runs no self query, but such an event is still never recorded,
-        // so it is refused there too rather than accepting a key that replays nothing.
-        if (ResourceEventSelfQueryModule.HasSelfQueryResult(operationType))
-        {
-            return "is a resource event whose data a self query loads after the save (a DeferredResourceEventResult<T>, or a "
-                + "ResourceEvent), so its data cannot be stored with the record, and a replay would have to load the resource "
-                + "again. Remove [IdempotencyKey], or return a ResourceEventResult<T> with its data";
-        }
-
         return null;
     }
 
     /// <summary>
     /// What a result of this type is, when its answer cannot be stored: a file or stream, plain text, a proxied response, or a
-    /// resource event with no declared resource type, whose data a replay could not read back as one (#213). A resource event
-    /// of a declared resource type is stored: its event, without its <c>SecureData</c>, and its data.
+    /// <c>ResourceEventResult</c> with no declared resource type, whose data a replay could not read back as one (#213). A
+    /// <c>ResourceEventResult&lt;T&gt;</c> is stored: its event, without its <c>SecureData</c>, and its data. A legacy
+    /// <c>ResourceEvent</c> never is, and is refused before this is asked.
     /// </summary>
     private static string? GetUnstorableKind(ITypeSymbol resultType)
     {
         for (var current = resultType as INamedTypeSymbol; current is not null; current = current.BaseType)
         {
-            // A resource event of a declared resource type is replayable, its data read back as that type.
-            if (IsTypedResourceEvent(current))
+            // A resource event result of a declared resource type is replayable, its data read back as that type.
+            if (IsTypedResourceEventResult(current))
             {
                 return null;
             }
@@ -416,15 +415,9 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
                         return "a resource event with no declared resource type, whose data a replay cannot read back. Declare ResourceEventResult<T>";
                 }
             }
-            else if (current.IsInNamespace("Blueprint", "Http"))
+            else if (current.Name == "ProxyResult" && current.IsInNamespace("Blueprint", "Http"))
             {
-                switch (current.Name)
-                {
-                    case "ProxyResult":
-                        return "a proxied downstream response, which has no content to store";
-                    case "ResourceEvent":
-                        return "a resource event with no declared resource type, whose data a replay cannot read back. Declare ResourceEvent<T>, or one of ResourceCreated<T>, ResourceUpdated<T> and ResourceDeleted<T>";
-                }
+                return "a proxied downstream response, which has no content to store";
             }
         }
 
@@ -468,14 +461,29 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
     }
 
     /// <summary>
-    /// Whether the type is a resource event of a declared resource type: <c>ResourceEventResult&lt;T&gt;</c>,
-    /// <c>DeferredResourceEventResult&lt;T&gt;</c> or <c>ResourceEvent&lt;T&gt;</c>, whose <c>T</c> a replay reads its data back as.
+    /// Whether the type is, or derives from, legacy Blueprint's <c>Blueprint.Http.ResourceEvent</c>.
     /// </summary>
-    private static bool IsTypedResourceEvent(INamedTypeSymbol type)
+    private static bool IsLegacyResourceEvent(ITypeSymbol type)
     {
-        return type is { IsGenericType: true, TypeArguments.Length: 1 }
-            && ((type.Name is "ResourceEventResult" or "DeferredResourceEventResult" && type.IsInNamespace("Blueprint", "Runtime", "Exec"))
-                || (type.Name == "ResourceEvent" && type.IsInNamespace("Blueprint", "Http")));
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.Name == "ResourceEvent" && current.IsInNamespace("Blueprint", "Http"))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether the type is a <c>ResourceEventResult&lt;T&gt;</c>, a resource event of a declared resource type, whose <c>T</c>
+    /// a replay reads its data back as.
+    /// </summary>
+    private static bool IsTypedResourceEventResult(INamedTypeSymbol type)
+    {
+        return type is { IsGenericType: true, TypeArguments.Length: 1, Name: "ResourceEventResult" }
+            && type.IsInNamespace("Blueprint", "Runtime", "Exec");
     }
 
     private static bool IsCollection(ITypeSymbol type)
@@ -805,7 +813,7 @@ public sealed class IdempotencyKeyModule : IBlueprintSourceGeneratorModule, IDes
         {
             if ((current is { IsGenericType: true, TypeArguments.Length: 1, Name: "OkResult" or "CreatedResult" or "AcceptedResult" }
                     && current.IsInNamespace("Blueprint", "Runtime", "Exec"))
-                || IsTypedResourceEvent(current))
+                || IsTypedResourceEventResult(current))
             {
                 return current.TypeArguments[0];
             }

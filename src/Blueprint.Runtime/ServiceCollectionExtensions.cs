@@ -58,7 +58,7 @@ public static class ServiceCollectionExtensions
         });
 
         // Register the base executor type so handlers and infrastructure can inject
-        // BlueprintAppExecutor for nested operation execution without knowing the concrete type.
+        // BlueprintAppExecutor for programmatic operation execution without knowing the concrete type.
         services.AddSingleton<BlueprintAppExecutor>(sp => sp.GetRequiredService<TExec>());
 
         // Default link generation infrastructure.
@@ -708,7 +708,7 @@ public sealed class BlueprintServiceBuilder
     /// the default, but no tool can see a call that is absent.
     /// </para>
     /// <para>
-    /// Every pipeline of the app skips the link step, nested ones (such as a resource event's self query) included, and
+    /// Every pipeline of the app skips the link step and
     /// no registered <c>IResourceLinkGenerator</c> runs. Links a handler adds itself are kept. A resource event's
     /// <c>href</c>, the root-metadata document, the OpenAPI <c>x-links</c>, and <c>IApiLinkGenerator</c> for handlers are
     /// unaffected, as legacy's were. A <c>201</c>'s <c>Location</c> header, which is taken from the created resource's
@@ -756,9 +756,8 @@ public sealed class BlueprintServiceBuilder
     /// <see cref="Blueprint.Http.IResourceEventAuditRepository.AddAsync"/> at the command's commit point, after its
     /// unit-of-work save and outbox commit and before its background task flush, its resource expansion and the completion
     /// of its Rebus transaction, once the event is stamped with its correlation id and operation and has its href. Its data
-    /// is not yet expanded by the command's pipeline there, so data the handler gave the event itself arrives unexpanded,
-    /// <c>[AlwaysExpand]</c> properties included; data its self query loaded arrives as that query's own pipeline expanded
-    /// it. It is called beside any
+    /// is not yet expanded by the command's pipeline there, so data the handler gave the event arrives unexpanded,
+    /// <c>[AlwaysExpand]</c> properties included. It is called beside any
     /// <see cref="Blueprint.Auditing.IResourceEventAuditSink"/>, not in place of one, and best-effort: a repository that
     /// throws, or cannot be constructed, does not fail the operation, and is logged at Error by the operation's pipeline
     /// logger, as legacy's generated pipeline logged it. An app that registers none audits nothing and is not told, as a

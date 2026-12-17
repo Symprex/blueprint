@@ -138,17 +138,18 @@ public sealed class ForwardIdempotencyKeyHandlerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_forward_from_a_nested_context_sends_no_key_through_an_opted_in_client()
+    public async Task A_forward_from_an_execution_in_a_scope_of_its_own_is_not_given_the_key_of_the_request_being_served()
     {
-        // A forward that passes its context decides its key itself, and a nested execution ignores the root's key. The
-        // handler used to find the root's context and give the nested forward a key derived from the root's.
+        // A forward that passes its context decides its key itself, and an operation executed in a scope of its own has no
+        // request to read one from. The handler, finding the context of the request being served, must not give it that one's.
         await using var provider = this.BuildProvider(optIn: true);
-        var root = this.Request("key-1");
-        this.Serve(provider, root);
+        this.Serve(provider, this.Request("key-1"));
+        var ownScope = this.Request(key: null);
+        ownScope.HttpContext = null;
 
         await BlueprintClientTransport.Create<SampleContractApi>(provider)
             .ForwardAsync<GetTemplateQuery, Results<OkResult<TemplateApiResource>, NotFoundResult<TemplateApiResource>>>(
-                root.CreateNested(new AddGatewayTenantNoteCommand()),
+                ownScope,
                 new GetTemplateQuery { Id = "t-1" });
 
         this._sent.Should().ContainSingle().Which.Headers.Contains("Idempotency-Key").Should().BeFalse();

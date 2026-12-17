@@ -191,8 +191,9 @@ public sealed class BlueprintClientGenerationTests : IClassFixture<SampleAppFixt
     {
         // The two uploads are not sample cases: a form's boundary is random and a stream is read once, so no two sends of one
         // compare equal. BlueprintHttpClientStreamingRequestTests covers what they send.
+        // xunit 2.9's TheoryData<T> is enumerable as both object[] and TheoryDataRow<T>, so Select is ambiguous (CS0411) without the cast.
         OperationMethods(typeof(ISampleContractApi)).Select(static m => m.Name)
-            .Should().BeEquivalentTo(SampleCases.Select(static c => ((ClientCase)c[0]).MethodName).Append("AttachTemplateFileAsync").Append("ImportTemplateSourceAsync"));
+            .Should().BeEquivalentTo(((IEnumerable<object[]>)SampleCases).Select(static c => ((ClientCase)c[0]).MethodName).Append("AttachTemplateFileAsync").Append("ImportTemplateSourceAsync"));
 
         OperationMethods(typeof(ILocalOperationsApi)).Select(static m => m.Name)
             .Should().BeEquivalentTo("CopyTemplateAsync", "FindTemplateCopiesAsync", "ScheduleCallbackAsync");

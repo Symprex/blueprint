@@ -5,8 +5,7 @@ namespace Blueprint.SourceGenerator.Modules;
 /// <summary>
 /// Contributes a PostExecution render step that flushes any background tasks enqueued during handler execution.
 /// Only flushes when the handler result represents success (not a validation failure or unhandled exception).
-/// The flush is skipped gracefully at runtime if no <c>IBackgroundTaskScheduler</c> is registered in DI. A nested execution
-/// leaves the flush of the scheduler it shares to its root, so the tasks run once, after the root's save (#204, ADR 0002).
+/// The flush is skipped gracefully at runtime if no <c>IBackgroundTaskScheduler</c> is registered in DI.
 /// </summary>
 public sealed class BackgroundTaskFlushModule : IBlueprintSourceGeneratorModule, IPipelineContributor
 {
@@ -44,7 +43,7 @@ public sealed class BackgroundTaskFlushModule : IBlueprintSourceGeneratorModule,
         context.WriteBlankLine();
         context.WriteStatement("if (this.HasBackgroundTaskScheduler)");
         context.WriteStatement("{");
-        context.WriteStatement("    await FlushBackgroundTasksAsync(context).ConfigureAwait(false);");
+        context.WriteStatement("    await FlushBackgroundTasksAsync(context.ServiceProvider).ConfigureAwait(false);");
         context.WriteStatement("}");
     }
 }

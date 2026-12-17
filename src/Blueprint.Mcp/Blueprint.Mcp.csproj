@@ -15,7 +15,7 @@
 
   <ItemGroup>
     <!-- The official C# MCP SDK. It lives here, not in Blueprint.Runtime, so only an app that serves MCP takes it (D22). -->
-    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.3.0" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" />
   </ItemGroup>
 
   <ItemGroup>

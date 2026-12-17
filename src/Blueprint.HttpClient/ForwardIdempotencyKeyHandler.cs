@@ -25,7 +25,8 @@ internal sealed class ForwardIdempotencyKeyHandler(IHttpContextAccessor accessor
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         // A key the request already has wins: one the call set, the operation's own key property, or a forward's. A forward
-        // that passes its context decided its key itself, sending none from a nested execution, which ignores the root's.
+        // that passes its context decided its key itself, sending none where that context has none, as an operation executed
+        // in a scope of its own has, rather than the key of the request being served.
         if (!request.Headers.Contains(IdempotencyKeyHeader)
             && !(request.Options.TryGetValue(DecidedByForward, out var decided) && decided)
             && accessor.HttpContext?.Features.Get<ApiOperationContext>() is { } context

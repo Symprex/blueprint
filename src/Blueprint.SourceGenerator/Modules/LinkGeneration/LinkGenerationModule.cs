@@ -1,6 +1,5 @@
 using System.Text.RegularExpressions;
-using Blueprint.SourceGenerator.CodeWriter;
-using Blueprint.SourceGenerator.Generators.Pipelines.Model;
+using Blueprint.SourceGenerator.Emit;
 using Blueprint.SourceGenerator.Helpers;
 using Blueprint.SourceGenerator.Modules.LinkGeneration;
 using Blueprint.SourceGenerator.Planning;
@@ -51,6 +50,13 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
         category: "OperationLinks",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    private static readonly string[] _contentResultMetadataNames =
+    [
+        "Blueprint.Runtime.Exec.OkResult`1",
+        "Blueprint.Runtime.Exec.CreatedResult`1",
+        "Blueprint.Runtime.Exec.AcceptedResult`1",
+    ];
 
     private static readonly DiagnosticDescriptor _ambiguousSelfLinkError = new(
         id: "BPLG004",
@@ -131,7 +137,7 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
             return;
         }
 
-        if (ResolveLinkableResourceType(context, handler) is { } resourceType)
+        foreach (var resourceType in ResolveLinkableResourceTypes(context))
         {
             ReportAmbiguousSelfLinks(context, resourceType);
         }
@@ -144,7 +150,7 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
         // Links are added last, after every post-execution step and so after the resource-event audit, just before the
         // return: legacy's LinkGeneratorMiddlewareBuilder ran after its ResourceEventHandlerMiddlewareBuilder (Signature365
         // 8b40ecc961, AdminPortalCloseTenantCommandExecutorPipeline.cs:140-149), so the data Signature365 audited carried
-        // only the links its handler, or its self query's own pipeline, had given it.
+        // only the links its handler had given it.
         context.RequireVariable(
             new VariableKey(HandlerExecutionModule.HandlerResultTypeName, HandlerExecutionModule.HandlerResultPurpose),
             PipelineStage.Cleanup);
@@ -989,28 +995,43 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
     }
 
     /// <summary>
-    /// Finds the linkable resource type the operation declares it returns, for the ambiguous self link diagnostic.
+    /// Finds the linkable resource types the operation declares it returns, for the ambiguous self link diagnostic: one, or
+    /// each distinct one a union's members carry.
     /// </summary>
-    private static INamedTypeSymbol? ResolveLinkableResourceType(PipelineContributorContext context, OperationHandlerModel handler)
+    private static IEnumerable<INamedTypeSymbol> ResolveLinkableResourceTypes(PipelineContributorContext context)
     {
-        var linkableResourceInterface = context.FindTypeByMetadataName("Blueprint.Model.ILinkableResource");
-        if (linkableResourceInterface is null)
+        if (ExtractContentResourceType(context) is { } resourceType)
         {
-            return null;
+            return IsLinkable(context, resourceType) ? [resourceType] : [];
         }
 
-        var resourceType = ExtractContentResourceType(context, handler);
-        if (resourceType is null)
+        if (OperationResultContractHelper.GetDeclaredOperationResultType(context.Operation.TypeSymbol) is not INamedTypeSymbol declaredResultType
+            || !OperationResultContractHelper.TryGetResultsUnionMembers(declaredResultType, out var unionMembers))
         {
-            return null;
+            return [];
         }
 
-        return resourceType.AllInterfaces.Contains(linkableResourceInterface, SymbolEqualityComparer.Default)
-            ? resourceType
-            : null;
+        // Every member whose content is linkable is checked, not only the first: a union may carry two resource types.
+        var resourceTypes = new List<INamedTypeSymbol>();
+
+        foreach (var member in unionMembers)
+        {
+            if (member is INamedTypeSymbol namedMember
+                && ExtractResourceFromResultMember(context, namedMember) is { } innerResource
+                && IsLinkable(context, innerResource)
+                && !resourceTypes.Contains(innerResource, SymbolEqualityComparer.Default))
+            {
+                resourceTypes.Add(innerResource);
+            }
+        }
+
+        return resourceTypes;
     }
 
-    private static INamedTypeSymbol? ExtractContentResourceType(PipelineContributorContext context, OperationHandlerModel handler)
+    /// <summary>
+    /// The resource type a declared result that is not a union carries, or <see langword="null"/> for a union.
+    /// </summary>
+    private static INamedTypeSymbol? ExtractContentResourceType(PipelineContributorContext context)
     {
         if (OperationResultContractHelper.GetDeclaredOperationResultType(context.Operation.TypeSymbol) is not INamedTypeSymbol declaredResultType)
         {
@@ -1026,15 +1047,6 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
             return declaredResultType.TypeArguments[0] as INamedTypeSymbol;
         }
 
-        // DeferredResourceEventResult<T> → T (content resolved at pipeline time via SelfQuery)
-        var deferredResourceEventResultGeneric = context.FindTypeByMetadataName("Blueprint.Runtime.Exec.DeferredResourceEventResult`1");
-        if (deferredResourceEventResultGeneric is not null
-            && declaredResultType.IsGenericType
-            && SymbolEqualityComparer.Default.Equals(declaredResultType.OriginalDefinition, deferredResourceEventResultGeneric))
-        {
-            return declaredResultType.TypeArguments[0] as INamedTypeSymbol;
-        }
-
         // Legacy ResourceEvent<T> → T (Blueprint.Http.ResourceEvent<T> carries Data as the resource body)
         var legacyResourceEventGeneric = context.FindTypeByMetadataName("Blueprint.Http.ResourceEvent`1");
         if (legacyResourceEventGeneric is not null
@@ -1044,33 +1056,26 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
             return declaredResultType.TypeArguments[0] as INamedTypeSymbol;
         }
 
-        // OkResult<T> → T
-        var okResultGeneric = context.FindTypeByMetadataName("Blueprint.Runtime.Exec.OkResult`1");
-        if (okResultGeneric is not null
-            && declaredResultType.IsGenericType
-            && SymbolEqualityComparer.Default.Equals(declaredResultType.OriginalDefinition, okResultGeneric))
+        // OkResult<T>, CreatedResult<T> or AcceptedResult<T> → T, whose content the link step links
+        if (GetContentResultContent(context, declaredResultType) is { } content)
         {
-            return declaredResultType.TypeArguments[0] as INamedTypeSymbol;
+            return content;
         }
 
-        // Results<T1, T2> union — check each member for linkable resource
-        if (OperationResultContractHelper.TryGetResultsUnionMembers(declaredResultType, out var unionMembers))
+        // A Results<T1, T2> union is resolved member by member
+        if (OperationResultContractHelper.TryGetResultsUnionMembers(declaredResultType, out _))
         {
-            foreach (var member in unionMembers)
-            {
-                if (member is INamedTypeSymbol namedMember)
-                {
-                    var innerResource = ExtractResourceFromResultMember(context, namedMember);
-                    if (innerResource is not null)
-                    {
-                        return innerResource;
-                    }
-                }
-            }
+            return null;
         }
 
         // Plain T that is itself ILinkableResource
         return declaredResultType;
+    }
+
+    private static bool IsLinkable(PipelineContributorContext context, INamedTypeSymbol type)
+    {
+        return context.FindTypeByMetadataName("Blueprint.Model.ILinkableResource") is { } linkable
+            && type.AllInterfaces.Contains(linkable, SymbolEqualityComparer.Default);
     }
 
     private static INamedTypeSymbol? ExtractResourceFromResultMember(PipelineContributorContext context, INamedTypeSymbol member)
@@ -1083,14 +1088,6 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
             return member.TypeArguments[0] as INamedTypeSymbol;
         }
 
-        var deferredResourceEventResultGeneric = context.FindTypeByMetadataName("Blueprint.Runtime.Exec.DeferredResourceEventResult`1");
-        if (deferredResourceEventResultGeneric is not null
-            && member.IsGenericType
-            && SymbolEqualityComparer.Default.Equals(member.OriginalDefinition, deferredResourceEventResultGeneric))
-        {
-            return member.TypeArguments[0] as INamedTypeSymbol;
-        }
-
         var legacyResourceEventGeneric = context.FindTypeByMetadataName("Blueprint.Http.ResourceEvent`1");
         if (legacyResourceEventGeneric is not null
             && member.IsGenericType
@@ -1099,12 +1096,27 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
             return member.TypeArguments[0] as INamedTypeSymbol;
         }
 
-        var okResultGeneric = context.FindTypeByMetadataName("Blueprint.Runtime.Exec.OkResult`1");
-        if (okResultGeneric is not null
-            && member.IsGenericType
-            && SymbolEqualityComparer.Default.Equals(member.OriginalDefinition, okResultGeneric))
+        return GetContentResultContent(context, member);
+    }
+
+    /// <summary>
+    /// The content type of an <c>OkResult&lt;T&gt;</c>, <c>CreatedResult&lt;T&gt;</c> or <c>AcceptedResult&lt;T&gt;</c>, whose content
+    /// the link step links; otherwise <see langword="null"/>.
+    /// </summary>
+    private static INamedTypeSymbol? GetContentResultContent(PipelineContributorContext context, INamedTypeSymbol type)
+    {
+        if (!type.IsGenericType)
         {
-            return member.TypeArguments[0] as INamedTypeSymbol;
+            return null;
+        }
+
+        foreach (var name in _contentResultMetadataNames)
+        {
+            if (context.FindTypeByMetadataName(name) is { } generic
+                && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, generic))
+            {
+                return type.TypeArguments[0] as INamedTypeSymbol;
+            }
         }
 
         return null;

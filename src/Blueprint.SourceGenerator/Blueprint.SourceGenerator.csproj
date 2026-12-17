@@ -40,13 +40,13 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="JetBrains.Annotations" Version="2024.3.0" PrivateAssets="all" />
-    <PackageReference Include="Meziantou.Polyfill" Version="1.0.42">
+    <PackageReference Include="JetBrains.Annotations" PrivateAssets="all" />
+    <PackageReference Include="Meziantou.Polyfill">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.9.2" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" Version="3.11.0" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
     <!-- Left as a normal (non-private) reference on purpose, not just by omission: the analyzer
          host never resolves NuGet dependencies at load time (the dll bundled directly into
          analyzers/dotnet/cs below, via GeneratePathProperty, is what actually gets loaded), so
@@ -54,22 +54,21 @@
          <dependencies> group entirely, which fails NuGet's NU5017 pack-time check (see the
          PropertyGroup comment above). Newtonsoft.Json 13.0.3 genuinely exists on nuget.org, so a
          consumer resolving it is harmless dead weight, not a 404. -->
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" GeneratePathProperty="true" />
+    <PackageReference Include="Newtonsoft.Json" GeneratePathProperty="true" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- PrivateAssets="all": neither CodeWriter nor CodeFixes is packable on its own, and neither
-         will ever exist as a package on the feed — both DLLs are bundled directly into
-         analyzers/dotnet/cs (see the None item below, which picks up everything MSBuild copies
-         into this project's own output directory), not resolved as a NuGet dependency. Without
-         this, pack would add a <dependency> on a package that 404s for every consumer.
+    <!-- PrivateAssets="all": CodeFixes is not packable on its own and will never exist as a
+         package on the feed — its DLL is bundled directly into analyzers/dotnet/cs (see the None
+         item below, which picks up everything MSBuild copies into this project's own output
+         directory), not resolved as a NuGet dependency. Without this, pack would add a
+         <dependency> on a package that 404s for every consumer.
 
          CodeFixes ships bundled here rather than as its own package: the sample projects
          (Blueprint.SourceGenerator.Sample, .Sample.Contract) always reference the generator and
          its code fixes together as a matched pair, and a consumer who installs only
          Blueprint.SourceGenerator from the feed should get the same IDE quick-fix experience, not
          a silently missing one. -->
-    <ProjectReference Include="..\Blueprint.SourceGenerator.CodeWriter\Blueprint.SourceGenerator.CodeWriter.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Blueprint.SourceGenerator.CodeFixes\Blueprint.SourceGenerator.CodeFixes.csproj" PrivateAssets="all" />
   </ItemGroup>
 
@@ -83,7 +82,7 @@
        plain top-level ItemGroup is evaluated once, at project load — before any target (including
        Build) has run. Reproduced directly: a single `dotnet pack` against a clean bin/, with no
        prior `dotnet build`, silently produced a package containing Newtonsoft.Json.dll but
-       neither Blueprint.SourceGenerator.dll nor Blueprint.SourceGenerator.CodeWriter.dll — the
+       neither Blueprint.SourceGenerator.dll nor Blueprint.SourceGenerator.CodeFixes.dll — the
        glob matched an empty output directory. It packs without error and installs a consumer gets
        nothing from. A `BeforeTargets="_GetPackageFiles" DependsOnTargets="Build"` Target was
        tried as a fix (re-evaluating the glob after Build) and does correctly populate the
@@ -119,16 +118,5 @@
   <ItemGroup>
     <Folder Include="Generators\" />
   </ItemGroup>
-
-  <PropertyGroup>
-    <GetTargetPathDependsOn>$(GetTargetPathDependsOn);GetDependencyTargetPaths</GetTargetPathDependsOn>
-  </PropertyGroup>
-
-  <Target Name="GetDependencyTargetPaths">
-    <ItemGroup>
-      <!-- Match CodeWriter's evaluated output layout instead of assuming configuration is part of the path. -->
-      <TargetPathWithTargetPlatformMoniker Include="$(MSBuildThisFileDirectory)..\Blueprint.SourceGenerator.CodeWriter\$(OutputPath)Blueprint.SourceGenerator.CodeWriter.dll" IncludeRuntimeDependency="false" />
-    </ItemGroup>
-  </Target>
 
 </Project>

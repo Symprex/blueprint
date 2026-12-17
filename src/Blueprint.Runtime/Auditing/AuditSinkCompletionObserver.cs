@@ -28,10 +28,6 @@ namespace Blueprint.Auditing;
 /// before its handler, as the delivery that ran it was recorded. The record is written after the pipeline's
 /// background tasks are flushed, not before.
 /// </para>
-/// <para>
-/// An operation executed nested is never recorded: the executor shell tells no observer of it, as it is part of its
-/// root's execution, which is recorded.
-/// </para>
 /// </remarks>
 /// <param name="auditSink">The sink to write the records to, or <see langword="null"/> when none is registered.</param>
 internal sealed class AuditSinkCompletionObserver(IAuditSink? auditSink) : IOperationCompletionObserver

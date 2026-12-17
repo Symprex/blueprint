@@ -1,7 +1,9 @@
 using AwesomeAssertions;
 using Blueprint.Marten.Tests.Postgres;
 using Blueprint.Persistence;
+using Marten;
 using Marten.Exceptions;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Blueprint.Marten.Tests;
@@ -121,6 +123,60 @@ public class MartenUnitOfWorkConcurrencyConflictPostgresTests
                 new { SqlState = PostgresErrorCodes.UniqueViolation, ConstraintName = "test_outbox_pkey" },
                 static o => o.ExcludingMissingMembers());
         (await database.ReadOutboxIdsAsync()).Should().BeEmpty("the refused save wrote nothing");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_unique_violation_of_queued_sql_on_a_constraint_the_app_names_is_a_concurrency_conflict(bool qualified)
+    {
+        // Issue #270: a table whose key is an expected-version check, such as (stream id, version), refuses the losing
+        // writer of a race with a 23505 on that key. The app names the constraint, so a violation of it is a conflict.
+        await using var database = await PostgresTestStore.CreateAsync();
+        await database.InsertOutboxRowAsync("MSG-1");
+        var schema = qualified ? database.Schema : null;
+
+        await using var session = database.Store.LightweightSession();
+        session.QueueSqlCommand($"insert into {database.OutboxTable} (id, body) values ('MSG-2', 'written first')");
+        session.QueueSqlCommand($"insert into {database.OutboxTable} (id, body) values ('MSG-1', 'loser')");
+
+        var save = () => UnitOfWorkNaming(session, schema, "test_outbox_pkey").SaveChangesAsync();
+
+        (await save.Should().ThrowExactlyAsync<ConcurrencyConflictException>())
+            .Which.InnerException.Should().BeOfType<MartenCommandException>()
+            .Which.InnerException.Should().BeOfType<PostgresException>()
+            .Which.Should().BeEquivalentTo(
+                new { SqlState = PostgresErrorCodes.UniqueViolation, ConstraintName = "test_outbox_pkey", SchemaName = database.Schema },
+                static o => o.ExcludingMissingMembers());
+        (await database.ReadOutboxIdsAsync()).Should().Equal(["MSG-1"], "the refused save rolled back the session's other writes");
+    }
+
+    [Theory]
+    [InlineData(null, "other_pkey")]
+    [InlineData("other_schema", "test_outbox_pkey")]
+    public async Task A_unique_violation_of_queued_sql_on_a_constraint_the_app_does_not_name_is_not_a_concurrency_conflict(string? schema, string constraint)
+    {
+        await using var database = await PostgresTestStore.CreateAsync();
+        await database.InsertOutboxRowAsync("MSG-1");
+
+        await using var session = database.Store.LightweightSession();
+        session.QueueSqlCommand($"insert into {database.OutboxTable} (id, body) values ('MSG-1', 'loser')");
+
+        var save = () => UnitOfWorkNaming(session, schema, constraint).SaveChangesAsync();
+
+        await save.Should().ThrowExactlyAsync<MartenCommandException>();
+    }
+
+    private static MartenUnitOfWork UnitOfWorkNaming(IDocumentSession session, string? schema, string constraint)
+    {
+        var services = new ServiceCollection().AddBlueprintMarten(marten =>
+        {
+            _ = schema is null
+                ? marten.TreatUniqueViolationAsConcurrencyConflict(constraint)
+                : marten.TreatUniqueViolationAsConcurrencyConflict(schema, constraint);
+        });
+
+        return new MartenUnitOfWork(session, services.BuildServiceProvider());
     }
 
     private static async Task StoreAsync<T>(PostgresTestStore database, params T[] documents)

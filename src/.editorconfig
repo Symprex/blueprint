@@ -187,6 +187,38 @@ csharp_preserve_single_line_blocks = true
 # C# Analysis Rules         #
 #############################
 
+# CS1591: documentation is enforced by StyleCop, which is more specific
+dotnet_diagnostic.CS1591.severity = none
+# CS8632: nullable annotation outside a '#nullable' context
+dotnet_diagnostic.CS8632.severity = none
+# CS0693: type parameter has the same name as the outer type's type parameter
+dotnet_diagnostic.CS0693.severity = none
+
+# SA1011 and SA1009 fail on nullable annotations such as `string[]?`
+dotnet_diagnostic.SA1011.severity = none
+dotnet_diagnostic.SA1009.severity = none
+dotnet_diagnostic.SA1127.severity = none
+dotnet_diagnostic.SA1201.severity = none
+dotnet_diagnostic.SA1202.severity = none
+dotnet_diagnostic.SA1309.severity = none
+dotnet_diagnostic.SA1402.severity = none
+dotnet_diagnostic.SA1512.severity = none
+dotnet_diagnostic.SA1633.severity = none
+dotnet_diagnostic.SA1629.severity = none
+dotnet_diagnostic.SA1623.severity = none
+dotnet_diagnostic.SA1624.severity = none
+dotnet_diagnostic.SA1642.severity = none
+dotnet_diagnostic.SA1643.severity = none
+dotnet_diagnostic.SA1518.severity = none
+dotnet_diagnostic.SA0001.severity = none
+dotnet_diagnostic.RS2008.severity = none
+
+# Using directive placement, 'this.' prefixes and file layout are not enforced
+dotnet_diagnostic.SA1200.severity = none
+dotnet_diagnostic.SA1101.severity = none
+dotnet_diagnostic.SA1601.severity = none
+dotnet_diagnostic.SA1413.severity = suggestion
+
 #CA1032: Implement standard exception constructors (https://docs.microsoft.com/en-gb/dotnet/fundamentals/code-analysis/quality-rules/ca1032)
 dotnet_diagnostic.ca1032.severity = silent
 
@@ -194,7 +226,7 @@ dotnet_diagnostic.ca1032.severity = silent
 dotnet_diagnostic.ca1062.severity = silent
 
 # CA1014: Mark assemblies with CLSCompliantAttribute (https://docs.microsoft.com/en-gb/dotnet/fundamentals/code-analysis/quality-rules/ca1014)
-dotnet_diagnostic.ca1014.severity = silent
+dotnet_diagnostic.ca1014.severity = none
 
 # CA1303: Do not pass literals as localized parameters (https://docs.microsoft.com/en-gb/dotnet/fundamentals/code-analysis/quality-rules/ca1303)
 dotnet_diagnostic.ca1303.severity = silent
@@ -285,6 +317,10 @@ dotnet_diagnostic.SA1600.severity = warning
 dotnet_diagnostic.SA1602.severity = warning
 dotnet_diagnostic.SA1649.severity = none
 
+[**Tests*/**.cs]
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1515.severity = none
+
 [**/*Tests.cs]
 dotnet_diagnostic.SA1600.severity = none
 dotnet_diagnostic.SA1601.severity = none
@@ -304,6 +340,57 @@ dotnet_diagnostic.SA1602.severity = none
 dotnet_diagnostic.SA1600.severity = none
 dotnet_diagnostic.SA1601.severity = none
 dotnet_diagnostic.SA1602.severity = none
+
+###############################
+# Vendored Emit code          #
+###############################
+
+# The code-emission library under Blueprint.SourceGenerator/Emit is vendored with its upstream
+# formatting preserved; these StyleCop rules are switched off for it alone (formerly a project-wide
+# NoWarn on the retired Blueprint.SourceGenerator.CodeWriter project).
+[Blueprint.SourceGenerator/Emit/**.cs]
+dotnet_diagnostic.SA1000.severity = none
+dotnet_diagnostic.SA1005.severity = none
+dotnet_diagnostic.SA1012.severity = none
+dotnet_diagnostic.SA1013.severity = none
+dotnet_diagnostic.SA1025.severity = none
+dotnet_diagnostic.SA1028.severity = none
+dotnet_diagnostic.SA1101.severity = none
+dotnet_diagnostic.SA1110.severity = none
+dotnet_diagnostic.SA1116.severity = none
+dotnet_diagnostic.SA1122.severity = none
+dotnet_diagnostic.SA1201.severity = none
+dotnet_diagnostic.SA1204.severity = none
+dotnet_diagnostic.SA1210.severity = none
+dotnet_diagnostic.SA1214.severity = none
+dotnet_diagnostic.SA1300.severity = none
+dotnet_diagnostic.SA1306.severity = none
+dotnet_diagnostic.SA1312.severity = none
+dotnet_diagnostic.SA1401.severity = none
+dotnet_diagnostic.SA1413.severity = none
+dotnet_diagnostic.SA1500.severity = none
+dotnet_diagnostic.SA1502.severity = none
+dotnet_diagnostic.SA1503.severity = none
+dotnet_diagnostic.SA1507.severity = none
+dotnet_diagnostic.SA1513.severity = none
+dotnet_diagnostic.SA1515.severity = none
+dotnet_diagnostic.SA1516.severity = none
+
+# The tests for that code keep the same preserved formatting (formerly a project-wide NoWarn on the
+# retired Blueprint.SourceGenerator.CodeWriter.Tests project), plus the nullable warnings its
+# fixtures raise.
+[Blueprint.SourceGenerator.Tests/Emit/**.cs]
+dotnet_diagnostic.CS8602.severity = none
+dotnet_diagnostic.CS8604.severity = none
+dotnet_diagnostic.SA1028.severity = none
+dotnet_diagnostic.SA1101.severity = none
+dotnet_diagnostic.SA1111.severity = none
+dotnet_diagnostic.SA1116.severity = none
+dotnet_diagnostic.SA1119.severity = none
+dotnet_diagnostic.SA1128.severity = none
+dotnet_diagnostic.SA1201.severity = none
+dotnet_diagnostic.SA1300.severity = none
+dotnet_diagnostic.SA1400.severity = none
 
 ###############################
 # YAML Code Style Rules       #

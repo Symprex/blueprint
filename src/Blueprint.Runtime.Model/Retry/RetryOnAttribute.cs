@@ -17,14 +17,15 @@ namespace Blueprint.Retry;
 /// <para>
 /// Each attempt runs the whole generated pipeline in a DI scope of its own, and so a fresh unit of work. What a failed
 /// attempt left in scoped buffers is thrown away with it: its store writes, its outbox messages (Rebus sends in the
-/// pipeline's transaction, an <c>IMessageOutbox</c>), its background tasks. Nothing is audited for it. Only a root
-/// execution is rerun; a nested one lets the failure through to its root. A cancelled operation is not rerun.
+/// pipeline's transaction, an <c>IMessageOutbox</c>), its background tasks. Nothing is audited for it. A cancelled
+/// operation is not rerun.
 /// </para>
 /// <para>
 /// It is the author's statement that the handler is safe to run again. A handler that calls outside directly (HTTP, a
 /// payment provider, email) makes that call again on every rerun, so every such call must carry an idempotency key that
 /// is the same on every rerun and send the same request — or, better, be moved into a message sent through the outbox.
-/// Writes a handler saved part-way, itself or through a nested command, are committed and stay. See
+/// Writes a handler saved part-way, itself or through an operation it executed in a scope of its own, are committed and
+/// stay. See
 /// <c>docs/adr/0001-rerunning-an-operation-after-a-refused-save.md</c>.
 /// </para>
 /// <para>

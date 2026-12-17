@@ -9,9 +9,7 @@ namespace Blueprint.Runtime.Exec;
 /// <remarks>
 /// <para>
 /// Register one with <c>AddOperationCompletionObserver&lt;T&gt;()</c>, as a singleton; several may be. The executor shell
-/// tells them, so an operation is observed however it is executed: over HTTP, from a message or as a background task. An
-/// operation executed nested in another is not observed: it is part of its root's execution, which is, and it takes the
-/// fast path of an operation no observer applies to.
+/// tells them, so an operation is observed however it is executed: over HTTP, from a message or as a background task.
 /// </para>
 /// <para>
 /// A failure can come after the operation reached its commit point: a generated pipeline marks that point after its

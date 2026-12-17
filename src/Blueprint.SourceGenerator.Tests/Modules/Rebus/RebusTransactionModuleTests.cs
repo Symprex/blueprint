@@ -98,11 +98,10 @@ public class RebusTransactionModuleTests
     }
 
     [Fact]
-    public void When_query_saves_a_unit_of_work_then_its_scope_opens_and_is_enlisted_unless_nested()
+    public void When_query_saves_a_unit_of_work_then_its_scope_opens_and_is_enlisted()
     {
         // R138: a query opens the scope and enlists as a command does (legacy Microsoft365AddOnConnectQueryExecutorPipeline.cs
-        // :114-119), except in a nested execution (a resource event's self query), which legacy ran without either
-        // (StartRebusTransactionScopeMiddleware and UseMartenAsOutboxMiddleware: SupportsNestedExecution => false).
+        // :114-119).
         var lines = GeneratePipelineLines(
             """
             public partial class GetOrderQuery : IQuery<string>
@@ -118,7 +117,7 @@ public class RebusTransactionModuleTests
         scopeLine.Should().BeGreaterThanOrEqualTo(0);
         scopeLine.Should().BeLessThan(handlerLine);
         lines.Skip(scopeLine).Take(4).Should().Equal(
-            "using var rebusTransactionScope = this._hasRebus && !context.IsNested ? new global::Rebus.Transport.RebusTransactionScope() : null;",
+            "using var rebusTransactionScope = this._hasRebus ? new global::Rebus.Transport.RebusTransactionScope() : null;",
             "if (rebusTransactionScope != null && this.HasUnitOfWork)",
             "{",
             "await global::Blueprint.Rebus.RebusTransactionEnlistment.EnlistAsync(rebusTransactionScope.TransactionContext, context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);");
@@ -162,7 +161,7 @@ public class RebusTransactionModuleTests
             """,
             includeBlueprintRebus: true);
 
-        lines.Should().Contain("using var rebusTransactionScope = this._hasRebus && !context.IsNested ? new global::Rebus.Transport.RebusTransactionScope() : null;");
+        lines.Should().Contain("using var rebusTransactionScope = this._hasRebus ? new global::Rebus.Transport.RebusTransactionScope() : null;");
         lines.Should().NotContain(static l => l.Contains("RebusTransactionEnlistment", StringComparison.Ordinal));
         lines.Should().NotContain(static l => l.Contains("SaveUnitOfWorkAsync", StringComparison.Ordinal));
     }
@@ -512,7 +511,7 @@ public class RebusTransactionModuleTests
         scopeLine.Should().BeGreaterThan(lastValidationLine, "legacy validated before it opened the scope");
 
         lines.Skip(scopeLine).Take(4).Should().Equal(
-            "using var rebusTransactionScope = this._hasRebus && !context.IsNested ? new global::Rebus.Transport.RebusTransactionScope() : null;",
+            "using var rebusTransactionScope = this._hasRebus ? new global::Rebus.Transport.RebusTransactionScope() : null;",
             "if (rebusTransactionScope != null && this.HasUnitOfWork)",
             "{",
             "await global::Blueprint.Rebus.RebusTransactionEnlistment.EnlistAsync(rebusTransactionScope.TransactionContext, context.ServiceProvider, context.OperationCancelled).ConfigureAwait(false);");
@@ -584,7 +583,7 @@ public class RebusTransactionModuleTests
     public void When_command_saves_a_unit_of_work_then_the_inbox_follows_the_enlistment_and_drops_a_redelivery_before_the_handler()
     {
         // #206: the record must be added to the attempt's own unit of work, after the tenant is resolved, and a redelivery
-        // returned before the handler runs (ADR 0004).
+        // returned before the handler runs (ADR 0005).
         var lines = GeneratePipelineLines(
             """
             public partial class PlaceOrderCommand : ICommand<string>
@@ -600,7 +599,7 @@ public class RebusTransactionModuleTests
         enlistLine.Should().BeGreaterThan(0);
         lines.Skip(enlistLine + 1).Take(5).Should().Equal(
             "}",
-            "if (this._hasRebus && !context.IsNested && this.HasUnitOfWork && await global::Blueprint.Rebus.RebusInbox.IsHandledAsync(context).ConfigureAwait(false))",
+            "if (this._hasRebus && this.HasUnitOfWork && await global::Blueprint.Rebus.RebusInbox.IsHandledAsync(context).ConfigureAwait(false))",
             "{",
             "return global::Blueprint.Rebus.RebusInbox.Dropped;",
             "}");
@@ -608,29 +607,17 @@ public class RebusTransactionModuleTests
     }
 
     [Fact]
-    public void When_command_saves_a_unit_of_work_then_its_inbox_record_is_added_after_the_handler_succeeds_and_before_any_save()
+    public void When_command_saves_a_unit_of_work_then_its_inbox_record_is_added_after_the_handler_succeeds_and_before_the_save()
     {
-        // A record added before the handler would be committed by a save the handler or a nested command makes on its own, and a
-        // failure after it would leave the retry dropped. A resource event's self query saves before it loads, so the record
-        // comes before that save too.
+        // A record added before the handler would be committed by a save the handler makes on its own, and a failure after it
+        // would leave the retry dropped. The pipeline's one save, after the record, commits it with the change.
         var lines = GeneratePipelineLines(
             """
-            public partial class WidgetResource : Blueprint.Model.ApiResource
+            public partial class CreateWidgetCommand : ICommand
             {
-                public string Id { get; set; } = string.Empty;
-            }
-
-            public partial class GetWidgetQuery : IQuery<WidgetResource>
-            {
-                public string Id { get; set; } = string.Empty;
-
-                public static WidgetResource Handle(GetWidgetQuery query) => new() { Id = query.Id };
-            }
-
-            public partial class CreateWidgetCommand : ICommand<Blueprint.Http.ResourceEvent<WidgetResource>>
-            {
-                public static Blueprint.Http.ResourceEvent<WidgetResource> Handle(CreateWidgetCommand operation) =>
-                    new Blueprint.Http.ResourceCreated<WidgetResource>(new GetWidgetQuery { Id = "w" });
+                public static void Handle(CreateWidgetCommand operation)
+                {
+                }
             }
             """,
             includeBlueprintRebus: true,
@@ -638,13 +625,13 @@ public class RebusTransactionModuleTests
 
         var handlerLine = lines.FindIndex(static l => l.Contains("CreateWidgetCommand.Handle(operation)", StringComparison.Ordinal));
         var recordLine = lines.FindIndex(static l => l.Contains("RebusInbox.Record(context)", StringComparison.Ordinal));
-        var selfQueryLine = lines.FindIndex(static l => l.Contains("ResolveResourceEventSelfQueryAsync(", StringComparison.Ordinal));
+        var saveLines = lines.FindAll(static l => l.Contains("SaveUnitOfWorkAsync(", StringComparison.Ordinal));
         var saveLine = lines.FindIndex(static l => l.Contains("SaveUnitOfWorkAsync(", StringComparison.Ordinal));
 
-        new[] { handlerLine, recordLine, selfQueryLine, saveLine }.Should().OnlyContain(static index => index >= 0);
+        new[] { handlerLine, recordLine, saveLine }.Should().OnlyContain(static index => index >= 0);
+        saveLines.Should().ContainSingle("the record relies on one save after the handler");
         lines[recordLine - 2].Should().Be("if (handlerResult.WasSuccessful)", "only a handler that succeeded is recorded");
         recordLine.Should().BeGreaterThan(handlerLine);
-        recordLine.Should().BeLessThan(selfQueryLine, "the self query saves the change before it loads");
         recordLine.Should().BeLessThan(saveLine);
     }
 
@@ -669,7 +656,7 @@ public class RebusTransactionModuleTests
     public void When_command_has_NoRebusTransaction_then_it_opens_no_scope_and_is_not_in_the_inbox()
     {
         // With no Rebus transaction of its own there is nothing for an outbox to be enlisted in, so its sends are not durable
-        // and a record could outlive them (ADR 0004).
+        // and a record could outlive them (ADR 0005).
         var lines = GeneratePipelineLines(
             """
             [Blueprint.Rebus.NoRebusTransaction]

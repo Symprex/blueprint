@@ -9,7 +9,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Persistence;
 /// <summary>
 /// The in-memory message inbox holds to the store's contract as the Marten inbox does: an entry is written by its unit of
 /// work's save, with the change, or not at all, and one another delivery committed first makes that save throw
-/// <see cref="ConcurrencyConflictException"/> before the change is written (ADR 0004).
+/// <see cref="ConcurrencyConflictException"/> before the change is written (ADR 0005).
 /// </summary>
 public class InMemoryMessageInboxTests
 {

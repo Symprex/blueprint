@@ -1,4 +1,4 @@
-using Blueprint.SourceGenerator.CodeWriter;
+using Blueprint.SourceGenerator.Emit;
 using Blueprint.SourceGenerator.Helpers;
 using Blueprint.SourceGenerator.Modules.Authentication;
 using Blueprint.SourceGenerator.Planning;
@@ -23,7 +23,7 @@ namespace Blueprint.SourceGenerator.Modules.Authorization;
 /// </para>
 /// <para>
 /// An HTTP-exposed operation's check takes its principal from the request's <c>HttpContext</c>. An operation with no
-/// link is executed in process only (unlinked, a Rebus message, <c>ExecuteWithNewScopeAsync</c>, nested), so its check
+/// link is executed in process only (unlinked, a Rebus message, <c>ExecuteWithNewScopeAsync</c>), so its check
 /// takes the principal from <c>context.UserPrincipal</c> and is skipped, as the authoriser step is, when the context
 /// skips authorisation or the descriptor allows anonymous access.
 /// </para>

@@ -234,19 +234,6 @@ public class AppWideIdempotencyKeyIntegrationTests
     }
 
     [Fact]
-    public async Task A_nested_execution_ignores_the_key_its_root_was_sent()
-    {
-        await using var provider = BuildProvider();
-        var app = App(static builder => builder.UseIdempotencyKeys());
-
-        await SendAsync(provider, app, new CreateAppWideWidgetCommand { Name = "first" }, key: "key-1", nested: true);
-        await SendAsync(provider, app, new CreateAppWideWidgetCommand { Name = "first" }, key: "key-1", nested: true);
-
-        provider.GetRequiredService<IdempotencyProbe>().Handled.Should().Be(2);
-        provider.GetRequiredService<InMemoryIdempotencyRecords>().Committed.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task An_opted_in_app_replays_a_resource_event_with_its_data_from_the_record()
     {
         await using var provider = BuildProvider();
@@ -265,13 +252,12 @@ public class AppWideIdempotencyKeyIntegrationTests
     }
 
     [Fact]
-    public void A_command_whose_resource_event_is_self_queried_is_skipped_by_an_opted_in_app()
+    public void A_command_returning_a_legacy_resource_event_is_skipped_by_an_opted_in_app()
     {
-        // Its data is loaded after the save, so a record could not hold it: a declared key is refused (BPP012), and the
-        // app-wide key leaves it out.
+        // No record ever holds one: a declared key is refused (BPP012), and the app-wide key leaves it out.
         var app = App(static builder => builder.UseIdempotencyKeys());
 
-        app.FindOperation(typeof(CreateAppWideSelfQueriedWidgetCommand)).AppWideIdempotencyKey.Should().BeFalse();
+        app.FindOperation(typeof(CreateAppWideLegacyEventWidgetCommand)).AppWideIdempotencyKey.Should().BeFalse();
     }
 
     [Fact]
@@ -422,7 +408,6 @@ public class AppWideIdempotencyKeyIntegrationTests
         services.AddSingleton<SaveConflicts>();
         services.AddSingleton<ITenantAccessor, AsyncLocalTenantAccessor>();
 
-        // What runs a resource event's self query.
         services.AddSingleton<BlueprintAppExecutor>(static sp => new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, new IntegrationTestBlueprintApp(), sp));
         AddLinkGeneration(services);
 
@@ -437,8 +422,7 @@ public class AppWideIdempotencyKeyIntegrationTests
         ServiceProvider provider,
         IntegrationTestBlueprintApp app,
         IOperation operation,
-        string? key,
-        bool nested = false)
+        string? key)
     {
         await using var scope = provider.CreateAsyncScope();
 
@@ -453,13 +437,6 @@ public class AppWideIdempotencyKeyIntegrationTests
             // An in-process caller sets the key on the context, as an HTTP request sends it in its header.
             IdempotencyKey = key is null ? null : Blueprint.Idempotency.IdempotencyKey.Parse(key),
         };
-
-        if (nested)
-        {
-            // A nested context shares its root's request, and so its Idempotency-Key header.
-            context.HttpContext.Request.Headers["Idempotency-Key"] = key;
-            context = context.CreateNested(operation, skipAuthorisation: true);
-        }
 
         var executor = new IntegrationTestBlueprintAppExecutor(NullLoggerFactory.Instance, app, provider);
         var result = await executor.GetPipeline(operation.GetType()).ExecuteAsync(context);
@@ -770,10 +747,10 @@ public partial class CreateAppWideResourceWidgetCommand : ICommand<ResourceEvent
     }
 }
 
-/// <summary>Makes a widget and answers with a self-queried created event, which a record cannot hold.</summary>
-[RootLink("/app-wide-idempotency/self-queried-widgets")]
+/// <summary>Makes a widget and answers with a legacy created event, which a record never holds.</summary>
+[RootLink("/app-wide-idempotency/legacy-event-widgets")]
 [HttpPost]
-public partial class CreateAppWideSelfQueriedWidgetCommand : ICommand<ResourceCreated<IdempotentWidgetApiResource>>
+public partial class CreateAppWideLegacyEventWidgetCommand : ICommand<ResourceCreated<IdempotentWidgetApiResource>>
 {
     /// <summary>Gets or sets the widget's name.</summary>
     public string Name { get; set; } = string.Empty;
@@ -782,10 +759,8 @@ public partial class CreateAppWideSelfQueriedWidgetCommand : ICommand<ResourceCr
     /// <param name="command">The command.</param>
     /// <param name="probe">The probe.</param>
     /// <returns>The created event.</returns>
-    public static Task<ResourceCreated<IdempotentWidgetApiResource>> HandleAsync(CreateAppWideSelfQueriedWidgetCommand command, IdempotencyProbe probe)
+    public static Task<ResourceCreated<IdempotentWidgetApiResource>> HandleAsync(CreateAppWideLegacyEventWidgetCommand command, IdempotencyProbe probe)
     {
-        _ = command;
-
-        return Task.FromResult(new ResourceCreated<IdempotentWidgetApiResource>(new GetIdempotentWidgetQuery { Id = "widget-" + probe.Handle() }));
+        return Task.FromResult(new ResourceCreated<IdempotentWidgetApiResource>(new IdempotentWidgetApiResource { Id = "widget-" + probe.Handle(), Name = command.Name }));
     }
 }

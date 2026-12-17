@@ -789,7 +789,7 @@ public partial class ResultWriterProxyQuery : Blueprint.Model.IQuery<Blueprint.H
 
 /// <summary>
 /// As <see cref="ResultWriterProxyQuery"/>, but with no HTTP route, so it is executed only outside an HTTP request, as a
-/// background task or a nested call executes an operation.
+/// background task executes an operation.
 /// </summary>
 [Blueprint.Model.Attributes.AllowAnonymous]
 [Blueprint.Auditing.DoNotAudit]

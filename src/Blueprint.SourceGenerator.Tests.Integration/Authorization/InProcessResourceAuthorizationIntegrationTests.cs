@@ -12,8 +12,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Authorization;
 
 /// <summary>
 /// Proves that a permissioned operation (one with <c>[Resource]</c>) executed in process, with no <c>HttpContext</c>, is
-/// authorised by the registered <see cref="IResourceAuthorizationProvider"/>s as it is over HTTP: the unlinked path, a
-/// Rebus message and a nested execution each refuse a caller the providers deny and allow one they grant, unless the
+/// authorised by the registered <see cref="IResourceAuthorizationProvider"/>s as it is over HTTP: the unlinked path and a
+/// Rebus message each refuse a caller the providers deny and allow one they grant, unless the
 /// context skips authorisation or the operation's descriptor allows anonymous access (Symprex/blueprint#78, D4).
 /// </summary>
 /// <remarks>
@@ -139,8 +139,8 @@ public sealed class InProcessResourceAuthorizationIntegrationTests
     [InlineData(false, 1)]
     public async Task Over_HTTP_the_shared_check_asks_about_the_requests_user_unless_the_context_skips_authorisation(bool skip, int expectedRequests)
     {
-        // Every permissioned pipeline, HTTP included, calls this one check. A context skipping authorisation, as a resource
-        // event's self query does, skips the providers as it skips the authentication step and the authorisers: as
+        // Every permissioned pipeline, HTTP included, calls this one check. A context skipping authorisation, as an
+        // in-process host's can, skips the providers as it skips the authentication step and the authorisers: as
         // legacy Blueprint skipped every authoriser, Signature 365's resource check among them
         var provider = new RecordingProvider(ExecutionAllowed.Yes);
         var app = new IntegrationTestBlueprintApp();
@@ -238,68 +238,18 @@ public sealed class InProcessResourceAuthorizationIntegrationTests
     }
 
     [Fact]
-    public async Task A_nested_permissioned_operation_is_denied_or_allowed_with_the_principal_it_inherits()
+    public async Task An_unlinked_operation_whose_descriptor_allows_anonymous_access_is_not_asked_of_the_providers_inside_a_request()
     {
-        var refusing = new RecordingProvider(ExecutionAllowed.No("no", "Denied", ExecutionAllowedFailureType.Authorisation));
-        await using var refusingProvider = BuildAppProvider(services => services.AddSingleton<IResourceAuthorizationProvider>(refusing));
-        var user = AuthenticatedUser();
-        var (refusedParent, refusingExecutor) = CreateParentContext(refusingProvider, user);
-
-        var refused = await refusingExecutor.ExecuteAsync(refusedParent.CreateNested(new PermissionedUnlinkedCommand()));
-
-        refused.Should().BeOfType<ForbiddenResult>();
-        refusing.Principals.Should().ContainSingle().Which.Should().BeSameAs(user, "the nested context inherits the parent's principal");
-
-        var granting = new RecordingProvider(ExecutionAllowed.Yes);
-        await using var grantingProvider = BuildAppProvider(services => services.AddSingleton<IResourceAuthorizationProvider>(granting));
-        var (grantedParent, grantingExecutor) = CreateParentContext(grantingProvider, user);
-
-        var granted = await grantingExecutor.ExecuteAsync(grantedParent.CreateNested(new PermissionedUnlinkedCommand()));
-
-        granted.Should().BeOfType<OkResult<string>>();
-        granting.Requests.Should().HaveCount(1);
-    }
-
-    [Fact]
-    public async Task A_nested_permissioned_operation_created_from_an_anonymous_context_is_refused_as_an_anonymous_caller()
-    {
-        var provider = new RecordingProvider(ExecutionAllowed.Yes);
-        await using var services = BuildAppProvider(s => s.AddSingleton<IResourceAuthorizationProvider>(provider));
-        var (parent, executor) = CreateParentContext(services, user: null);
-
-        var result = await executor.ExecuteAsync(parent.CreateNested(new PermissionedUnlinkedCommand()));
-
-        result.Should().BeSameAs(UnauthenticatedResult.Instance);
-        provider.Requests.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_nested_permissioned_operation_created_skipping_authorisation_is_not_asked_of_the_providers()
-    {
-        var provider = new RecordingProvider(ExecutionAllowed.No("no", "Denied", ExecutionAllowedFailureType.Authorisation));
-        await using var services = BuildAppProvider(s => s.AddSingleton<IResourceAuthorizationProvider>(provider));
-        var (parent, executor) = CreateParentContext(services, user: null);
-
-        var result = await executor.ExecuteAsync(parent.CreateNested(new PermissionedUnlinkedCommand(), skipAuthorisation: true));
-
-        result.Should().BeOfType<OkResult<string>>();
-        provider.Requests.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_nested_unlinked_operation_whose_descriptor_allows_anonymous_access_is_not_asked_of_the_providers_inside_a_request()
-    {
-        // CreateNested copies the request's HttpContext to an unlinked child, so the child's own exposure, not whether its
-        // context has an HttpContext, decides whether its anonymous descriptor skips the providers
+        // A context with an HttpContext does not make an unlinked operation HTTP-exposed, so its own exposure, not whether
+        // its context has an HttpContext, decides whether its anonymous descriptor skips the providers
         var provider = new RecordingProvider(ExecutionAllowed.No("no", "Denied", ExecutionAllowedFailureType.Authorisation));
         await using var services = BuildAppProvider(s => s.AddSingleton<IResourceAuthorizationProvider>(provider));
         services.GetRequiredService<IntegrationTestBlueprintApp>().FindOperation(typeof(PermissionedUnlinkedCommand))!.AnonymousAccessAllowed = true;
-        var (parent, executor) = CreateParentContext(services, AuthenticatedUser(), inRequest: true);
+        var (context, executor) = CreateRequestContext(services, new PermissionedUnlinkedCommand(), AuthenticatedUser());
 
-        var nested = parent.CreateNested(new PermissionedUnlinkedCommand());
-        nested.HttpContext.Should().NotBeNull("a nested context inherits the request's HttpContext");
+        context.HttpContext.Should().NotBeNull();
 
-        var result = await executor.ExecuteAsync(nested);
+        var result = await executor.ExecuteAsync(context);
 
         result.Should().BeOfType<OkResult<string>>();
         provider.Requests.Should().BeEmpty();
@@ -377,16 +327,16 @@ public sealed class InProcessResourceAuthorizationIntegrationTests
         return await executor.ExecuteAsync(context);
     }
 
-    private static (ApiOperationContext Context, IntegrationTestBlueprintAppExecutor Executor) CreateParentContext(ServiceProvider provider, ClaimsPrincipal? user, bool inRequest = false)
+    private static (ApiOperationContext Context, IntegrationTestBlueprintAppExecutor Executor) CreateRequestContext(ServiceProvider provider, IOperation operation, ClaimsPrincipal user)
     {
         var app = provider.GetRequiredService<IntegrationTestBlueprintApp>();
         var executor = provider.GetRequiredService<IntegrationTestBlueprintAppExecutor>();
 
-        var context = new ApiOperationContext(provider.CreateScope().ServiceProvider, app, app.FindOperation(typeof(UnlinkedAuthorisedCommand))!, CancellationToken.None)
+        var context = new ApiOperationContext(provider.CreateScope().ServiceProvider, app, app.FindOperation(operation.GetType())!, CancellationToken.None)
         {
-            Operation = new UnlinkedAuthorisedCommand(),
+            Operation = operation,
             UserPrincipal = user,
-            HttpContext = inRequest ? new Microsoft.AspNetCore.Http.DefaultHttpContext { User = user! } : null,
+            HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = user },
         };
 
         return (context, executor);

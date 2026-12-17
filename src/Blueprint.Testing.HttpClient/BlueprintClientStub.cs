@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -16,8 +17,8 @@ using Blueprint.Runtime.Http;
 namespace Blueprint.Testing;
 
 /// <summary>
-/// A test double of the upstream a <c>[BlueprintClient]</c> calls, answered and recorded by operation type, so that a test
-/// of a typed-client call or of an <c>[Expose&lt;TInner&gt;]</c> gateway's forward never restates the upstream's routes.
+/// A test double of the upstream a <c language="csharp">[BlueprintClient]</c> calls, answered and recorded by operation type, so that a test
+/// of a typed-client call or of an <c language="csharp">[Expose&lt;TInner&gt;]</c> gateway's forward never restates the upstream's routes.
 /// Register it with <see cref="BlueprintClientStubServiceCollectionExtensions.StubBlueprintClient{TClient}"/>.
 /// </summary>
 /// <remarks>
@@ -42,7 +43,7 @@ namespace Blueprint.Testing;
 /// </para>
 /// <para>
 /// An operation is recorded, and handed to its response, with its <see cref="IdempotencyKeyAttribute"/> property holding
-/// the key the upstream received in the <c>Idempotency-Key</c> header, so a test reads what was sent: a forward sends a key
+/// the key the upstream received in the <c language="csharp">Idempotency-Key</c> header, so a test reads what was sent: a forward sends a key
 /// derived from its caller's, not the key the operation was built with. When the two differ, the operation recorded is a
 /// shallow copy, and the one the caller built is left as it was.
 /// </para>
@@ -76,6 +77,8 @@ public sealed class BlueprintClientStub<TClient>
     /// <summary>
     /// Gets the base address the named client is given when nothing else gives it one.
     /// </summary>
+    [SuppressMessage("Design", "CA1000:Do not declare static members on generic types", Justification = "The address is named for TClient, so it is per-client by design, and changing it would change the public API.")]
+    [SuppressMessage("Design", "MA0018:Do not declare static members on generic types", Justification = "The deprecated twin of CA1000, suppressed for the same reason.")]
     public static Uri DefaultBaseAddress { get; } = new($"http://{typeof(TClient).Name.ToLowerInvariant()}.stub.invalid/");
 
     /// <summary>
@@ -165,7 +168,7 @@ public sealed class BlueprintClientStub<TClient>
     /// Gets the metadata the host writes a body of <paramref name="type"/> with: the client's serializer context's own
     /// when it covers the type, so that a member it cannot write fails as it does on the host, and otherwise the
     /// reflection fallback the host gives an uncovered root. A resource event or problem details root always takes the
-    /// fallback, registered or not, as the host's <c>SerializerContextTypeInfoCache.Resolve</c> gives it: what its bags
+    /// fallback, registered or not, as the host's <c language="csharp">SerializerContextTypeInfoCache.Resolve</c> gives it: what its bags
     /// hold is open by design, so no context could register it.
     /// </summary>
     private static System.Text.Json.Serialization.Metadata.JsonTypeInfo BodyTypeInfo(Type type, JsonSerializerOptions jsonOptions)
@@ -192,10 +195,10 @@ public sealed class BlueprintClientStub<TClient>
 
     /// <summary>
     /// Writes a <see cref="ResourceEventResult"/> as the host's event envelope at its change type's status, a created one
-    /// with its content's self link as the <c>Location</c>, and a deleted one as an empty 204, as the host writes it.
+    /// with its content's self link as the <c language="csharp">Location</c>, and a deleted one as an empty 204, as the host writes it.
     /// </summary>
     /// <remarks>
-    /// The envelope has no <c>href</c>: the host fills one from its app's registered links, which a stub of the upstream
+    /// The envelope has no <c language="csharp">href</c>: the host fills one from its app's registered links, which a stub of the upstream
     /// has none of, and the client reads none back into the result. The content is written as the host writes it (see
     /// <see cref="BodyTypeInfo"/>), and the metadata bags, whose values are open-ended, with the reflection fallback.
     /// </remarks>
@@ -372,7 +375,7 @@ public sealed class BlueprintClientStub<TClient>
 
     /// <summary>
     /// Gets <paramref name="operation"/> as the upstream received it: when its <see cref="IdempotencyKeyAttribute"/> property
-    /// does not hold the key the request sent in its <c>Idempotency-Key</c> header, or holds one the request did not send, a
+    /// does not hold the key the request sent in its <c language="csharp">Idempotency-Key</c> header, or holds one the request did not send, a
     /// shallow copy whose property does, so the caller's own instance is never changed. The header is bound as the host binds
     /// it (<see cref="PipelineHelpers.BindIdempotencyKeyHeader"/>), from the one line its values are sent on, with the spaces and tabs around it dropped, so an empty one
     /// is no key; a header the host would refuse

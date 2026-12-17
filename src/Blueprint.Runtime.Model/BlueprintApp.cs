@@ -98,7 +98,7 @@ public class BlueprintApp
     /// <summary>
     /// Gets or sets a value indicating whether this app populates no HATEOAS links, set by
     /// <c>BlueprintServiceBuilder.DisableHateoasLinks()</c> when the app is registered. It is held on the app rather than in
-    /// the service provider, so every pipeline of the app, nested ones included, sees the same setting through its
+    /// the service provider, so every pipeline of the app sees the same setting through its
     /// context's app. Two apps in one process, each registered in its own service provider, keep their own setting.
     /// </summary>
     /// <remarks>

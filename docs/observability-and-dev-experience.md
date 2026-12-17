@@ -147,7 +147,6 @@ the executor shell tells once the result is final, after the pipeline (backgroun
 
 - Applies only to operations without `[DoNotAudit]`, decided once per pipeline from the descriptor's `TypeAttributes`
 - Calls the sink with `CommittedResult` when the execution reached its commit point (after its unit-of-work save and outbox commit, where it has them), even if a later step (the background-task flush, a resource expansion, the Rebus transaction's completion) then failed it; otherwise only when `Result.WasSuccessful`. Every generated pipeline marks that point, so a query or a `[DoNotSaveChanges]` operation, which saves nothing, is still audited when a later step fails it. A failure before the commit point, a validation failure included, is never audited, and nor is a result replayed from an idempotency record
-- Operations executed nested are not audited: a nested execution is part of its root's, and the shell tells no observer of it
 - Best-effort: failures in the sink do not break the pipeline
 
 `AuditingModule` (Order 950) now generates only the commit point's mark, `MarkCommitted(context, handlerResult)`, success-guarded, straight after the unit of work save and the outbox commit. Every pipeline has it, so one with nothing to save is marked too.
@@ -218,8 +217,7 @@ This two-layer design means trace spans naturally carry the exception info (with
 
 An `IOperationCompletionObserver` (`AddOperationCompletionObserver<T>()`, a singleton; several may be registered) is
 told of every outcome of the operations it applies to, success or failure. `OperationExecutorShell.ExecuteAsync` tells
-it, so it sees operations executed over HTTP, from Rebus messages and as Hangfire background tasks alike. It is not told
-of an operation executed nested, which is part of its root's execution: that takes the unobserved fast path.
+it, so it sees operations executed over HTTP, from Rebus messages and as Hangfire background tasks alike.
 
 - **Targeting**: `AppliesTo(ApiOperationDescriptor)` is asked once per operation, on its first execution, and the answer
   kept, as the authoriser arrays are filtered. An operation no observer applies to keeps the synchronous fast path

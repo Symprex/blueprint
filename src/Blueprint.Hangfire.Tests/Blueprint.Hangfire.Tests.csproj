@@ -9,14 +9,14 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="AwesomeAssertions" Version="9.6.0" />
-        <PackageReference Include="Hangfire.Core" Version="1.8.18" />
+        <PackageReference Include="AwesomeAssertions" />
+        <PackageReference Include="Hangfire.Core" />
         <!-- Hangfire's DI job activator, as a server that resolves jobs from the container uses it (Signature365 does). -->
-        <PackageReference Include="Hangfire.NetCore" Version="1.8.18" />
-        <PackageReference Include="NSubstitute" Version="5.3.0" />
-        <PackageReference Include="xunit" Version="2.9.3" />
-        <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
-        <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+        <PackageReference Include="Hangfire.NetCore" />
+        <PackageReference Include="NSubstitute" />
+        <PackageReference Include="xunit" />
+        <PackageReference Include="xunit.runner.visualstudio" />
+        <PackageReference Include="Microsoft.NET.Test.Sdk" />
     </ItemGroup>
 
     <ItemGroup>

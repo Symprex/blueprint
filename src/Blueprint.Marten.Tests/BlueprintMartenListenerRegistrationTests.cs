@@ -12,7 +12,7 @@ namespace Blueprint.Marten.Tests;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The listeners are taken from the real registration path (<see cref="MartenServiceCollectionExtensions.AddBlueprintMarten"/>
+/// The listeners are taken from the real registration path (<see cref="MartenServiceCollectionExtensions.AddBlueprintMarten(IServiceCollection)"/>
 /// and the <see cref="IConfigureMarten"/> it registers) and run in <see cref="StoreOptions.Listeners"/> order, which is
 /// the order Marten runs <c>BeforeSaveChangesAsync</c> in. The session is a substitute rather than one opened on a
 /// database: nothing in this repository's test run provides PostgreSQL, and what is under test is the listener chain,

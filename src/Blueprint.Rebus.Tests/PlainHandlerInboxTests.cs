@@ -17,7 +17,7 @@ namespace Blueprint.Rebus.Tests;
 /// Issue #206: a message handled by plain <see cref="IHandleMessages{TMessage}"/> is in the inbox of an app that registers
 /// an <see cref="IMessageInbox"/>. Its id is recorded with the unit of work save that <see cref="BlueprintApiActivator"/>
 /// makes on commit, and a redelivery of the same id to the same queue is acknowledged without running the handlers
-/// (ADR 0004).
+/// (ADR 0005).
 /// </summary>
 /// <remarks>
 /// A real bus on the in-memory transport, configured through <c>AddBlueprintRebus</c>, with the in-memory inbox. A

@@ -294,8 +294,7 @@ A request then runs through that operation's generated pipeline:
    step that fails cannot lose it. The operation's own `IAuditSink` record is written later, by a completion observer,
    once the executor has the final result. It is written for a success, and for a failure after the commit point, with
    the handler's result as marked there. Every generated pipeline marks that point, so a query or a
-   `[DoNotSaveChanges]` operation, which saves nothing, is still audited when a later step fails it. An operation
-   executed nested is part of its root's execution and is audited by neither.
+   `[DoNotSaveChanges]` operation, which saves nothing, is still audited when a later step fails it.
 7. **Translate the result.** The HTTP result executor writes the response: the status code for the result type,
    the JSON body through your serialiser context, and `Location` and `ETag` headers where they apply.
 
@@ -548,8 +547,7 @@ registers an adapter `IOperationCompletionObserver`, which applies when an `IAud
 (`AddAuditSink<T>()`). It calls the sink for an operation not marked `[DoNotAudit]` that reached its commit point
 (after its unit-of-work save and outbox commit, where it has them), even when a later step, such as the flush, then
 fails it, and for any other success. Every generated pipeline marks that point, so a query or a `[DoNotSaveChanges]`
-operation that a later step fails is still audited. An operation executed nested is not audited: it is part of its
-root's execution. So audits see committed state, and messages and tasks never go out for work that was rolled back.
+operation that a later step fails is still audited. So audits see committed state, and messages and tasks never go out for work that was rolled back.
 Opt an operation out of a step
 with `[DoNotSaveChanges]`, `[DoNotAudit]` or `[DoNotRecordPerformanceMetrics]`. Mark properties `[Sensitive]` so audit
 sinks can redact them.

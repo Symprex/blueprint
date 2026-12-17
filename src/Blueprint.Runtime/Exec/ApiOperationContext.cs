@@ -73,72 +73,17 @@ public sealed class ApiOperationContext : IHttpOperationContext
     public IServiceProvider ServiceProvider { get; set; }
 
     /// <summary>
-    /// Gets the parent <see cref="ApiOperationContext" /> of this context, which may be null.
-    /// </summary>
-    public ApiOperationContext? Parent { get; set; }
-
-    /// <summary>
     /// Gets or sets the <see cref="Activity" /> for this context, which may be <c>null</c> if the host
     /// of an operation has not integrated with APM tooling.
     /// </summary>
     public Activity? Activity { get; set; }
 
     /// <summary>
-    /// Gets a value indicating whether this is a nested context, meaning it has been created as a child of an
-    /// existing context, used to execute another operation in the context of an existing one.
-    /// </summary>
-    public bool IsNested => this.Parent != null;
-
-    /// <summary>
-    /// Gets the root of this context's chain of parents: this context when it is not nested.
-    /// </summary>
-    /// <remarks>
-    /// What a nested execution leaves to its root's success (Symprex/blueprint#204, ADR 0002) is kept on the root, which
-    /// the root's generated pipeline commits or flushes once its own save has succeeded, and drops with it otherwise.
-    /// </remarks>
-    internal ApiOperationContext Root
-    {
-        get
-        {
-            var root = this;
-
-            while (root.Parent is { } parent)
-            {
-                root = parent;
-            }
-
-            return root;
-        }
-    }
-
-    /// <summary>
-    /// Gets or sets a value indicating whether a nested execution left this root an <c>IMessageOutbox</c> commit, which a
-    /// root that commits no outbox of its own — a query — makes only then.
-    /// </summary>
-    internal bool IsMessageOutboxCommitDeferred { get; set; }
-
-    /// <summary>
-    /// Gets or sets a value indicating whether a nested execution left this root a background task flush it has not made
-    /// yet.
-    /// </summary>
-    internal bool IsBackgroundTaskFlushDeferred { get; set; }
-
-    /// <summary>
     /// Gets or sets the handler's result as the generated pipeline marked it at its commit point
     /// (<c>PipelineHelpers.MarkCommitted</c>), which the executor shell tells completion observers of as
-    /// <see cref="OperationCompletion.CommittedResult"/>; otherwise <see langword="null"/>. Only a root execution is marked.
+    /// <see cref="OperationCompletion.CommittedResult"/>; otherwise <see langword="null"/>.
     /// </summary>
     internal OperationResult? CommittedResult { get; set; }
-
-    /// <summary>
-    /// Forgets what nested executions left this root, so that an attempt that reruns it starts with nothing a refused
-    /// attempt's nested executions left.
-    /// </summary>
-    internal void ResetDeferredNestedEffects()
-    {
-        this.IsMessageOutboxCommitDeferred = false;
-        this.IsBackgroundTaskFlushDeferred = false;
-    }
 
     private Dictionary<string, object>? _data;
 
@@ -151,7 +96,7 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// <summary>
     /// Provides a generic means of middleware components or hosts to store data related to an API operation
     /// to be used throughout the processing pipeline. Lazy-initialized to avoid allocation when not used, atomically, so
-    /// nested contexts created from this one in parallel all share the one dictionary.
+    /// a read from several threads at once gets the one dictionary.
     /// </summary>
     public Dictionary<string, object> Data
     {
@@ -167,7 +112,7 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// <remarks>
     /// The router sets it. A host that executes operations without the router, such as a test harness, sets it to the
     /// base URI links and hrefs should be made under, as legacy Blueprint's testing harness did; left unset, no href is
-    /// made. A nested context takes its parent's.
+    /// made.
     /// </remarks>
     public string? BaseUri { get; set; }
 
@@ -182,41 +127,31 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// the app-wide key <c>UseIdempotencyKeys()</c> turns on (#242), and a forward that sends the key on
     /// (<c>BlueprintHttpClient.ForwardAsync</c>). Left unset, the key is the request's <c>Idempotency-Key</c> header, so
     /// only a caller with no HTTP request (an in-process execution, a test) sets it, with
-    /// <see cref="Blueprint.Idempotency.IdempotencyKey.Parse(string)"/>. A nested context does not take its parent's: its
-    /// root owns the save.
+    /// <see cref="Blueprint.Idempotency.IdempotencyKey.Parse(string)"/>.
     /// </summary>
     public Blueprint.Idempotency.IdempotencyKey? IdempotencyKey { get; set; }
 
     /// <summary>
     /// Gets or sets the <see cref="Blueprint.Http.ProxyResult"/> the handler returned outside an HTTP request, which the pipeline disposes
-    /// the upstream response of if a later stage fails and replaces the result. A context of its own, nested or not, starts
-    /// without one.
+    /// the upstream response of if a later stage fails and replaces the result. A context of its own starts without one.
     /// </summary>
     internal Blueprint.Http.ProxyResult? UnownedProxyResult { get; set; }
 
     /// <summary>
-    /// Gets or sets what the current attempt of a <c>[RetryOn]</c> root execution owns, its own and its nested executions',
-    /// which the retry wrapper disposes as soon as the attempt fails in a way it reruns, rather than leave it open until the
-    /// request ends. Kept on the root context, and set only while such an attempt runs; see
-    /// <see cref="RegisterForAttemptDispose"/>.
+    /// Gets or sets what the current attempt of a <c>[RetryOn]</c> execution owns, which the retry wrapper disposes as soon
+    /// as the attempt fails in a way it reruns, rather than leave it open until the request ends. Set only while such an
+    /// attempt runs; see <see cref="RegisterForAttemptDispose"/>.
     /// </summary>
     internal List<IDisposable>? AttemptDisposables { get; set; }
 
     /// <summary>
-    /// Registers <paramref name="disposable"/> to be disposed if the current attempt of a <c>[RetryOn]</c> root execution
+    /// Registers <paramref name="disposable"/> to be disposed if the current attempt of a <c>[RetryOn]</c> execution
     /// fails and is rerun. Does nothing outside such an attempt, where whoever owns it disposes it as before.
     /// </summary>
     /// <param name="disposable">What the attempt owns.</param>
     internal void RegisterForAttemptDispose(IDisposable disposable)
     {
-        var root = this;
-
-        while (root.Parent is { } parent)
-        {
-            root = parent;
-        }
-
-        root.AttemptDisposables?.Add(disposable);
+        this.AttemptDisposables?.Add(disposable);
     }
 
     /// <summary>
@@ -286,63 +221,9 @@ public sealed class ApiOperationContext : IHttpOperationContext
 
     /// <summary>
     /// Gets or sets a value indicating whether authorization checks should be skipped for this
-    /// operation execution, which should be used with care: the framework sets it for a resource event's self query,
-    /// whose resource the operation has just changed, as legacy Blueprint did.
+    /// operation execution, which should be used with care: only the host that creates the context sets it.
     /// </summary>
     public bool SkipAuthorisation { get; set; }
-
-    /// <summary>
-    /// Creates a nested execution context for dispatching a child operation from within a handler or
-    /// middleware. The nested context inherits the current scope's service provider and user identity
-    /// but targets a different operation and descriptor.
-    /// </summary>
-    /// <remarks>
-    /// The nested operation is authorised by default, with the user's context it inherits rather than one loaded again,
-    /// as legacy Blueprint's <c>CreateNested</c> left <c>SkipAuthorisation</c> false and its nested pipeline kept the
-    /// authorisation middleware but not the user context loader (Signature365 <c>8b40ecc961</c>,
-    /// <c>Blueprint/ApiOperationContext.cs:163-180</c>, <c>Authorisation/AuthorisationMiddlewareBuilder.cs:21</c>,
-    /// <c>Authorisation/UserContextLoaderMiddlewareBuilder.cs:11</c>). The parent's <see cref="SkipAuthorisation"/> is not
-    /// inherited, as legacy's was not.
-    /// </remarks>
-    /// <param name="operation">The child operation to execute.</param>
-    /// <param name="skipAuthorisation">
-    /// Whether to skip authorization for the nested operation. Defaults to <c>false</c>, as legacy did: pass <c>true</c>
-    /// only where the parent's authorisation is enough, as the framework does for a resource event's self query.
-    /// </param>
-    /// <returns>A new context configured for the nested operation.</returns>
-    /// <exception cref="InvalidOperationException">If no descriptor is found for the operation type.</exception>
-    public ApiOperationContext CreateNested(IOperation operation, bool skipAuthorisation = false)
-    {
-        ArgumentNullException.ThrowIfNull(operation);
-
-        var operationType = operation.GetType();
-        var descriptor = this.App.FindOperation(operationType)
-            ?? throw new InvalidOperationException(
-                $"No operation descriptor found for type '{operationType.FullName}'. " +
-                $"Ensure the operation is registered in the BlueprintApp.");
-
-        var nested = new ApiOperationContext(
-            this.ServiceProvider,
-            this.App,
-            descriptor,
-            this.OperationCancelled)
-        {
-            Operation = operation,
-            SkipAuthorisation = skipAuthorisation,
-            Parent = this,
-            UserPrincipal = this.UserPrincipal,
-            UserAuthorisationContext = this.UserAuthorisationContext,
-            HttpContext = this.HttpContext,
-            BaseUri = this.BaseUri,
-
-            // Share the mutable state dictionary with the parent. Using the property
-            // getter ensures the parent allocates its dictionary if it hasn't yet, so
-            // parent and nested context always share the same reference.
-            _data = this.Data,
-        };
-
-        return nested;
-    }
 
     /// <summary>
     /// Decides whether this context's caller may execute <typeparamref name="TOperation"/> against
@@ -358,10 +239,10 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// a pair with none is given no key, as at execution. Any one pair may satisfy a provider, as at execution.
     /// </para>
     /// <para>
-    /// The providers are given a nested context for <typeparamref name="TOperation"/>, whose <see cref="Parent"/> is this
-    /// one and whose <see cref="Operation"/> is a default instance of it, made by its descriptor: the check has no instance,
-    /// so a provider that reads the operation's properties reads their defaults. It shares this context's caller,
-    /// <see cref="UserAuthorisationContext"/>, <see cref="HttpContext"/>, <see cref="BaseUri"/> and <see cref="Data"/>.
+    /// The providers are given a context for <typeparamref name="TOperation"/>, whose <see cref="Operation"/> is a default
+    /// instance of it, made by its descriptor: the check has no instance, so a provider that reads the operation's
+    /// properties reads their defaults. It shares this context's caller, <see cref="UserAuthorisationContext"/>,
+    /// <see cref="HttpContext"/>, <see cref="BaseUri"/> and <see cref="Data"/>.
     /// A provider that declares it reads the instance, through
     /// <see cref="IResourceAuthorizationProvider.ReadsOperation(ApiOperationDescriptor)"/>, is not handed one: the check
     /// is refused as <see cref="ExecutionAllowedFailureType.Authorisation"/>, no provider is asked, and the caller must
@@ -377,6 +258,15 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// Only the providers are asked, not the <see cref="IApiAuthoriser"/>s, which judge an operation instance this has
     /// none of. The denial is returned, not logged: its reason may name claims and keys, so log it only where the
     /// caller cannot see it.
+    /// </para>
+    /// <para>
+    /// A provider that forwards a request on the context it is given sends a key derived from the request's
+    /// <c>Idempotency-Key</c>, so an inner app that records keys can replay an old answer after access was revoked, or refuse
+    /// with 422 <c>idempotency_key_reused</c> when the checks made differ between a request and its retry. A remote permission
+    /// check should therefore be a query with no <c>[IdempotencyKey]</c> property, or a forward that does not send that key:
+    /// one whose <c>CallOptions.ModifyRequest</c> sets a new <c>Idempotency-Key</c> for every check, or one made without the
+    /// context. A forward without the context applies none of the context's credentials either, and must use a client not
+    /// registered with <c>.ForwardIdempotencyKey()</c>, which adds the derived key whether or not the context is passed.
     /// </para>
     /// </remarks>
     /// <typeparam name="TOperation">The operation asked about, which must declare scope pairs.</typeparam>
@@ -468,7 +358,7 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// <para>
     /// Every registered <see cref="IResourceAuthorizationProvider"/> is asked, all-of in registration order, in
     /// <see cref="ResourceAuthorizationMode.Execute"/> mode for the operation's descriptor. The context they are given is
-    /// nested in this one, as <see cref="CreateNested"/> makes it, and shares this context's caller,
+    /// for the operation's descriptor, and shares this context's caller,
     /// <see cref="UserAuthorisationContext"/>, <see cref="HttpContext"/>, <see cref="BaseUri"/> and <see cref="Data"/>.
     /// The caller, refusals and the denial returned are as for
     /// <see cref="CanExecuteAsync{TOperation}(ResourceKey, CancellationToken)"/>.
@@ -481,6 +371,15 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// an ancestor, such as <c>/accounts/account-9/*</c>, still covers <c>/accounts/account-9/widgets/</c>. One set to
     /// another value is trusted, though execution would overwrite a <c>[FromAuthContext]</c> property, so never build the
     /// instance from untrusted input.
+    /// </para>
+    /// <para>
+    /// A provider that forwards a request on the context it is given sends a key derived from the request's
+    /// <c>Idempotency-Key</c>, so an inner app that records keys can replay an old answer after access was revoked, or refuse
+    /// with 422 <c>idempotency_key_reused</c> when the checks made differ between a request and its retry. A remote permission
+    /// check should therefore be a query with no <c>[IdempotencyKey]</c> property, or a forward that does not send that key:
+    /// one whose <c>CallOptions.ModifyRequest</c> sets a new <c>Idempotency-Key</c> for every check, or one made without the
+    /// context. A forward without the context applies none of the context's credentials either, and must use a client not
+    /// registered with <c>.ForwardIdempotencyKey()</c>, which adds the derived key whether or not the context is passed.
     /// </para>
     /// </remarks>
     /// <param name="operation">The operation asked about, whose type must declare scope pairs.</param>
@@ -583,7 +482,6 @@ public sealed class ApiOperationContext : IHttpOperationContext
     {
         var target = new ApiOperationContext(this.ServiceProvider, this.App, descriptor, this.OperationCancelled)
         {
-            Parent = this,
             UserPrincipal = this.UserPrincipal,
             UserAuthorisationContext = this.UserAuthorisationContext,
             HttpContext = this.HttpContext,

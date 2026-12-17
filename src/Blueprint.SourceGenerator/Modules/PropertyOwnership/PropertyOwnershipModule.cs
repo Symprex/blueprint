@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using Blueprint.SourceGenerator.CodeWriter;
+using Blueprint.SourceGenerator.Emit;
 using Blueprint.SourceGenerator.Helpers;
 using Blueprint.SourceGenerator.Planning;
 using Microsoft.CodeAnalysis;
@@ -1568,127 +1568,121 @@ public sealed class PropertyOwnershipModule : IBlueprintSourceGeneratorModule, I
         context.GetHttpContextExpression();
         context.WriteBlankLine();
 
-        // Nested pipeline executions (e.g. SelfQuery resolution) provide a pre-populated
-        // operation object. Skip HTTP binding entirely to avoid overwriting with route/query
-        // values from the parent request context.
-        context.If("!context.IsNested", bindingBranch =>
+        // Body binding: delegate stream buffering, content-type check, and exception handling
+        // to the shared PipelineHelpers.ReadJsonBodyAsync runtime method. The generated pipeline
+        // only provides the operation-specific PopulateFromJsonBody call as a static delegate.
+        //
+        // A property read from the query string of a GET (QueryOnGet) is not read from that GET's body, as legacy read the
+        // body of every request but a GET (IsBodyMethod's remarks). A GET reads the body only for what it still owns there
+        // (an explicit [FromBody], or a type no query string can carry), through PopulateFromJsonBodyOnGet, and not at
+        // all when nothing is left, so a body it would ignore cannot fail its binding.
+        //
+        // A stream or multipart body (#71) is never read on a GET (BPPO015), so it has no GET branch.
+        if (bodyEntries is { Count: > 0 } && bodyShape == RequestBodyShape.Stream)
         {
-            // Body binding: delegate stream buffering, content-type check, and exception handling
-            // to the shared PipelineHelpers.ReadJsonBodyAsync runtime method. The generated pipeline
-            // only provides the operation-specific PopulateFromJsonBody call as a static delegate.
-            //
-            // A property read from the query string of a GET (QueryOnGet) is not read from that GET's body, as legacy read the
-            // body of every request but a GET (IsBodyMethod's remarks). A GET reads the body only for what it still owns there
-            // (an explicit [FromBody], or a type no query string can carry), through PopulateFromJsonBodyOnGet, and not at
-            // all when nothing is left, so a body it would ignore cannot fail its binding.
-            //
-            // A stream or multipart body (#71) is never read on a GET (BPPO015), so it has no GET branch.
-            if (bodyEntries is { Count: > 0 } && bodyShape == RequestBodyShape.Stream)
+            // Handed over unread: the handler, or a forward's StreamContent, reads it as it arrives, never buffered.
+            foreach (var entry in bodyEntries)
             {
-                // Handed over unread: the handler, or a forward's StreamContent, reads it as it arrives, never buffered.
-                foreach (var entry in bodyEntries)
-                {
-                    bindingBranch.WriteStatement(FormatPropertyAssignment(operationExpr, entry, "httpContext.Request.Body"));
-                }
-
-                bindingBranch.WriteBlankLine();
-            }
-            else if (bodyEntries is { Count: > 0 } && bodyShape == RequestBodyShape.Multipart)
-            {
-                WriteMultipartBodyRead(bindingBranch, operationExpr, bodyEntries, converterFieldMap);
-                bindingBranch.WriteBlankLine();
-            }
-            else if (bodyEntries is { Count: > 0 })
-            {
-                var hasQueryOnGetBody = bodyEntries.Any(static e => e.QueryOnGet);
-                var hasGetBody = bodyEntries.Any(static e => !e.QueryOnGet);
-
-                if (!hasQueryOnGetBody)
-                {
-                    WriteBodyRead(bindingBranch, $"await {ReadJsonBodyCall(operationExpr, BodyPopulateMethodName)}");
-                }
-                else if (hasGetBody)
-                {
-                    WriteBodyRead(
-                        bindingBranch,
-                        $"{IsGetRequestExpression} ? await {ReadJsonBodyCall(operationExpr, GetBodyPopulateMethodName)} : await {ReadJsonBodyCall(operationExpr, BodyPopulateMethodName)}");
-                }
-                else
-                {
-                    bindingBranch.If($"!{IsGetRequestExpression}", notGetBranch =>
-                    {
-                        WriteBodyRead(notGetBranch, $"await {ReadJsonBodyCall(operationExpr, BodyPopulateMethodName)}");
-                    });
-                }
-
-                bindingBranch.WriteBlankLine();
+                context.WriteStatement(FormatPropertyAssignment(operationExpr, entry, "httpContext.Request.Body"));
             }
 
-            // Query binding: rendered before route binding so that, for a route placeholder not in every link
-            // (FallbackSource == Query above), the query-string value it may have set is still overwritten by the
-            // route below when this request's route does carry the placeholder — legacy's own source order
-            // (HttpPartMessagePopulationSource.cs Priority 0, HttpRouteMessagePopulationSource.cs Priority 100). This
-            // reorders nothing observable for an exclusively-owned property, since route and query never both write
-            // the same one.
-            if (queryEntries is not null)
-            {
-                foreach (var entry in queryEntries)
-                {
-                    WriteQueryExtraction(bindingBranch, operationExpr, entry, converterFieldMap);
-                }
-            }
+            context.WriteBlankLine();
+        }
+        else if (bodyEntries is { Count: > 0 } && bodyShape == RequestBodyShape.Multipart)
+        {
+            WriteMultipartBodyRead(context, operationExpr, bodyEntries, converterFieldMap);
+            context.WriteBlankLine();
+        }
+        else if (bodyEntries is { Count: > 0 })
+        {
+            var hasQueryOnGetBody = bodyEntries.Any(static e => e.QueryOnGet);
+            var hasGetBody = bodyEntries.Any(static e => !e.QueryOnGet);
 
-            // A property of an operation answering GET as well as another method is read from the query string only when this
-            // request is a GET, as legacy read the query string of a GET alone (IsBodyMethod's remarks). It is rendered before
-            // the route for the reason above.
-            if (getQueryEntries is not null)
+            if (!hasQueryOnGetBody)
             {
-                bindingBranch.If(IsGetRequestExpression, getBranch =>
+                WriteBodyRead(context, $"await {ReadJsonBodyCall(operationExpr, BodyPopulateMethodName)}");
+            }
+            else if (hasGetBody)
+            {
+                WriteBodyRead(
+                    context,
+                    $"{IsGetRequestExpression} ? await {ReadJsonBodyCall(operationExpr, GetBodyPopulateMethodName)} : await {ReadJsonBodyCall(operationExpr, BodyPopulateMethodName)}");
+            }
+            else
+            {
+                context.If($"!{IsGetRequestExpression}", notGetBranch =>
                 {
-                    foreach (var entry in getQueryEntries)
-                    {
-                        WriteQueryExtraction(getBranch, operationExpr, entry, converterFieldMap);
-                    }
+                    WriteBodyRead(notGetBranch, $"await {ReadJsonBodyCall(operationExpr, BodyPopulateMethodName)}");
                 });
             }
 
-            if ((queryEntries is { Count: > 0 } || getQueryEntries is { Count: > 0 }) && routeEntries is { Count: > 0 })
-            {
-                bindingBranch.WriteBlankLine();
-            }
+            context.WriteBlankLine();
+        }
 
-            // Route binding
-            if (routeEntries is not null)
+        // Query binding: rendered before route binding so that, for a route placeholder not in every link
+        // (FallbackSource == Query above), the query-string value it may have set is still overwritten by the
+        // route below when this request's route does carry the placeholder — legacy's own source order
+        // (HttpPartMessagePopulationSource.cs Priority 0, HttpRouteMessagePopulationSource.cs Priority 100). This
+        // reorders nothing observable for an exclusively-owned property, since route and query never both write
+        // the same one.
+        if (queryEntries is not null)
+        {
+            foreach (var entry in queryEntries)
             {
-                foreach (var entry in routeEntries)
+                WriteQueryExtraction(context, operationExpr, entry, converterFieldMap);
+            }
+        }
+
+        // A property of an operation answering GET as well as another method is read from the query string only when this
+        // request is a GET, as legacy read the query string of a GET alone (IsBodyMethod's remarks). It is rendered before
+        // the route for the reason above.
+        if (getQueryEntries is not null)
+        {
+            context.If(IsGetRequestExpression, getBranch =>
+            {
+                foreach (var entry in getQueryEntries)
                 {
-                    WriteRouteExtraction(bindingBranch, operationExpr, entry, converterFieldMap);
+                    WriteQueryExtraction(getBranch, operationExpr, entry, converterFieldMap);
                 }
-            }
+            });
+        }
 
-            if ((routeEntries is { Count: > 0 } || queryEntries is { Count: > 0 } || getQueryEntries is { Count: > 0 }) && (headerEntries is { Count: > 0 } || cookieEntries is { Count: > 0 }))
-            {
-                bindingBranch.WriteBlankLine();
-            }
+        if ((queryEntries is { Count: > 0 } || getQueryEntries is { Count: > 0 }) && routeEntries is { Count: > 0 })
+        {
+            context.WriteBlankLine();
+        }
 
-            // Header binding
-            if (headerEntries is not null)
+        // Route binding
+        if (routeEntries is not null)
+        {
+            foreach (var entry in routeEntries)
             {
-                foreach (var entry in headerEntries)
-                {
-                    WriteHeaderExtraction(bindingBranch, operationExpr, entry);
-                }
+                WriteRouteExtraction(context, operationExpr, entry, converterFieldMap);
             }
+        }
 
-            // Cookie binding
-            if (cookieEntries is not null)
+        if ((routeEntries is { Count: > 0 } || queryEntries is { Count: > 0 } || getQueryEntries is { Count: > 0 }) && (headerEntries is { Count: > 0 } || cookieEntries is { Count: > 0 }))
+        {
+            context.WriteBlankLine();
+        }
+
+        // Header binding
+        if (headerEntries is not null)
+        {
+            foreach (var entry in headerEntries)
             {
-                foreach (var entry in cookieEntries)
-                {
-                    WriteCookieExtraction(bindingBranch, operationExpr, entry);
-                }
+                WriteHeaderExtraction(context, operationExpr, entry);
             }
-        });
+        }
+
+        // Cookie binding
+        if (cookieEntries is not null)
+        {
+            foreach (var entry in cookieEntries)
+            {
+                WriteCookieExtraction(context, operationExpr, entry);
+            }
+        }
     }
 
     /// <summary>

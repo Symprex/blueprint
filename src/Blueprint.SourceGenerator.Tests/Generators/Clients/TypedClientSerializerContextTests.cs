@@ -142,16 +142,20 @@ public class TypedClientSerializerContextTests
     }
 
     [Fact]
-    public void When_the_result_is_a_content_result_alone_then_the_result_itself_must_be_covered_for_it_is_what_is_deserialised()
+    public void When_the_result_is_a_content_result_alone_then_its_content_is_what_must_be_covered()
     {
-        // Covering the content would not do: the standalone read deserialises the wrapper, resolved once from the context.
+        // The host writes a lone content result as its content, which is what is read (Symprex/blueprint#262). A context
+        // naming the wrapper still covers it, the content being reachable from the wrapper's generic argument.
         var uncovered = Compile(
+            Client("[JsonSerializable(typeof(ExportItemsCommand))]", "ExportItemsCommand"));
+        var coveredByContent = Compile(
             Client("[JsonSerializable(typeof(ExportItemsCommand))] [JsonSerializable(typeof(ItemApiResource))]", "ExportItemsCommand"));
-        var covered = Compile(
+        var coveredByWrapper = Compile(
             Client("[JsonSerializable(typeof(ExportItemsCommand))] [JsonSerializable(typeof(AcceptedResult<ItemApiResource>))]", "ExportItemsCommand"));
 
-        AssertWarned(uncovered, "BlueprintClientInclude(typeof(ExportItemsCommand))").GetMessage().Should().Contain("does not cover AcceptedResult<ItemApiResource>,");
-        covered.Diagnostics.Where(static d => d.Id == "BPCL007").Should().BeEmpty();
+        AssertWarned(uncovered, "BlueprintClientInclude(typeof(ExportItemsCommand))").GetMessage().Should().Contain("does not cover ItemApiResource,");
+        coveredByContent.Diagnostics.Where(static d => d.Id == "BPCL007").Should().BeEmpty();
+        coveredByWrapper.Diagnostics.Where(static d => d.Id == "BPCL007").Should().BeEmpty();
     }
 
     [Fact]

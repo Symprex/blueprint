@@ -157,7 +157,6 @@ dotnet tool restore
 dotnet build .\Blueprint.sln /p:ErrorLog=artifacts\migration-report.sarif;version=2
 dotnet format .\Blueprint.sln --no-restore --verify-no-changes
 dotnet test .\src\Blueprint.SourceGenerator.Tests\Blueprint.SourceGenerator.Tests.csproj
-dotnet test .\src\Blueprint.SourceGenerator.CodeWriter.Tests\Blueprint.SourceGenerator.CodeWriter.Tests.csproj
 dotnet test .\src\Blueprint.SourceGenerator.Tests.Integration\Blueprint.SourceGenerator.Tests.Integration.csproj
 ```
 

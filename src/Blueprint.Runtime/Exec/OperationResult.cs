@@ -47,14 +47,30 @@ public abstract class OperationResult
     /// </summary>
     /// <typeparam name="T">The type to unwrap to.</typeparam>
     /// <returns>The unwrapped value.</returns>
-    [UnconditionalSuppressMessage("Trimming", "IL2087", Justification = "Results<> union types are referenced by operation contracts and will not be trimmed.")]
     public virtual T Unwrap<T>()
+    {
+        return this.TryUnwrapResult<T>(out var result)
+            ? result
+            : throw new InvalidOperationException($"Unable to unwrap operation result of type {this.GetType().Name} to {typeof(T).Name}.");
+    }
+
+    /// <summary>
+    /// Unwraps this result to <typeparamref name="T"/> when it is a type of this result itself, or a
+    /// <see cref="Blueprint.Model.Results{T1, T2}"/> with a member of this result's type, which is made from this result
+    /// through the union's implicit conversion. A result that also unwraps to its content tries that first.
+    /// </summary>
+    /// <typeparam name="T">The type to unwrap to.</typeparam>
+    /// <param name="result">This result as <typeparamref name="T"/>, when it can be.</param>
+    /// <returns><see langword="true"/> when this result is, or is a member of, <typeparamref name="T"/>.</returns>
+    [UnconditionalSuppressMessage("Trimming", "IL2087", Justification = "Results<> union types are referenced by operation contracts and will not be trimmed.")]
+    protected bool TryUnwrapResult<T>([MaybeNullWhen(false)] out T result)
     {
         // Handle the case of wanting to "unwrap" to an actual result type (typical in HTTP clients or integration
         // tests). For example calling `Unwrap<PlainTextResult>()` on a `PlainTextResult` would return the result itself.
         if (this is T asType)
         {
-            return asType;
+            result = asType;
+            return true;
         }
 
         // Handle Results<T1, T2> union types: if the desired type is a Results<> struct and this result
@@ -63,22 +79,21 @@ public abstract class OperationResult
         // not AOT-compiled hot paths.
         var targetType = typeof(T);
 
-        if (targetType.IsValueType && targetType.IsGenericType)
+        if (targetType.IsValueType
+            && targetType.IsGenericType
+            && targetType.GetGenericTypeDefinition().FullName?.StartsWith("Blueprint.Model.Results`", StringComparison.Ordinal) == true)
         {
-            var genDef = targetType.GetGenericTypeDefinition();
-
-            if (genDef.FullName?.StartsWith("Blueprint.Model.Results`", StringComparison.Ordinal) == true)
-            {
-                return this.TryUnwrapToResultsUnion<T>(targetType);
-            }
+            return this.TryUnwrapToResultsUnion(targetType, out result);
         }
 
-        throw new InvalidOperationException(
-            $"Unable to unwrap operation result of type {this.GetType().Name} to {typeof(T).Name}.");
+        result = default;
+        return false;
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2090", Justification = "Results<> union types are referenced by operation contracts and will not be trimmed.")]
-    private T TryUnwrapToResultsUnion<T>([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] Type targetType)
+    private bool TryUnwrapToResultsUnion<T>(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] Type targetType,
+        [MaybeNullWhen(false)] out T result)
     {
         var typeArgs = targetType.GetGenericArguments();
 
@@ -95,12 +110,13 @@ public abstract class OperationResult
 
                 if (implicitOp != null)
                 {
-                    return (T)implicitOp.Invoke(null, [this])!;
+                    result = (T)implicitOp.Invoke(null, [this])!;
+                    return true;
                 }
             }
         }
 
-        throw new InvalidOperationException(
-            $"Unable to unwrap operation result of type {this.GetType().Name} to {typeof(T).Name}.");
+        result = default;
+        return false;
     }
 }

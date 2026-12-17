@@ -13,7 +13,7 @@ namespace Blueprint.Rebus;
 
 /// <summary>
 /// The Rebus inbox: drops a redelivered message rather than handle it again, by recording each handled message's id in the
-/// app's <see cref="IMessageInbox"/> with the handler's own save (ADR 0004).
+/// app's <see cref="IMessageInbox"/> with the handler's own save (ADR 0005).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -21,8 +21,8 @@ namespace Blueprint.Rebus;
 /// outbox, except one marked <see cref="NoRebusInboxAttribute"/>; an app's <c>IIdempotencyStore</c> plays no part. Before
 /// the handler runs, the id is looked up: a live record means the message was handled and committed before, and the
 /// delivery is acknowledged without running the handler, saving nothing. Otherwise, once the handler has succeeded and straight before the save that commits its change, a record is
-/// added to the inbox, which writes it in that save's transaction. Not before the handler: a save the handler or a nested
-/// command makes on its own would commit it then, and a failure after that would leave the retry dropped, its work unfinished.
+/// added to the inbox, which writes it in that save's transaction. Not before the handler: a save the handler makes on its own
+/// would commit it then, and a failure after that would leave the retry dropped, its work unfinished.
 /// So a delivery whose handler or save fails records nothing, and its retry runs again.
 /// </para>
 /// <para>
@@ -82,9 +82,9 @@ public static class RebusInbox
     /// on the context, for <see cref="Record"/> to add once the handler has succeeded.
     /// </summary>
     /// <remarks>
-    /// Does nothing for a nested context, whose root owns the save, nor for an operation that is not itself the message
-    /// being handled, such as one a handler executes. Called once the tenant is resolved and the operation authorised and
-    /// validated, after the unit of work has begun, so the lookup and the record are the tenant's and the attempt's.
+    /// Does nothing for an operation that is not itself the message being handled, such as one a handler executes. Called
+    /// once the tenant is resolved and the operation authorised and validated, after the unit of work has begun, so the
+    /// lookup and the record are the tenant's and the attempt's.
     /// </remarks>
     /// <param name="context">The operation's context.</param>
     /// <returns><see langword="true"/> when the delivery is to be dropped.</returns>
@@ -94,8 +94,7 @@ public static class RebusInbox
         ArgumentNullException.ThrowIfNull(context);
 
         // The pipeline's own Rebus transaction is ambient here, its outbox enlisted straight before.
-        if (context.IsNested
-            || IncomingMessageContext.Current is not { } message
+        if (IncomingMessageContext.Current is not { } message
             || !ReferenceEquals(message.Message?.Body, context.Operation)
             || !RebusTransactionEnlistment.IsEnlisted(AmbientTransactionContext.Current))
         {
@@ -119,14 +118,14 @@ public static class RebusInbox
     /// <summary>
     /// For a generated pipeline, once the handler has succeeded and before any save of the change: adds the record
     /// <see cref="IsHandledAsync(ApiOperationContext)"/> kept, so the save writes it with the change. Does nothing when it kept
-    /// none, for a nested context, and when the handler deferred or forwarded the message it is handling.
+    /// none, and when the handler deferred or forwarded the message it is handling.
     /// </summary>
     /// <param name="context">The operation's context.</param>
     public static void Record(ApiOperationContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        if (context.IsNested || !context.HasData || !context.Data.Remove(PendingKey, out var pending))
+        if (!context.HasData || !context.Data.Remove(PendingKey, out var pending))
         {
             return;
         }

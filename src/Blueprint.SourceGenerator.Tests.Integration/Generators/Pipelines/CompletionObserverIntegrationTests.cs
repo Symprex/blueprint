@@ -328,7 +328,7 @@ public class CompletionObserverIntegrationTests
         completion.IsCommitted.Should().BeTrue("the handler's change was saved before the flush failed");
         completion.CommittedResult.Should().BeOfType<OkResult<string>>().Which.Content.Should().Be("observed");
 
-        log.Records.Should().Equal([(typeof(CompletionObserverQuery), false)], "what was saved is audited, once");
+        log.Records.Should().Equal([typeof(CompletionObserverQuery)], "what was saved is audited, once");
         log.LastResult.Should().BeSameAs(completion.CommittedResult);
     }
 
@@ -359,7 +359,7 @@ public class CompletionObserverIntegrationTests
         completion.IsCommitted.Should().BeTrue("its commit point, straight after its handler, came before the flush");
         completion.CommittedResult!.WasSuccessful.Should().BeTrue();
 
-        log.Records.Should().Equal([(typeof(DoNotSaveChangesCommand), false)], "an execution that reached its commit point is audited, once");
+        log.Records.Should().Equal([typeof(DoNotSaveChangesCommand)], "an execution that reached its commit point is audited, once");
         log.LastResult.Should().BeSameAs(completion.CommittedResult);
     }
 
@@ -420,7 +420,7 @@ public class CompletionObserverIntegrationTests
 
         result.Should().BeOfType<OkResult<string>>().Which.Content.Should().Be("hand-written");
         observer.Completions.Should().ContainSingle().Which.IsCommitted.Should().BeFalse();
-        log.Records.Should().Equal([(typeof(CompletionObserverQuery), false)]);
+        log.Records.Should().Equal([typeof(CompletionObserverQuery)]);
         log.LastResult.Should().BeSameAs(result);
     }
 
@@ -445,40 +445,6 @@ public class CompletionObserverIntegrationTests
         var completion = observer.Completions.Should().ContainSingle().Subject;
         completion.IsCommitted.Should().BeFalse("the attempt that reached its commit point was thrown away");
         log.RecordCallCount.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task A_nested_execution_is_not_observed_and_the_root_that_executed_it_is()
-    {
-        // A nested execution used to be observed, as nested, ahead of its root. Nested executions only load a resource
-        // event's data for its root, so no observer, the audit sink's included, has anything to do with them.
-        var observer = new TargetedObserver(appliesTo: null);
-        await using var provider = BuildProvider(services => services.AddSingleton<IOperationCompletionObserver>(observer));
-        var (executor, context) = CreateContext(provider, new NestingCompletionObserverQuery(), inRequest: true);
-
-        var result = await executor.ExecuteAsync(context);
-
-        result.Should().BeOfType<OkResult<string>>().Which.Content.Should().Be("nested observed");
-        var completion = observer.Completions.Should().ContainSingle().Subject;
-        completion.Context.Should().BeSameAs(context);
-        completion.Result.Should().BeSameAs(result);
-    }
-
-    [Fact]
-    public void A_nested_execution_reads_no_clock_and_allocates_what_it_does_with_no_observer_registered()
-    {
-        var unobservedClock = new CountingTimeProvider();
-        var observedClock = new CountingTimeProvider();
-        using var unobserved = BuildProvider(static _ => { }, clock: unobservedClock);
-        using var observed = BuildProvider(
-            static services => services.AddSingleton<IOperationCompletionObserver>(new TargetedObserver(appliesTo: null)),
-            clock: observedClock);
-
-        var withNone = MeasureAllocations(unobserved, nested: true);
-        var withOneApplying = MeasureAllocations(observed, nested: true);
-
-        withOneApplying.Should().Be(withNone, "a nested execution takes the unobserved fast path, whatever observers apply");
-        observedClock.Reads.Should().Be(0, "a nested execution is never timed");
     }
 
     [Fact]
@@ -510,7 +476,7 @@ public class CompletionObserverIntegrationTests
         }
     }
 
-    private static long MeasureAllocations(ServiceProvider provider, bool nested = false)
+    private static long MeasureAllocations(ServiceProvider provider)
     {
         const int WarmUps = 3;
         const int Measured = 50;
@@ -521,8 +487,7 @@ public class CompletionObserverIntegrationTests
 
         for (var i = 0; i < contexts.Length; i++)
         {
-            var context = CreateContext(provider, new UnobservedCompletionQuery(), inRequest: false).Context;
-            contexts[i] = nested ? context.CreateNested(new UnobservedCompletionQuery(), skipAuthorisation: true) : context;
+            contexts[i] = CreateContext(provider, new UnobservedCompletionQuery(), inRequest: false).Context;
         }
 
         for (var i = 0; i < WarmUps; i++)
@@ -834,16 +799,6 @@ public partial class CompletionObserverQuery : IQuery<string>
         }
 
         return operation.Fail ? throw new InvalidOperationException("The operation failed") : "observed";
-    }
-}
-
-public partial class NestingCompletionObserverQuery : IQuery<string>
-{
-    public static async Task<string> HandleAsync(NestingCompletionObserverQuery operation, ApiOperationContext context, BlueprintAppExecutor executor)
-    {
-        var nested = await executor.ExecuteAsync(context.CreateNested(new CompletionObserverQuery(), skipAuthorisation: true));
-
-        return "nested " + ((OkResult<string>)nested).Content;
     }
 }
 

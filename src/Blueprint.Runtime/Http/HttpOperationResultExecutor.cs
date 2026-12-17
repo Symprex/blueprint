@@ -324,16 +324,6 @@ public class HttpOperationResultExecutor
             case UnhandledExceptionResult unhandledExceptionResult when DescriptorSupportsFailureResult(operationContext.Descriptor, unhandledExceptionResult):
                 await WriteUnhandledExceptionAsync(httpContext, operationContext, unhandledExceptionResult, httpOptions).ConfigureAwait(false);
                 return true;
-            case IDeferredResourceEventResult deferredEvent:
-                httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(result)!.Value;
-                httpContext.Response.ContentType = JsonContentType;
-                if (deferredEvent.ChangeType == ChangeType.Created && deferredEvent.ResolvedContent is not null)
-                {
-                    TrySetLocationHeader(httpContext, deferredEvent.ResolvedContent);
-                }
-
-                await WriteDeferredResourceEventEnvelopeAsync(httpContext, operationContext, deferredEvent).ConfigureAwait(false);
-                return true;
             case ResourceEventResult resourceEventResult:
                 httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(result)!.Value;
                 httpContext.Response.ContentType = JsonContentType;
@@ -392,7 +382,7 @@ public class HttpOperationResultExecutor
     /// <returns><see langword="true"/> when the result must be written as its status alone.</returns>
     private static bool TryGetBodilessStatusCode(OperationResult result, out int statusCode)
     {
-        statusCode = result is IDeferredResourceEventResult or ResourceEventResult or PlainTextResult
+        statusCode = result is ResourceEventResult or PlainTextResult
             ? HttpStatusMapping.GetStatusCode(result)!.Value
             : 0;
 
@@ -603,111 +593,6 @@ public class HttpOperationResultExecutor
         {
             writer.WritePropertyName(_propChangedValues);
             JsonSerializer.Serialize(writer, result.ChangedValues, CreateFallbackSerializerOptions(serializerOptions));
-        }
-
-        if (result.CorrelationId is not null)
-        {
-            writer.WriteString(_propCorrelationId, result.CorrelationId);
-        }
-
-        writer.WriteEndObject();
-        writer.Flush();
-
-        httpContext.Response.ContentLength = buffer.WrittenCount;
-        await WriteThreadBufferAsync(httpContext, buffer).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Writes an <see cref="IDeferredResourceEventResult"/> as a wire-compatible event envelope
-    /// that matches the shape produced by <see cref="WriteResourceEventEnvelopeAsync"/>.
-    /// Called after the pipeline has resolved the deferred self-query and populated <see cref="IDeferredResourceEventResult.ResolvedContent"/>.
-    /// </summary>
-    [UnconditionalSuppressMessage(
-        "Trimming",
-        "IL2026",
-        Justification = "Dictionary<string,object> metadata bags require runtime serialization for heterogeneous values. The data payload prefers the app-owned serializer context and only falls back to reflection for uncovered types.")]
-    [UnconditionalSuppressMessage(
-        "AOT",
-        "IL3050",
-        Justification = "Fallback serialization for metadata/secureData dictionaries uses runtime JSON when the app-owned context does not cover these types. AOT consumers must ensure full type coverage.")]
-    private static async Task WriteDeferredResourceEventEnvelopeAsync(
-        HttpContext httpContext,
-        ApiOperationContext operationContext,
-        IDeferredResourceEventResult result)
-    {
-        var serializerContext = operationContext.App.AppOwnedSerializerContext;
-        var serializerOptions = serializerContext?.Options ?? _emptyFallbackOptions;
-
-        var buffer = _threadLocalBuffer ??= new PooledBufferWriter();
-        buffer.Clear();
-
-        var writer = _threadLocalWriter;
-        if (writer is null)
-        {
-            writer = new Utf8JsonWriter(buffer);
-            _threadLocalWriter = writer;
-        }
-        else
-        {
-            writer.Reset(buffer);
-        }
-
-        writer.WriteStartObject();
-
-        writer.WriteString(_propObject, _valEvent);
-        writer.WriteString(_propEventId, result.EventId);
-        writer.WriteString(_propChangeType, _changeTypeStrings[(int)result.ChangeType]);
-        writer.WriteString(_propCreated, DateTimeOffset.UtcNow);
-
-        if (result.ResolvedContent is not null)
-        {
-            writer.WriteString(_propResourceObject, ApiResource.GetTypeName(result.ResolvedContent.GetType()));
-        }
-
-        // href: the event's resource type's registered self link filled from the resolved content or, when the self query
-        // could not load it, the self query, as legacy made a resource event's href
-        string? href = null;
-        var resourceType = (result as IResourceEventResourceType)?.ResourceType ?? result.ResolvedContent?.GetType();
-
-        if (resourceType is not null)
-        {
-            PipelineHelpers.TryCreateResourceEventHref(operationContext, resourceType, result.ResolvedContent ?? result.SelfQuery, out href);
-        }
-
-        if (href is not null)
-        {
-            writer.WriteString(_propHref, href);
-        }
-
-        // data: serialize the resolved content, or, when the self query was not run or loaded nothing, write no key, as
-        // legacy wrote a resource event with no data and as ResourceEvent.Data is written
-        if (result.ResolvedContent is not null)
-        {
-            writer.WritePropertyName(_propData);
-
-            var dataType = result.ResolvedContent.GetType();
-            var dataTypeInfo = SerializerContextTypeInfoCache.Get(operationContext.App, dataType, httpContext.RequestServices);
-
-            if (dataTypeInfo is not null)
-            {
-                JsonSerializer.Serialize(writer, result.ResolvedContent, dataTypeInfo);
-            }
-            else
-            {
-                JsonSerializer.Serialize(writer, result.ResolvedContent, dataType, CreateFallbackSerializerOptions(serializerOptions));
-            }
-        }
-
-        if (result.Metadata is not null)
-        {
-            writer.WritePropertyName(_propMetadata);
-            JsonSerializer.Serialize(writer, result.Metadata, CreateFallbackSerializerOptions(serializerOptions));
-        }
-
-        if (result.SecureData is not null)
-        {
-            writer.WritePropertyName(_propSecureData);
-            JsonSerializer.Serialize(writer, result.SecureData, CreateFallbackSerializerOptions(serializerOptions));
         }
 
         if (result.CorrelationId is not null)
