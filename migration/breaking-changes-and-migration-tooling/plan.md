@@ -13,11 +13,11 @@ Without explicit migration tooling, we would trade legacy runtime complexity for
 
 ## Evidence
 
-- Widespread legacy activation usage across a large consuming app's HTTP applications: `.AddAuthentication(...)`, `.AddAuthorisation()`, and `.AddOpenApi(...)`
+- Widespread legacy activation usage across Signature365 HTTP applications: `.AddAuthentication(...)`, `.AddAuthorisation()`, and `.AddOpenApi(...)`
 - Partial usage of `.AddHateoasLinks()`, showing that some current activation APIs represent optional customization rather than a capability that should be architecturally absent
-- a consuming app's `FromResourceAttribute.cs` plus usage scan showing `[FromResource(...)]` appears 154 times
+- `D:\Projects\Signature365\src\Core\Symprex.Signature365.Common.Core\Authorisation\FromResourceAttribute.cs` plus usage scan showing `[FromResource(...)]` appears 154 times
 - Usage scan showing `{Auth:...}` placeholders appear 140 times
-- `<legacy Blueprint>\Blueprint.Http\Middleware\ResourceEventHandler.cs` showing the current nested-execution trigger is resource-event self-query rather than a broad public feature
+- `D:\Projects\Signature365\src\Blueprint\Blueprint.Http\Middleware\ResourceEventHandler.cs` showing the current nested-execution trigger is resource-event self-query rather than a broad public feature
 
 ## Migration goal
 
@@ -25,7 +25,7 @@ Make every deliberate breaking change explicit, classify whether it is analyzer-
 
 ## Recommended consumer-app migration workflow
 
-The canonical execution workflow for migrating a legacy Blueprint app lives in `docs\refactoring-workflow.md`.
+The canonical execution workflow for migrating a Signature365 app lives in `docs\refactoring-workflow.md`.
 
 This plan owns:
 

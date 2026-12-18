@@ -17,7 +17,7 @@ every pipeline carried a deferral step and every query pipeline an outbox step. 
 property ownership, idempotency, `[RetryOn]`, audit and the completion observers had an `IsNested` branch. A nested query
 also ran the full query pipeline, authorisers included, in the middle of a command.
 
-The one large consumer calls no nested operation of its own. It has moved every event that used a self
+Signature365, the one large consumer, calls no nested operation of its own. It has moved every event that used a self
 query onto a loader its handler calls and gives to `.New(resource)` or a mapper. Its only remaining use of a query in an
 event was a deleted event, which has no data and took only its href from the query.
 

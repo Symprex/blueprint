@@ -18,7 +18,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// <remarks>
 /// <para>
 /// Legacy generated a schema for any type by reflection. Where the property's type is an operation's own type, as
-/// a consuming vCard app's <c>PreviewVCardFieldsQuery.Body</c> is an <c>UpdateVCardFieldsCommand</c>, legacy's schema for
+/// Signature365's VCard <c>PreviewVCardFieldsQuery.Body</c> is an <c>UpdateVCardFieldsCommand</c>, legacy's schema for
 /// it was that operation's request body, the one schema it made for the type. VCard's committed document references
 /// <c>UpdateVCardFieldsCommand</c> from the property, and so does this document now.
 /// </para>
@@ -183,7 +183,7 @@ public sealed class OpenApiUndescribedBodyTypeTests
         // R169: the document reaches a request body's nested types through the types the context has metadata for. A List<T>,
         // T[] or Dictionary<,> of an item the context declares, when it does not declare the collection type itself and no
         // declared type reaches it, is never walked: the item has no component and the property stays a bare object, yet
-        // the item is described, so no warning named it. A large consuming app needed the collection declared too.
+        // the item is described, so no warning named it. S365 needed the collection declared too.
         var (_, rendered) = OpenApiDocumentEndpoint.Create(new IntegrationTestBlueprintApp(), new OpenApiInfoOptions());
         using var document = JsonDocument.Parse(rendered.Json);
         var item = "Blueprint.SourceGenerator.Tests.Integration.Http.DeclaredOnlyBodyItem";

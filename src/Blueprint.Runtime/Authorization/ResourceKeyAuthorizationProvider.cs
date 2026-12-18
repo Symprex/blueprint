@@ -33,7 +33,7 @@ namespace Blueprint.Authorization;
 /// <b>Listing.</b> In <see cref="ResourceAuthorizationMode.Listing"/> mode, asked when an operation is listed before any
 /// resource exists (an authorisation manifest), a key whose template has a property token was cut at it, so it is only a
 /// literal prefix. The grants are matched against it with <see cref="ResourceGrants.IsPrefixCompatibleWith"/>, as
-/// legacy Blueprint consumers matched them. That accepts two shapes execution never honours, so an operation can be listed and then
+/// Signature 365 matched them. That accepts two shapes execution never honours, so an operation can be listed and then
 /// refused: an exact grant that is an ancestor of the prefix (<c>/Partners/p</c> for <c>/Partners/p/Users/</c>), and a
 /// grant beneath the prefix that diverges from the rest of the template (<c>/Tenants/ten_1/Groups/*</c> for
 /// <c>/Tenants/{TenantId}/Users</c>). A listing is never an execution decision. A key whose template has no property token
@@ -174,7 +174,7 @@ public sealed class ResourceKeyAuthorizationProvider : IResourceAuthorizationPro
     /// resource places itself without an expander. A partial key that ends none of them is returned unchanged.
     /// </summary>
     /// <remarks>
-    /// Kept as the legacy consumer authoriser has it, for D10 parity: the loop does not stop at the first match, so when several
+    /// Kept as Signature 365's authoriser has it, for D10 parity: the loop does not stop at the first match, so when several
     /// keys end with the partial key the last one wins, and the suffix is not held to a segment boundary.
     /// </remarks>
     private static ResourceKey MatchResourceKey(ResourceKey partialKey, IHaveResourceKeys resource)

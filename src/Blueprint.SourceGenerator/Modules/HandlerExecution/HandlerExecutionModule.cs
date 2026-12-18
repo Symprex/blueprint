@@ -145,7 +145,7 @@ public sealed class HandlerExecutionModule : IBlueprintSourceGeneratorModule, IP
 
             // Parameterless handlers are constructed directly. The previous pattern
             // (ResolveOrCreateHandler) did a wasteful DI GetService call that always returned null
-            // for legacy-style external handlers. Direct construction saves one virtual dispatch + hash lookup per request.
+            // for S365-style handlers. Direct construction saves one virtual dispatch + hash lookup per request.
             if (isParameterlessHandler)
             {
                 context.DeclareVariable(
@@ -162,7 +162,7 @@ public sealed class HandlerExecutionModule : IBlueprintSourceGeneratorModule, IP
                     context.GetCompiledHandlerConstructorExpression(handlerClassFullName));
             }
 
-            // Populate well-known base-class properties (e.g., legacy ApiOperations subclasses built on BlueprintApiOperations).
+            // Populate well-known base-class properties (e.g., S365 ApiOperations subclasses built on BlueprintApiOperations).
             var propertyInjections = context.GetPropertyInjections();
             if (propertyInjections is { Count: > 0 })
             {

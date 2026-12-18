@@ -4,7 +4,7 @@ using Blueprint.Model.Attributes;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Http.SchemaNameCollisions;
 
-// Types whose schema names collide, as a consuming generation app has them: a type and its "...ApiResource" twin that
+// Types whose schema names collide, as Signature365's Generation app has them: a type and its "...ApiResource" twin that
 // Replace("ApiResource", "") maps together, and two types of one simple name. Each carries a property no other has, so a
 // reference shows which schema it lands on. The operations are ordered so that neither the types' own names nor the names
 // of the roots that reach them put the colliding types in the order the document reaches them in.
@@ -101,7 +101,7 @@ public sealed class CollisionMatchApiResource
     public string? OnlyOnMatchResource { get; init; }
 }
 
-/// <summary>Holds the <c>CollisionMatch</c> a later operation reaches, as a consuming portal's contract has its own.</summary>
+/// <summary>Holds the <c>CollisionMatch</c> a later operation reaches, as Signature365's Portal contract has its own.</summary>
 public static class CollisionPortal
 {
     /// <summary>The <c>CollisionMatch</c> the later operation reaches.</summary>

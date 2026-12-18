@@ -9,7 +9,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// the <c>eventId</c> and <c>resourceObject</c> of its events, for a name with an acronym as for any other.
 /// </summary>
 /// <remarks>
-/// Legacy (<c>Blueprint.Http/ApiResource.cs:28-31</c>, <c>:68-77</c>) set <c>$object</c>
+/// Legacy (Signature365 <c>origin/master</c>, <c>Blueprint.Http/ApiResource.cs:28-31</c>, <c>:68-77</c>) set <c>$object</c>
 /// to <c>GetTypeName(GetType())</c>, which lowers the first character only: <c>SMSAlertApiResource</c> was
 /// <c>sMSAlert</c>. The generated override lowered the whole leading acronym (<c>smsAlert</c>), so the two disagreed.
 /// An explicit name is different: legacy's <c>GatewayImportRunApiResource</c> set its own <c>$object</c> from

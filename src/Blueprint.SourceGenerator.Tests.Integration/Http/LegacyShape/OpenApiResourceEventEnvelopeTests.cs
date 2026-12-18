@@ -11,8 +11,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// did, rather than advertising the bare resource.
 /// </summary>
 /// <remarks>
-/// The envelope's properties are legacy's <c>ResourceEventOfPartnerTenant</c>, from a consuming partners
-/// app's committed document, and so is its status, 200, which the host sends for every legacy resource event.
+/// The envelope's properties are legacy's <c>ResourceEventOfPartnerTenant</c>, from Signature365's committed Partners
+/// document, and so is its status, 200, which the host sends for every legacy resource event.
 /// </remarks>
 public class OpenApiResourceEventEnvelopeTests
 {

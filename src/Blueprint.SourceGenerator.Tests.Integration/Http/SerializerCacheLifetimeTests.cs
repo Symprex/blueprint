@@ -15,7 +15,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// <remarks>
 /// The caches are static and keyed by the app's <see cref="System.Text.Json.Serialization.JsonSerializerContext" /> (or
 /// its options). A process that builds an app per host - a test suite building a host per test is the common case -
-/// otherwise keeps every app's context, options and reflection metadata until it exits. A consuming portal's test shard
+/// otherwise keeps every app's context, options and reflection metadata until it exits. Signature365's Portal test shard
 /// held 1,121 of them and outgrew a 16 GB CI runner.
 /// </remarks>
 public sealed class SerializerCacheLifetimeTests

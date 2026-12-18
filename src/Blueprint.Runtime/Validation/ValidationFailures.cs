@@ -30,7 +30,8 @@ public sealed class ValidationFailures
 
     /// <summary>
     /// The property key used for form-level (non-property-specific) validation messages: <c>form</c>, as legacy
-    /// Blueprint's <c>ValidationFailures.FormLevelPropertyName</c> was.
+    /// Blueprint's <c>ValidationFailures.FormLevelPropertyName</c> was (Signature365 <c>8b40ecc961</c>,
+    /// <c>Blueprint/Validation/ValidationFailures.cs:14-18</c>).
     /// </summary>
     public const string FormLevelPropertyName = "form";
 

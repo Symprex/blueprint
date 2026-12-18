@@ -16,7 +16,7 @@ namespace Blueprint.SourceGenerator.Benchmarks.FullPipeline;
 /// <summary>
 /// Measures end-to-end pipeline execution cost across representative real-world scenarios.
 /// Each benchmark exercises the full generated pipeline path: validation, handler invocation,
-/// and result wrapping — mirroring production consumer patterns at various complexity levels.
+/// and result wrapping — mirroring production S365 patterns at various complexity levels.
 /// </summary>
 [Config(typeof(InProcessBenchmarkConfig))]
 [MemoryDiagnoser]

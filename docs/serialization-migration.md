@@ -4,7 +4,7 @@ This guide covers setting up source-generated JSON serialization for Blueprint
 source-gen consumers. Blueprint requires an app-owned `JsonSerializerContext`
 declared via `[BlueprintAppSerializerContext]`.
 
-> **Note for legacy consumers:** a typical legacy consumer already uses System.Text.Json (STJ) for all
+> **Note for Signature365:** S365 already uses System.Text.Json (STJ) for all
 > API request/response serialization. Newtonsoft.Json is only used for Marten
 > document storage (via `JsonNetSerializer`) and is unaffected by this migration.
 > The main task is adding a `JsonSerializerContext` with `[JsonSerializable]`
@@ -60,7 +60,7 @@ rg "ListApiResource<|PagedApiResource<|ContinuationPagedApiResource<" --type cs
 
 ### 3. Check NodaTime Serialization
 
-Legacy consumers often use NodaTime extensively with `NodaTime.Serialization.JsonNet`. The STJ
+S365 uses NodaTime extensively with `NodaTime.Serialization.JsonNet`. The STJ
 equivalent is `NodaTime.Serialization.SystemTextJson`.
 
 ```xml

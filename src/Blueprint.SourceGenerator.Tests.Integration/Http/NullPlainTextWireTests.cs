@@ -16,9 +16,9 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// status with an empty body.
 /// </summary>
 /// <remarks>
-/// Legacy (<c>Blueprint.Http/PlainTextResult.cs</c>) kept the content as given (:21-37).
+/// Legacy (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Http/PlainTextResult.cs</c>) kept the content as given (:21-37).
 /// It set the result's status (<c>HttpResult.cs:41-56</c>) and wrote the content through an
-/// <c>HttpResponseStreamWriter</c>, which writes nothing for a null string (:50-63). A consuming app's log download
+/// <c>HttpResponseStreamWriter</c>, which writes nothing for a null string (:50-63). Signature365's log download
 /// returns one for a session with no log.
 /// </remarks>
 public sealed class NullPlainTextWireTests

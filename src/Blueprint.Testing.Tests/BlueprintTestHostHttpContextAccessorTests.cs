@@ -12,13 +12,14 @@ namespace Blueprint.Testing.Tests;
 /// <summary>
 /// Proves that <see cref="BlueprintTestHost{TApp,TExec}"/> gives <see cref="IHttpContextAccessor"/> the HTTP context of the
 /// operation it executes, as a real request does and as legacy Blueprint's test harness did, so that a dependency reading
-/// the accessor (a bus-backed resource-event audit repository reads its user) sees the executing user.
+/// the accessor (Signature365's <c>BusResourceEventAuditRepository</c> reads its user) sees the executing user.
 /// </summary>
 /// <remarks>
-/// A legacy Blueprint consumer's <c>ApiFixture</c> gave every HTTP operation — one with a link attribute, as legacy
-/// Blueprint's <c>HttpHost</c> required — an HTTP context configured by <c>ConfigureHttp</c>, with the current user.
-/// <c>ConfigureHttp</c> gave the connection a loopback remote address and set the context on the
-/// scope's <see cref="IHttpContextAccessor"/> (legacy <c>Blueprint.Testing</c>'s <c>ApiOperationContextSetup</c>). An operation
+/// Legacy Signature365's <c>ApiFixture</c> gave every HTTP operation — one with a link attribute (Signature365
+/// <c>8b40ecc961</c>, <c>Blueprint.Http/HttpHost.cs:47-50</c>) — an HTTP context configured by <c>ConfigureHttp</c>
+/// (<c>backend/tests/Symprex.Signature365.TestHelpers/ApiFixture.cs:270-279</c>), with the current user
+/// (<c>:275-278</c>). <c>ConfigureHttp</c> gave the connection a loopback remote address and set the context on the
+/// scope's <see cref="IHttpContextAccessor"/> (<c>Blueprint.Testing/ApiOperationContextSetup.cs:46</c>, <c>:61</c>). An operation
 /// that was not an HTTP operation was given no HTTP context at all.
 /// </remarks>
 public sealed class BlueprintTestHostHttpContextAccessorTests : IDisposable

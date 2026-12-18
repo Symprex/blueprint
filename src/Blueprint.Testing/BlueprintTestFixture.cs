@@ -9,7 +9,7 @@ namespace Blueprint.Testing;
 /// <summary>
 /// A high-level test fixture that wraps <see cref="BlueprintTestHost{TApp,TExec}"/> with ambient
 /// authentication, direct test-double accessors, and convenience methods that minimise per-test
-/// boilerplate. This matches the legacy <c>ApiFixture</c> shape so migration churn is
+/// boilerplate. This matches the Signature 365 <c>ApiFixture</c> shape so migration churn is
 /// limited to fixture construction rather than every test method.
 /// <para>
 /// <strong>Ambient auth</strong>: set <see cref="Authentication"/> once in the fixture and it
@@ -76,7 +76,7 @@ public sealed class BlueprintTestFixture<TApp, TExec> : IDisposable, IAsyncDispo
     public TestMessageCollector? Messages { get; }
 
     /// <summary>
-    /// Alias for <see cref="Messages"/> that mirrors the legacy <c>ApiFixture.Bus</c> property,
+    /// Alias for <see cref="Messages"/> that mirrors the S365 <c>ApiFixture.Bus</c> property,
     /// reducing churn when migrating tests that use <c>api.Bus.Should().HavePublished&lt;T&gt;()</c>.
     /// </summary>
     public TestMessageCollector? Bus => this.Messages;
@@ -141,12 +141,12 @@ public sealed class BlueprintTestFixture<TApp, TExec> : IDisposable, IAsyncDispo
     }
 
     // ──────────────────────────────────────────────
-    //  ExecuteWithAuth — legacy migration shim
+    //  ExecuteWithAuth — S365 migration shim
     // ──────────────────────────────────────────────
 
     /// <summary>
     /// Executes an operation with an authenticated user built from the provided claims, bypassing
-    /// the fixture's ambient auth. This is a direct migration shim for legacy Blueprint consumers'
+    /// the fixture's ambient auth. This is a direct migration shim for S365's
     /// <c>TestApiOperationExecutor.ExecuteWithAuth(operation, claims...)</c>.
     /// </summary>
     /// <param name="operation">The operation instance to execute.</param>
@@ -161,7 +161,7 @@ public sealed class BlueprintTestFixture<TApp, TExec> : IDisposable, IAsyncDispo
 
     /// <summary>
     /// Executes an operation with an authenticated user built from the provided claims and
-    /// unwraps the result. This is a direct migration shim for legacy Blueprint consumers'
+    /// unwraps the result. This is a direct migration shim for S365's
     /// <c>TestApiOperationExecutor.ExecuteWithAuth(operation, claims...)</c>.
     /// </summary>
     /// <typeparam name="TResult">The expected result type.</typeparam>
@@ -197,7 +197,7 @@ public sealed class BlueprintTestFixture<TApp, TExec> : IDisposable, IAsyncDispo
 
     /// <summary>
     /// Executes a query operation constrained to <see cref="IQuery{TResult}"/> and unwraps the result.
-    /// This overload matches the legacy <c>ApiFixture.QueryAsync&lt;TResult&gt;(IQuery&lt;TResult&gt;)</c>
+    /// This overload matches the S365 <c>ApiFixture.QueryAsync&lt;TResult&gt;(IQuery&lt;TResult&gt;)</c>
     /// signature so migrated tests compile without changes.
     /// </summary>
     /// <typeparam name="TResult">The query result type.</typeparam>
@@ -235,7 +235,7 @@ public sealed class BlueprintTestFixture<TApp, TExec> : IDisposable, IAsyncDispo
 
     /// <summary>
     /// Executes a command constrained to <see cref="ICommand{TResult}"/> and unwraps the result.
-    /// This overload matches the legacy <c>ApiFixture.CommandAsync&lt;TResult&gt;(ICommand&lt;TResult&gt;)</c>
+    /// This overload matches the S365 <c>ApiFixture.CommandAsync&lt;TResult&gt;(ICommand&lt;TResult&gt;)</c>
     /// signature so migrated tests compile without changes.
     /// </summary>
     /// <typeparam name="TResult">The command result type.</typeparam>
@@ -274,7 +274,7 @@ public sealed class BlueprintTestFixture<TApp, TExec> : IDisposable, IAsyncDispo
     /// <summary>
     /// Executes a background task operation through the pipeline. Background tasks run without
     /// authentication context — the ambient auth identity is temporarily cleared for the duration
-    /// of the call, matching the legacy <c>BackgroundTaskAsync</c> behavior where
+    /// of the call, matching the S365 <c>BackgroundTaskAsync</c> behavior where
     /// <c>ClaimsIdentity</c> and <c>UserAuthorisationContext</c> are nulled.
     /// </summary>
     /// <param name="task">The background task operation instance.</param>
@@ -291,7 +291,7 @@ public sealed class BlueprintTestFixture<TApp, TExec> : IDisposable, IAsyncDispo
 
     /// <summary>
     /// Executes a background task constrained to <see cref="IBackgroundTask"/>. This overload
-    /// matches the legacy <c>ApiFixture.BackgroundTaskAsync(IBackgroundTask)</c> signature.
+    /// matches the S365 <c>ApiFixture.BackgroundTaskAsync(IBackgroundTask)</c> signature.
     /// Authentication is automatically cleared for the execution.
     /// </summary>
     /// <param name="task">The strongly-typed background task.</param>
@@ -313,7 +313,7 @@ public sealed class BlueprintTestFixture<TApp, TExec> : IDisposable, IAsyncDispo
     /// <summary>
     /// Executes a message/event handler operation through the pipeline, returning the raw
     /// <see cref="OperationResult"/>. Messages execute anonymously (no authentication) matching
-    /// the legacy pattern where message handlers run as system operations. Failed results
+    /// the S365 pattern where message handlers run as system operations. Failed results
     /// (<see cref="ValidationFailedResult"/> or <see cref="UnhandledExceptionOperationResult"/>)
     /// automatically throw so tests fail fast.
     /// </summary>
@@ -372,7 +372,7 @@ public sealed class BlueprintTestFixture<TApp, TExec> : IDisposable, IAsyncDispo
 
     /// <summary>
     /// Resolves <see cref="IOptions{T}"/> from the root DI container and returns the
-    /// <see cref="IOptions{T}.Value"/>. Matches the legacy <c>ApiFixture.GetOptions&lt;T&gt;()</c> pattern.
+    /// <see cref="IOptions{T}.Value"/>. Matches the S365 <c>ApiFixture.GetOptions&lt;T&gt;()</c> pattern.
     /// </summary>
     /// <typeparam name="T">The options type.</typeparam>
     /// <returns>The configured options value.</returns>
@@ -427,7 +427,7 @@ public sealed class BlueprintTestFixture<TApp, TExec> : IDisposable, IAsyncDispo
     /// <summary>
     /// Re-executes all published messages through the pipeline, simulating bus delivery.
     /// Each published message is executed via <see cref="MessageAsync"/> (anonymous, no auth).
-    /// Failures from individual messages are silently swallowed to mirror the legacy
+    /// Failures from individual messages are silently swallowed to mirror the S365
     /// <c>RunAllPublishedMessagesAsync</c> pattern where bus handlers tolerate individual failures.
     /// </summary>
     /// <returns>The published messages that were dispatched.</returns>
@@ -450,7 +450,7 @@ public sealed class BlueprintTestFixture<TApp, TExec> : IDisposable, IAsyncDispo
                 }
                 catch
                 {
-                    // Swallow: mirrors the legacy pattern where individual handler failures don't
+                    // Swallow: mirrors S365 pattern where individual handler failures don't
                     // stop the remaining messages from being dispatched.
                 }
             }
@@ -486,7 +486,7 @@ public sealed class BlueprintTestFixture<TApp, TExec> : IDisposable, IAsyncDispo
 
     /// <summary>
     /// Re-executes all published messages and then clears the message collector, preventing
-    /// re-processing on subsequent calls. This matches the legacy
+    /// re-processing on subsequent calls. This matches the S365
     /// <c>RunAndConsumeAllPublishedMessagesAsync</c> pattern for multi-step integration tests.
     /// </summary>
     /// <returns>The published messages that were dispatched.</returns>

@@ -10,8 +10,8 @@ namespace Blueprint.SourceGenerator.Sample.Api;
 /// </summary>
 /// <remarks>
 /// <para>
-/// This is the equivalent of legacy Blueprint's <c>HangfireBackgroundTaskScheduleProvider</c>.
-/// The production flow:
+/// This is the equivalent of legacy Blueprint's <c>HangfireBackgroundTaskScheduleProvider</c>
+/// from Signature365. The production flow:
 /// <list type="number">
 /// <item>Handler code calls <c>scheduler.Enqueue(task)</c> during execution</item>
 /// <item>Tasks are buffered in <c>BackgroundTaskScheduler</c> until flush</item>

@@ -17,15 +17,15 @@ Handler returns ResourceEvent<T>
 ```
 
 Links are added after the audit, as legacy's `LinkGeneratorMiddlewareBuilder` ran after its
-`ResourceEventHandlerMiddlewareBuilder` in each generated command pipeline: the audited data
-carries only the links its handler gave it (legacy consumers stored `"$links":{}` for
+`ResourceEventHandlerMiddlewareBuilder` (`AdminPortalCloseTenantCommandExecutorPipeline.cs:140-149`): the audited data
+carries only the links its handler gave it (Signature365 stored `"$links":{}` for
 handler-returned data). In an app registered with `DisableHateoasLinks()` — a legacy app that never called
 `AddHateoasLinks()` — no pipeline links, so the data is audited and written with
 `"$links":{}`; its `Href`, made from the resource type's self link, is unaffected.
 
 `ResourceEventAuditModule` activates for commands only, as legacy's `ResourceEventHandlerMiddlewareBuilder` matched
-`IsCommand`. A query that returns a
-resource event, as an admin app's query might return the one another service gave it, passes
+`IsCommand` (Signature365 `8b40ecc961`, `ResourceEventHandlerMiddlewareBuilder.cs:12-15`). A query that returns a
+resource event, as Signature365's AdminPortal injection override queries return the one Subscriptions gave them, passes
 it on as its handler returned it: not stamped, no href made, and neither the audit sink nor the audit repository is given
 it. The event keeps the data its handler gave it. Data it hands on from another
 operation is still expanded, as legacy's `ResourceExpandMiddleware` matched every operation.
@@ -34,20 +34,20 @@ A legacy `ResourceEvent`'s `Metadata` and `SecureData` begin empty, so every eve
 (`ResourceEvent.cs:140`, `:146`). For a command's event the module fills `Metadata` as legacy's `ResourceEventHandler`
 did (`ResourceEventHandler.cs:34-46`), each entry through the indexer: the user's authorisation context's entries, then
 the request's `IpAddress` (legacy's `GetClientIpAddress`, `HttpRequestExtensions.cs:16-98`) and, when the request has the
-header, `UserAgent`, then every registered `IContextMetadataProvider`'s. A legacy consumer stores the dictionary with every
-audited event. Outside a request the request's entries are left out, where legacy threw.
+header, `UserAgent`, then every registered `IContextMetadataProvider`'s. Signature365 stores the dictionary with every
+audited event (`EventMapper.cs:29`). Outside a request the request's entries are left out, where legacy threw.
 
 ### Key Types
 
 | Type | Role | Location |
 |------|------|----------|
-| `ResourceEvent` | Legacy base class (legacy consumers use) | `Blueprint.Runtime.Http` |
+| `ResourceEvent` | Legacy base class (S365 uses) | `Blueprint.Runtime.Http` |
 | `ResourceCreated<T>` / Updated / Deleted | Convenience constructors | `Blueprint.Runtime.Http` |
 | `ResourceEventResult` | New source-gen-oriented type | `Blueprint.Runtime.Exec` |
-| `ResourceEventDefinition<T>` | Factory pattern (e.g. `ClientEvents.Created`) | `Blueprint.Runtime.Http` |
+| `ResourceEventDefinition<T>` | Factory pattern (S365 `ClientEvents.Created`) | `Blueprint.Runtime.Http` |
 | `IResourceEventAuditSink` | DI-registered audit hook | `Blueprint.Runtime.Auditing` |
 
-### Legacy Consumer Usage Patterns
+### S365 Usage Patterns
 
 1. **Inline Data** (most common): `return new ResourceCreated<TResource>(resource)`
 2. **Self-query** (deferred loading), removed in 4.0; the handler gives the event its data, or a deleted event its href with `ForHref` ([Resource events carry their own data; self queries and nested execution are removed](adr/2026-12-15-resource-events-carry-their-own-data.md))
@@ -96,7 +96,7 @@ Instead of runtime pattern matching across 3 result types, generate the exact ty
 
 ### ❌ Phase 3: Not Recommended
 
-**5. Full ResourceEvent construction in generated code** — consumers' factory patterns (`ResourceEventDefinition.For(...)`) are user-defined and outside generator control.
+**5. Full ResourceEvent construction in generated code** — S365's factory patterns (`ResourceEventDefinition.For(...)`) are user-defined and outside generator control.
 
 **6. Self-query execution inlining** — Moot: self queries were removed in 4.0 ([Resource events carry their own data; self queries and nested execution are removed](adr/2026-12-15-resource-events-carry-their-own-data.md)).
 
@@ -105,20 +105,20 @@ Instead of runtime pattern matching across 3 result types, generate the exact ty
 ## Design Constraints
 
 1. **Audit sink is DI-registered**: Can't be resolved at source-gen time.
-2. **ResourceEventDefinition factories**: User-defined patterns — a consumer may use `ClientEvents.Created.New(x)` which is outside generator visibility.
+2. **ResourceEventDefinition factories**: User-defined patterns — S365 uses `ClientEvents.Created.New(x)` which is outside generator visibility.
 3. **Metadata/SecureData can be data-dependent**: `.WithSecureData("key", computedValue)` depends on runtime state.
 
 ## Codemod Strategy
 
-For migrating a legacy consumer to source-generated `ResourceEventResult`:
+For migrating S365 to source-generated `ResourceEventResult`:
 
 1. **No immediate codemod needed** — the current `ResourceEvent<T>` pattern is fully supported by the generated pipeline (`ResourceEventAuditModule` handles both types).
-2. **Future consideration**: When a consumer stabilizes on new Blueprint, a codemod could convert `ResourceEvent<T>` → `ResourceEventResult<T>` for operations that don't need metadata/secureData. This gives a cleaner contract but is purely cosmetic.
-3. **The `ResourceEventDefinition<T>` factory pattern** used in an identity service (`ClientEvents.Created`) is ergonomic and should be preserved — it's a pattern on top of `ResourceEvent`, not an alternative to it.
+2. **Future consideration**: When S365 stabilizes on new Blueprint, a codemod could convert `ResourceEvent<T>` → `ResourceEventResult<T>` for operations that don't need metadata/secureData. This gives a cleaner contract but is purely cosmetic.
+3. **The `ResourceEventDefinition<T>` factory pattern** used in IdentityServer (`ClientEvents.Created`) is ergonomic and should be preserved — it's a pattern on top of `ResourceEvent`, not an alternative to it.
 
 ## Conclusion
 
-**Recommended approach**: Keep the current dual-path (`ResourceEvent` + `ResourceEventResult`) architecture. The generated pipeline already handles both efficiently. The most impactful improvement was the `FillUrlTemplate` StringBuilder optimization (shipped), which eliminates the worst allocation pattern in the event flow. No consumer codemod is needed for resource events — they work correctly as-is.
+**Recommended approach**: Keep the current dual-path (`ResourceEvent` + `ResourceEventResult`) architecture. The generated pipeline already handles both efficiently. The most impactful improvement was the `FillUrlTemplate` StringBuilder optimization (shipped), which eliminates the worst allocation pattern in the event flow. No S365 codemod is needed for resource events — they work correctly as-is.
 
 ## Related Files
 

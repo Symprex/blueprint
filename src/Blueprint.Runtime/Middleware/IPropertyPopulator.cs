@@ -7,7 +7,7 @@ namespace Blueprint.Runtime.Middleware;
 /// (e.g., JWT claims, tenant accessor, or correlation state) during the Population pipeline stage.
 /// <para>
 /// This is the compile-time-safe equivalent of legacy Blueprint's middleware-based property population pattern.
-/// In legacy Blueprint apps, a <c>SetTenantMiddleware</c> auto-populated <c>TenantId</c> properties from JWT claims;
+/// In Signature365, <c>SetTenantMiddleware</c> auto-populated <c>TenantId</c> properties from JWT claims;
 /// implementors of this interface achieve the same by inspecting the operation instance and claims principal
 /// within the generated pipeline's Population stage.
 /// </para>

@@ -6,8 +6,8 @@ namespace Blueprint.Runtime.Http;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Legacy set every route's <c>operationId</c> to its operation's name (legacy Blueprint's
-/// <c>OpenApiDocumentBuilder</c>), so an operation at several URLs had one id at each.
+/// Legacy set every route's <c>operationId</c> to its operation's name (Signature365 <c>8b40ecc961</c>,
+/// <c>Blueprint.OpenApi/OpenApiDocumentBuilder.cs:94-109</c>), so an operation at several URLs had one id at each.
 /// NSwag's <c>OpenApiDocument.ToJson</c> then called <c>GenerateOperationIds</c>, which this ports step for step,
 /// over the document's operations in path order and, within a path, method order:
 /// </para>

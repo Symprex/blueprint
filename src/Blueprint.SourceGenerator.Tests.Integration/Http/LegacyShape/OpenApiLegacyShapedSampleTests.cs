@@ -6,13 +6,13 @@ using Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescriptor
 namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 
 /// <summary>
-/// Pins the legacy-shaped sample as a large legacy consumer would configure it — legacy naming, request bodies keyed by type,
+/// Pins the legacy-shaped sample as Signature365 would configure it — legacy naming, request bodies keyed by type,
 /// query parameters named by property, and its own <c>Replace("ApiResource", "").Replace("PagedOf", "Paged")</c> — against
 /// the document legacy Blueprint produced for the same shapes.
 /// </summary>
 /// <remarks>
 /// Every expected fact is taken from legacy: names from NJsonSchema 11.1 run on the same shapes of type, then that
-/// rule; property shapes from a consuming partners app's committed document (<c>PartnerTenant</c>,
+/// rule; property shapes from Signature365's committed Partners document (<c>PartnerTenant</c>,
 /// <c>PagedPartnerCompany</c>, <c>PartnerListOfCountry</c>, <c>ResourceEventOfPartnerTenant</c>,
 /// <c>CreatePartnerTenantCommand</c>, <c>GET /partners</c>'s parameters).
 /// </remarks>

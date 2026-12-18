@@ -95,7 +95,7 @@ public sealed class BlueprintTestHostBuilder<TApp, TExec>
     /// <summary>
     /// Builds a <see cref="BlueprintTestFixture{TApp,TExec}"/> that wraps the host with ambient
     /// authentication, direct test-double access, and convenience methods. This is the
-    /// recommended entry point for consumer tests that follow the legacy fixture pattern.
+    /// recommended entry point for consumer tests that follow the S365 fixture pattern.
     /// <para>
     /// Consider calling <see cref="WithTestDefaults"/> before this method to auto-register
     /// the standard test doubles.

@@ -9,7 +9,7 @@
 #198 turns a unit of work save that the store refuses because another request wrote first
 (`ConcurrencyException`, `DocumentAlreadyExistsException`) into `ConcurrencyConflictException`, answered with the
 operation's `[ConcurrencyConflictError]` 409. The save runs after the handler has returned, so a find-or-create handler
-(such as a consumer's *Ensure organisation for a HubSpot company*) never sees the clash and cannot return the winner.
+(Signature365's *Ensure organisation for a HubSpot company*) never sees the clash and cannot return the winner.
 Today such handlers save part-way, in a session of their own, to catch it.
 
 Rerunning the operation fixes that with no special code: the rerun's lookup finds the winner. But a rerun is only
@@ -92,7 +92,7 @@ directly is safe only if every such call is **idempotent across reruns**:
 Chargebee is the case in hand: its `chargebee-idempotency-key` lasts 30 minutes, answers a repeat whose body differs
 with a 422, replays a cached 5xx, and does not cover the estimate APIs. So a rerun that recomputes a body (a new
 timestamp, a re-read price) gets a 422, and a key that changes per rerun gets a second charge. A key made from
-something the rerun does not change — the operation's own identity (a Rebus message id, as one consumer's
+something the rerun does not change — the operation's own identity (a Rebus message id, as Signature365's
 `ChargebeeIdempotencyKeys.ForMessage` already does) plus the call's purpose — passes both.
 
 Better still, and the direction this ADR sets: **move the outside call out of the handler** into a message the
@@ -100,7 +100,7 @@ handler sends through the outbox, handled by its own handler keyed by message id
 discarded with it (table above) and the call happens once, after the save that made it right. That is what makes a
 handler rerunnable without a rule to follow.
 
-The largest consumer now makes that the rule: an API handler makes no third-party writes, and sends them through the outbox
+Signature365 now makes that the rule: an API handler makes no third-party writes, and sends them through the outbox
 instead. Under that rule nothing an API handler does directly needs a key that survives a rerun, so its rerun is safe
 apart from what the generator refuses: BPRT002 (no pipeline Rebus transaction, so sends escape), BPRT004 (a stream the
 first attempt has read) and BPRT005 (a background task, whose context is in a scope the attempt does not have).

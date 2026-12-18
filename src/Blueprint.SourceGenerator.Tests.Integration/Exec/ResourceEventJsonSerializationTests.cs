@@ -7,7 +7,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Exec;
 
 /// <summary>
 /// Verifies that <see cref="ResourceEvent"/> and <see cref="ResourceEvent{TResource}"/>
-/// serialize to JSON with the correct property names, matching the legacy Blueprint wire format
+/// serialize to JSON with the correct property names, matching the legacy S365 wire format
 /// that TypeScript clients and downstream consumers depend on.
 /// </summary>
 public class ResourceEventJsonSerializationTests
@@ -100,7 +100,7 @@ public class ResourceEventJsonSerializationTests
     [Fact]
     public void ResourceEvent_without_metadata_or_secure_data_writes_both_as_empty_objects()
     {
-        // Legacy initialised both dictionaries (legacy Blueprint, Blueprint.Http/ResourceEvent.cs:140, :146) and its
+        // Legacy initialised both dictionaries (Signature365 8b40ecc961, Blueprint.Http/ResourceEvent.cs:140, :146) and its
         // converter wrote each whenever it was not null (JsonConverterFactoryForResourceEventOfT.cs:112-122), so every
         // event on the wire had both, empty or not (ResourceEventJsonTests.Can_serialise_to_JSON.verified.txt:19-26).
         var resource = new TestResource { Id = "res-4", Name = "Minimal" };
@@ -124,7 +124,7 @@ public class ResourceEventJsonSerializationTests
     [Fact]
     public void ResourceEvent_without_changed_values_omits_the_changedValues_key()
     {
-        // Legacy's converter wrote changedValues only when it was not null (legacy Blueprint,
+        // Legacy's converter wrote changedValues only when it was not null (Signature365 8b40ecc961,
         // Blueprint.Http/JsonConverterFactoryForResourceEventOfT.cs, the ChangedValues != null check), so an event with none
         // had no key at all; here it was written as "changedValues": null.
         var resourceEvent = new ResourceEvent(ResourceEventChangeType.Created, "test.created", new TestResource { Id = "res-5" });
@@ -162,7 +162,7 @@ public class ResourceEventJsonSerializationTests
     [Fact]
     public void ResourceEvent_without_data_omits_the_data_key()
     {
-        // Legacy's converter wrote data only when it was not null (legacy Blueprint,
+        // Legacy's converter wrote data only when it was not null (Signature365 8b40ecc961,
         // Blueprint.Http/JsonConverterFactoryForResourceEventOfT.cs, the Data != null check), as did its Newtonsoft
         // contract (Blueprint.Http/ResourceEvent.cs:122, NullValueHandling.Ignore), so a deleted event, which
         // carried none, had no key; here it was written as "data": null.

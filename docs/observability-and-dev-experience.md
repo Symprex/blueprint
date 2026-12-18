@@ -335,4 +335,4 @@ Registration scales linearly with operation count.
 | 250 | ~1.5 ms | ~1.2 MB |
 | 500 | ~3.4 ms | ~2.4 MB |
 
-Endpoint mapping scales linearly. For a typical large consuming API (~100 operations), startup mapping completes in under 1 ms.
+Endpoint mapping scales linearly. For a typical Signature365-sized API (~100 operations), startup mapping completes in under 1 ms.

@@ -41,7 +41,7 @@ public class MartenIdempotencyStoreTests
     [InlineData(false)]
     public void AddBlueprintIdempotencyRecords_on_consumer_built_options_wins_over_a_policy_that_makes_every_document_single_tenanted(bool policyFirst)
     {
-        // A legacy Blueprint consumer's shape: its own StoreOptions, whose policy makes every document that is not its own tenant-owned
+        // Signature365's shape: its own StoreOptions, whose policy makes every document that is not its own tenant-owned
         // kind single-tenanted, and which never sees what ConfigureMarten registers.
         var options = NewOptions();
 

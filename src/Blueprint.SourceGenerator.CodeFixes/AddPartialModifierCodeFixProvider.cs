@@ -15,7 +15,7 @@ namespace Blueprint.SourceGenerator.CodeFixes;
 /// </summary>
 /// <remarks>
 /// Supports "Fix All" via <see cref="WellKnownFixAllProviders.BatchFixer"/> so that an entire
-/// large solution (540+ operations) can be fixed in one pass from the IDE or via
+/// S365-scale solution (540+ operations) can be fixed in one pass from the IDE or via
 /// <c>dotnet format analyzers</c>.
 /// </remarks>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(AddPartialModifierCodeFixProvider))]

@@ -8,7 +8,7 @@ namespace Blueprint.Authorization;
 /// <summary>
 /// A production-ready <see cref="IResourceAuthorizationProvider"/> that evaluates
 /// scope-pair claims from the authenticated principal. This is the authorization model
-/// used by legacy Blueprint consumers where JWT tokens carry scope claims in <c>{noun}::{verb}</c>
+/// used by Signature 365 where JWT tokens carry scope claims in <c>{noun}::{verb}</c>
 /// format (e.g. <c>"Template::Read"</c>, <c>"User::Manage"</c>).
 /// </summary>
 /// <remarks>
@@ -20,7 +20,7 @@ namespace Blueprint.Authorization;
 /// The scope claim type defaults to <c>"scope"</c> which matches
 /// the standard OAuth2 convention. The separator is configurable via the constructor
 /// (default <c>"::"</c> for the <c>WithCrudVerbHierarchy</c> factory,
-/// matching the common <c>Noun::Verb</c> convention).
+/// matching the S365 convention of <c>Noun::Verb</c>).
 /// </para>
 /// <para>
 /// Optionally, a set of ignored scopes can be provided to skip
@@ -32,7 +32,7 @@ namespace Blueprint.Authorization;
 /// verb will also satisfy requirements for any of its included child verbs. For example,
 /// if a user has scope <c>"User::Manage"</c> and the operation requires
 /// <c>[Resource("User", "Read")]</c>, the check succeeds because <c>Manage</c> includes
-/// <c>Read</c>. This matches the usual verb expansion model.
+/// <c>Read</c>. This matches the S365 verb expansion model.
 /// </para>
 /// <para>
 /// <b>Legacy scope mapping:</b> When a <see cref="LegacyScopeMapperFunc"/> is provided,
@@ -73,7 +73,7 @@ public class ScopePairClaimAuthorizationProvider : IResourceAuthorizationProvide
 
     /// <summary>
     /// The standard verb hierarchy where <c>Manage</c> includes all CRUD verbs.
-    /// Matches the usual convention: a scope claim of <c>User::Manage</c> also
+    /// Matches the S365 convention: a scope claim of <c>User::Manage</c> also
     /// satisfies <c>User::Create</c>, <c>User::Read</c>, <c>User::Update</c>, and <c>User::Delete</c>.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string[]> StandardCrudVerbHierarchy =
@@ -101,12 +101,12 @@ public class ScopePairClaimAuthorizationProvider : IResourceAuthorizationProvide
     /// <summary>
     /// Creates a provider with the standard CRUD verb hierarchy where <c>Manage</c> includes
     /// <c>Create</c>, <c>Read</c>, <c>Update</c>, and <c>Delete</c>. This is the recommended
-    /// configuration for any application using the standard noun/verb authorization model.
-    /// Uses the <c>"::"</c> separator matching the <c>Noun::Verb</c> convention.
+    /// configuration for S365 services and any application using the standard noun/verb authorization model.
+    /// Uses the <c>"::"</c> separator matching S365's <c>Noun::Verb</c> convention.
     /// </summary>
     /// <param name="additionalIgnoredScopes">
     /// Extra scope values to ignore beyond the defaults (<c>openid</c>, <c>profile</c>, <c>email</c>,
-    /// <c>offline_access</c>). For example, an app may ignore a legacy <c>Contoso.ReadWrite.All</c> scope.
+    /// <c>offline_access</c>). For example, S365 ignores the legacy <c>Signature365.ReadWrite.All</c> scope.
     /// </param>
     /// <returns>A configured provider with CRUD verb hierarchy.</returns>
     public static ScopePairClaimAuthorizationProvider WithCrudVerbHierarchy(
@@ -117,7 +117,7 @@ public class ScopePairClaimAuthorizationProvider : IResourceAuthorizationProvide
 
     /// <summary>
     /// Creates a provider with the standard CRUD verb hierarchy and a configurable separator and
-    /// optional legacy scope mapper. For services using <c>Noun::Verb</c> scopes, the separator is <c>"::"</c> matching
+    /// optional legacy scope mapper. For S365 services, the separator is <c>"::"</c> matching
     /// the <c>Noun::Verb</c> convention.
     /// </summary>
     /// <param name="separator">
@@ -131,7 +131,7 @@ public class ScopePairClaimAuthorizationProvider : IResourceAuthorizationProvide
     /// </param>
     /// <param name="allowWhenNoScopeClaims">
     /// When <see langword="true"/>, authenticated identities that carry no API scope claims
-    /// (after filtering ignored scopes) are automatically granted access. This matches the common
+    /// (after filtering ignored scopes) are automatically granted access. This matches the S365
     /// convention where admin/service tokens without explicit scopes have full access.
     /// Defaults to <see langword="false"/> (deny when no scopes).
     /// </param>
@@ -174,7 +174,7 @@ public class ScopePairClaimAuthorizationProvider : IResourceAuthorizationProvide
     /// Optional verb hierarchy: maps parent verbs to the child verbs they include.
     /// For example, <c>{ "Manage": ["Create", "Read", "Update", "Delete"] }</c> means a
     /// claim of <c>"User::Manage"</c> also satisfies requirements for <c>"User::Create"</c>,
-    /// <c>"User::Read"</c>, etc. This matches the usual verb expansion model. Inclusion is transitive: with
+    /// <c>"User::Read"</c>, etc. This matches the S365 verb expansion model. Inclusion is transitive: with
     /// <c>Admin → [Manage]</c> and <c>Manage → [Read]</c>, <c>Admin</c> satisfies <c>Read</c> too.
     /// </param>
     /// <param name="legacyScopeMapper">
@@ -184,21 +184,21 @@ public class ScopePairClaimAuthorizationProvider : IResourceAuthorizationProvide
     /// </param>
     /// <param name="allowWhenNoScopeClaims">
     /// When <see langword="true"/>, authenticated identities that carry no API scope claims
-    /// (after filtering ignored scopes) are automatically granted access. This matches the common
+    /// (after filtering ignored scopes) are automatically granted access. This matches the S365
     /// convention where admin/service tokens without explicit scopes have full access.
     /// Defaults to <see langword="false"/> (deny when no scopes).
     /// </param>
     /// <param name="allowUnauthenticated">
     /// When <see langword="true"/>, an unauthenticated caller is allowed by this provider, which then judges only the
     /// scopes of authenticated callers. Use it when another provider registered beside this one refuses unauthenticated
-    /// callers itself, as a grant check might with a 401, so this one does not refuse first with a 403.
+    /// callers itself, as Signature 365's grant check does with a 401, so this one does not refuse first with a 403.
     /// Defaults to <see langword="false"/> (deny).
     /// </param>
     /// <param name="scopeComparison">
     /// How scope text is compared: the scope claim type, the ignored scopes, each claim against a required pair's noun,
     /// separator and verb, and the verbs of <paramref name="verbInclusions"/>. <see cref="StringComparison.OrdinalIgnoreCase"/>,
     /// the default, matches <c>template::read</c> to <c>Template::Read</c> and ignores <c>OpenID</c> as <c>openid</c>;
-    /// <see cref="StringComparison.Ordinal"/> does neither, as some legacy apps' own scope checks do not. Only these two are
+    /// <see cref="StringComparison.Ordinal"/> does neither, as Signature 365's own scope check does not. Only these two are
     /// accepted.
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">

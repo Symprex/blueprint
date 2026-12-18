@@ -77,8 +77,8 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
     private static readonly Regex _placeholderRegex = new(@"\{\*{0,2}[A-Za-z0-9]+\}", RegexOptions.Compiled);
 
     // routeName allows '_' (unlike _placeholderRegex above, which only ever matches a bare, unmapped {Name}/{*Name}):
-    // legacy's own placeholder parser took the property name as-is before any ':' or '(' (legacy
-    // Blueprint's ApiOperationLink, propName = ".*?", unrestricted), so a property named e.g. User_Id worked in a
+    // legacy's own placeholder parser took the property name as-is before any ':' or '(' (Signature365 8b40ecc961,
+    // Blueprint/ApiOperationLink.cs:29, propName = ".*?", unrestricted), so a property named e.g. User_Id worked in a
     // mapped placeholder there. RoutePlaceholderSyntax (R97) already allows '_' for the same reason; this pattern is
     // kept separate rather than unified with it because it also parses the ':alternate'/'(format)' suffixes
     // RoutePlaceholderSyntax deliberately strips instead of capturing.
@@ -121,8 +121,8 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
     /// <inheritdoc />
     /// <remarks>
     /// Every HTTP-exposed operation's result is handed to the runtime link population, whatever its declared result, as
-    /// legacy's <c>LinkGeneratorMiddlewareBuilder</c> matched every operation
-    /// and its <c>LinkGeneratorHandler</c> decided at run time what to link:
+    /// legacy's <c>LinkGeneratorMiddlewareBuilder</c> matched every operation (Signature365 <c>8b40ecc961</c>,
+    /// <c>LinkGeneratorMiddlewareBuilder.cs:17-20</c>) and its <c>LinkGeneratorHandler</c> decided at run time what to link:
     /// a returned resource, a resource event's data whatever the event's subclass, and every item of a collection. Every
     /// link, <c>self</c> included, is made there, by the registered <c>IResourceLinkGenerator</c>s, as legacy made it: absolute
     /// under the request's base URI, its placeholders escaped, and shown only when the user may see it
@@ -148,8 +148,8 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
         }
 
         // Links are added last, after every post-execution step and so after the resource-event audit, just before the
-        // return: legacy's LinkGeneratorMiddlewareBuilder ran after its ResourceEventHandlerMiddlewareBuilder (as legacy
-        // generated pipelines show), so the data legacy audited carried
+        // return: legacy's LinkGeneratorMiddlewareBuilder ran after its ResourceEventHandlerMiddlewareBuilder (Signature365
+        // 8b40ecc961, AdminPortalCloseTenantCommandExecutorPipeline.cs:140-149), so the data Signature365 audited carried
         // only the links its handler had given it.
         context.RequireVariable(
             new VariableKey(HandlerExecutionModule.HandlerResultTypeName, HandlerExecutionModule.HandlerResultPurpose),
@@ -403,8 +403,8 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
 
     /// <summary>
     /// Registers every <c>[RootLink]</c> on the operation, each with its own <c>Rel</c>, as legacy's
-    /// <c>OperationScanner</c> made a link of every link attribute
-    /// (<c>RootLinkAttribute</c> is <c>AllowMultiple</c>).
+    /// <c>OperationScanner</c> made a link of every link attribute (Signature365 <c>8b40ecc961</c>,
+    /// <c>Blueprint/Configuration/OperationScanner.cs:294-298</c>; <c>RootLinkAttribute</c> is <c>AllowMultiple</c>).
     /// </summary>
     private static void LookForRootLinks(DescriptorContributorContext context, List<(int Position, object[] Metadata)> registrations)
     {
@@ -478,13 +478,14 @@ public class LinkGenerationModule : IBlueprintSourceGeneratorModule, IPostInitia
     /// <summary>
     /// Gives the key of a link whose attribute sets no <c>Rel</c>, root link or resource link alike, as legacy Blueprint
     /// gave it: <c>linkAttribute.Rel ?? descriptor.Name</c>, taken when the link was built and so before an app's
-    /// conventions renamed the descriptor (legacy Blueprint's <c>OperationScanner</c>), with the name legacy gave the operation
+    /// conventions renamed the descriptor (Signature365 <c>8b40ecc961</c>,
+    /// <c>Blueprint/Configuration/OperationScanner.cs:294-303</c>), with the name legacy gave the operation
     /// (<see cref="OperationNameHelpers.GetDescriptorName"/>). So an app's <c>[BlueprintAppOperationNames(Remove = ...)]</c>
     /// renames the operation but not this key.
     /// </summary>
     /// <remarks>
     /// The key is a resource's <c>$links</c> property and its <c>x-links</c> <c>rel</c>, which a consumer's client reads
-    /// (a consuming portal calls <c>DeleteGroupCommand</c> through the <c>DeleteGroup</c> link). Only a missing
+    /// (Signature365's Portal calls <c>DeleteGroupCommand</c> through the <c>DeleteGroup</c> link). Only a missing
     /// <c>Rel</c> takes it: an empty one is kept as written, as legacy's <c>??</c> kept it.
     /// </remarks>
     private static string GetDefaultRel(INamedTypeSymbol operationType)

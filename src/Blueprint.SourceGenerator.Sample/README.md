@@ -98,8 +98,8 @@ those libraries as core Blueprint dependencies:
 |------|----------------------|----------------------|
 | **Persistence** | `SampleMartenUnitOfWork` | Marten `IDocumentSession.SaveChangesAsync()` |
 | **Messaging** | `SampleRebusMessageOutbox` (`IMessageOutbox`) | Rebus `RebusTransactionScope` with outbox |
-| **Multi-tenancy** | `AsyncLocalTenantAccessor` | A consumer's current-tenant accessor |
-| **Property population** | `TenantPropertyPopulator` | Legacy Blueprint's `SetTenantMiddleware` |
+| **Multi-tenancy** | `AsyncLocalTenantAccessor` | Signature365's `ICurrentTenantAccessor` |
+| **Property population** | `TenantPropertyPopulator` | Signature365's `SetTenantMiddleware` |
 | **Task scheduling** | `SampleHangfireTaskProvider` (`IBackgroundTaskScheduleProvider`) | Hangfire `IBackgroundJobClient.Create()` |
 | **Task execution** | `TaskExecutor` (built-in) | Hangfire `HangfireTaskExecutor` entry point |
 | **Task context** | `SampleTenantContextProvider` (`IBackgroundTaskContextProvider`) | Restore tenant/user context in background jobs |
@@ -113,7 +113,7 @@ those libraries as core Blueprint dependencies:
 | **Link visibility** | `ArchiveTemplateLinkChecker` | State-based link hiding (e.g. hide archive on archived) |
 | **Recurring tasks** | `SampleRecurringTaskScheduler` | Hangfire `RecurringJob.AddOrUpdate` |
 | **Context metadata** | `SampleContextMetadataProvider` | Enrich resource events with tenant/correlation context |
-| **Resource expansion** | `OwnerResourceExpander` (`IResourceExpander`) | A consumer's group resource expander |
+| **Resource expansion** | `OwnerResourceExpander` (`IResourceExpander`) | S365's `AzureAdGroupApiResourceExpander` |
 | **ETag support** | `AddETagSupport()` | Conditional GET with `If-None-Match` → 304 |
 
 These seams prove that the generated pipeline correctly calls consumer-registered services at the

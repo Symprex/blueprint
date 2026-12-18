@@ -16,8 +16,9 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// <summary>
 /// Proves, against a real PostgreSQL through <see cref="MartenUnitOfWork"/>, that a document a query's handler stores in
 /// the scope's Marten session is persisted by the query's generated pipeline, as legacy's
-/// <c>SaveMartenChangesMiddleware</c> persisted it after any operation without <c>[DoNotSaveChanges]</c> (a
-/// consuming app's add-on connect query stores one) — and that one the query marked with it stores is not.
+/// <c>SaveMartenChangesMiddleware</c> persisted it after any operation without <c>[DoNotSaveChanges]</c> (Signature365
+/// <c>8b40ecc961</c>, <c>Common/Data/Marten/SaveMartenChangesMiddleware.cs:24-29</c>; Portal's
+/// <c>Microsoft365AddOnConnectQuery.cs:64</c> stores one) — and that one the query marked with it stores is not.
 /// </summary>
 /// <remarks>
 /// These need a database, so they are <see cref="PostgresFactAttribute"/>s, run against the container the test process

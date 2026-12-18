@@ -96,7 +96,7 @@ public class GatewayBindingGeneratorTests
     private const string DeclaredTenantIdOfAnotherType = "public int TenantId { get; set; }";
 
     /// <summary>
-    /// A gateway <c>TenantId</c> of a strong-id type with a string <c>Value</c>, as a legacy consumer's <c>ApiId</c>, which does
+    /// A gateway <c>TenantId</c> of a strong-id type with a string <c>Value</c>, as Signature365's <c>ApiId</c>, which does
     /// not convert to the inner <c>string</c> and so is the gateway's own input (#187).
     /// </summary>
     private const string TenantKeyDeclaration = "public TenantKey TenantId { get; set; }";

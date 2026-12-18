@@ -22,7 +22,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// synchronous throw from <c>ExecuteAsync</c> escaped the request delegate, which ASP.NET Core answers with an empty 500.
 /// </para>
 /// <para>
-/// Legacy Blueprint awaited a result's <c>ExecuteAsync</c> in its router with no catch
+/// Legacy (Signature365 <c>8b40ecc961</c>) awaited a result's <c>ExecuteAsync</c> in its router with no catch
 /// (<c>Blueprint.Http/ApplicationBuilderExtensions.cs:244-247</c>); the exception body came from its result executor,
 /// which caught a write fault only while the response had not started (<c>OkResultOperationExecutor.cs:48-65</c>). This
 /// framework's router already answers a self-executing result's fault that way on its slow path

@@ -434,7 +434,7 @@ public class PropertyOwnershipModuleIntegrationTests
     [Fact]
     public void When_delete_with_route_and_other_properties_then_descriptor_has_route_and_body()
     {
-        // Legacy read the body of every request but a GET (legacy Blueprint,
+        // Legacy read the body of every request but a GET (Signature365 8b40ecc961,
         // Blueprint.Http/MessagePopulation/HttpBodyMessagePopulationSource.cs:145-147).
         var descriptor = DeleteItemPopulationCommand.Configure();
 
@@ -1286,7 +1286,7 @@ internal sealed class EmptyServiceProvider : IServiceProvider
 // --- Inherited property binding test operations ---
 
 /// <summary>
-/// Abstract base class providing common properties, simulating legacy consumer patterns like
+/// Abstract base class providing common properties, simulating S365 patterns like
 /// <c>DisclaimerCommand</c> or <c>TenantScopedCommand</c>.
 /// </summary>
 public abstract class TenantScopedOperation
@@ -1376,7 +1376,7 @@ public partial class GetTenantReportsPopulationQuery : TenantPagedOperation, IQu
 
 /// <summary>
 /// A custom value type with <see cref="System.ComponentModel.TypeConverter"/> but no <c>IParsable</c> or
-/// <c>TryParse</c>. Simulates the <c>ApiId</c> pattern legacy Blueprint consumers use.
+/// <c>TryParse</c>. Simulates S365's <c>ApiId</c> pattern.
 /// </summary>
 [System.ComponentModel.TypeConverter(typeof(TypeConverterIdConverter))]
 public readonly struct TypeConverterId : IEquatable<TypeConverterId>, IParsable<TypeConverterId>
@@ -1548,7 +1548,7 @@ public partial class GetAuthContextRouteItemQuery : IQuery<string>
 
 /// <summary>
 /// Enum type for testing route and query parameter binding.
-/// Mirrors legacy consumer patterns where enums are used in routes (e.g. report category, status filters).
+/// Mirrors S365 patterns where enums are used in routes (e.g. report category, status filters).
 /// </summary>
 public enum PopulationTestCategory
 {
@@ -1560,7 +1560,7 @@ public enum PopulationTestCategory
 
 /// <summary>
 /// GET with enum route parameter — proves <c>System.Enum.TryParse</c> is generated
-/// for enum types in route segments, matching the 100+ enum-in-route usages of a large consuming app.
+/// for enum types in route segments, matching S365's 100+ enum-in-route usages.
 /// </summary>
 [Blueprint.Model.Attributes.AllowAnonymous]
 [Blueprint.Model.Attributes.RootLink("/population-test/categories/{Category}/items/{Id}")]

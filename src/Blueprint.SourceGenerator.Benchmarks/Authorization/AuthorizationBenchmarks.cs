@@ -15,23 +15,23 @@ namespace Blueprint.SourceGenerator.Benchmarks.Authorization;
 /// <summary>
 /// Measures the authorization path cost in isolation. Covers the core
 /// <see cref="ScopePairClaimAuthorizationProvider"/> matching algorithm at different
-/// scope-pair counts — from single-scope queries to a large consuming app's scale of 425 possible pairs.
+/// scope-pair counts — from single-scope queries to the S365 scale of 425 possible pairs.
 /// </summary>
 [Config(typeof(InProcessBenchmarkConfig))]
 [MemoryDiagnoser]
 [Orderer(SummaryOrderPolicy.FastestToSlowest)]
 public class AuthorizationBenchmarks
 {
-    // Provider configured like a large consuming app: CRUD hierarchy, "::" separator, no-scopes = full access
+    // Provider configured like S365: CRUD hierarchy, "::" separator, no-scopes = full access
     private static readonly ScopePairClaimAuthorizationProvider _provider =
         ScopePairClaimAuthorizationProvider.WithCrudVerbHierarchy(
             separator: "::",
             legacyScopeMapper: null,
             allowWhenNoScopeClaims: true,
             additionalIgnoredScopes: [
-                "Contoso.ReadWrite.All",
-                "ContosoReadWrite",
-                "ContosoAdmin.ReadWrite.All"]);
+                "Signature365.ReadWrite.All",
+                "Signature365ReadWrite",
+                "Signature365Admin.ReadWrite.All"]);
 
     // Reuse an existing benchmark app and operation for the context parameter.
     private static readonly Validation.ValidationBenchmarksApp _app = new();
@@ -60,9 +60,9 @@ public class AuthorizationBenchmarks
     private static readonly ClaimsPrincipal _hierarchyMatch = BuildPrincipal("Template::Manage");
 
     // User with no restrictive scopes (triggers allowWhenNoScopeClaims fast-path)
-    private static readonly ClaimsPrincipal _noScopes = BuildPrincipal("Contoso.ReadWrite.All");
+    private static readonly ClaimsPrincipal _noScopes = BuildPrincipal("Signature365.ReadWrite.All");
 
-    // User with many scopes (simulates a real user with multiple scope pairs)
+    // User with many scopes (simulates a real S365 user with multiple scope pairs)
     private static readonly ClaimsPrincipal _manyScopes = BuildPrincipal(
         "Template::Read",
         "Template::Create",
@@ -107,7 +107,7 @@ public class AuthorizationBenchmarks
 
     /// <summary>
     /// No restrictive scopes — triggers the allowWhenNoScopeClaims fast-path.
-    /// This is the most common path in a real consuming app (internal users with broad access).
+    /// This is the most common S365 path (internal users with broad access).
     /// </summary>
     /// <returns>The authorization result (allowed via no-scopes fast-path).</returns>
     [Benchmark]

@@ -22,7 +22,7 @@ namespace Blueprint.Hangfire.Tests;
 /// so it builds a <see cref="RecurringTaskManager"/> that was never registered from whatever the process has: here
 /// <c>AddBlueprintHangfire</c>'s provider, and no scheduler. The manager then hands the provider an empty set, and the
 /// provider removes every recurring job its storage lists but the scheduler job, as legacy's did
-/// (legacy Blueprint's <c>HangfireRecurringTaskProvider</c>).
+/// (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Tasks.Hangfire/HangfireRecurringTaskProvider.cs:52-66</c>).
 /// </para>
 /// <para>
 /// So it is the queues a process's server listens to that decide where registration runs, not where the provider is

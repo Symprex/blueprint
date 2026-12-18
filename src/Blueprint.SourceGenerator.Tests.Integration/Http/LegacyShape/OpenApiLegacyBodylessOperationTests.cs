@@ -13,8 +13,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// </summary>
 /// <remarks>
 /// Legacy registered a schema for the operation type as it generated it (<c>OpenApiDocumentBuilder.GetOrAddJsonSchema</c>,
-/// <c>generator.Generate</c> appending to the document's components, :347 and :601-611) and only
-/// then dropped the request body for an empty object (:357-360). A consuming estate's 18 legacy documents carry 128 non-GET operations
+/// <c>generator.Generate</c> appending to the document's components, Signature365 <c>8b40ecc961</c>, :347 and :601-611) and only
+/// then dropped the request body for an empty object (:357-360). Signature365's 18 legacy documents carry 128 non-GET operations
 /// with no <c>requestBody</c> and exactly those 128 empty <c>{"type":"object","description":…,"additionalProperties":false}</c>
 /// components (Portal 55 of 55); no GET operation has one. Generated clients build a form (and its validator) from each.
 /// </remarks>
@@ -113,7 +113,7 @@ public sealed class OpenApiLegacyBodylessOperationTests
     }
 
     // R182: legacy's ConfigureOperation edited the body's schema in place and then dropped the emptied body, so the component
-    // it had already registered stayed, empty. A consuming portal strips an auto-populated TenantId this way from the 22
+    // it had already registered stayed, empty. Signature365's Portal strips an auto-populated TenantId this way from the 22
     // commands whose only body property it is.
     [Fact]
     public void Under_legacy_naming_a_body_an_operation_processor_empties_and_drops_leaves_its_empty_component()

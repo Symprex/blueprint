@@ -47,7 +47,7 @@ public class Expandable<T>
     /// The reason is for example <c>authentication_error</c> when the upstream system an expander calls rejects its
     /// credentials; clients read it to tell "could not be expanded" apart from "not expanded".
     /// Serialised as <c>expandError</c>, and written as <see langword="null"/> when unset rather than omitted, which is
-    /// the shape legacy Blueprint's <c>Expandable&lt;T&gt;</c> had on the wire and in its OpenAPI document.
+    /// the shape Signature365's legacy <c>Expandable&lt;T&gt;</c> had on the wire and in its OpenAPI document.
     /// </remarks>
     public string? ExpandError { get; set; }
 }

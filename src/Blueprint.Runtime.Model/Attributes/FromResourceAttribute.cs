@@ -13,7 +13,7 @@ namespace Blueprint.Model.Attributes;
 /// </para>
 /// <para>
 /// When a <c>resourceKeyTemplate</c> is provided, it overrides any templates on the source
-/// operation's <c>[Resource]</c> attributes. This is the pattern legacy Blueprint consumers use where the
+/// operation's <c>[Resource]</c> attributes. This is the Signature 365 pattern where the
 /// referencing operation has a different resource hierarchy from the source operation.
 /// </para>
 /// <para>

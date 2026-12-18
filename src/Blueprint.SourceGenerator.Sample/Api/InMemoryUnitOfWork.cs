@@ -17,8 +17,8 @@ namespace Blueprint.SourceGenerator.Sample.Api;
 /// <c>blueprint.AddUnitOfWork&lt;MartenUnitOfWork&gt;()</c>.
 /// </para>
 /// <para>
-/// Demonstrates the same pattern as legacy Blueprint's <c>SaveMartenChangesMiddleware</c>,
-/// where the middleware was responsible for calling
+/// Demonstrates the same pattern as legacy Blueprint's <c>SaveMartenChangesMiddleware</c>
+/// from Signature365, where the middleware was responsible for calling
 /// <c>IDocumentSession.SaveChangesAsync()</c> after command execution.
 /// </para>
 /// </remarks>

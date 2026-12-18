@@ -16,7 +16,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// Every expected <c>additionalProperties</c> here is legacy's, from NJsonSchema 11.1 run with legacy's settings (its
 /// <c>BlueprintContractResolver</c>, <c>StringEnumConverter</c>, OpenAPI 3 and a flattened hierarchy) on the same shapes.
 /// NJsonSchema documented an <c>object</c> value as any value (<c>{}</c>), took a value's nullability from its annotation,
-/// and wrapped a nullable reference in <c>oneOf</c>. A consuming app's <c>ImportedUser.Fields</c> is a
+/// and wrapped a nullable reference in <c>oneOf</c>. Signature365's <c>ImportedUser.Fields</c> is a
 /// <c>Dictionary&lt;string, object?&gt;</c> and <c>VCardConfigurationApiResource.Fields</c> an
 /// <c>IReadOnlyDictionary&lt;string, string?&gt;</c>; both were documented with no <c>additionalProperties</c> at all.
 /// </remarks>

@@ -212,7 +212,7 @@ public class TenantModuleTests
                 [BlueprintAppScan]
                 public partial class TestApp : BlueprintApp { }
 
-                /// <summary>Mirrors a legacy consumer's ApiId — a parsable struct used for tenant IDs.</summary>
+                /// <summary>Mirrors S365's ApiId — a parsable struct used for tenant IDs.</summary>
                 public readonly struct ApiId : IParsable<ApiId>
                 {
                     public string Value { get; }
@@ -295,7 +295,7 @@ public class TenantModuleTests
                     public override string ToString() => this.Value;
                 }
 
-                /// <summary>Legacy-consumer-style base class with ApiId TenantId.</summary>
+                /// <summary>S365-style base class with ApiId TenantId.</summary>
                 public abstract class TenantAwareBase
                 {
                     public ApiId TenantId { get; set; }
@@ -403,9 +403,9 @@ public class TenantModuleTests
     [Fact]
     public void When_TenantId_is_in_a_legacy_alternate_named_route_placeholder_then_pipeline_does_not_auto_populate_from_accessor()
     {
-        // Legacy routed {TenantId:Id} as {TenantId} and bound TenantId from it as it bound {TenantId} (legacy Blueprint's
-        // ApiOperationLink and HttpRouteMessagePopulationSource), so the two are the same to tenant filling: the route
-        // supplies it. A real-world GetDefaultProductForTenantQuery has this shape.
+        // Legacy routed {TenantId:Id} as {TenantId} and bound TenantId from it as it bound {TenantId} (Signature365
+        // 8b40ecc961, Blueprint/ApiOperationLink.cs:53-78; HttpRouteMessagePopulationSource.cs:36-41), so the two are the
+        // same to tenant filling: the route supplies it. Signature365's GetDefaultProductForTenantQuery has this shape.
         const string source = """
             using Blueprint;
             using Blueprint.Model;
@@ -575,7 +575,7 @@ public class TenantModuleTests
         var descriptorSource = string.Join("\n", descriptorSources.Select(static s => s.SourceText));
 
         // Legacy bound a command's TenantId from its body like any other property, and SetTenantMiddleware filled it only
-        // when that left it unset.
+        // when that left it unset (Signature365 8b40ecc961, Common/Api/SetTenantMiddleware.cs:60-68).
         descriptorSource.Should().Contain("new global::Blueprint.Model.OperationPropertyBindingEntry(\"TenantId\", global::Blueprint.Model.PropertyBindingSource.Body, \"tenantId\"");
         descriptorSource.Should().NotContain("PropertyBindingSource.AuthContext");
     }
@@ -722,8 +722,8 @@ public class TenantModuleTests
         pipelineSource.Should().NotContain("operation.TenantId = this.TenantAccessor.Current");
     }
 
-    // Legacy's SetTenantMiddleware filled only a TenantId whose type was ApiId or ApiId?, that CanWrite and that was not
-    // init-only. An app declares that type with
+    // Legacy's SetTenantMiddleware (Signature365 8b40ecc961, Common/Api/SetTenantMiddleware.cs:63-70) filled only a TenantId
+    // whose type was ApiId or ApiId?, that CanWrite and that was not init-only (:77-90). An app declares that type with
     // [BlueprintAppTenancy(TenantIdType = ...)]; one that does not keeps every supported kind filled.
 
     [Fact]
@@ -763,8 +763,8 @@ public class TenantModuleTests
     [Fact]
     public void When_app_declares_TenantIdType_and_TenantId_is_a_string_then_pipeline_does_not_fill_it()
     {
-        // A large consuming estate's GenerateSignatureCommand, its identity service's TenantUsers operations and its AI
-        // analytics operations have a string TenantId, which legacy left null when the request did.
+        // Signature365's GenerateSignatureCommand, its IdentityServer TenantUsers operations and its AI analytics
+        // operations have a string TenantId, which legacy left null when the request did.
         var pipelineSource = GeneratePipeline(
             "[BlueprintAppTenancy(TenantIdType = typeof(ApiId))]",
             "public string TenantId { get; set; }");
@@ -836,7 +836,7 @@ public class TenantModuleTests
 
     /// <summary>
     /// Generates the pipeline of a <c>TenantCommand</c> declaring <paramref name="tenantIdProperty"/>, hosted by an app
-    /// carrying <paramref name="appAttributes"/>, beside an <c>ApiId</c> shaped as a legacy consumer's (a struct with only a
+    /// carrying <paramref name="appAttributes"/>, beside an <c>ApiId</c> shaped as Signature365's (a struct with only a
     /// type converter) and an <c>OtherId</c> that is <c>IParsable</c>.
     /// </summary>
     private static string GeneratePipeline(string appAttributes, string tenantIdProperty)

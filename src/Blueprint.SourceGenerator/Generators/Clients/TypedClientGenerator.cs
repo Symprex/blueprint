@@ -18,7 +18,7 @@ namespace Blueprint.SourceGenerator.Generators.Clients;
 /// <remarks>
 /// <para>
 /// Each method is <c>Task&lt;R&gt; {Name}Async(Op operation, CallOptions? options = null, CancellationToken cancellationToken =
-/// default)</c>, the shape legacy consumers' generated service clients have, where <c>R</c> is the result the operation declares.
+/// default)</c>, the shape Signature365's generated service clients have, where <c>R</c> is the result the operation declares.
 /// Its body is a plan settled at compile time: the operation's HTTP method as a constant, its URL from the request builders
 /// generated onto the operation itself (<c>Op.Http</c>), and a reader chosen for <c>R</c> here. The JSON metadata the body is
 /// written with and each reader reads with is resolved when a client is made, once per JSON options instance, into a plan

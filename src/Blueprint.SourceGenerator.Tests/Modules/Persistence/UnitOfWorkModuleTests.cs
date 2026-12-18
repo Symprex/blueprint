@@ -53,8 +53,9 @@ public class UnitOfWorkModuleTests
     [Fact]
     public void When_query_operation_then_pipeline_has_post_execution_contribution()
     {
-        // R138: legacy's SaveMartenChangesMiddleware matched any operation without [DoNotSaveChanges], queries included:
-        // a legacy generated query pipeline saved the session after the handler.
+        // R138: legacy's SaveMartenChangesMiddleware matched any operation without [DoNotSaveChanges] (Signature365
+        // 8b40ecc961, Common/Data/Marten/SaveMartenChangesMiddleware.cs:24-29), queries included: Portal's
+        // Microsoft365AddOnConnectQueryExecutorPipeline.cs:133-134 saves the session after the handler.
         var compilation = CreateCompilation(
             """
             using Blueprint.Model;
@@ -157,8 +158,8 @@ public class UnitOfWorkModuleTests
     [Fact]
     public void When_query_has_DoNotSaveChanges_then_pipeline_has_no_unit_of_work_contribution_and_no_diagnostic()
     {
-        // R138: the opt-out has effect on a query now, as legacy's did (legacy queries carried
-        // [DoNotSaveChanges]), so BPP001 ("no effect on queries") is retired.
+        // R138: the opt-out has effect on a query now, as legacy's did (Signature365 8b40ecc961, Outlook
+        // GetAddInSignaturesQuery.cs:35 carried [DoNotSaveChanges]), so BPP001 ("no effect on queries") is retired.
         var compilation = CreateCompilation(
             """
             using Blueprint.Model;
@@ -286,7 +287,7 @@ public class UnitOfWorkModuleTests
     [Fact]
     public async Task When_query_then_pipeline_snapshot_includes_unit_of_work_save()
     {
-        // R138: a query saves as a command does (legacy's SaveMartenChangesMiddleware matched any operation).
+        // R138: a query saves as a command does (SaveMartenChangesMiddleware matched any operation, Signature365 8b40ecc961).
         const string source = """
             using Blueprint;
             using Blueprint.Model;

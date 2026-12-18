@@ -36,7 +36,7 @@ public class IdempotencyCleanupTests
     [Fact]
     public async Task A_host_whose_document_store_is_scoped_builds_with_scope_validation_and_starts_the_cleanup()
     {
-        // Issue #219: a consuming app registers IDocumentStore as a scoped decorator. The cleanup service used to take the store in
+        // Issue #219: Signature365 registers IDocumentStore as a scoped decorator. The cleanup service used to take the store in
         // its constructor, so a singleton consumed a scoped service and the host refused to build.
         var services = new ServiceCollection();
         services.AddLogging();

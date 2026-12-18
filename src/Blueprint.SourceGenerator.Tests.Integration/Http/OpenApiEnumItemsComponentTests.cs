@@ -12,7 +12,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// resource has a schema component, so the <c>$ref</c> the property writes to it resolves.
 /// </summary>
 /// <remarks>
-/// A consuming app's <c>CompiledSignature.usages</c> (a <c>SignatureUsage[]</c>) and
+/// Signature365's <c>CompiledSignature.usages</c> (a <c>SignatureUsage[]</c>) and
 /// <c>Microsoft365AddOn.authorisationRefreshRequired</c> wrote <c>items.$ref</c> to a component nothing collected,
 /// because only a property's own enum was: the generated client cannot resolve the type.
 /// </remarks>

@@ -15,8 +15,8 @@ namespace Blueprint.Model;
 /// <c>[TypeConverter]</c> is filled.
 /// </para>
 /// <para>
-/// A legacy Blueprint consumer's <c>SetTenantMiddleware</c> filled only an <c>ApiId</c> or <c>ApiId?</c>
-/// <c>TenantId</c>, so such a consumer sets <c>TenantIdType = typeof(ApiId)</c> on each app root that fills one. Whatever
+/// Legacy Blueprint's Signature365 <c>SetTenantMiddleware</c> filled only an <c>ApiId</c> or <c>ApiId?</c>
+/// <c>TenantId</c>, so Signature365 sets <c>TenantIdType = typeof(ApiId)</c> on each app root that fills one. Whatever
 /// the setting, a <c>TenantId</c> is filled only when it has a public, non-init setter.
 /// </para>
 /// </remarks>

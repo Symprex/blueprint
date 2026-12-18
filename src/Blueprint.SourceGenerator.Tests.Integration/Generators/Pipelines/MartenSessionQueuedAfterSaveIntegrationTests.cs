@@ -22,8 +22,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// <remarks>
 /// <para>
 /// Legacy's outbox transport queued each sent message's outbox row on the session from a commit callback of the Rebus
-/// transaction, and legacy completed that transaction before it saved the session (as every
-/// legacy generated pipeline did), so the rows were saved. A generated pipeline saves the
+/// transaction, and legacy completed that transaction before it saved the session (Signature365 <c>8b40ecc961</c>,
+/// <c>AzureAdOauthReturnCommandExecutorPipeline.cs:133-137</c>), so the rows were saved. A generated pipeline saves the
 /// session first and completes the transaction last, so the same callback queues the rows on a session that has already
 /// saved and never saves again: the messages were neither sent nor stored, and nothing said so.
 /// </para>

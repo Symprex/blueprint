@@ -33,7 +33,7 @@ Turn the sample into a curated reference app that:
 
 The reference app is not the large-scale stress fixture.
 
-Its job is to be understandable and realistic. The performance plan owns the synthetic large-project fixtures needed to prove large-consumer-scale behavior. The two plans should stay aligned, but they should not collapse into one oversized sample.
+Its job is to be understandable and realistic. The performance plan owns the synthetic large-project fixtures needed to prove Signature365-scale behavior. The two plans should stay aligned, but they should not collapse into one oversized sample.
 
 ## Domain direction
 

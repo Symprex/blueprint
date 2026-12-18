@@ -10,7 +10,7 @@ namespace Blueprint.SourceGenerator.Sample.Api;
 /// template is already published, or a <c>template.published</c> resource-event result (201)
 /// on first publish — demonstrating the conflict/success discriminated union pattern.
 /// Also demonstrates enqueueing a background task via <see cref="IBackgroundTaskScheduler"/>
-/// and publishing domain events through the message outbox (like legacy Blueprint's Rebus pattern).
+/// and publishing domain events through the message outbox (like Signature365's Rebus pattern).
 /// </summary>
 public sealed class PublishTemplateCommandHandler(TemplateStore store, IBackgroundTaskScheduler taskScheduler)
 {
@@ -36,7 +36,7 @@ public sealed class PublishTemplateCommandHandler(TemplateStore store, IBackgrou
 
         // Publish a domain event through the message outbox — the generated pipeline
         // commits the outbox after successful handler execution, ensuring messages are
-        // only published when the command succeeds (like legacy Blueprint's Rebus pattern)
+        // only published when the command succeeds (like Signature365's Rebus pattern)
         InMemoryMessageOutbox.Current?.Publish(new TemplatePublishedEvent(command.Id, template.Name));
 
         return (ResourceEventResult<TemplateApiResource>)new TemplateResourceEvents.Published(template);

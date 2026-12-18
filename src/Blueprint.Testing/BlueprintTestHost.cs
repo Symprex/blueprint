@@ -49,7 +49,7 @@ public sealed class BlueprintTestHost<TApp, TExec> : IDisposable, IAsyncDisposab
     /// for per-call <c>ctx.WithUser(...)</c> in tests that run many operations under
     /// the same identity.
     /// <para>
-    /// <strong>Legacy migration note</strong>: this replaces <c>ApiFixture.Authentication</c>.
+    /// <strong>S365 migration note</strong>: this replaces <c>ApiFixture.Authentication</c>.
     /// Use <c>Authentication.Set(identity)</c> for permanent auth or
     /// <c>using (host.Authentication.As(identity))</c> for scoped auth, exactly as before.
     /// </para>
@@ -118,11 +118,12 @@ public sealed class BlueprintTestHost<TApp, TExec> : IDisposable, IAsyncDisposab
 
         configure?.Invoke(testContext);
 
-        // As a real request's context is the accessor's for as long as the request runs, and as a legacy Blueprint consumer's
-        // ApiFixture gave every HTTP operation (one legacy Blueprint's HttpHost supported: a link attribute) an HTTP
-        // context through ConfigureHttp, with a loopback remote address, set on the scope's accessor (legacy
-        // Blueprint.Testing's ApiOperationContextSetup). A dependency reading the accessor, such as an audit repository
-        // reading its user, then sees the executing user. An operation that is not an HTTP one was given no HTTP context there, so its accessor stays empty.
+        // As a real request's context is the accessor's for as long as the request runs, and as legacy Signature365's
+        // ApiFixture gave every HTTP operation (one HttpHost supported: a link attribute, Signature365 8b40ecc961,
+        // Blueprint.Http/HttpHost.cs:47-50) an HTTP context through ConfigureHttp (TestHelpers/ApiFixture.cs:270-279),
+        // with a loopback remote address, set on the scope's accessor (Blueprint.Testing/ApiOperationContextSetup.cs:46,
+        // :61). A dependency reading the accessor, such as an audit repository reading its user, then sees the executing
+        // user. An operation that is not an HTTP one was given no HTTP context there, so its accessor stays empty.
         var accessor = descriptor.Urls.Count > 0
             ? scope.ServiceProvider.GetService<IHttpContextAccessor>()
             : null;
@@ -153,7 +154,7 @@ public sealed class BlueprintTestHost<TApp, TExec> : IDisposable, IAsyncDisposab
     /// <para>
     /// <strong>Exception propagation</strong>: when the pipeline produces an
     /// <see cref="UnhandledExceptionResult"/>, the original exception is rethrown directly
-    /// so callers can catch the specific exception type. This matches the legacy pattern
+    /// so callers can catch the specific exception type. This matches the S365 pattern
     /// where <c>ThrowApiExceptionAsync()</c> catches <see cref="ApiException"/> from
     /// handler code.
     /// </para>
@@ -227,7 +228,7 @@ public sealed class BlueprintTestHost<TApp, TExec> : IDisposable, IAsyncDisposab
     /// <summary>
     /// Executes a query operation and unwraps the result to the expected type.
     /// This is a convenience alias for <see cref="ExecuteAsync{TResult}"/> that mirrors
-    /// the legacy <c>QueryAsync</c> test pattern to minimise migration churn.
+    /// the S365 <c>QueryAsync</c> test pattern to minimise migration churn.
     /// </summary>
     /// <typeparam name="TResult">The expected result type.</typeparam>
     /// <param name="query">The query operation instance.</param>
@@ -247,7 +248,7 @@ public sealed class BlueprintTestHost<TApp, TExec> : IDisposable, IAsyncDisposab
     /// <summary>
     /// Executes a command operation and unwraps the result to the expected type.
     /// This is a convenience alias for <see cref="ExecuteAsync{TResult}"/> that mirrors
-    /// the legacy <c>CommandAsync</c> test pattern to minimise migration churn.
+    /// the S365 <c>CommandAsync</c> test pattern to minimise migration churn.
     /// </summary>
     /// <typeparam name="TResult">The expected result type.</typeparam>
     /// <param name="command">The command operation instance.</param>
@@ -285,7 +286,7 @@ public sealed class BlueprintTestHost<TApp, TExec> : IDisposable, IAsyncDisposab
 
     /// <summary>
     /// Executes a message (a published event or command that would be dispatched by a message bus)
-    /// through the pipeline as an anonymous user. This is a migration shim for legacy Blueprint consumers'
+    /// through the pipeline as an anonymous user. This is a migration shim for S365's
     /// <c>ApiFixture.MessageAsync(object, Action, int)</c>.
     /// <para>
     /// Messages are always executed without authentication context, matching the behaviour of
@@ -341,7 +342,7 @@ public sealed class BlueprintTestHost<TApp, TExec> : IDisposable, IAsyncDisposab
             }
         }
 
-        // Force exceptions to propagate (matches legacy MessageAsync behaviour)
+        // Force exceptions to propagate (matches S365 MessageAsync behaviour)
         if (result is UnhandledExceptionResult unhandled)
         {
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(unhandled.Exception).Throw();
@@ -357,7 +358,7 @@ public sealed class BlueprintTestHost<TApp, TExec> : IDisposable, IAsyncDisposab
 
     /// <summary>
     /// Executes a background task through the pipeline without authentication context.
-    /// This is a migration shim for legacy Blueprint consumers' <c>ApiFixture.BackgroundTaskAsync(IBackgroundTask, Action)</c>.
+    /// This is a migration shim for S365's <c>ApiFixture.BackgroundTaskAsync(IBackgroundTask, Action)</c>.
     /// <para>
     /// Background tasks are always executed without authentication, matching the production
     /// behaviour where scheduled/recurring tasks run outside a user request context.
@@ -386,7 +387,7 @@ public sealed class BlueprintTestHost<TApp, TExec> : IDisposable, IAsyncDisposab
             },
             cancellationToken);
 
-        // Force exceptions to propagate (matches legacy BackgroundTaskAsync behaviour)
+        // Force exceptions to propagate (matches S365 BackgroundTaskAsync behaviour)
         if (result is UnhandledExceptionResult unhandled)
         {
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(unhandled.Exception).Throw();
@@ -402,7 +403,7 @@ public sealed class BlueprintTestHost<TApp, TExec> : IDisposable, IAsyncDisposab
 
     /// <summary>
     /// Executes an operation with an authenticated user built from the provided claims.
-    /// This is a direct migration shim for legacy Blueprint consumers' <c>TestApiOperationExecutor.ExecuteWithAuth(operation, claims...)</c>.
+    /// This is a direct migration shim for S365's <c>TestApiOperationExecutor.ExecuteWithAuth(operation, claims...)</c>.
     /// </summary>
     /// <param name="operation">The operation instance to execute.</param>
     /// <param name="claims">One or more claims to build the authenticated identity from.</param>
@@ -422,7 +423,7 @@ public sealed class BlueprintTestHost<TApp, TExec> : IDisposable, IAsyncDisposab
 
     /// <summary>
     /// Executes an operation with an authenticated user built from the provided claims and
-    /// unwraps the result to the expected type. This is a direct migration shim for legacy Blueprint consumers'
+    /// unwraps the result to the expected type. This is a direct migration shim for S365's
     /// <c>TestApiOperationExecutor.ExecuteWithAuth(operation, claims...)</c>.
     /// </summary>
     /// <typeparam name="TResult">The expected result type.</typeparam>

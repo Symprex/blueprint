@@ -16,7 +16,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Legacy Blueprint caught a write failure only when the response had not yet started
+/// Legacy (Signature365 <c>8b40ecc961</c>) caught a write failure only when the response had not yet started
 /// (<c>Blueprint.Http/OkResultOperationExecutor.cs:48</c>, <c>when (httpContext.Response.HasStarted == false)</c>); its
 /// router had no catch of its own. A fault reached after the response had started propagated unhandled, and Kestrel
 /// aborted the connection — the client saw an incomplete response, not a clean 200.

@@ -132,14 +132,14 @@ dotnet run -c Release --project src/Blueprint.SourceGenerator.Benchmarks -- \
 
 ## Comparing Old vs New Blueprint Performance
 
-### Before Migration (Legacy Baseline)
+### Before Migration (S365 Baseline)
 
-Capture baseline metrics from the current legacy Blueprint service:
+Capture baseline metrics from the current S365 service:
 
 ```bash
-# 1. Start the legacy service
-cd <legacy app repository>
-dotnet run --project src/Services/Templates/Contoso.Templates.Api
+# 1. Start the S365 service
+cd D:\Projects\Signature365
+dotnet run --project src/Services/Templates/Symprex.Signature365.Templates.Api
 
 # 2. Warm up
 for ($i = 0; $i -lt 100; $i++) { Invoke-RestMethod "http://localhost:5000/api/templates" -Headers @{Authorization="Bearer $token"} | Out-Null }
@@ -157,7 +157,7 @@ Repeat the same process after migrating the service:
 
 ```bash
 # Same steps with the migrated service
-dotnet run --project src/Services/Templates/Contoso.Templates.Api
+dotnet run --project src/Services/Templates/Symprex.Signature365.Templates.Api
 
 # Compare traces side-by-side in SpeedScope
 # Compare CSV metrics for regressions
@@ -258,7 +258,7 @@ public class SerializationBenchmarks
 ### Link Generation Benchmarks
 
 Benchmarks in `src/Blueprint.SourceGenerator.Benchmarks/BlueprintHttp/LinkGenerationBenchmarks.cs`
-measure the cost of the three link creation paths legacy Blueprint consumers use most heavily:
+measure the cost of the three link creation paths S365 uses most heavily:
 
 | Benchmark | Mean | Allocated | Ratio |
 |-----------|------|-----------|-------|
@@ -307,10 +307,10 @@ dotnet run -c Release --project src/Blueprint.SourceGenerator.Benchmarks -- \
 | Single-file-touched incremental | ~4.1s |
 | Full solution build (25+ projects) | ~38s |
 
-**Large-consumer projection (~240 operations):** Based on the 24-operation sample producing 606 KB,
-a 240-operation service would generate roughly ~3-6 MB of source across ~300+ files.
+**S365 projection (~240 operations):** Based on the 24-operation sample producing 606 KB,
+a 240-operation S365 service would generate roughly ~3-6 MB of source across ~300+ files.
 Build times scale sub-linearly because the pipeline templates are similar — expect ~15-25s
-for a large consuming app's largest service (Portal, 70 ops) on a cold build.
+for the largest S365 service (Portal, 70 ops) on a cold build.
 
 ### Incremental Caching Verification
 

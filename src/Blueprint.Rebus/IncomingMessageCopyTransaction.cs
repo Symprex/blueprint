@@ -14,8 +14,8 @@ namespace Blueprint.Rebus;
 /// consumer's <see cref="IRebusTransactionEnlistment"/>s, typically an outbox, whose transport holds whatever is sent in that
 /// transaction until the unit of work saves it. Rebus sends a deferred or forwarded copy in the ambient transaction, so the copy
 /// would be held too, and saving it needs the database, which may well be why the message is being deferred. Legacy Blueprint
-/// enlisted the outbox in a pipeline scope of its own, so the copy went out in the message's transaction, past it. An
-/// operation delivered as a message still does: its pipeline's scope is the one enlisted
+/// enlisted the outbox in a pipeline scope of its own, so the copy went out in the message's transaction, past it (Signature365
+/// PR #7001). An operation delivered as a message still does: its pipeline's scope is the one enlisted
 /// (<see cref="IncomingMessageContext"/>).
 /// </para>
 /// <para>

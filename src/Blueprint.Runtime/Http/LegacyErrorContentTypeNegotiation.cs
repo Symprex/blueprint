@@ -9,8 +9,8 @@ namespace Blueprint.Runtime.Http;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A port of what legacy Blueprint (<c>Blueprint.Http/Formatters</c>) did with the one output
-/// formatter its consumers registered, System.Text.Json's, and <c>RespectBrowserAcceptHeader</c> and
+/// A port of what legacy (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Http/Formatters</c>) did with the one output
+/// formatter Signature365 registered, System.Text.Json's, and <c>RespectBrowserAcceptHeader</c> and
 /// <c>ReturnHttpNotAcceptable</c> left <see langword="false"/>:
 /// </para>
 /// <list type="bullet">
@@ -141,7 +141,7 @@ internal static class LegacyErrorContentTypeNegotiation
         }
         catch
         {
-            // Legacy's catch was bare (legacy Blueprint's AcceptHeaderParser): "we are not capable of
+            // Legacy's catch was bare (AcceptHeaderParser.cs:87-95 at Signature365 8b40ecc961): "we are not capable of
             // parsing" every browser-sent malformation the same way, not just the FormatException/OverflowException a
             // malformed number gives. An empty parameter value (e.g. "application/json; q=") throws
             // ArgumentOutOfRangeException from MediaType.CreateMediaTypeSegmentWithQuality, not either of those two.

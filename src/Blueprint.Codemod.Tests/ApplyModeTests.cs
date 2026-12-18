@@ -93,7 +93,7 @@ public sealed class ApplyModeTests
     {
         // Apply mode's cost is compile-and-analyse passes, not fixes: each pass is a full
         // compilation plus a full analyzer run over the project. Recomputing that per individual
-        // fix is what turns a large solution from minutes into hours - a large consuming estate's 3,301
+        // fix is what turns a large solution from minutes into hours - Signature365's 3,301
         // auto-fixable diagnostics would pay 3,301 passes. The fixture holds 41 independent
         // BPMIG200 sites in one project, so a batching applier needs a handful of passes to
         // converge while a per-fix applier needs one per site.

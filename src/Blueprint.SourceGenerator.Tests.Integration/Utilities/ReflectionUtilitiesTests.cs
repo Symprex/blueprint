@@ -20,8 +20,8 @@ public class ReflectionUtilitiesTests
     [Fact]
     public void GetUnderlyingTypeIfNullable_Returns_Null_For_Null()
     {
-        // Legacy returned null for a null type (legacy Blueprint,
-        // Blueprint/Utilities/ReflectionUtilities.cs:21-29); CompareNETObjects passes one.
+        // Legacy returned null for a null type (Blueprint/Utilities/ReflectionUtilities.cs:21-29 in Signature365
+        // origin/master); CompareNETObjects passes one.
         ReflectionUtilities.GetUnderlyingTypeIfNullable(null).Should().BeNull();
     }
 

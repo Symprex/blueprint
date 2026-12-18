@@ -12,7 +12,7 @@ that must hold:
 
 - **Conventional Commits: `type(scope): description`**, with `!` before the colon for a breaking
   change. Types: `feat`, `fix`, `perf`, `docs`, `refactor`, `test`, `build`, `ci`, `chore`, `revert`.
-- Not the bracketed `[Area] Message` style some consuming repositories use. The PR title check fails it.
+- Not the bracketed `[Area] Message` style used in Signature365. The PR title check fails it.
 - The title drives the label and the release-note section. **Fix a wrong label by fixing the title.**
 - Breaking means a consumer must change code to upgrade (see the table in `docs/releasing.md`). Mark it
   with `!`, or the release goes out as the wrong version.

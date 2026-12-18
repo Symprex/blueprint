@@ -14,8 +14,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// The order is what NJsonSchema took from Newtonsoft.Json's contract in legacy: the properties each base type declares,
 /// from the nearest base to the root, and then the type's own, each in declaration order. A property a base type
 /// declares virtual takes the position of its first declaration, so <c>$object</c> is among <c>ApiResource</c>'s. It was
-/// established against the declaration order of the C# type behind each of the 518 components of a consuming estate's 18
-/// legacy documents that could be matched to one and had two or more properties in common: 486
+/// established against the declaration order of the C# type behind each of the 518 components of Signature365's 18
+/// legacy documents (<c>8b40ecc961</c>) that could be matched to one and had two or more properties in common: 486
 /// have no base type with properties to tell the rules apart and 29 do and fit only this, which the root's properties
 /// first misses three of and each type's own first misses altogether. Three are unmatched, two of them because the type
 /// matched is not the one documented.

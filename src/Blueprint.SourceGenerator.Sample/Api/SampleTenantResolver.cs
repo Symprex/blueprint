@@ -5,8 +5,8 @@ namespace Blueprint.SourceGenerator.Sample.Api;
 
 /// <summary>
 /// Sample implementation of <see cref="ITenantResolver"/> that extracts the tenant
-/// identifier from a <c>tenant_id</c> claim. In production,
-/// the claim type would be an app-specific claim such as <c>AppTenantId</c>.
+/// identifier from a <c>tenant_id</c> claim. In production (e.g., Signature365),
+/// the claim type would be <c>Sig365TenantId</c>.
 /// </summary>
 public sealed class SampleTenantResolver : ITenantResolver
 {

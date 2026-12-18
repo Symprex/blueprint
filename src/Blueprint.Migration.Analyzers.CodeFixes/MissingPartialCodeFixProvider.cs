@@ -12,7 +12,7 @@ namespace Blueprint.Migration.Analyzers.CodeFixes;
 /// Provides a code fix that adds the <c>partial</c> keyword to classes detected
 /// by <see cref="Analyzers.MissingPartialAnalyzer"/> (BPMIG400) or
 /// <see cref="Analyzers.ResourceMissingPartialAnalyzer"/> (BPMIG401).
-/// Supports "Fix all in solution" for bulk migration of a large consuming app's ~240+ operation
+/// Supports "Fix all in solution" for bulk migration of Signature 365's ~240+ operation
 /// classes and ~60 API resource classes in a single pass.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(MissingPartialCodeFixProvider))]

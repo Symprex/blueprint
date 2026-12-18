@@ -7,7 +7,7 @@ namespace Blueprint.SourceGenerator.Sample.Contract.Api;
 /// <summary>
 /// Gets a paged list of templates with support for pagination and ordering.
 /// Demonstrates the <see cref="OrderedPagedQuery{T}"/> base class pattern
-/// that legacy Blueprint consumers use extensively for paged query operations.
+/// that Signature365 uses extensively for paged query operations.
 /// </summary>
 [ApiOperations("Templates")]
 [Resource("template", "read")]

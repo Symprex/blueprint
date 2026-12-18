@@ -13,7 +13,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// </summary>
 /// <remarks>
 /// <c>typeof(IEnumerable&lt;T&gt;).GetInterfaces()</c> does not include the interface itself, so a request body property of
-/// that type (a consuming app's <c>SignatureRuleCommand.ApplyTo</c>, <c>ApplyToDomains</c> and <c>AdditionalSignatures</c>) was
+/// that type (Signature365's <c>SignatureRuleCommand.ApplyTo</c>, <c>ApplyToDomains</c> and <c>AdditionalSignatures</c>) was
 /// documented as a <c>string</c>, and the generated client typed it as one. A query parameter cannot be one: the source
 /// generator refuses to bind a query string to anything but an array of scalars.
 /// </remarks>

@@ -471,7 +471,7 @@ public sealed record OpenApiSchemaProjectionContext(
         }
 
         // Any other type with a [JsonExtensionData] bucket legacy described the same way, by rule rather than by what
-        // a consumer recorded for a problem: its Newtonsoft.Json contract kept the bucket as a dictionary property like
+        // Signature365 recorded for a problem: its Newtonsoft.Json contract kept the bucket as a dictionary property like
         // any other, and NJsonSchema, which recognises the attribute by name, documented the type as open to further
         // members of the bucket's value, nullable when the value's annotation was (AdditionalPropertiesAreNullable).
         var additionalPropertiesAreNullable = isProblem;
@@ -766,8 +766,8 @@ public sealed record OpenApiSchemaProjectionContext(
         // Legacy's NJsonSchema reflected a closed generic's property from its *open* generic definition (e.g.
         // Expandable<T>.Value), whose CLR type is the type parameter T itself rather than the closed argument — and its
         // nullable-reference-type annotation on an unconstrained type parameter did not carry a resolvable nullability, so
-        // legacy documented the property as non-nullable however the closed instantiation reads (a legacy consumer's
-        // portal document, ExpandableOfAzureAdGroup.value: oneOf without "nullable"). A Default consumer still wants the
+        // legacy documented the property as non-nullable however the closed instantiation reads (Signature365 8b40ecc961
+        // Portal document, ExpandableOfAzureAdGroup.value: oneOf without "nullable"). A Default consumer still wants the
         // instantiation's real nullability, so this only overrides under the legacy naming option.
         if (naming == OpenApiSchemaNaming.Legacy && IsGenericTypeParameterProperty(bodyType, (property.AttributeProvider as PropertyInfo)?.Name))
         {

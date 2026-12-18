@@ -1,6 +1,6 @@
 ---
 name: using-blueprint
-description: Use when building, migrating, or debugging a consumer application that uses Blueprint's source-generated operation, app-registration, and HTTP execution model, especially when adopting it from legacy Blueprint
+description: Use when building, migrating, or debugging a consumer application that uses Blueprint's source-generated operation, app-registration, and HTTP execution model, especially for Signature365-style adoption
 ---
 
 # Using Blueprint
@@ -12,7 +12,7 @@ Blueprint is compile-time-first. Consumer code describes operations and app root
 ## When to Use
 
 - Adding a Blueprint operation, app root, or HTTP host
-- Migrating a legacy Blueprint app to source-generated Blueprint
+- Migrating a legacy Blueprint or Signature365-style app to source-generated Blueprint
 - Diagnosing missing generated descriptors, registrations, routes, or executor behavior
 - Understanding which compile-time contract a consumer repo must satisfy
 
@@ -445,7 +445,7 @@ endpoints.MapBlueprintApi<MyApp, MyAppExecutor>();
 
 ## HTTP clients contract (Blueprint.HttpClient)
 
-Call another Blueprint service through a generated typed client, not a runtime-discovered one. Full detail: `docs/integration-packages.md` (Typed Clients) and `docs/consumer-migration-guide.md` (Migrating legacy service clients to Blueprint clients).
+Call another Blueprint service through a generated typed client, not a runtime-discovered one. Full detail: `docs/integration-packages.md` (Typed Clients) and `docs/consumer-migration-guide.md` (Migrating Signature 365 service clients to Blueprint clients).
 
 - **Declare it in the contract assembly:** a `partial`, top-level, non-generic class marked `[BlueprintClient]` with one `[BlueprintClientInclude(typeof(Op))]` per operation. The generator emits `I{Class}` and the implementation. An operation from a referenced assembly works if that assembly was built with Blueprint's generator.
 - **Exact generated signature:** `Task<R> {Name}Async(Op operation, CallOptions? options = null, CancellationToken cancellationToken = default)`, where `{Name}` is the operation name minus one trailing `Command`/`Query`, and `R` is the declared result as written.

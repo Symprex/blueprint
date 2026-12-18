@@ -5,7 +5,7 @@ using Blueprint.Model.Attributes;
 
 namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 
-// Operations and resources shaped as a large legacy Blueprint consumer's are, so that the OpenAPI document legacy Blueprint produced for
+// Operations and resources shaped as Signature365's are, so that the OpenAPI document legacy Blueprint produced for
 // them can be reproduced and pinned: a paged generic resource, a list generic resource, a resource with nested object
 // properties (one required, one nullable, one a collection), an enum, a per-type schema name, a command with a body and
 // a resource event response.

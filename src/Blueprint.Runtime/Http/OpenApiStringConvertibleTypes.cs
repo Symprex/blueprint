@@ -4,7 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace Blueprint.Runtime.Http;
 
 /// <summary>
-/// Recognises the types legacy Blueprint documented as strings because of their type converter, such as a consumer's
+/// Recognises the types legacy Blueprint documented as strings because of their type converter, such as Signature365's
 /// strongly typed <c>ApiId</c>.
 /// </summary>
 /// <remarks>

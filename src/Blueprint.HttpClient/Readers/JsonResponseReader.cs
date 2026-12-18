@@ -13,7 +13,7 @@ namespace Blueprint.HttpClient.Readers;
 /// <remarks>
 /// <para>
 /// A JSON <c>null</c> for a <typeparamref name="T"/> that can hold one is legacy's <c>response_empty</c> failure, not a
-/// <see langword="null"/> result;
+/// <see langword="null"/> result (Signature365 <c>8b40ecc961</c>, <c>Common.Core/Api/BlueprintHttpClient.cs:199-208</c>);
 /// a struct such as a <see cref="System.Text.Json.JsonElement"/> is returned as read. A <see cref="string"/> is a
 /// <c>text/*</c> body as it is, and JSON otherwise. A 204 is legacy's "could not understand" failure, unless
 /// <typeparamref name="T"/> is a result the host writes with no body (<see cref="Blueprint.Runtime.Http.HttpNoContentResult"/>,

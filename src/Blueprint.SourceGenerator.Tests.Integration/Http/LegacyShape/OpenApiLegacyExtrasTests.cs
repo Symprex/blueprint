@@ -7,7 +7,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 
 /// <summary>
 /// Proves that <c>title</c> on a schema component and <c>readOnly</c> on a property — neither of which legacy Blueprint
-/// ever wrote (checked against every committed legacy document of a large consuming estate: zero components
+/// ever wrote (checked against every Signature365 8b40ecc961 app's committed <c>Spec/openapi.json</c>: zero components
 /// with <c>title</c>, zero properties with <c>readOnly</c>, in all 21 documents) — are omitted only under
 /// <see cref="OpenApiSchemaNaming.Legacy"/>. A <see cref="OpenApiSchemaNaming.Default"/> consumer keeps both: they are
 /// real, useful facts (a friendly component name; a property with no public setter) that legacy simply never had the
@@ -44,8 +44,8 @@ public class OpenApiLegacyExtrasTests
     [Fact]
     public void Legacy_naming_omits_a_request_bodys_required_flag()
     {
-        // Legacy's generator never wrote requestBody.required: every one of the 97 request bodies in a consuming
-        // portal's legacy document carries "content" alone.
+        // Legacy's generator never wrote requestBody.required: every one of the 97 request bodies in Signature365's
+        // 8b40ecc961 Portal document carries "content" alone.
         using var document = Render(static options => options.SchemaNaming = OpenApiSchemaNaming.Legacy);
 
         BoundedDescriptionRequestBody(document).TryGetProperty("required", out _)
@@ -63,7 +63,7 @@ public class OpenApiLegacyExtrasTests
     [Fact]
     public void Legacy_naming_omits_the_synthetic_415_response()
     {
-        // No document legacy wrote for a large consuming estate has a 415 response (all 21 checked): legacy read
+        // No document legacy wrote for Signature365 at 8b40ecc961 has a 415 response (all 21 checked): legacy read
         // every non-JSON body by ignoring it, bar the form types, and documented no such response.
         using var document = Render(static options => options.SchemaNaming = OpenApiSchemaNaming.Legacy);
 

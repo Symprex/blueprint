@@ -291,13 +291,13 @@ public class LegacyResourceEventTestApiResource : ApiResource
 
 /// <summary>
 /// A command that returns the legacy <see cref="ResourceCreated{TResource}"/> (from Blueprint.Http.ResourceEvent hierarchy)
-/// to prove the audit module activates for legacy-style resource event handlers.
+/// to prove the audit module activates for S365-style resource event handlers.
 /// </summary>
 public partial class LegacyResourceEventAuditTestCommand : ICommand<ResourceCreated<LegacyResourceEventTestApiResource>>
 {
     /// <summary>Handles the command by returning a legacy ResourceCreated result.</summary>
     /// <param name="operation">The command instance.</param>
-    /// <returns>A ResourceCreated result matching the legacy handler pattern.</returns>
+    /// <returns>A ResourceCreated result matching the S365 handler pattern.</returns>
     public static Task<ResourceCreated<LegacyResourceEventTestApiResource>> HandleAsync(LegacyResourceEventAuditTestCommand operation)
     {
         var resource = new LegacyResourceEventTestApiResource { Id = "legacy-42" };

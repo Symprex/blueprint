@@ -18,7 +18,7 @@ namespace Blueprint.Authorization;
 /// </para>
 /// <para>
 /// What an authoriser decides is not cached: every call asks every applicable authoriser, with the resource it is given,
-/// as legacy Blueprint's <c>ApiAuthoriserAggregator</c> did.
+/// as legacy's aggregator did (Signature365 <c>8b40ecc961</c>, <c>Blueprint/Authorisation/ApiAuthoriserAggregator.cs:22-62</c>).
 /// An <see cref="IApiAuthoriser"/> may decide by the resource, so the links of a list whose items a caller may act on
 /// differently are each decided by their own item.
 /// </para>

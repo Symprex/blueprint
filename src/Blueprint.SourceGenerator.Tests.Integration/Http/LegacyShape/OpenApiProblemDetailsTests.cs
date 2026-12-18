@@ -10,8 +10,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// always has a status, so <c>status</c> is required and never null; a validation problem's <c>errors</c> may be null.
 /// </summary>
 /// <remarks>
-/// The expected shapes are legacy's <c>ProblemDetails</c> and <c>ValidationProblemDetails</c>, from a consuming
-/// partners app's committed document. The host sets the status on every problem it writes (see
+/// The expected shapes are legacy's <c>ProblemDetails</c> and <c>ValidationProblemDetails</c>, from Signature365's
+/// committed Partners document. The host sets the status on every problem it writes (see
 /// <c>HttpOperationResultExecutor</c>).
 /// </remarks>
 public class OpenApiProblemDetailsTests
@@ -63,7 +63,7 @@ public class OpenApiProblemDetailsTests
         var schema = Schema(document, component);
         var extensions = schema.GetProperty("properties").GetProperty("extensions");
 
-        // Legacy's, from a consuming partners app's committed document: a nullable open object, which is not required, and
+        // Legacy's, from Signature365's committed Partners document: a nullable open object, which is not required, and
         // a problem open to members of any value beside it.
         extensions.GetProperty("type").GetString().Should().Be("object");
         extensions.GetProperty("nullable").GetBoolean().Should().BeTrue();

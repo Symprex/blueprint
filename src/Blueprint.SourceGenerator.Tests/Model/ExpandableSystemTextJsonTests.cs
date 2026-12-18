@@ -7,7 +7,7 @@ namespace Blueprint.SourceGenerator.Tests.Model;
 
 /// <summary>
 /// Pins the wire shape of <see cref="Expandable{T}"/> under Blueprint's own response serializer options, which is the
-/// shape legacy Blueprint's <c>Expandable&lt;T&gt;</c> had: <c>id</c>, <c>value</c> and <c>expandError</c>, with both
+/// shape Signature365's legacy <c>Expandable&lt;T&gt;</c> had: <c>id</c>, <c>value</c> and <c>expandError</c>, with both
 /// nullable members written even when null. An expander sets <c>expandError</c> when expansion fails upstream (for
 /// example an authentication failure calling Microsoft Graph), and the frontend reads it to show a banner.
 /// </summary>

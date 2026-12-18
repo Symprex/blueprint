@@ -265,7 +265,7 @@ public sealed class ResourceKeyAuthorizationProviderTests
     [InlineData("/Other/Folders/f1", "/Granted/Folders/f1", true)]
     public async Task When_several_resource_keys_end_with_the_partial_key_the_last_one_wins(string firstKey, string lastKey, bool allowed)
     {
-        // Parity with the legacy check (D10): its loop has no break, so each match replaces the one before
+        // Signature 365's parity (D10): its loop has no break, so each match replaces the one before
         var result = await AuthorizeAsync(
             ResourceAuthorizationRequest.Link(Rename, [Pair("Folders/f1")], new KeyedResource(firstKey, lastKey)),
             b => b.AddResourceGrantSource(new FixedGrantSource("/Granted/*")));
@@ -468,7 +468,7 @@ public sealed class ResourceKeyAuthorizationProviderTests
     [Fact]
     public async Task A_listing_asks_the_grant_sources_for_the_listed_operation()
     {
-        // The grants are keyed by operation, as a legacy consumer's are, so the wrong operation would find none
+        // The grants are keyed by operation, as Signature 365's are, so the wrong operation would find none
         var result = await AuthorizeAsync(
             ResourceAuthorizationRequest.Listing(Rename, [new ResolvedScopePair("grantFolder", "rename", "/T/{Id}", "/T/")]),
             b => b.AddResourceGrantSource(new OperationGrantSource(typeof(RenameGrantFolderCommand), "/T/ten_1/*")),
@@ -544,7 +544,7 @@ public sealed class ResourceKeyAuthorizationProviderTests
     [Fact]
     public async Task The_access_checker_can_be_registered_and_asked_without_enlisting_the_provider()
     {
-        // A consuming app runs the checker beside its own authoriser before Blueprint enforces, so it must not join the
+        // Signature 365 runs the checker beside its own authoriser before Blueprint enforces, so it must not join the
         // providers every operation has to satisfy.
         var services = new ServiceCollection();
         services.AddLogging();

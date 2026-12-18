@@ -16,14 +16,14 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The id is shaped as the <c>ApiId</c> legacy consumers use is: a struct with a <see cref="TypeConverter"/> to and from string
+/// The id is shaped as Signature365's <c>ApiId</c> is: a struct with a <see cref="TypeConverter"/> to and from string
 /// and a System.Text.Json converter that writes the string, and no <c>IParsable</c>. Legacy described types through
 /// Newtonsoft.Json's contracts, and Newtonsoft treats a type whose type converter converts to string as a string.
 /// </para>
 /// <para>
 /// Every expected schema is legacy's, from its NJsonSchema 11.1 settings run on the same shapes: the id is
 /// <c>{"type": "string"}</c>, the nullable one adds <c>"nullable": true</c>, and a <c>byte[]</c> is
-/// <c>{"type": "string", "format": "byte"}</c>. A consuming partners app's committed document gives its <c>ApiId</c>
+/// <c>{"type": "string", "format": "byte"}</c>. Signature365's committed Partners document gives its <c>ApiId</c>
 /// path parameters <c>{"type": "string"}</c> too.
 /// </para>
 /// </remarks>
@@ -91,7 +91,7 @@ public sealed class TypedIdOpenApiTests
     }
 }
 
-/// <summary>An id shaped as a legacy consumer's <c>ApiId</c>: a type converter to and from string, and a JSON converter.</summary>
+/// <summary>An id shaped as Signature365's <c>ApiId</c>: a type converter to and from string, and a JSON converter.</summary>
 [TypeConverter(typeof(TypedIdFixtureTypeConverter))]
 [JsonConverter(typeof(TypedIdFixtureJsonConverter))]
 public readonly struct TypedIdFixture

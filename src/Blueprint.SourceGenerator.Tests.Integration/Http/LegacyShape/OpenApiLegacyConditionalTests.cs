@@ -18,7 +18,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Legacy (<c>Blueprint.OpenApi/RequiredIfSchemaProcessor.cs</c>) walked the schema type's
+/// Legacy (Signature365 <c>8b40ecc961</c>, <c>Blueprint.OpenApi/RequiredIfSchemaProcessor.cs</c>) walked the schema type's
 /// public properties in declaration order and, for each, its <c>[RequiredIf]</c> attributes and then its
 /// <c>[RequiredItemsIf]</c> ones. <c>[RequiredIfNot]</c> and <c>[RequiredItemsIfNot]</c> were not exported, and an attribute
 /// whose dependent value is <c>null</c> was skipped. A string target had to be <c>{type: string, minLength: 1}</c>, any other
@@ -26,7 +26,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// array of <c>{type: string, minLength: 1, pattern: \S}</c> whatever its element type. <c>pattern</c> was only on the items.
 /// </para>
 /// <para>
-/// Every expected value is what a consuming estate's 18 legacy documents carry: 18 conditionals over 9 components, 9 of them a
+/// Every expected value is what Signature365's 18 legacy documents carry: 18 conditionals over 9 components, 9 of them a
 /// string target with no <c>pattern</c>, 5 <c>{not: {type: null}}</c> and 4 items targets, the only ones with a
 /// <c>pattern</c>, such as <c>SurveyCommentsSettings</c> (<c>prompt</c> before <c>placeholder</c>, both plain strings) and
 /// <c>ApplyToDto</c> (a <c>{not: {type: null}}</c> and an items target). The generated client validates <c>*Command</c>

@@ -16,11 +16,11 @@ The current rewrite already has strong foundations in `OperationDescriptorSource
 - Current: `src\Blueprint.SourceGenerator\Generators\Descriptors\OperationDescriptorSourceGenerator.cs`
 - Current: `src\Blueprint.SourceGenerator\Generators\App\AppDataModelSourceGenerator.cs`
 - Current: `src\Blueprint.SourceGenerator\Generators\ApiResources\ApiResourceSourceGenerator.cs`
-- Legacy: `<legacy Blueprint>\Blueprint\Configuration\IOperationScannerConvention.cs`
-- Legacy: `<legacy Blueprint>\Blueprint\Configuration\IBlueprintHost.cs`
-- Legacy: `<legacy Blueprint>\Blueprint\ApiOperationDescriptor.cs`
-- Legacy: `<legacy Blueprint>\Blueprint.Http\HttpHost.cs`
-- Consumer extension evidence: a consuming app's `OperationsHandlerScanner.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Configuration\IOperationScannerConvention.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Configuration\IBlueprintHost.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\ApiOperationDescriptor.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint.Http\HttpHost.cs`
+- Signature365 extension evidence: `D:\Projects\Signature365\src\Core\Symprex.Signature365.Common.Core\Api\OperationsHandlerScanner.cs`
 
 ## Migration goal
 

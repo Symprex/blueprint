@@ -7,7 +7,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 
 /// <summary>
 /// Proves that an array-typed query parameter whose items are an enum still carries the enum's member names, as
-/// legacy Blueprint did (a consuming subscriptions app's committed document,
+/// legacy Blueprint did (Signature365 8b40ecc961 committed Subscriptions document,
 /// <c>/tenants/{TenantId}/invoices</c>.get's <c>Statuses</c> parameter: an inline <c>InvoiceStatus</c> definition
 /// with <c>enum</c> and <c>x-enumNames</c>, not a bare <c>{"type":"string"}</c>).
 /// </summary>
@@ -42,7 +42,7 @@ public class OpenApiArrayEnumParameterTests
 
         var component = document.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("ArrayEnumParameterStatus");
         component.GetProperty("enum").EnumerateArray().Select(static value => value.GetString()).Should().Equal("Paid", "Posted", "PaymentDue");
-        component.GetProperty("description").GetString().Should().Be("An invoice's status, as a subscriptions app declares it.");
+        component.GetProperty("description").GetString().Should().Be("An invoice's status, as Signature365's Subscriptions app declares it.");
     }
 
     [Fact]

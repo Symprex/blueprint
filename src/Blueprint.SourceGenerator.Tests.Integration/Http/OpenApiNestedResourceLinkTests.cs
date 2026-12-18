@@ -12,8 +12,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// <c>x-links</c> for the action links declared against it, as it did when it was returned directly.
 /// </summary>
 /// <remarks>
-/// Legacy's <c>BlueprintLinkSchemaProcessor</c> ran over every schema of the document whatever reached it (legacy
-/// Blueprint, <c>Blueprint.OpenApi/BlueprintLinkSchemaProcessor.cs:31-48</c>). A consuming app's <c>Product</c>
+/// Legacy's <c>BlueprintLinkSchemaProcessor</c> ran over every schema of the document whatever reached it (Signature365
+/// <c>8b40ecc961</c>, <c>Blueprint.OpenApi/BlueprintLinkSchemaProcessor.cs:31-48</c>). Signature365's <c>Product</c>
 /// (<c>calculate-prices</c>), <c>MessageQueue</c> and <c>ImportSource</c> are reached only as list items or nested
 /// properties, and the generated client builds a resource's <c>canExecute</c> actions from its <c>x-links</c>.
 /// </remarks>

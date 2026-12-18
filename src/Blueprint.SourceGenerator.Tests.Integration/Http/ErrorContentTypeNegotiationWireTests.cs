@@ -21,11 +21,11 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Legacy (<c>Blueprint.Http</c>) wrote an error as it wrote a success: an exception, a
+/// Legacy (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Http</c>) wrote an error as it wrote a success: an exception, a
 /// denial's included, through <c>UnhandledExceptionOperationResultExecutor.cs:40-43</c>, a validation failure through
 /// <c>ValidationFailedOperationResultExecutor.cs:29-32</c>, and a failure while writing through
 /// <c>OkResultOperationExecutor.cs:48-65</c>. Each reached <c>OkResultOperationExecutor.WriteContentAsync</c> (:75-97),
-/// which asked <c>Formatters/DefaultOutputFormatterSelector.cs</c> for a formatter. Legacy consumers registered only the
+/// which asked <c>Formatters/DefaultOutputFormatterSelector.cs</c> for a formatter. Signature365 registered only the
 /// System.Text.Json one and set neither <c>RespectBrowserAcceptHeader</c> nor <c>ReturnHttpNotAcceptable</c>.
 /// </para>
 /// <para>
@@ -104,7 +104,7 @@ public sealed class ErrorContentTypeNegotiationWireTests
     {
         // "application/json; q=" throws ArgumentOutOfRangeException from MediaType.CreateMediaTypeSegmentWithQuality (an
         // empty parameter value), not FormatException or OverflowException. Legacy's AcceptHeaderParser.TryParseValue
-        // caught everything (AcceptHeaderParser.cs:87-95 in legacy Blueprint) and skipped the unparseable value,
+        // caught everything (AcceptHeaderParser.cs:87-95 at Signature365 8b40ecc961) and skipped the unparseable value,
         // same as any other unparseable one — it did not crash the request.
         await using var host = await ErrorHost.StartAsync(negotiate: true);
 

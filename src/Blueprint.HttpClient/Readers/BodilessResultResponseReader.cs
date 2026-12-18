@@ -13,8 +13,8 @@ namespace Blueprint.HttpClient.Readers;
 /// <para>
 /// A response with no media type, a 204 among them, is the nested <see cref="StatusCodeResult"/> singleton of its status,
 /// or for <see cref="HttpResult"/>, a status-only <see cref="HttpResult"/>, as legacy's client made a
-/// <c>StatusCodeResult</c> of whatever nothing else claimed. Live: a
-/// Microsoft 365 gateway's
+/// <c>StatusCodeResult</c> of whatever nothing else claimed (Signature365 <c>8b40ecc961</c>,
+/// <c>Common.Core/Api/BlueprintHttpClient.cs:199-225</c>). Live: Microsoft365.Gateway's
 /// <c>HandleGraphWebhookNotificationsCommand : ICommand&lt;HttpResult&gt;</c> forwarding Microsoft365's bodiless 202.
 /// </para>
 /// <para>

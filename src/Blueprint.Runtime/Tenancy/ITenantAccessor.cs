@@ -6,7 +6,7 @@ namespace Blueprint.Tenancy;
 /// not instance-local) so it survives async/await boundaries.
 /// </summary>
 /// <remarks>
-/// This is the Blueprint-native equivalent of a legacy app's own <c>ICurrentTenantAccessor</c>.
+/// This is the Blueprint-native equivalent of Signature365's <c>ICurrentTenantAccessor</c>.
 /// The generated pipeline's <c>TenantModule</c> sets <see cref="Current"/> during the
 /// Population stage from a value resolved by <see cref="ITenantResolver"/>. Handlers and
 /// services inject <see cref="ITenantAccessor"/> to read the current tenant without parsing

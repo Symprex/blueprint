@@ -13,10 +13,10 @@ The legacy library has dedicated logging and auditing middleware, APM/activity f
 
 - Current: `src\Blueprint.Runtime\Diagnostics\BlueprintActivitySource.cs`
 - Current: `src\Blueprint.SourceGenerator\Generators\Pipelines\CodeGen\PipelineCodeGenerator.cs`
-- Legacy: `<legacy Blueprint>\Blueprint\Middleware\LoggingMiddlewareBuilder.cs`
-- Legacy: `<legacy Blueprint>\Blueprint\Middleware\AuditMiddleware.cs`
-- Legacy: `<legacy Blueprint>\Blueprint\Diagnostics\ActivityFrame.cs`
-- Legacy: `<legacy Blueprint>\Blueprint\Configuration\BuiltinBlueprintMiddlewares.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Middleware\LoggingMiddlewareBuilder.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Middleware\AuditMiddleware.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Diagnostics\ActivityFrame.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Configuration\BuiltinBlueprintMiddlewares.cs`
 
 ## Migration goal
 

@@ -14,7 +14,7 @@ namespace Blueprint.Runtime.Middleware;
 /// </para>
 /// </summary>
 /// <remarks>
-/// For example, a <c>TenantPropertyPopulator</c> could implement this interface and return <c>true</c>
+/// In S365, <c>TenantPropertyPopulator</c> could implement this interface and return <c>true</c>
 /// only for operations that have a <c>TenantId</c> property, skipping all tenant-less operations
 /// (e.g., health checks, login) entirely.
 /// </remarks>

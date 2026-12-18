@@ -61,8 +61,8 @@ public partial class RouteFormatTestApp : BlueprintApp;
 [JsonSerializable(typeof(ValidationProblemDetails))]
 public partial class RouteFormatTestAppJsonContext : JsonSerializerContext;
 
-/// <summary>An operation whose only URL uses a legacy <c>(format)</c> placeholder, as legacy Blueprint's <c>ApiOperationLink</c>
-/// parsed one.</summary>
+/// <summary>An operation whose only URL uses a legacy <c>(format)</c> placeholder, as <c>ApiOperationLink.cs:29</c> at
+/// Signature365 <c>8b40ecc961</c> parsed one.</summary>
 [RootLink("/route-format/{Id(N)}")]
 [AllowAnonymous]
 [Blueprint.Auditing.DoNotAudit]

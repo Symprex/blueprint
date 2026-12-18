@@ -9,7 +9,7 @@ namespace Blueprint.Model;
 /// </summary>
 /// <remarks>
 /// New code should use <see cref="BlueprintApp"/> directly. This alias exists solely to reduce
-/// migration friction for legacy Blueprint consumers.
+/// migration friction for Signature365 and other legacy Blueprint consumers.
 /// </remarks>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public class ApiDataModel : BlueprintApp;

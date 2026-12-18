@@ -10,7 +10,7 @@ namespace Blueprint.Tasks;
 /// <remarks>
 /// <para>
 /// This is the compile-time equivalent of legacy Blueprint's <c>IBackgroundTaskContextProvider</c>.
-/// In legacy Blueprint apps, context data (tenant, user, correlation) was stored alongside the task
+/// In Signature365, context data (tenant, user, correlation) was stored alongside the task
 /// and restored before handler execution. In the source-gen architecture, this is achieved
 /// through preprocessor injection and executor restoration of header values.
 /// </para>

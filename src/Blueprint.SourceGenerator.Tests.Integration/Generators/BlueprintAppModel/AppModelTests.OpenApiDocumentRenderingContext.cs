@@ -45,7 +45,7 @@ public class AppModelOpenApiDocumentRenderingContextTests
 
         var operation = path.Methods[0].Operations.Single();
 
-        // Legacy removed "Query" anywhere in the type name (legacy Blueprint's ApiOperationDescriptor.cs:50).
+        // Legacy removed "Query" anywhere in the type name (ApiOperationDescriptor.cs:50, S365 8b40ecc961).
         operation.OperationName.Should().Be("HttpResponseMetadataOp");
         operation.Responses.Select(static response => response.StatusCode).Should().Equal(200, 422, 500);
     }

@@ -25,7 +25,7 @@ public class SerializationBenchmarks
     private readonly SerBenchmarkPagedResource _pagedResource;
 
     /// <summary>
-    /// Initializes benchmark payloads matching typical real-world response sizes.
+    /// Initializes benchmark payloads matching typical S365 response sizes.
     /// </summary>
     public SerializationBenchmarks()
     {
@@ -69,7 +69,7 @@ public class SerializationBenchmarks
 
     /// <summary>
     /// Serialize a small resource (5 properties) using app-owned JsonSerializerContext.
-    /// This is the happy-path for a consuming app: every type registered in the context.
+    /// This is the happy-path for S365: every type registered in the context.
     /// </summary>
     /// <returns>A task representing the asynchronous serialization operation.</returns>
     [Benchmark(Baseline = true)]
@@ -175,7 +175,7 @@ public class SerializationBenchmarks
 // ─── Benchmark Models ──────────────────────────────────────
 
 /// <summary>
-/// Represents a typical real-world API resource response payload.
+/// Represents a typical S365 API resource response payload.
 /// </summary>
 public sealed class SerBenchmarkResource
 {
@@ -202,7 +202,7 @@ public sealed class SerBenchmarkResource
 }
 
 /// <summary>
-/// Represents a paged list response matching the legacy ListApiResource pattern.
+/// Represents a paged list response matching S365's ListApiResource pattern.
 /// </summary>
 public sealed class SerBenchmarkPagedResource
 {
@@ -215,7 +215,7 @@ public sealed class SerBenchmarkPagedResource
 
 /// <summary>
 /// App-owned serializer context for benchmark resources — mirrors
-/// what a consuming app will configure per-service via [JsonSerializable].
+/// what S365 will configure per-service via [JsonSerializable].
 /// </summary>
 [JsonSerializable(typeof(SerBenchmarkResource))]
 [JsonSerializable(typeof(SerBenchmarkPagedResource))]

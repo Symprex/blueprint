@@ -100,7 +100,7 @@ public static class BlueprintHttpClientServiceCollectionExtensions
     /// <see cref="IBlueprintClient{TSelf}.Create"/>, which resolves the readonly fields the class declares from the container;
     /// nothing is looked up by reflection.
     /// <para>
-    /// This matches the registration pattern legacy Blueprint consumers use:
+    /// This matches the Signature 365 registration pattern:
     /// <c>services.AddBlueprintClient&lt;IPortalApi, PortalApi&gt;((s, c) =&gt; { c.BaseAddress = ...; });</c>
     /// </para>
     /// </summary>

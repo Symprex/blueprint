@@ -10,7 +10,7 @@ namespace Blueprint.SourceGenerator.Sample.Api;
 /// </summary>
 /// <remarks>
 /// <para>
-/// In a consumer with Hangfire, register via:
+/// In a Signature365-style consumer with Hangfire, register via:
 /// <code>
 /// blueprint.AddRecurringTaskScheduler&lt;SampleRecurringTaskScheduler&gt;();
 /// blueprint.AddRecurringTaskProvider&lt;HangfireRecurringTaskProvider&gt;();

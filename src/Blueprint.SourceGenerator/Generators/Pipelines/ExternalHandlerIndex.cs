@@ -12,7 +12,7 @@ namespace Blueprint.SourceGenerator.Generators.Pipelines;
 /// </summary>
 /// <remarks>
 /// The index is scoped to a single compilation and must not be reused across incremental
-/// generator passes. At the scale of a large consuming estate (~540 operations, hundreds of handler classes) the
+/// generator passes. At S365 scale (~540 operations, hundreds of handler classes) the
 /// dictionary-backed lookup eliminates O(candidates) linear scans per operation.
 /// </remarks>
 public sealed class ExternalHandlerIndex

@@ -16,7 +16,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// Proves the keys of a 422's <c>errors</c> object are camelCased, as legacy Blueprint wrote them.
 /// </summary>
 /// <remarks>
-/// Legacy (<c>Blueprint</c>) wrote each key as <c>options.PropertyNamingPolicy?.ConvertName(kvp.Key) ?? kvp.Key</c>
+/// Legacy (Signature365 <c>Blueprint</c>) wrote each key as <c>options.PropertyNamingPolicy?.ConvertName(kvp.Key) ?? kvp.Key</c>
 /// in its <c>ValidationProblemDetailsJsonConverter</c>, so a <c>[Required] string Name</c> failure was keyed <c>name</c> and a
 /// <c>[Range] int MaxResults</c> failure <c>maxResults</c>. The form-level key <c>form</c> is already lower case.
 /// </remarks>

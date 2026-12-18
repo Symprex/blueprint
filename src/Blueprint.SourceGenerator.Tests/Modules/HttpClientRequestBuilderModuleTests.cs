@@ -1013,7 +1013,7 @@ public class HttpClientRequestBuilderModuleTests
     public void When_delete_command_with_non_url_params_then_no_query_string_builder()
     {
         // Legacy's client added the other properties as a query string for a GET alone and sent every other method's
-        // operation as its JSON body (the legacy BlueprintHttpClient).
+        // operation as its JSON body (Signature365 8b40ecc961, Common.Core/Api/BlueprintHttpClient.cs:79, :88-91).
         var result = CompileDescriptor(
             """
             [global::Blueprint.Model.Attributes.HttpDelete]

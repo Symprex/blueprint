@@ -5,7 +5,7 @@ namespace Blueprint.Runtime.Http;
 
 /// <summary>
 /// Builds the root-metadata document an app answers <c>GET</c> at its base path with, as legacy Blueprint's
-/// <c>RootMetadataOperation</c> did: an
+/// <c>RootMetadataOperation</c> did (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Http/RootMetadataOperation.cs</c>): an
 /// empty <see cref="RootResource"/> whose <c>$links</c> hold one link per root link of every exposed operation.
 /// </summary>
 /// <remarks>

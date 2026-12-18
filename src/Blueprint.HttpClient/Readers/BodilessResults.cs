@@ -29,7 +29,7 @@ internal static class BodilessResults
 
     /// <summary>
     /// Finds the nested <see cref="StatusCodeResult"/> singleton of <paramref name="status"/>, as legacy's client made a
-    /// <c>StatusCodeResult</c> of any status.
+    /// <c>StatusCodeResult</c> of any status (Signature365 <c>8b40ecc961</c>, <c>Common.Core/Api/BlueprintHttpClient.cs:223-226</c>).
     /// </summary>
     /// <param name="status">The response's status.</param>
     /// <returns>The singleton, or <see langword="null"/> for a status no nested result has (for example 205).</returns>

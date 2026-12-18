@@ -8,7 +8,7 @@ namespace Blueprint.Runtime.Http;
 /// framework ships none.
 /// </summary>
 /// <remarks>
-/// Every text is the one in a large consuming app's 18 legacy documents (legacy Blueprint's <c>ProblemDetails</c>
+/// Every text is the one in Signature365's 18 legacy documents (<c>8b40ecc961</c>; <c>Blueprint.Http/ProblemDetails.cs</c>
 /// for a member, ASP.NET Core's own summary for the two types and <c>errors</c>), identical in all of them. A description
 /// the document can read is preferred to these.
 /// </remarks>

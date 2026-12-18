@@ -29,7 +29,7 @@ public sealed class RelocatedTypeAnalyzer : DiagnosticAnalyzer
 {
     /// <summary>
     /// Maps simple type names that moved out of the root <c>Blueprint</c> namespace to their
-    /// new destination namespace. Only types actually observed in legacy Blueprint consumers' usage are included.
+    /// new destination namespace. Only types actually observed in S365 usage are included.
     /// </summary>
     internal static readonly ImmutableDictionary<string, string> RelocatedTypes =
         ImmutableDictionary.CreateRange(new[]

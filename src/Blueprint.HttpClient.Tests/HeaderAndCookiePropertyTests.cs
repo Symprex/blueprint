@@ -67,7 +67,7 @@ public sealed class HeaderAndCookiePropertyTests : IClassFixture<SampleAppFixtur
     [Fact]
     public async Task A_header_that_ModifyRequest_sets_is_sent_instead_of_the_property_and_only_once()
     {
-        // A consuming app's PortalApi hooks Headers.Add the key themselves; the client adding its own as well would send two.
+        // Signature365's PortalApi hooks Headers.Add the key themselves; the client adding its own as well would send two.
         var sent = await this.CaptureAppAsync(client => client.SendAsync<JsonElement>(
             new StartTemplateExportCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("from-operation") },
             new CallOptions { ModifyRequest = static request => request.Headers.Add("Idempotency-Key", "from-hook") }));

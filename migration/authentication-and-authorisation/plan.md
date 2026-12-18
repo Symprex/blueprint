@@ -13,28 +13,28 @@ The source-generated rewrite must preserve those semantics while moving decision
 
 ## Evidence
 
-- Legacy: `<legacy Blueprint>\Blueprint\Authorisation\AuthenticationMiddlewareBuilder.cs`
-- Legacy: `<legacy Blueprint>\Blueprint\Authorisation\UserContextLoaderMiddlewareBuilder.cs`
-- Legacy: `<legacy Blueprint>\Blueprint\Authorisation\AuthorisationMiddlewareBuilder.cs`
-- Legacy: `<legacy Blueprint>\Blueprint\Configuration\BuiltinBlueprintMiddlewares.cs`
-- Generated evidence: a consuming admin app's generated `CreateLicenseKeyCommandExecutorPipeline.cs`
-- Consumer extension evidence: a consuming app's `SetTenantMiddleware.cs`
-- Consumer auth model: a consuming app's `ResourceAttribute.cs`
-- Consumer auth model: a consuming app's `FromResourceAttribute.cs`
-- Consumer descriptor enrichment evidence: a consuming app's `ApiOperationResourceConvention.cs`
-- Consumer runtime helper evidence: a consuming app's `ResourceHelpers.cs`
-- Consumer scope authoriser evidence: a consuming app's `ScopeApiAuthoriser.cs`
-- Consumer claims authoriser evidence: a consuming app's `ClaimsApiAuthoriser.cs`
-- Consumer runtime expansion evidence: a consuming app's `AuthResourceKeyTemplateExpander.cs`
-- Consumer runtime expansion evidence: a consuming app's `PropertyResourceKeyTemplateExpander.cs`
-- Consumer ownership-expansion evidence: a consuming app's `ClaimInspector.cs`
-- Consumer auth test harness: a consuming app's `OperationAuthTestFixture.cs`
-- Consumer auth helper path: a consuming app's `AuthHelpers.cs`
-- Consumer convention-test evidence: a consuming app's `MustHaveResourceAttributesConventionSpecification.cs`
-- Consumer convention-test evidence: a consuming app's `MustHaveAuthTextFixtureConventionSpecification.cs`
-- Consumer convention-test evidence: a consuming app's `MustHaveScopeOnTargetOfScopeFromOperationSpecification.cs`
-- Consumer access-report tooling: a consuming app's `RolesToApiOperationsCreator.cs`
-- Usage scan across a large consuming codebase: `[FromResource(...)]` appears 154 times and `{Auth:...}` placeholders appear 140 times
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Authorisation\AuthenticationMiddlewareBuilder.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Authorisation\UserContextLoaderMiddlewareBuilder.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Authorisation\AuthorisationMiddlewareBuilder.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Configuration\BuiltinBlueprintMiddlewares.cs`
+- Generated evidence: `D:\Projects\Signature365\src\Apps\AdminPortal\Symprex.Signature365.AdminPortal\Internal\Generated\Blueprint\AdminPortalCreateLicenseKeyCommandExecutorPipeline.cs`
+- Signature365 extension evidence: `D:\Projects\Signature365\src\Core\Symprex.Signature365.Common\Api\SetTenantMiddleware.cs`
+- Signature365 auth model: `D:\Projects\Signature365\src\Core\Symprex.Signature365.Common.Core\Authorisation\ResourceAttribute.cs`
+- Signature365 auth model: `D:\Projects\Signature365\src\Core\Symprex.Signature365.Common.Core\Authorisation\FromResourceAttribute.cs`
+- Signature365 descriptor enrichment evidence: `D:\Projects\Signature365\src\Core\Symprex.Signature365.Common.Core\Authorisation\ApiOperationResourceConvention.cs`
+- Signature365 runtime helper evidence: `D:\Projects\Signature365\src\Core\Symprex.Signature365.Common.Core\Authorisation\ResourceHelpers.cs`
+- Signature365 scope authoriser evidence: `D:\Projects\Signature365\src\Core\Symprex.Signature365.Common.Core\Authorisation\Blueprint\ScopeApiAuthoriser.cs`
+- Signature365 claims authoriser evidence: `D:\Projects\Signature365\src\Core\Symprex.Signature365.Common.Core\Authorisation\Blueprint\S365ClaimsApiAuthoriser.cs`
+- Signature365 runtime expansion evidence: `D:\Projects\Signature365\src\Core\Symprex.Signature365.Common.Core\Authorisation\Blueprint\Expanders\AuthResourceKeyTemplateExpander.cs`
+- Signature365 runtime expansion evidence: `D:\Projects\Signature365\src\Core\Symprex.Signature365.Common.Core\Authorisation\Blueprint\Expanders\PropertyResourceKeyTemplateExpander.cs`
+- Signature365 ownership-expansion evidence: `D:\Projects\Signature365\src\Core\Symprex.Signature365.Common.Core\Authorisation\Blueprint\S365ClaimInspector.cs`
+- Signature365 auth test harness: `D:\Projects\Signature365\tests\Symprex.Signature365.TestHelpers\Authorisation\OperationAuthTestFixture.cs`
+- Signature365 auth helper path: `D:\Projects\Signature365\tests\Symprex.Signature365.TestHelpers\Authorisation\AuthHelpers.cs`
+- Signature365 convention-test evidence: `D:\Projects\Signature365\tests\Symprex.Signature365.TestHelpers.Conventional\Specifications\MustHaveResourceAttributesConventionSpecification.cs`
+- Signature365 convention-test evidence: `D:\Projects\Signature365\tests\Symprex.Signature365.TestHelpers.Conventional\Specifications\MustHaveAuthTextFixtureConventionSpecification.cs`
+- Signature365 convention-test evidence: `D:\Projects\Signature365\tests\Symprex.Signature365.TestHelpers.Conventional\Specifications\MustHaveScopeOnTargetOfScopeFromOperationSpecification.cs`
+- Signature365 access-report tooling: `D:\Projects\Signature365\src\Core\Symprex.Signature365.Common.ApiOperations\Services\RolesToApiOperationsCreator.cs`
+- Usage scan across `D:\Projects\Signature365\src`: `[FromResource(...)]` appears 154 times and `{Auth:...}` placeholders appear 140 times
 
 ## Migration goal
 
@@ -45,7 +45,7 @@ Rebuild authentication, user-context loading, and authorisation as source-genera
 - Access to ambient identity (`ClaimsIdentity` or equivalent)
 - User-context loading abstraction
 - Generated per-operation auth metadata (working name: `AuthorizationDescriptor`) that captures access mode, scope requirements, permission requirements, template bindings, and provenance
-- Dual-path authoriser aggregation: JWT scope matching (ScopePair-based, analogous to `ScopeApiAuthoriser`) and resource-key claims matching (template-expand then `IClaimInspector`-style lookup, analogous to `ClaimsApiAuthoriser`); the generator must emit distinct expansion code for each path rather than a single generic hook
+- Dual-path authoriser aggregation: JWT scope matching (ScopePair-based, analogous to `ScopeApiAuthoriser`) and resource-key claims matching (template-expand then `IS365ClaimInspector`-style lookup, analogous to `S365ClaimsApiAuthoriser`); the generator must emit distinct expansion code for each path rather than a single generic hook
 - Generated pipeline emission driven by `AuthorizationDescriptor`: anonymous operations skip auth entirely, authenticated operations emit only the identity check, and permissioned operations run both the scope path and the claims path in a fixed generator-owned order
 - Compile-time resource-permission metadata and generated auth checks
 - Generated claim/property expansion for resource templates such as `{Auth:AccountId}` and property placeholders
@@ -222,7 +222,7 @@ This keeps the predictable parts source-generated while avoiding hard-coding Sym
 
 ## Testing and access reporting
 
-A large consuming app currently splits auth confidence across:
+Signature365 currently splits auth confidence across:
 
 - convention tests that check whether operations are marked correctly
 - `OperationAuthTestFixture<T>` matrix tests that check role/scenario behavior
@@ -293,7 +293,7 @@ Planned survivors or migrated equivalents:
 ## Explicit decisions
 
 - Split authentication and authorisation into separate stage contributors even if configuration exposes them together.
-- Name a concrete generated per-operation auth metadata type (candidate: `AuthorizationDescriptor`) that captures inlined ScopePairs, resource-key templates, auth placeholder bindings, and provenance; this type does not yet exist in any consumer and is a design decision to make during implementation.
+- Name a concrete generated per-operation auth metadata type (candidate: `AuthorizationDescriptor`) that captures inlined ScopePairs, resource-key templates, auth placeholder bindings, and provenance; this type does not yet exist in Signature365 and is a design decision to make during implementation.
 - Treat authentication and authorisation as always architecturally available capabilities that compile away when unused.
 - Make compile-time expansion of auth requirements into descriptor metadata and pipeline plans part of core Blueprint.
 - Make `[FromResource(...)]` resolution a compile-time feature, not a runtime reflection story.

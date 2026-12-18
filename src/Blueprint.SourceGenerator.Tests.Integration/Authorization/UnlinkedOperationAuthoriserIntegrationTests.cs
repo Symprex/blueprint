@@ -20,12 +20,12 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Authorization;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Legacy matched every operation whose descriptor did not allow anonymous access (legacy Blueprint,
+/// Legacy matched every operation whose descriptor did not allow anonymous access (Signature365 <c>8b40ecc961</c>,
 /// <c>Blueprint/Authorisation/AuthorisationMiddlewareBuilder.cs:52-55</c>), whatever its links, and inside
 /// <c>if (context.SkipAuthorisation == false)</c> (<c>:99-103</c>) threw "Access denied. Anonymous access is not allowed."
 /// for no user (<c>:75-79</c>), then ran each applicable authoriser (<c>:81-95</c>). A background task
 /// (<c>Blueprint.Tasks/BackgroundTaskAllowAnonymousConvention.cs:13-20</c>) and a subscribed Rebus message
-/// (legacy Blueprint's Rebus scanner convention, applied at start-up) allowed anonymous
+/// (<c>Symprex.Signature365.BlueprintRebus/RebusScannerConvention.cs:30-44</c>, applied at start-up) allowed anonymous
 /// access, so neither was refused nor authorised.
 /// </para>
 /// <para>
@@ -287,8 +287,9 @@ public sealed class UnlinkedOperationAuthoriserIntegrationTests
     [InlineData(false)]
     public async Task A_subscribed_messages_descriptor_allows_anonymous_access_before_any_delivery(bool consumerRegisteredFirst)
     {
-        // As legacy Blueprint's RebusScannerConvention marked every subscribed message at start-up, whichever of the
-        // consumer and the app is registered first: a legacy consumer's start-up registers the consumer first.
+        // As legacy Signature365's RebusScannerConvention marked every subscribed message at start-up
+        // (Symprex.Signature365.BlueprintRebus/RebusScannerConvention.cs:30-44), whichever of the consumer and the app is
+        // registered first: Signature365's Startup registers the consumer first.
         await using var provider = BuildRebusConsumerProvider(consumerRegisteredFirst, static _ => { });
 
         var app = provider.GetRequiredService<IntegrationTestBlueprintApp>();
@@ -305,7 +306,7 @@ public sealed class UnlinkedOperationAuthoriserIntegrationTests
     public async Task A_subscribed_message_executed_in_process_before_any_delivery_runs_without_its_authorisers(bool withUser)
     {
         // With no user, as a test fixture's MessageAsync executes one, it would otherwise be refused; with an ambient
-        // principal it would reach an authoriser such as a consuming app's claims authoriser, which throws for an
+        // principal it would reach an authoriser such as Signature365's S365ClaimsApiAuthoriser, which throws for an
         // operation with no resource templates. The authoriser here throws in the same way.
         var authoriser = new ThrowingApiAuthoriser();
         await using var provider = BuildRebusConsumerProvider(consumerRegisteredFirst: true, services => services.AddSingleton<IApiAuthoriser>(authoriser));
@@ -482,7 +483,7 @@ public sealed class UnlinkedOperationAuthoriserIntegrationTests
         }
     }
 
-    /// <summary>Throws when asked, as a consuming app's claims authoriser does for an operation with no resource templates.</summary>
+    /// <summary>Throws when asked, as Signature365's S365ClaimsApiAuthoriser does for an operation with no resource templates.</summary>
     private sealed class ThrowingApiAuthoriser : IApiAuthoriser
     {
         public int Invocations { get; private set; }

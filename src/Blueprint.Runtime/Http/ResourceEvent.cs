@@ -123,8 +123,8 @@ public class ResourceEvent : OperationResult
     /// <remarks>
     /// It is <see langword="null"/> when the handler gave none, as for a deleted event made from a URL
     /// (<see cref="ResourceDeleted{TResource}.ForHref"/>). Such an event is written with no <c>data</c> key, as legacy
-    /// Blueprint wrote it (its <c>ResourceEvent</c>'s
-    /// <c>NullValueHandling.Ignore</c>, and <c>JsonConverterFactoryForResourceEventOfT</c>, which wrote it only when it
+    /// Blueprint wrote it (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Http/ResourceEvent.cs:122</c>,
+    /// <c>NullValueHandling.Ignore</c>, and <c>JsonConverterFactoryForResourceEventOfT.cs</c>, which wrote it only when it
     /// was not null).
     /// </remarks>
     [JsonInclude]
@@ -148,8 +148,8 @@ public class ResourceEvent : OperationResult
     /// of useful information that can be stored free-form against an event.
     /// </summary>
     /// <remarks>
-    /// It may be persisted (for example for auditing). It begins empty, as legacy Blueprint's did, so every event is
-    /// written with it. For a command's
+    /// It may be persisted (for example for auditing). It begins empty, as legacy Blueprint's did (Signature365
+    /// <c>8b40ecc961</c>, <c>Blueprint.Http/ResourceEvent.cs:140</c>), so every event is written with it. For a command's
     /// event the generated pipeline adds the user's and the request's metadata, as legacy's <c>ResourceEventHandler</c> did.
     /// The summary is legacy Blueprint's, which the OpenAPI document describes the property with.
     /// </remarks>

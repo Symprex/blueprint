@@ -43,7 +43,7 @@ public class AppModelOperationNameTransformTests
     {
         var app = new IntegrationTestBlueprintApp();
 
-        // Legacy replaced "Command" anywhere in the type name (legacy Blueprint's ApiOperationDescriptor.cs:50), so
+        // Legacy replaced "Command" anywhere in the type name (ApiOperationDescriptor.cs:50, S365 8b40ecc961), so
         // "ExportCommandSample" was "ExportSample", and only then did the app's convention remove "Sample"
         // (OperationScanner.cs:286-303).
         app.FindOperation(typeof(ExportCommandSample)).Name.Should().Be("Export");
@@ -61,7 +61,7 @@ public class AppModelOperationNameTransformTests
     [Fact]
     public void When_openapi_document_is_rendered_then_operation_id_carries_the_legacy_casing()
     {
-        // A consuming app's portal gates its vCard route on the operationId legacy rendered (getvCardConfiguration).
+        // S365's Portal gates its vCard route on the operationId legacy rendered (getvCardConfiguration).
         RenderDocument().RootElement
             .GetProperty("paths")
             .GetProperty(VCardPath)
@@ -283,7 +283,7 @@ public partial class ExportCommandSample : IQuery<string>
     }
 }
 
-/// <summary>Named <c>GeneratevCard</c> by legacy's casing, as a consuming app's vCard operations were.</summary>
+/// <summary>Named <c>GeneratevCard</c> by legacy's casing, as S365's VCard operations were.</summary>
 [AllowAnonymous]
 [RootLink("/operation-names/vcards/generate")]
 public partial class GenerateVCardQuery : IQuery<string>

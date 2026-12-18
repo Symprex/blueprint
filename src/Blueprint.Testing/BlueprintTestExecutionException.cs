@@ -6,7 +6,7 @@ namespace Blueprint.Testing;
 /// Thrown when a test operation execution produces an unexpected result type,
 /// providing diagnostic information about what actually happened in the pipeline.
 /// <para>
-/// <strong>Legacy migration note</strong>: this exception replaces both the legacy
+/// <strong>S365 migration note</strong>: this exception replaces both the legacy
 /// <c>ValidationException</c> throw (when <see cref="IsValidationFailure"/> is <c>true</c>)
 /// and the legacy <c>ApiException</c> rethrow (note: <see cref="ApiException"/> is rethrown
 /// directly from <c>ExecuteAsync&lt;T&gt;</c>, so <c>ThrowApiExceptionAsync</c> patterns
@@ -31,7 +31,7 @@ public sealed class BlueprintTestExecutionException : Exception
     /// or <c>null</c> otherwise. Keys are property names (empty string for form-level errors),
     /// values are the error messages for each property.
     /// <para>
-    /// This matches the shape legacy tests access via <c>ValidationResults[key].Should().Contain(text)</c>
+    /// This matches the shape S365 tests access via <c>ValidationResults[key].Should().Contain(text)</c>
     /// — update assertion extensions to read from this property instead.
     /// </para>
     /// </summary>

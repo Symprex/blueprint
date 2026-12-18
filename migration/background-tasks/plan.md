@@ -13,9 +13,9 @@ The new system needs a clear plan for both task-producing operations and task-ex
 
 ## Evidence
 
-- Legacy: `<legacy Blueprint>\Blueprint.Tasks\BackgroundTaskRunnerMiddleware.cs`
-- Legacy: `<legacy Blueprint>\Blueprint.Tasks\`
-- Legacy: `<legacy Blueprint>\Blueprint.Tasks.Hangfire\`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint.Tasks\BackgroundTaskRunnerMiddleware.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint.Tasks\`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint.Tasks.Hangfire\`
 - Generated evidence: background task execution appears in legacy generated pipelines after successful handler execution
 
 ## Migration goal

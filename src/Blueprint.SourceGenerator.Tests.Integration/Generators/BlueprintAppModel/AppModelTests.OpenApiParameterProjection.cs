@@ -58,7 +58,7 @@ public class AppModelOpenApiParameterProjectionTests
     [Fact]
     public void When_delete_with_route_and_other_properties_then_operation_has_a_path_parameter_and_a_request_body()
     {
-        // Legacy's document gave a non-GET's properties as its request body, not as parameters (legacy Blueprint,
+        // Legacy's document gave a non-GET's properties as its request body, not as parameters (Signature365 8b40ecc961,
         // Blueprint.OpenApi/OpenApiDocumentBuilder.cs:134-137, :159-175).
         var app = new IntegrationTestBlueprintApp();
         var operationContext = BuildOperationContext(app);

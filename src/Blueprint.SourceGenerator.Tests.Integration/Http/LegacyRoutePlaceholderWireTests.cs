@@ -19,7 +19,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Legacy (<c>Blueprint/ApiOperationLink.cs</c>) parsed a placeholder as
+/// Legacy (Signature365 <c>8b40ecc961</c>, <c>Blueprint/ApiOperationLink.cs</c>) parsed a placeholder as
 /// <c>{propName(:alternatePropName)?((format))?}</c> (:29), found <c>propName</c> on the operation (:57-61) and routed the
 /// link at its <c>RoutingUrl</c>, in which the placeholder became <c>{PropertyName}</c> (:53-78;
 /// <c>Blueprint.Http/ApplicationBuilderExtensions.cs:105</c>). The alternate name only told link generation which resource
@@ -34,9 +34,9 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// (<c>tests/Blueprint.Tests/Http/HttpMessagePopulation_Middleware/Given_Route_Values.cs:36-40</c>, <c>:83-90</c>).
 /// </para>
 /// <para>
-/// The operations are shaped like real-world ones: an admin app's identity auth-enforcement overview query
-/// (<c>/identities/{Id:IdentityId}/auth-enforcement-overview</c>), a portal's tenant-user query
-/// (<c>/tenantUsers/{UserTenantId:TenantId}/{Id}</c>) and its make-tenant-owner command
+/// The operations are shaped as Signature365's: Admin Portal's <c>AdminPortalGetIdentityAuthEnforcementOverviewQuery</c>
+/// (<c>/identities/{Id:IdentityId}/auth-enforcement-overview</c>), the Portal's <c>PortalGetTenantUserQuery</c>
+/// (<c>/tenantUsers/{UserTenantId:TenantId}/{Id}</c>) and <c>PortalMakeTenantOwnerCommand</c>
 /// (<c>.../{Id}/make-owner</c>).
 /// </para>
 /// </remarks>
@@ -111,7 +111,7 @@ public sealed class LegacyRoutePlaceholderWireTests
     [Fact]
     public async Task A_root_links_placeholder_spelled_in_another_case_binds_the_property_from_the_path()
     {
-        // A real analytics app's IngestCampaignEventCommand: [RootLink("/track/{type}")] on a property named Type.
+        // Signature365 Analytics' IngestCampaignEventCommand: [RootLink("/track/{type}")] on a property named Type.
         // Legacy mapped api/track/{Type} (ApiOperationLink.cs:59-61, :76) and bound Type from that route value.
         await using var host = await RoutePlaceholderHost.StartAsync();
 
@@ -281,7 +281,7 @@ internal static class RoutePlaceholderHandlers
 }
 
 /// <summary>
-/// Shaped like a real admin app's identity auth-enforcement overview query: a self link whose one
+/// Shaped as Signature365 Admin Portal's <c>AdminPortalGetIdentityAuthEnforcementOverviewQuery</c>: a self link whose one
 /// placeholder names an alternate resource property.
 /// </summary>
 [AllowAnonymous]
@@ -303,7 +303,7 @@ public partial class RoutePlaceholderIdentityApiResource : ApiResource
 }
 
 /// <summary>
-/// Shaped like a real-world tenant-user query: a self link with an alternate-named placeholder and a
+/// Shaped as Signature365 Portal's <c>PortalGetTenantUserQuery</c>: a self link with an alternate-named placeholder and a
 /// plain one.
 /// </summary>
 [AllowAnonymous]
@@ -320,7 +320,7 @@ public partial class GetRoutePlaceholderTenantUserQuery : IQuery<string>
     }
 }
 
-/// <summary>Shaped like a real-world make-tenant-owner command: a command linked with the same placeholders.</summary>
+/// <summary>Shaped as Signature365 Portal's <c>PortalMakeTenantOwnerCommand</c>: a command linked with the same placeholders.</summary>
 [AllowAnonymous]
 [Link(typeof(RoutePlaceholderTenantUserApiResource), "/route-placeholders/tenant-users/{UserTenantId:TenantId}/{Id}/make-owner", Rel = "makeOwner")]
 public partial class RoutePlaceholderMakeTenantOwnerCommand : ICommand<string>
@@ -336,7 +336,7 @@ public partial class RoutePlaceholderMakeTenantOwnerCommand : ICommand<string>
 }
 
 /// <summary>
-/// Shaped like a real analytics app's <c>IngestCampaignEventCommand</c>: a root link whose placeholder is spelled in another
+/// Shaped as Signature365 Analytics' <c>IngestCampaignEventCommand</c>: a root link whose placeholder is spelled in another
 /// case than its property.
 /// </summary>
 [AllowAnonymous]

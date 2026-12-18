@@ -16,16 +16,16 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// <remarks>
 /// <para>
 /// Every expected value is what NJsonSchema.NewtonsoftJson 11.1.0 generates, with legacy's settings
-/// (<c>Blueprint.OpenApi/OpenApiDocumentBuilder.cs:55-69</c> in legacy Blueprint), for a property of the same
+/// (<c>Blueprint.OpenApi/OpenApiDocumentBuilder.cs:55-69</c> at Signature365 <c>8b40ecc961</c>), for a property of the same
 /// shape (scratchpad <c>njs-minlength-probe</c>). NJsonSchema gives a <c>[Required]</c> property <c>minLength: 1</c> when
 /// its JSON type is <c>string</c> and it is not an enum, unless <c>AllowEmptyStrings</c> is set, and a
-/// <c>StringLength</c> or <c>MinLength</c> attribute on it replaces that with its own minimum. A consuming estate's legacy
+/// <c>StringLength</c> or <c>MinLength</c> attribute on it replaces that with its own minimum. Signature365's legacy
 /// documents carry it on every <c>[Required]</c> string of a command's body (Partners 33, Subscriptions 34), and on no
 /// parameter, a <c>[Required]</c> query string among them.
 /// </para>
 /// <para>
-/// A consuming app's generated clients copy <c>minLength</c> into the validators their forms run,
-/// so without it a form submits an empty required string.
+/// Signature365's generated clients copy <c>minLength</c> into the validators their forms run
+/// (<c>frontend/packages/openapi-generator/src/generator.mts:814</c>), so without it a form submits an empty required string.
 /// </para>
 /// </remarks>
 public sealed class OpenApiRequiredStringMinLengthTests

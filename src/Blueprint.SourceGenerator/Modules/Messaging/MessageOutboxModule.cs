@@ -21,7 +21,7 @@ namespace Blueprint.SourceGenerator.Modules;
 /// Background tasks participate as commands do, so that messages a task enqueues through an <c>IMessageOutbox</c> are
 /// committed rather than discarded with the scope. There is no legacy precedent for the seam itself; the choice follows
 /// legacy treating the two alike for its own outbox, which it enlisted for background tasks as for commands (for example
-/// a billing app's generated soft-delete background task pipeline).
+/// Signature365 <c>8b40ecc961</c>, Billing <c>BillingSoftDeleteBackgroundTaskExecutorPipeline.cs:50-55</c>).
 /// </para>
 /// <para>
 /// The module orders after <see cref="UnitOfWorkModule"/> (persistence) but before

@@ -51,8 +51,8 @@ public class HttpEndToEndIntegrationTests
         response.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
         response.ContentType.Should().StartWith("application/problem+json");
 
-        // Legacy's anonymous refusal, UnauthorizedException("Access denied. Anonymous access is not allowed.") (legacy
-        // Blueprint, Authorisation/AuthorisationMiddlewareBuilder.cs:16, :75-79; Errors/UnauthorizedException.cs:15-18).
+        // Legacy's anonymous refusal, UnauthorizedException("Access denied. Anonymous access is not allowed.") (Signature365
+        // 8b40ecc961, Authorisation/AuthorisationMiddlewareBuilder.cs:16, :75-79; Errors/UnauthorizedException.cs:15-18).
         response.Body.Should().Be("""{"type":"security_failure","title":"Access denied. Anonymous access is not allowed.","status":401}""");
     }
 
@@ -112,7 +112,7 @@ public class HttpEndToEndIntegrationTests
     {
         // R116: legacy read the body of every non-GET method through whichever IBodyParser.CanRead matched the content
         // type, and silently left the operation unpopulated when none did, for POST/PUT/PATCH alike, not only
-        // DELETE/HEAD/OPTIONS (R108) (legacy Blueprint, HttpBodyMessagePopulationSource.cs:80-86). No 415 anywhere
+        // DELETE/HEAD/OPTIONS (R108) (Signature365 8b40ecc961, HttpBodyMessagePopulationSource.cs:80-86). No 415 anywhere
         // in that path.
         var endpoints = CreateEndpoints();
         endpoints.MapBlueprintApi<IntegrationTestBlueprintApp, IntegrationTestBlueprintAppExecutor>("api/");
@@ -632,7 +632,7 @@ public class HttpEndToEndIntegrationTests
 
         response.StatusCode.Should().Be(StatusCodes.Status200OK);
 
-        // No charset: legacy wrote ContentType exactly (legacy Blueprint, Blueprint.Http/PlainTextResult.cs:57).
+        // No charset: legacy wrote ContentType exactly (Signature365 8b40ecc961, Blueprint.Http/PlainTextResult.cs:57).
         response.ContentType.Should().Be("text/plain");
         response.Body.Should().Be("Hello, plain text!");
     }
@@ -2457,7 +2457,7 @@ public class E2EJobAcceptedPayload
 
 /// <summary>
 /// POST returning bodyless StatusCodeResult.Accepted (202) for fire-and-forget patterns.
-/// Mirrors the legacy <c>ICommand&lt;StatusCodeResult.Accepted&gt;</c> pattern used by legacy Blueprint consumers.
+/// Mirrors the legacy <c>ICommand&lt;StatusCodeResult.Accepted&gt;</c> pattern used in Signature365.
 /// </summary>
 [Blueprint.Model.Attributes.RootLink("/e2e/bodyless-accepted")]
 [Blueprint.Model.Attributes.HttpPost]
@@ -2862,7 +2862,7 @@ public partial class E2EPopulatedTenantQuery : IQuery<string>
 
 /// <summary>
 /// Test property populator that sets <c>TenantId</c> from a <c>tenant_id</c> JWT claim,
-/// matching the pattern used by a legacy consumer's <c>SetTenantMiddleware</c>.
+/// matching the pattern used by Signature365's <c>SetTenantMiddleware</c>.
 /// </summary>
 internal sealed class TestTenantPropertyPopulator : Blueprint.Runtime.Middleware.IPropertyPopulator
 {
@@ -2901,7 +2901,7 @@ internal sealed class TestTenantPropertyPopulator : Blueprint.Runtime.Middleware
 
 /// <summary>
 /// Anonymous POST returning an <see cref="Blueprint.Http.HttpResult" /> — proves the
-/// self-executing HTTP result path works end-to-end in the generated pipeline (a legacy consumer pattern).
+/// self-executing HTTP result path works end-to-end in the generated pipeline (S365 pattern).
 /// </summary>
 [Blueprint.Model.Attributes.AllowAnonymous]
 [Blueprint.Model.Attributes.RootLink("/e2e/http-result")]

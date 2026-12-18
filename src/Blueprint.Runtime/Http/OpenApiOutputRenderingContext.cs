@@ -320,7 +320,7 @@ public sealed record OpenApiOutputRenderingContext(
         var parameterTitleFormatter = infoOptions.SchemaNaming == OpenApiSchemaNaming.Legacy ? infoOptions.SchemaNameFormatter : null;
 
         // Legacy's NJsonSchema-based generator never wrote a schema component's "title" and Newtonsoft's contract
-        // resolution never tracked "readOnly" (checked against every app's committed
+        // resolution never tracked "readOnly" (checked against every Signature365 8b40ecc961 app's committed
         // Spec/openapi.json: zero of either, across all 21 documents) — omit both only under Legacy naming; a Default
         // consumer keeps them, since they are real facts legacy simply had no means to describe. Nor did legacy write a
         // request body's "required" (every request body in the Portal document carries "content" alone), which is
@@ -578,7 +578,7 @@ public sealed record OpenApiOutputRenderingContext(
             writer.WriteString("name", parameter.Name);
             writer.WriteString("in", parameter.In);
 
-            // Legacy wrote a parameter's "required" only when true (550 of its 734 in a large consuming app's documents, the rest none;
+            // Legacy wrote a parameter's "required" only when true (550 of its 734 in Signature365's documents, the rest none;
             // never false), and nothing of style, explode or a schema's nullable (R159): omitted under Legacy naming.
             if (!omitLegacyExtras || parameter.Required)
             {
@@ -894,7 +894,7 @@ public sealed record OpenApiOutputRenderingContext(
 
         foreach (var response in responses)
         {
-            // Legacy never documented a 415 (none of the 21 documents it wrote for a large consuming app has one), nor
+            // Legacy never documented a 415 (none of the 21 documents it wrote for Signature365 at 8b40ecc961 has one), nor
             // a 400, 401 or 403 of the pipeline's own (R156: only an ApiException factory's), so those the pipeline adds are
             // left out under Legacy naming. A response an operation declares for itself, through a result type of its own,
             // or one a factory contributes to, is still written.
@@ -951,8 +951,8 @@ public sealed record OpenApiOutputRenderingContext(
     /// documented them, and described 89 single-factory 400s, 10 403s and 2 401s by their title.
     /// </summary>
     /// <remarks>
-    /// Legacy itself wrote JSON <c>null</c> once two of a status's responses disagreed (legacy Blueprint's
-    /// <c>OpenApiDocumentBuilder</c>), and this did the same until #216. OpenAPI 3
+    /// Legacy itself wrote JSON <c>null</c> once two of a status's responses disagreed (Signature365 8b40ecc961,
+    /// <c>Blueprint.OpenApi/OpenApiDocumentBuilder.cs:196-201</c>), and this did the same until #216. OpenAPI 3
     /// requires a response's description to be a string, so it is never null.
     /// </remarks>
     private static string DescribeLegacyProblemResponse(OpenApiResponseObjectModel response)
@@ -1020,8 +1020,8 @@ public sealed record OpenApiOutputRenderingContext(
     /// <summary>
     /// Writes legacy's map of an operation's <c>ApiExceptionFactory</c> fields under the singular "example" key:
     /// <c>{"MissingPartnerCompany":{"value":{"status":404,"title":"...","type":"missing_partner_company"}}}</c>, keyed by the
-    /// type in PascalCase (legacy Blueprint's <c>OpenApiDocumentBuilder</c>; a later
-    /// factory with the same type replaces an earlier one, as legacy's dictionary did). A legacy consumer's client generator
+    /// type in PascalCase (Signature365 8b40ecc961, <c>Blueprint.OpenApi/OpenApiDocumentBuilder.cs:246-262</c>; a later
+    /// factory with the same type replaces an earlier one, as legacy's dictionary did). Signature365's client generator
     /// reads this map, not the standard "examples", to build each API's error catalogue.
     /// </summary>
     private static void WriteLegacyProblemExample(Utf8JsonWriter writer, OpenApiResponseObjectModel response)
@@ -1879,7 +1879,7 @@ public sealed record OpenApiOutputRenderingContext(
             writer.WriteString("type", "string");
 
             // Legacy's NJsonSchema wrote an enum component's description whether or not the enum had one, the empty string
-            // for one without (17 of a large consuming app's 192 enum components).
+            // for one without (17 of Signature365's 192 enum components).
             if (component.Description is not null || omitLegacyExtras)
             {
                 writer.WriteString("description", component.Description ?? string.Empty);
@@ -2305,7 +2305,7 @@ public sealed record OpenApiOutputRenderingContext(
         }
 
         // Enum-typed properties are rendered as oneOf: [{ $ref: ... }] pointing at the enum's
-        // top-level component schema, matching the pattern established by NJsonSchema / legacy Blueprint and
+        // top-level component schema, matching the pattern established by NJsonSchema / S365 and
         // expected by TypeScript generators that resolve type names from $ref paths.
         if (property.EnumSchemaRef is not null)
         {
@@ -2576,7 +2576,7 @@ public sealed record OpenApiOutputRenderingContext(
 
     /// <summary>
     /// The status description legacy wrote: its <c>HttpHost</c> gave every operation a 422 "Validation failure" and a 500
-    /// "Unexpected error" (legacy Blueprint's <c>HttpHost</c>), and the other statuses an
+    /// "Unexpected error" (Signature365 8b40ecc961, <c>Blueprint.Http/HttpHost.cs:90-94</c>), and the other statuses an
     /// operation documents read as their standard ones.
     /// </summary>
     private static string MapLegacyStatusDescription(int statusCode)

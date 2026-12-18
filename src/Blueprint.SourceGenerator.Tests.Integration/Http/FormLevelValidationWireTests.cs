@@ -20,7 +20,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Legacy (<c>Blueprint</c>) named the key <c>ValidationFailures.FormLevelPropertyName =
+/// Legacy (Signature365 <c>8b40ecc961</c>, <c>Blueprint</c>) named the key <c>ValidationFailures.FormLevelPropertyName =
 /// "form"</c> (<c>Validation/ValidationFailures.cs:14-18</c>), and used it for:
 /// </para>
 /// <list type="bullet">
@@ -32,9 +32,10 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// </list>
 /// <para>
 /// A thrown <c>ValidationException</c> became a <c>ValidationFailedOperationResult</c> of its <c>ValidationResults</c>
-/// (the catch in every legacy generated pipeline),
+/// (the generated pipeline's catch, e.g. <c>Portal/Internal/Generated/Blueprint/GetMicrosoft365AddOnQueryExecutorPipeline.cs:154-165</c>),
 /// written as a <c>ValidationProblemDetails</c> of those errors (<c>Blueprint.Http/ValidationFailedOperationResultExecutor.cs:27</c>).
-/// A consuming app's frontend shows the <c>form</c> errors of a form it cannot place on a field.
+/// Signature365's frontend shows the <c>form</c> errors of a form it cannot place on a field
+/// (<c>frontend/packages/common/src/api/undisplayedErrors.ts</c>).
 /// </para>
 /// </remarks>
 public sealed class FormLevelValidationWireTests

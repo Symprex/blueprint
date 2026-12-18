@@ -8,7 +8,7 @@ namespace Blueprint.HttpClient.Tests;
 
 /// <summary>
 /// A consumer's own operation can derive from a contract operation and send itself through that contract's client, as
-/// a consuming app's gateway operations do (<c>GetOutlookAddInSettingsQuery : GetAddInSettingsQuery</c> calling
+/// Signature 365's gateway operations do (<c>GetOutlookAddInSettingsQuery : GetAddInSettingsQuery</c> calling
 /// <c>api.GetAddInSettingsAsync(this)</c>). Only the contract operation is registered with the client's app, so the
 /// client sends a derived operation as the nearest registered operation it derives from, as legacy's client did
 /// (<c>d.OperationType.IsAssignableFrom(operationType)</c>). The exact-type lookup this used to be failed every such

@@ -60,7 +60,7 @@ public class BlueprintMartenListenerRegistrationTests
     [Fact]
     public async Task Consumer_built_store_options_do_not_receive_listeners_from_AddBlueprintMarten()
     {
-        // A legacy Blueprint consumer's shape: StoreOptions is registered as a singleton built by the consumer, and the DocumentStore
+        // Signature365's shape: StoreOptions is registered as a singleton built by the consumer, and the DocumentStore
         // is constructed from it, so the IConfigureMarten that ConfigureMarten registers is never applied.
         var services = new ServiceCollection();
         services.AddSingleton(_ => new StoreOptions());

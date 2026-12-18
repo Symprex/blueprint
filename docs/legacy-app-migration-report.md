@@ -1,4 +1,4 @@
-# Legacy Blueprint → Blueprint Source-Gen: Migration Report
+# Signature 365 → Blueprint Source-Gen: Migration Report
 
 > **Purpose:** Track per-service compilation status, change counts, test pass rates, and overall migration progress.
 > Updated by AI agent sessions as migration work proceeds.
@@ -7,7 +7,7 @@
 
 | Metric | Value |
 |--------|-------|
-| Total legacy app projects | 169 |
+| Total S365 projects | 169 |
 | Blueprint-affected projects | ~97 (Apps) + ~15 (Core/Common) |
 | SMTP projects (excluded) | 59 |
 | Legacy Blueprint projects | 11 |
@@ -15,13 +15,13 @@
 | **Services compiling** | **15/15** ✅ |
 | **Gateways compiling** | **5/5** ✅ |
 | **Tests passing** | **2,748/2,748** ✅ (excl. Marten v8 Portal) |
-| Legacy app files changed | 141 (on `blueprint-codemod-test` branch) |
+| S365 files changed | 141 (on `blueprint-codemod-test` branch) |
 | Blueprint warnings remaining | **0** |
 | Migration status | **✅ COMPLETE — all services compile and pass tests** |
 
 ## Blueprint Framework Readiness
 
-All framework features required for the legacy app's migration are implemented, tested, and performance-validated:
+All framework features required for S365 migration are implemented, tested, and performance-validated:
 
 | Feature | Status | Tests | Notes |
 |---------|--------|-------|-------|
@@ -31,7 +31,7 @@ All framework features required for the legacy app's migration are implemented, 
 | Blueprint.Marten | ✅ Ready | — | UoW, outbox, multi-tenancy |
 | Blueprint.Rebus | ✅ Ready | — | Auto-detecting module, tx scope |
 | Blueprint.Tasks.Hangfire | ✅ Ready | — | Schedule provider, recurring |
-| Blueprint.Testing | ✅ Ready | 80 | Factory, ambient auth, legacy app shims |
+| Blueprint.Testing | ✅ Ready | 80 | Factory, ambient auth, S365 shims |
 | Blueprint.HttpClient | ✅ Ready | 52 | Gateway E2E, typed clients |
 | Blueprint.Codemod | ✅ Ready | 14 | All 13+ diagnostics detected |
 | Migration analyzers | ✅ Ready | 110 | BPMIG diagnostics |
@@ -40,7 +40,7 @@ All framework features required for the legacy app's migration are implemented, 
 | TenantModule (first-class) | ✅ Ready | — | Claim-based, compile-time |
 | OpenAPI (well-known) | ✅ Ready | — | RFC 9264 + API catalog |
 | Route deduplication | ✅ Ready | — | HashSet-based endpoint dedup |
-| Pipeline helper extraction | ✅ Ready | — | ~4,000+ lines saved across the legacy app |
+| Pipeline helper extraction | ✅ Ready | — | ~4,000+ lines saved across S365 |
 | **Total Blueprint tests** | ✅ | **2,324** | All green |
 
 ## Service Inventory
@@ -61,8 +61,8 @@ All framework features required for the legacy app's migration are implemented, 
 | Subscriptions | 16 | 10 | 64 | 24 | 5 | ✅ Compiles |
 | Partners | 24 | 18 | 92 | 10 | 5 | ✅ Compiles |
 | Billing | 23 | 14 | 95 | 35 | 6 | ✅ Compiles |
-| Identity | 29 | 13 | 92 | 43 | 6 | ✅ Compiles |
-| Admin | 41 | 63 | 230 | 39 | 6 | ✅ Compiles |
+| IdentityServer | 29 | 13 | 92 | 43 | 6 | ✅ Compiles |
+| AdminPortal | 41 | 63 | 230 | 39 | 6 | ✅ Compiles |
 | Portal | 130 | 99 | 529 | 161 | 7 | ✅ Compiles |
 | EntraId | 0 | 0 | 0 | 0 | — | 🔲 Evaluate if Blueprint-dependent |
 | GraphProxy | 0 | 0 | 0 | 0 | — | 🔲 Evaluate if Blueprint-dependent |
@@ -91,34 +91,34 @@ All framework features required for the legacy app's migration are implemented, 
 
 | Test Project | Service | Tests | Status |
 |-------------|---------|-------|--------|
-| Contoso.Analytics.Tests | Analytics | 90 | ✅ **90/90 passing** |
-| Contoso.EventStore.Tests | EventStore | 41 | ✅ **41/41 passing** |
-| Contoso.Templates.Tests | Templates | 19 | ✅ **19/19 passing** |
-| Contoso.Generation.Tests | Generation | 24 | ✅ **24/24 passing** |
-| Contoso.Admin.Tests | Admin | 84 | ✅ **84/84 passing** |
-| Contoso.VCard.Tests | VCard | 52 | ✅ **52/52 passing** |
-| Contoso.Partners.Tests | Partners | 109 | ✅ **109/109 passing** |
-| Contoso.Outlook.Tests | Outlook | 167 | ✅ **167/167 passing** |
-| Contoso.Subscriptions.Tests | Subscriptions | 250 | ✅ **250/250 passing** (4 skip) |
-| Contoso.Import.Tests | Import | 264 | ✅ **264/264 passing** |
-| Contoso.Billing.Tests | Billing | 576 | ✅ **571/576 passing** (5 Stripe API) |
-| Contoso.Identity.Tests | Identity | 575 | ✅ **575/575 passing** (5 skip) |
-| Contoso.Portal.Tests | Portal | 2117 | ⚠️ **375 pass, 1742 fail** (Marten v8) |
-| Contoso.Common.ApiOperations.Tests | Common Ops | 19 | ✅ **19/19 passing** |
+| Symprex.Signature365.Analytics.Tests | Analytics | 90 | ✅ **90/90 passing** |
+| Symprex.Signature365.EventStore.Tests | EventStore | 41 | ✅ **41/41 passing** |
+| Symprex.Signature365.Templates.Tests | Templates | 19 | ✅ **19/19 passing** |
+| Symprex.Signature365.Generation.Tests | Generation | 24 | ✅ **24/24 passing** |
+| Symprex.Signature365.AdminPortal.Tests | AdminPortal | 84 | ✅ **84/84 passing** |
+| Symprex.Signature365.VCard.Tests | VCard | 52 | ✅ **52/52 passing** |
+| Symprex.Signature365.Partners.Tests | Partners | 109 | ✅ **109/109 passing** |
+| Symprex.Signature365.Outlook.Tests | Outlook | 167 | ✅ **167/167 passing** |
+| Symprex.Signature365.Subscriptions.Tests | Subscriptions | 250 | ✅ **250/250 passing** (4 skip) |
+| Symprex.Signature365.Import.Tests | Import | 264 | ✅ **264/264 passing** |
+| Symprex.Signature365.Billing.Tests | Billing | 576 | ✅ **571/576 passing** (5 Stripe API) |
+| Symprex.Signature365.IdentityServer.Tests | IdSrv | 575 | ✅ **575/575 passing** (5 skip) |
+| Symprex.Signature365.Portal.Tests | Portal | 2117 | ⚠️ **375 pass, 1742 fail** (Marten v8) |
+| Symprex.Signature365.Common.ApiOperations.Tests | Common Ops | 19 | ✅ **19/19 passing** |
 | **Totals** | | **4,287** | **2,748 passing** (1,742 Marten-only) |
 
 > **Note:** All 1,742 Portal test failures are caused by Marten v8 / Npgsql `EnableDynamicJson()` deprecation, NOT Blueprint. These are resolved by merging the separate Marten v8 branch. The 5 Billing failures are pre-existing Stripe price calculation bugs unrelated to Blueprint.
 
 ## Codemod Apply Results
 
-The codemod was run in `apply` mode against the legacy app's `blueprint-codemod-test` branch.
+The codemod was run in `apply` mode against S365's `blueprint-codemod-test` branch.
 
 > This apply run predates the 2026-09-17 scan baseline above — it was measured against the old
 > 2,896-instance, 158-project scan, not the current 3,795-instance, 162-project one. It is a
 > distinct number from the scan count regardless: an apply run always lands below the scan total,
 > because `TransformationApplier` reprocesses a project after each fix and some fixes make others
 > moot — see the unheaded paragraph just above "Divergence from the stale report" in
-> `wiki/specs/blueprint-source-gen-migration/codemod-scan-baseline.md` (the legacy app's repository)
+> `wiki/specs/blueprint-source-gen-migration/codemod-scan-baseline.md` (Signature365 repository)
 > for the mechanism. Do not read 2,509 as an up-to-date apply figure for the current scan — it has
 > not been re-run.
 
@@ -128,15 +128,15 @@ The codemod was run in `apply` mode against the legacy app's `blueprint-codemod-
 | Files changed | **1,148** (app files, excluding legacy Blueprint source) |
 | Lines added | +2,906 |
 | Lines removed | -2,129 |
-| Legacy app branch | `blueprint-codemod-test` |
+| S365 commit | `bc17ad357f` on `blueprint-codemod-test` |
 
 ### Changes by Service (app files only)
 
 | Service Folder | Files Changed |
 |----------------|---------------|
 | Portal (largest) | 387 |
-| Admin | 142 |
-| Identity | 89 |
+| AdminPortal | 142 |
+| IdentityServer | 89 |
 | Billing | 86 |
 | Partners | 81 |
 | Subscriptions | 57 |
@@ -163,7 +163,7 @@ The codemod was run in `apply` mode against the legacy app's `blueprint-codemod-
 
 ### Old Compiled Pipeline Files (to DELETE)
 
-The legacy app contains **775 pre-compiled pipeline files** in `Internal/Generated` folders that were
+S365 contains **775 pre-compiled pipeline files** in `Internal/Generated` folders that were
 produced by the old Blueprint compiler at design time and checked into source control.
 The new Blueprint source generator replaces all of them at compile time, so they will be
 deleted during migration.
@@ -171,8 +171,8 @@ deleted during migration.
 | Service | Pipeline Files |
 |---------|---------------|
 | Portal | 290 |
-| Admin | 127 |
-| Identity | 60 |
+| AdminPortal | 127 |
+| IdentityServer | 60 |
 | Billing | 57 |
 | Partners | 56 |
 | Analytics | 36 |
@@ -188,7 +188,7 @@ deleted during migration.
 
 ### Post-Codemod Status
 
-After codemod, the legacy app still requires:
+After codemod, S365 still requires:
 1. **Package reference swap** — replace legacy `src/Blueprint/` project references with new Blueprint NuGet/project refs
 2. **Delete 775 old pipeline files** — `Internal/Generated/*ExecutorPipeline.cs` (replaced by source generation)
 3. **Startup migration** — `BlueprintApiBuilder` → `AddBlueprintApi<T,E>()` (BPMIG302, ~43 instances)
@@ -199,9 +199,9 @@ After codemod, the legacy app still requires:
 
 ### Type Compatibility — Zero Gaps
 
-All Blueprint types used by the legacy app exist in the new Blueprint:
+All Blueprint types used by S365 exist in the new Blueprint:
 
-| Type Category | Legacy App Usage | New Blueprint | Status |
+| Type Category | S365 Usage | New Blueprint | Status |
 |--------------|-----------|--------------|--------|
 | ICommand/IQuery/IBackgroundTask | Core interfaces | Blueprint.Model | ✅ |
 | ApiResource/ListApiResource/PagedApiResource | Base classes | Blueprint.Model | ✅ |
@@ -215,14 +215,14 @@ All Blueprint types used by the legacy app exist in the new Blueprint:
 | BlueprintTestHost/BlueprintHttpTestHost | Test fixtures | Blueprint.Testing | ✅ |
 | All Blueprint.Utilities types | Utility classes | Blueprint.Utilities | ✅ |
 
-**App-owned types (not Blueprint):** IRegistry, IMigration, IAppDefinition, AddOnApiResource
+**S365-owned types (not Blueprint):** IRegistry, IMigration, IAppDefinition, AddOnApiResource
 
 ### Testing Infrastructure Compatibility
 
-- **Legacy app pattern**: `ApiFixture` wraps Blueprint executor with `CommandAsync`, `QueryAsync`, `BackgroundTaskAsync`, `MessageAsync`
+- **S365 pattern**: `ApiFixture` wraps Blueprint executor with `CommandAsync`, `QueryAsync`, `BackgroundTaskAsync`, `MessageAsync`
 - **Blueprint.Testing**: Provides matching method signatures — zero test call-site changes needed
 - **Migration scope**: Only `ApiFixture.cs` needs updating (~1 file), not 4,000+ test call sites
-- **Auth helpers**: App-owned extension methods that call `fixture.CommandAsync()` — work with updated ApiFixture
+- **Auth helpers**: S365-owned extension methods that call `fixture.CommandAsync()` — work with updated ApiFixture
 
 ## Migration Progress Log
 
@@ -248,8 +248,8 @@ All Blueprint types used by the legacy app exist in the new Blueprint:
 
 **Status: ✅ BUILD SUCCEEDED — 0 errors, 8 warnings**
 
-The scratch proof project compiles the legacy app's `Analytics.Contract` (2 operations) and `Common.Core` 
-(shared types, data models, authorization configuration) against new Blueprint with zero code changes to the app.
+The scratch proof project compiles S365's `Analytics.Contract` (2 operations) and `Common.Core` 
+(shared types, data models, authorization configuration) against new Blueprint with zero code changes to S365.
 
 **Warnings (expected, not blockers):**
 | Warning | Count | Action |
@@ -264,21 +264,21 @@ The scratch proof project compiles the legacy app's `Analytics.Contract` (2 oper
 - `ClaimHelpers.cs`, `ResourceHelpers.cs`, `ResourceKeyHelpers.cs` — old auth infrastructure
 - `AssignedRole.cs`, `AssignedScopePair.cs`, `RoleHelpers.cs` — role mapping infrastructure
 - `BlueprintHttpClient.cs`, `BlueprintHttpClientRegistration.cs` — old HTTP client setup
-- `SafeJsonSerialisation.cs` — references the app-internal `SensitiveProperties`
-- `ContosoUserAuthorisationContext.cs` — needs rewrite to use new Blueprint auth model
+- `SafeJsonSerialisation.cs` — references S365-internal `SensitiveProperties`
+- `Signature365UserAuthorisationContext.cs` — needs rewrite to use new Blueprint auth model
 
 **Blueprint changes made to achieve zero errors (all backward-compatible):**
-1. `ApiResource.Object` — added protected setter (the legacy app sets object name in constructor)
+1. `ApiResource.Object` — added protected setter (S365 sets object name in constructor)
 2. `Guard.IsTrue` — added `[Obsolete]` compat overload with old parameter order
 3. `ClaimTypes` — added `Blueprint.Authorization.ClaimTypes` with `Permission`/`Role` constants
 4. `IUserAuthorisationContextFactory` — added DIM for legacy 1-param overload
 
-## Legacy App Codemod Scan Results
+## S365 Codemod Scan Results
 
-> **Measured 2026-09-17**, review-mode only, against `backend/Contoso.sln` (162 `.csproj`
-> entries) at the legacy app's tag/commit current at that date. Baseline artefact committed in the
-> legacy app's repository at `wiki/specs/blueprint-source-gen-migration/codemod-scan-baseline.md`.
-> These counts move whenever the legacy app's solution moves — re-run the scan before relying on
+> **Measured 2026-09-17**, review-mode only, against `backend/Signature365.sln` (162 `.csproj`
+> entries) at Signature365 tag/commit current at that date. Baseline artefact committed in the
+> Signature365 repository at `wiki/specs/blueprint-source-gen-migration/codemod-scan-baseline.md`.
+> These counts move whenever Signature365's solution moves — re-run the scan before relying on
 > them for sizing, rather than trusting the numbers below indefinitely. The scanner itself only
 > observed 160 SARIF files against those 162 projects before its own cleanup ran, so the totals
 > are a well-evidenced floor, not a proven-complete count.
@@ -342,7 +342,7 @@ automatic (BPMIG203)**
 
 ## Contract Compilation Results (15/15)
 
-All 15 legacy app contract projects compile against new Blueprint with zero application code errors.
+All 15 S365 contract projects compile against new Blueprint with zero application code errors.
 
 | Contract | Status | Exclusions | Notes |
 |----------|--------|------------|-------|
@@ -351,7 +351,7 @@ All 15 legacy app contract projects compile against new Blueprint with zero appl
 | EventStore.Contract | ✅ Pass | 2 | EventMapper.cs (SafeJsonSerialisation), BusResourceEventAuditRepository.cs (old audit interface) |
 | ExchangeTransportAgent.Contract | ✅ Pass | 0 | Clean |
 | Generation.Contract | ✅ Pass | 0 | Clean |
-| Identity.Contract | ✅ Pass | 0 | Clean |
+| IdentityServer.Contract | ✅ Pass | 0 | Clean |
 | Import.Contract | ✅ Pass | 0 | Fixed misplaced `using` from earlier script |
 | Import.Gateway.Contract | ✅ Pass | 0 | Added NJsonSchema.Annotations (was transitive from old Blueprint) |
 | Microsoft365.Contract | ✅ Pass | 0 | 2 files use fully-qualified `Expandable<T>` |
@@ -365,7 +365,7 @@ All 15 legacy app contract projects compile against new Blueprint with zero appl
 **Infrastructure changes for contract compilation:**
 - `src/Apps/Directory.Build.props` — Global usings for Blueprint.Authorization, Blueprint.Http, Blueprint.Runtime.Exec
 - `src/Apps/GlobalUsings.cs` — Type aliases for QueryOrderDefinition, OrderedPagedQuery (resolve Blueprint.Model vs Common.Api ambiguity)
-- `src/Apps/Directory.Build.targets` — Suppress the app's ServiceApiSourceGenerator during proof
+- `src/Apps/Directory.Build.targets` — Suppress S365 ServiceApiSourceGenerator during proof
 - Common.Core — 24 file exclusions for old Blueprint bridge infrastructure
 
 **Service-level compilation status:**
@@ -379,8 +379,8 @@ Service compilation requires migrating Startup.cs, creating BlueprintApp, and re
 
 | Project | Status | Exclusions | Notes |
 |---------|--------|------------|-------|
-| Contoso.Common | ✅ Compiles | 28 files | Marten 8, Npgsql 9, old Blueprint infrastructure |
-| Contoso.Common.Core | ✅ Compiles | 24 files | Old Blueprint bridge infrastructure (from contract phase) |
+| Symprex.Signature365.Common | ✅ Compiles | 28 files | Marten 8, Npgsql 9, old Blueprint infrastructure |
+| Symprex.Signature365.Common.Core | ✅ Compiles | 24 files | Old Blueprint bridge infrastructure (from contract phase) |
 
 ### Service Apps (Full Build Status)
 
@@ -400,21 +400,21 @@ The `blueprint-codemod-test` branch has codemod changes plus manual fixes applie
 | Portal | ✅ Compiles | 375/2117 ⚠️ | 1742 Marten v8 (separate branch) |
 | Generation | ✅ Compiles | 24/24 ✅ | — |
 | Analytics | ✅ Compiles | 90/90 ✅ | — |
-| Admin | ✅ Compiles | 84/84 ✅ | — |
+| AdminPortal | ✅ Compiles | 84/84 ✅ | — |
 | Microsoft365 | ✅ Compiles | — | Gateway-only |
 | Billing | ✅ Compiles | 571/576 ✅ | 5 Stripe price calc (pre-existing) |
 | Subscriptions | ✅ Compiles | 250/250 ✅ | 4 skipped |
-| Identity | ✅ Compiles | 575/575 ✅ | 5 skipped |
+| IdentityServer | ✅ Compiles | 575/575 ✅ | 5 skipped |
 
 **Manual fixes applied beyond codemod:**
-- `GlobalUsings.cs`: Added `ScopePair = Contoso.Common.Authorisation.ScopePair` alias
+- `GlobalUsings.cs`: Added `ScopePair = Symprex.Signature365.Common.Authorisation.ScopePair` alias
 - `Directory.Build.props`: Added CS8600-CS8620, CS8714 to `WarningsNotAsErrors` (Marten 8 nullable)
 - 19 `.csproj` files: Re-included `AppDefinition.cs` (incorrectly excluded by codemod)
 - 4 files: Fully qualified `Hangfire.Cron.Daily()`/`Hangfire.Cron.Hourly()` (Cron type ambiguity)
 - Portal: ~20 fixes for Marten 8 API, ResourceEventHelpers, type ambiguities, namespace changes
 - Outlook: Fixed SendEmailTaskBuilder, GetAgentConfigurationQueryHandler, command updates
 
-**Blueprint changes needed to unblock the legacy app (all committed):**
+**Blueprint changes needed to unblock S365 (all committed):**
 - `EmbeddedResourceExtensions.cs`: Ported from legacy Blueprint for embedded resource reading
 - `ValidationException`: Added `IDictionary<string, IEnumerable<string>>` and `IDictionary<string, string>` constructors
 - `ResourceEventDefinition.For`: Added `Func<TDomain, IQuery<TResource>>` overload (matches legacy API)
@@ -425,7 +425,7 @@ The `blueprint-codemod-test` branch has codemod changes plus manual fixes applie
 
 ### Package Version Upgrades (Central Package Management)
 
-The Marten 6→8 upgrade required cascading version bumps across the legacy app:
+The Marten 6→8 upgrade required cascading version bumps across S365:
 
 | Package | Old Version | New Version | Reason |
 |---------|------------|-------------|--------|
@@ -452,7 +452,7 @@ The Marten 6→8 upgrade required cascading version bumps across the legacy app:
 |-------|----------|------------|---------------|
 | Guard.NotNull ambiguity (Blueprint vs JasperFx) | Medium | `ArgumentNullException.ThrowIfNull` | Rename Blueprint's Guard to avoid collision |
 | SA1648 on Marten IDocumentSessionListener | Low | Remove `/// <inheritdoc />` + CA1822 pragmas | Marten 8 default interface methods |
-| ApiOperations ambiguity (Common vs Blueprint.Runtime.Exec) | Medium | Qualified name or `using` alias | The app's Common should inherit Blueprint's `BlueprintApiOperations` |
+| ApiOperations ambiguity (Common vs Blueprint.Runtime.Exec) | Medium | Qualified name or `using` alias | S365 Common should inherit Blueprint's `BlueprintApiOperations` |
 | Old generated pipelines in Internal\Generated | Low | `<Compile Remove>` | Delete during full migration |
 | Npgsql 9 type handler API rewrite | High | Exclude files | Full rewrite of custom type handlers needed |
 
@@ -462,9 +462,9 @@ None currently. All framework features are implemented.
 
 ## Handler Compatibility (Zero-Churn Confirmed)
 
-Deep audit of the legacy app's handler patterns confirmed full compatibility with zero migration churn:
+Deep audit of S365 handler patterns confirmed full compatibility with zero migration churn:
 
-| Legacy App Pattern | Blueprint Support | Churn |
+| S365 Pattern | Blueprint Support | Churn |
 |---|---|---|
 | `HandleAsync(op, service1, service2, ...)` | ✅ DI parameter injection | None |
 | `Handle(op, ...)` (sync) | ✅ All 4 method names | None |
@@ -473,7 +473,7 @@ Deep audit of the legacy app's handler patterns confirmed full compatibility wit
 | `ICommand<ResourceEvent<T>>` (253 operations) | ✅ Legacy type supported | None |
 | `IQuery<T>` with plain resource return | ✅ Native support | None |
 | `ICommand<HttpResult>` (webhook handler) | ✅ HttpResult supported | None |
-| `TenantListApiResource<T>` (custom subclass) | ✅ App-owned, extends `ListApiResource<T>` | None |
+| `TenantListApiResource<T>` (custom subclass) | ✅ S365-owned, extends `ListApiResource<T>` | None |
 | Convention-based handlers (no `IApiOperationHandler`) | ✅ Already convention-based | None |
 | `ResourceEventDefinitionFactory` pattern | ✅ Factory returns `ResourceEvent<T>` | None |
 
@@ -513,7 +513,7 @@ Each service follows the same mechanical steps:
 | Blocking framework gaps found | 0 |
 | Framework gaps resolved | 12+ (all committed) |
 | Blueprint test suite | **2,324 tests** all green |
-| Legacy app test suite | **2,748 tests** passing |
+| S365 test suite | **2,748 tests** passing |
 
 ## Performance & AOT Validation
 

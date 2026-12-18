@@ -10,7 +10,7 @@ namespace Blueprint.SourceGenerator.Sample.Api;
 /// Demonstrates the <see cref="IResourceExpander"/> pattern by expanding
 /// <see cref="OwnerApiResource"/> references on any resource that has an
 /// <c>Expandable&lt;OwnerApiResource&gt;</c> property. This is the compile-time
-/// equivalent of a legacy Blueprint consumer's group resource expander.
+/// equivalent of Signature365's <c>AzureAdGroupApiResourceExpander</c>.
 /// </summary>
 /// <remarks>
 /// <para>

@@ -1,7 +1,7 @@
 namespace Blueprint.SourceGenerator.Sample.Api;
 
 /// <summary>
-/// A sample transaction scope that demonstrates the Rebus outbox pattern legacy Blueprint consumers use.
+/// A sample transaction scope that demonstrates the Rebus outbox pattern used in Signature365.
 /// In production, this would wrap a messaging library's transaction scope (e.g. <c>RebusTransactionScope</c>)
 /// to ensure that messages are only published after successful command execution.
 /// </summary>
@@ -22,7 +22,7 @@ namespace Blueprint.SourceGenerator.Sample.Api;
 /// <para>
 /// This sample implementation uses an <see cref="AsyncLocal{T}"/> ambient scope
 /// that handlers can access to enqueue messages, demonstrating the same pattern as
-/// a Rebus-based consumer's <c>RebusTransactionScope</c> without requiring a dependency on Rebus.
+/// Signature365's <c>RebusTransactionScope</c> without requiring a dependency on Rebus.
 /// </para>
 /// </remarks>
 public sealed class InMemoryMessageOutbox : Blueprint.Messaging.IMessageOutbox, IAsyncDisposable

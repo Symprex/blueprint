@@ -2,7 +2,7 @@
 
 ## 1. DIRECTORY STRUCTURE
 
-### Main Projects Under the legacy Blueprint source tree:
+### Main Projects Under D:\Projects\Signature365\src\Blueprint:
 - **Blueprint** - Core library containing operations, pipelines, middleware, authorization, validation
 - **Blueprint.Compiler** - Code generation and compilation framework 
 - **Blueprint.Http** - HTTP/REST API hosting and integration

@@ -26,7 +26,8 @@ namespace Blueprint.HttpClient.Readers;
 /// </para>
 /// <para>
 /// A response no member claims, a 204 included, is a contract mismatch: a default union would hold no member at all. Legacy's
-/// client threw for any response it could not understand.
+/// client threw for any response it could not understand (Signature365 <c>8b40ecc961</c>,
+/// <c>Common.Core/Api/BlueprintHttpClient.cs:228</c>).
 /// </para>
 /// </remarks>
 /// <typeparam name="T1">The first member type.</typeparam>

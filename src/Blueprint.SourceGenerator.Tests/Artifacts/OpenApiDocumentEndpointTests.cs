@@ -561,7 +561,7 @@ public class OpenApiDocumentEndpointTests
 
     /// <summary>
     /// Covers the closed generic <see cref="OpenApiGenericWrapper{T}"/> as a response body, and makes it the target of a
-    /// non-self <c>archive</c> link from a POST operation, as a legacy consumer's <c>TenantListOfPlan</c> is in its legacy spec.
+    /// non-self <c>archive</c> link from a POST operation, as Signature365's <c>TenantListOfPlan</c> is in its legacy spec.
     /// </summary>
     private sealed class OpenApiLinkedGenericResourceBlueprintApp : BlueprintApp
     {

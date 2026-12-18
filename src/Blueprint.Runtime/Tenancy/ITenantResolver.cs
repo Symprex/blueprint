@@ -14,10 +14,10 @@ namespace Blueprint.Tenancy;
 /// properties on the operation.
 /// </para>
 /// <para>
-/// For example, an implementation that extracts a <c>TenantId</c> claim:
+/// For Signature365, the implementation extracts the <c>Sig365TenantId</c> claim:
 /// <code>
 /// public string? ResolveTenantId(ClaimsPrincipal principal)
-///     => principal.FindFirst("TenantId")?.Value;
+///     => principal.FindFirst("Sig365TenantId")?.Value;
 /// </code>
 /// </para>
 /// </remarks>

@@ -16,12 +16,12 @@ Without a new foundation layer, every later migration module will either hard-co
 - Current: `src\Blueprint.SourceGenerator\Modules\IBlueprintSourceGeneratorModule.cs`
 - Current: `src\Blueprint.SourceGenerator\Generators\Descriptors\OperationDescriptorSourceGenerator.cs`
 - Current: `src\Blueprint.SourceGenerator\Generators\Pipelines\CodeGen\PipelineCodeGenerator.cs`
-- Legacy: `<legacy Blueprint>\Blueprint\IMiddlewareBuilder.cs`
-- Legacy: `<legacy Blueprint>\Blueprint\MiddlewareBuilderContext.cs`
-- Legacy: `<legacy Blueprint>\Blueprint\Configuration\PipelineBuilder.cs`
-- Legacy: `<legacy Blueprint>\Blueprint\Configuration\BlueprintApiBuilder.cs`
-- Legacy: `<legacy Blueprint>\Blueprint\CodeGennedExecutor.cs`
-- Legacy: `<legacy Blueprint>\Blueprint.Http\Middleware\ResourceEventHandler.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\IMiddlewareBuilder.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\MiddlewareBuilderContext.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Configuration\PipelineBuilder.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Configuration\BlueprintApiBuilder.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\CodeGennedExecutor.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint.Http\Middleware\ResourceEventHandler.cs`
 
 ## Migration goal
 
@@ -372,7 +372,7 @@ This should make it easy to answer "why did this operation get this generated co
 
 ## Worked example for consumer extensibility
 
-Use a large consuming app's persistence pipeline as the reference example:
+Use the Signature365 persistence pipeline as the reference example:
 
 1. a package activates a persistence module and declares the services it needs (`IDocumentSession`, optional outbox services)
 2. the transaction contributor produces a shared transaction-scope variable

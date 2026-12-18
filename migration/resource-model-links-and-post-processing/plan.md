@@ -20,10 +20,10 @@ The rewrite already has a good starting point with `ApiResourceSourceGenerator` 
 
 - Current: `src\Blueprint.SourceGenerator\Generators\ApiResources\ApiResourceSourceGenerator.cs`
 - Current: `src\Blueprint.SourceGenerator\Modules\LinkGeneration\LinkGenerationModule.cs`
-- Legacy: `<legacy Blueprint>\Blueprint.Http\Middleware\LinkGeneratorMiddlewareBuilder.cs`
-- Legacy: `<legacy Blueprint>\Blueprint.Http\Middleware\ResourceEventHandlerMiddlewareBuilder.cs`
-- Legacy: `<legacy Blueprint>\Blueprint.Http\Middleware\ResourceEventHandler.cs`
-- Consumer extension evidence: a consuming app's `ResourceExpandMiddleware.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint.Http\Middleware\LinkGeneratorMiddlewareBuilder.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint.Http\Middleware\ResourceEventHandlerMiddlewareBuilder.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint.Http\Middleware\ResourceEventHandler.cs`
+- Signature365 extension evidence: `D:\Projects\Signature365\src\Core\Symprex.Signature365.Common\Api\ResourceExpandMiddleware.cs`
 
 ## Migration goal
 
@@ -67,8 +67,8 @@ This plan now contains the canonical resource-event direction directly rather th
 - query-backed definitions do not always nest; the call-site shape decides whether `Data` is present
 - deleted query-backed events usually use the query only for `Href`, not for `Data`
 - `SelfQuery` is doing two jobs today and should be split into explicit identity/href binding plus explicit payload shape
-- A large consuming app's production audit flow does not populate `ChangedValues`, so `ChangedValues` is removed entirely from the new design
-- the real event granularity lives in **event reasons** (70+ distinct reason strings across a large consuming app), not in the coarse `Created/Updated/Deleted` change types
+- Signature365's production audit flow does not populate `ChangedValues`, so `ChangedValues` is removed entirely from the new design
+- the real event granularity lives in **event reasons** (70+ distinct reason strings across Signature365), not in the coarse `Created/Updated/Deleted` change types
 - the audit contract becomes save-only (`IResourceEventAuditRepository.AddAsync` only), eliminating all read-back
 
 ### Canonical resource-event direction

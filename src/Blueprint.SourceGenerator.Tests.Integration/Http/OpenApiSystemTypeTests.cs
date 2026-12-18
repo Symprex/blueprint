@@ -14,7 +14,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// </summary>
 /// <remarks>
 /// A converter writes a <see cref="Type"/> as its name, so the only shape a document can give one is a string.
-/// A consuming portal's <c>TemplateOptions.SkippedProcessors</c> (an <c>IEnumerable&lt;Type&gt;</c>) was documented as an
+/// Signature365's Portal <c>TemplateOptions.SkippedProcessors</c> (an <c>IEnumerable&lt;Type&gt;</c>) was documented as an
 /// array with no <c>items</c>, which its client generator cannot type and throws on; legacy wrote
 /// <c>"items": {"type": "string"}</c>.
 /// </remarks>
@@ -58,7 +58,7 @@ public sealed class OpenApiSystemTypeTests
     }
 }
 
-/// <summary>Holds a <see cref="Type"/> and a collection of them, as a consuming portal's <c>TemplateOptions</c> does.</summary>
+/// <summary>Holds a <see cref="Type"/> and a collection of them, as Signature365's <c>TemplateOptions</c> does.</summary>
 public sealed class SystemTypeApiResource
 {
     [JsonConverter(typeof(SystemTypeNameConverter))]

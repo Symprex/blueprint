@@ -12,7 +12,7 @@ namespace Blueprint.Migration.Analyzers.Analyzers;
 /// (descriptors, <c>Configure()</c> methods) that require the original declaration to be <c>partial</c>.
 /// </summary>
 /// <remarks>
-/// This is the highest-volume migration code fix for a large legacy Blueprint app: every operation class (~240+)
+/// This is the highest-volume migration code fix for Signature 365: every operation class (~240+)
 /// needs <c>partial</c> added. The companion <c>MissingPartialCodeFixProvider</c> can apply this
 /// across the entire solution in a single "Fix all" pass.
 /// </remarks>

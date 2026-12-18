@@ -274,8 +274,8 @@ public sealed record OpenApiResponseObjectRenderingContext(
     /// <summary>
     /// Discriminates a response made only of legacy <see cref="Blueprint.Http.ResourceEvent{TResource}"/> members by the
     /// <c>resourceObject</c> the host writes for each: its resource's type name (<see cref="ApiResource.GetTypeName"/>),
-    /// fixed by the event's type, as legacy Blueprint's <c>ResourceEvent</c> set it. Returns <see langword="null"/> when
-    /// a member is not a legacy event, when two resources share a type name — the
+    /// fixed by the event's type, as legacy Blueprint set it (Signature365 8b40ecc961, Blueprint.Http/ResourceEvent.cs:38,
+    /// :59). Returns <see langword="null"/> when a member is not a legacy event, when two resources share a type name — the
     /// host would write the same value for either — or when the members do not cover the response's components.
     /// </summary>
     private static OpenApiResponseDiscriminatorModel? TryCreateLegacyResourceEventDiscriminator(

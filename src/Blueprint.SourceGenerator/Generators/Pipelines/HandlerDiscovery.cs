@@ -340,7 +340,7 @@ public static class HandlerDiscovery
     /// <summary>
     /// Detects settable properties on an external handler class that match well-known pipeline types.
     /// These properties will be assigned from pipeline context after handler instantiation, supporting
-    /// the <c>ApiOperations</c> pattern of legacy Blueprint apps, where a consumer base class derives from
+    /// the Signature 365 <c>ApiOperations</c> pattern where a consumer base class derives from
     /// <c>BlueprintApiOperations</c> and exposes <c>Context</c>, <c>Identity</c>, <c>Logger</c>,
     /// and <c>CancellationToken</c> as injected properties.
     /// </summary>
@@ -400,7 +400,7 @@ public static class HandlerDiscovery
                 => "context",
 
             // The context's user as it is, null without an authenticated one, as legacy set a handler's Identity
-            // in its generated pipelines.
+            // (Signature365 8b40ecc961, e.g. Portal GetMicrosoft365AddOnQueryExecutorPipeline.cs:123).
             "IUserAuthorisationContext" when type.IsInNamespace("Blueprint", "Authorization")
                 => "context.UserAuthorisationContext!",
             "CancellationToken" when type.IsInNamespace("System", "Threading")

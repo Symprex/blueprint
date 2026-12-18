@@ -183,7 +183,7 @@ public class BlueprintHttpTestHostAuthenticatedTests : IAsyncLifetime
     [Fact]
     public async Task A_repeat_of_an_idempotent_request_under_a_strict_serializer_context_replays_the_stored_result()
     {
-        // As a consumer with a strict serializer context found: the request hash and the stored result are written with the app's JsonSerializerContext.
+        // Signature365 #8054: the request hash and the stored result are written with the app's JsonSerializerContext.
         var key = Guid.NewGuid().ToString("N");
 
         using var first = await this.PostExportJobAsync(key, "invoices");

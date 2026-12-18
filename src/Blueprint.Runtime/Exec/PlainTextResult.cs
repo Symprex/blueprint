@@ -6,7 +6,7 @@ namespace Blueprint.Runtime.Exec;
 /// <summary>
 /// Represents a plain-text response that bypasses JSON serialization and writes a raw text body.
 /// Extends <see cref="HttpResult"/> so it can be returned from handlers declared as
-/// <c>ICommand&lt;HttpResult&gt;</c> (a common webhook pattern).
+/// <c>ICommand&lt;HttpResult&gt;</c> (the S365 webhook pattern).
 /// Defaults to <c>200 OK</c> with <c>text/plain</c> content type, but both the status code
 /// and content type can be overridden to support content types like <c>text/vcard</c> or
 /// error responses with non-200 status codes.
@@ -31,8 +31,8 @@ public sealed class PlainTextResult : HttpResult
     /// <param name="statusCode">The HTTP status code for the response.</param>
     /// <remarks>
     /// No content is an empty body at the status, as legacy Blueprint wrote it: it kept the content as given and wrote it
-    /// through an <c>HttpResponseStreamWriter</c>, which writes nothing for <see langword="null"/> (legacy Blueprint's
-    /// <c>PlainTextResult</c>).
+    /// through an <c>HttpResponseStreamWriter</c>, which writes nothing for <see langword="null"/> (Signature365
+    /// <c>8b40ecc961</c>, <c>Blueprint.Http/PlainTextResult.cs:33-37</c>, <c>:50-63</c>).
     /// </remarks>
     public PlainTextResult(string? content, HttpStatusCode statusCode)
         : base(statusCode)

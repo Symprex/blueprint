@@ -4,7 +4,7 @@ using Blueprint.Authorization;
 namespace Blueprint.SourceGenerator.Tests.Integration.Authorization;
 
 /// <summary>
-/// Proves <see cref="ResourceGrant"/> matches demanded keys as the claim inspector legacy Blueprint consumers wrote does, so that moving the
+/// Proves <see cref="ResourceGrant"/> matches demanded keys as Signature 365's claim inspector does, so that moving the
 /// rules into Blueprint changes no outcome: an exact grant covers its own key, and a trailing <c>/*</c> covers its base
 /// and everything beneath it at a segment boundary.
 /// </summary>

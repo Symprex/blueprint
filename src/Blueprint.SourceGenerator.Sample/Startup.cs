@@ -79,7 +79,7 @@ public class Startup
             blueprint.AddTenancy<Blueprint.Tenancy.AsyncLocalTenantAccessor, SampleTenantResolver>();
 
             // Resource expansion: populate Expandable<OwnerApiResource> when client
-            // requests ?expand=Owner (like a legacy Blueprint consumer's group resource expander).
+            // requests ?expand=Owner (like Signature365's AzureAdGroupApiResourceExpander).
             // The generated pipeline discovers Expandable<T> properties at compile time.
             blueprint.AddResourceExpander<OwnerResourceExpander>();
 

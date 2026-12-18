@@ -15,7 +15,7 @@ namespace Blueprint.Hangfire.Tests;
 /// loading the task's type, as a monitoring app that does not reference the task's assembly reads it.
 /// </summary>
 /// <remarks>
-/// A consuming admin app used to recognise only legacy Blueprint's <c>HangfireTaskExecutor.Execute</c> jobs, and
+/// Signature365's Admin Portal used to recognise only legacy Blueprint's <c>HangfireTaskExecutor.Execute</c> jobs, and
 /// named every job this package wrote after its method, <c>ExecuteAsync</c>, because the payload format was internal.
 /// </remarks>
 public class HangfireTaskJobDescriberTests
@@ -42,14 +42,14 @@ public class HangfireTaskJobDescriberTests
             "Blueprint.Hangfire.HangfireBackgroundTaskExecutor, Blueprint.Hangfire, Version=2.2.0.0, Culture=neutral, PublicKeyToken=null",
             "ExecuteAsync",
             """["System.String, System.Private.CoreLib","System.Threading.CancellationToken, System.Private.CoreLib"]""",
-            """["\"{\\\"TaskTypeName\\\":\\\"Contoso.Portal.Domain.Microsoft365.ImportEntraIdBackgroundTask, Contoso.Portal\\\",\\\"TaskJson\\\":\\\"{\\\\\\\"TenantId\\\\\\\":\\\\\\\"ten_pws9ld7w5poEvhrH\\\\\\\"}\\\",\\\"Headers\\\":{\\\"traceparent\\\":\\\"abc\\\"}}\"",null]""",
+            """["\"{\\\"TaskTypeName\\\":\\\"Symprex.Signature365.Portal.Domain.Microsoft365.ImportEntraIdBackgroundTask, Symprex.Signature365.Portal\\\",\\\"TaskJson\\\":\\\"{\\\\\\\"TenantId\\\\\\\":\\\\\\\"ten_pws9ld7w5poEvhrH\\\\\\\"}\\\",\\\"Headers\\\":{\\\"traceparent\\\":\\\"abc\\\"}}\"",null]""",
             "portal");
 
         var described = HangfireTaskJobDescriber.TryDescribe(invocationData, out var description);
 
         described.Should().BeTrue();
         description!.Name.Should().Be("ImportEntraIdBackgroundTask");
-        description.TaskTypeName.Should().Be("Contoso.Portal.Domain.Microsoft365.ImportEntraIdBackgroundTask, Contoso.Portal");
+        description.TaskTypeName.Should().Be("Symprex.Signature365.Portal.Domain.Microsoft365.ImportEntraIdBackgroundTask, Symprex.Signature365.Portal");
         description.TaskJson.Should().Be("""{"TenantId":"ten_pws9ld7w5poEvhrH"}""");
     }
 

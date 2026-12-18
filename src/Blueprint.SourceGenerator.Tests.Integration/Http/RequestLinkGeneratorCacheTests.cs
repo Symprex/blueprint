@@ -12,8 +12,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// and whatever base URI they share.
 /// </summary>
 /// <remarks>
-/// Legacy made each request's <c>ApiLinkGenerator</c> from the app's own <c>ApiDataModel</c> (legacy
-/// Blueprint, <c>Blueprint.Http/ApiLinkGenerator.cs:24-31</c>), so its <c>CreateSelfLink</c> and
+/// Legacy made each request's <c>ApiLinkGenerator</c> from the app's own <c>ApiDataModel</c> (Signature365
+/// <c>8b40ecc961</c>, <c>Blueprint.Http/ApiLinkGenerator.cs:24-31</c>), so its <c>CreateSelfLink</c> and
 /// <c>CreateUrl(operation)</c> found the links of the app the request was for. <c>Blueprint.Testing</c>'s host
 /// gives every app the same base URI string, so two apps tested in one process share it by reference.
 /// </remarks>

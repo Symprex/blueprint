@@ -73,7 +73,7 @@ public sealed class OpenApiInfoOptions
     /// <remarks>
     /// <para>
     /// This exists for backward compatibility with TypeScript code generators (such as the
-    /// Handlebars-based generators legacy Blueprint consumers use) that hardcode <c>responses['200']</c> when
+    /// Signature 365 Handlebars-based generator) that hardcode <c>responses['200']</c> when
     /// determining the return type of an operation. Without this flag those generators would
     /// treat <c>ResourceEventResult&lt;T&gt;</c> (201) as <c>void</c>.
     /// </para>
@@ -92,7 +92,7 @@ public sealed class OpenApiInfoOptions
     /// <remarks>
     /// <para>
     /// This exists for backward compatibility with legacy OpenAPI consumers (such as the
-    /// Handlebars-based TypeScript generators legacy Blueprint consumers use) that expect all response bodies
+    /// Signature 365 Handlebars-based TypeScript generator) that expect all response bodies
     /// to use <c>application/json</c>, even for ProblemDetails / ValidationProblemDetails payloads.
     /// </para>
     /// </remarks>
@@ -110,7 +110,7 @@ public sealed class OpenApiInfoOptions
     /// </para>
     /// <code>
     /// options.SchemaNameFormatter = clrName =>
-    ///     clrName.Replace("Contoso.", "").Replace('.', '_');
+    ///     clrName.Replace("Symprex.Signature365.", "").Replace('.', '_');
     /// </code>
     /// <para>
     /// The formatter receives the full CLR type name (e.g. <c>MyNamespace.MyType</c>) and must

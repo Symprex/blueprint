@@ -16,8 +16,8 @@ public sealed class BlueprintTaskOptions
     /// Defaults to <see langword="null"/>, for which the providers use Hangfire's <c>"default"</c> queue.
     /// </summary>
     /// <remarks>
-    /// Unset by default, as legacy Blueprint's <c>BlueprintTaskOptions</c> had it, because the value itself is part of
-    /// an id: the Hangfire recurring task provider's scheduler job
+    /// Unset by default, as legacy Blueprint's was (<c>Blueprint.Tasks/BlueprintTaskOptions.cs:10-11</c> at Signature365
+    /// <c>8b40ecc961</c>), because the value itself is part of an id: the Hangfire recurring task provider's scheduler job
     /// is <c>{DefaultQueue}:Scheduler</c>, which with no default queue is legacy's <c>:Scheduler</c>, while the job still
     /// runs on the <c>"default"</c> queue.
     /// </remarks>

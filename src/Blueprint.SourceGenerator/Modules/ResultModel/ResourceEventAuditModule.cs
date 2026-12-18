@@ -12,9 +12,9 @@ namespace Blueprint.SourceGenerator.Modules;
 /// <remarks>
 /// <para>
 /// This module only activates for commands whose declared result contract includes a resource-event result type. A query
-/// that returns one, as an admin app's query may return the event another service gave it,
-/// passes it on untouched: legacy's <c>ResourceEventHandlerMiddlewareBuilder</c> matched commands only, so a query's event was
-/// never stamped, given
+/// that returns one, as Signature365's AdminPortal injection override queries return the event Subscriptions gave them,
+/// passes it on untouched: legacy's <c>ResourceEventHandlerMiddlewareBuilder</c> matched commands only (Signature365
+/// <c>8b40ecc961</c>, <c>ResourceEventHandlerMiddlewareBuilder.cs:12-15</c>), so a query's event was never stamped, given
 /// an href or audited. That covers the <c>IResourceEventAuditSink</c> too, which legacy did not have.
 /// </para>
 /// <para>
@@ -24,8 +24,9 @@ namespace Blueprint.SourceGenerator.Modules;
 /// Rebus transaction completes, and a step after the commit that fails, the flush or an expansion, no longer leaves what
 /// was saved unaudited. So the event is stamped, given its href and audited as it was committed, before this pipeline
 /// expands it. Legacy's <c>ResourceEventHandlerMiddlewareBuilder</c> ran last, after its save, background task
-/// runner and <c>ResourceExpandMiddleware</c>, and so audited the event expanded
-/// (its <c>ResourceEventHandler</c>). That parity no longer
+/// runner and <c>ResourceExpandMiddleware</c> (Signature365 <c>8b40ecc961</c>,
+/// <c>AzureAdOauthReturnCommandExecutorPipeline.cs:136-149</c>), and so audited the event expanded
+/// (<c>Blueprint.Http/Middleware/ResourceEventHandler.cs:38-39</c>, <c>:54-65</c>, <c>:72-77</c>). That parity no longer
 /// holds, and is given up for an audit that a later failure cannot lose: the response is still expanded, after the
 /// audit. Guarding the step changes nothing else, as every result it acts on is a successful one.
 /// </para>
@@ -106,8 +107,9 @@ public sealed class ResourceEventAuditModule : IBlueprintSourceGeneratorModule, 
 
     /// <summary>
     /// Whether the operation is a command, the only kind whose resource events legacy's
-    /// <c>ResourceEventHandlerMiddlewareBuilder</c> handled: it matched <c>operation.IsCommand</c>, which is
-    /// <c>typeof(ICommand).IsAssignableFrom(OperationType)</c> (legacy <c>ApiOperationDescriptor</c>). A background task is
+    /// <c>ResourceEventHandlerMiddlewareBuilder</c> handled: it matched <c>operation.IsCommand</c> (Signature365
+    /// <c>8b40ecc961</c>, <c>ResourceEventHandlerMiddlewareBuilder.cs:12-15</c>), which is
+    /// <c>typeof(ICommand).IsAssignableFrom(OperationType)</c> (<c>ApiOperationDescriptor.cs:124</c>). A background task is
     /// not one.
     /// </summary>
     private static bool IsCommand(INamedTypeSymbol operationType)
@@ -125,7 +127,8 @@ public sealed class ResourceEventAuditModule : IBlueprintSourceGeneratorModule, 
     /// </summary>
     /// <remarks>
     /// A <c>Results&lt;T1, T2&gt;</c> declares one of its members, so it is a resource-event result when any member is: legacy's
-    /// <c>ResourceEventHandler</c> matched the event its command returned, not the command's declared type.
+    /// <c>ResourceEventHandler</c> matched the event its command returned, not the command's declared type (Signature365
+    /// <c>8b40ecc961</c>, <c>ResourceEventHandler.cs:26-30</c>).
     /// </remarks>
     private static string? GetResourceEventCastType(INamedTypeSymbol operationType)
     {

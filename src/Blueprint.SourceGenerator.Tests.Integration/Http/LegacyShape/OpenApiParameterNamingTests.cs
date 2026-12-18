@@ -10,7 +10,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// than by the camel-case name the framework's typed client sends (<c>page</c>).
 /// </summary>
 /// <remarks>
-/// A consuming app's TypeScript generator uses a parameter's name as the generated method's argument name and as the query
+/// Signature365's TypeScript generator uses a parameter's name as the generated method's argument name and as the query
 /// key it sends, so a changed name changes every generated call. The host binds a query parameter whatever its case.
 /// </remarks>
 public class OpenApiParameterNamingTests

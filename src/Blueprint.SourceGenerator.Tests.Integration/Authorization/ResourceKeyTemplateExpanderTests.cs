@@ -115,7 +115,7 @@ public class ResourceKeyTemplateExpanderTests
     [Fact]
     public void Expand_resolves_auth_AccountId_from_user_context_not_claims()
     {
-        // Legacy consumer pattern: {Auth.AccountId} resolves from IUserAuthorisationContext.AccountId,
+        // S365 pattern: {Auth.AccountId} resolves from IUserAuthorisationContext.AccountId,
         // which is a computed property (TenantId ?? PartnerId ?? "Symprex") — not a JWT claim.
         var template = "/Tenants/{Auth.AccountId}/Items/{Id}";
         var operation = new SampleTenantOperation { Id = "I-42" };
@@ -162,10 +162,10 @@ public class ResourceKeyTemplateExpanderTests
     [Fact]
     public void Expand_falls_back_to_claims_for_non_context_auth_tokens()
     {
-        // {Auth.app_tenant_id} is not a well-known context property, so falls back to claims
-        var template = "/Raw/{Auth.app_tenant_id}";
+        // {Auth.s365_tenant_id} is not a well-known context property, so falls back to claims
+        var template = "/Raw/{Auth.s365_tenant_id}";
         var operation = new SampleTenantOperation();
-        var identity = new ClaimsIdentity([new System.Security.Claims.Claim("app_tenant_id", "T-CLAIM")], "Test");
+        var identity = new ClaimsIdentity([new System.Security.Claims.Claim("s365_tenant_id", "T-CLAIM")], "Test");
         var principal = new ClaimsPrincipal(identity);
         var userContext = new TestUserAuthorisationContext { AccountId = "ignored" };
 

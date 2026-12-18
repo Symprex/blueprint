@@ -11,7 +11,7 @@
     <ItemGroup>
         <PackageReference Include="AwesomeAssertions" />
         <PackageReference Include="Hangfire.Core" />
-        <!-- Hangfire's DI job activator, as a server that resolves jobs from the container uses it (legacy Blueprint consumers do). -->
+        <!-- Hangfire's DI job activator, as a server that resolves jobs from the container uses it (Signature365 does). -->
         <PackageReference Include="Hangfire.NetCore" />
         <PackageReference Include="NSubstitute" />
         <PackageReference Include="xunit" />

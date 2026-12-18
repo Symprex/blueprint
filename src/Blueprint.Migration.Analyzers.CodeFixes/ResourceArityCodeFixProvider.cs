@@ -19,7 +19,7 @@ namespace Blueprint.Migration.Analyzers.CodeFixes;
 /// third argument is not always behaviour-preserving for <c>[Resource]</c>: unlike <c>[FromResource]</c>'s
 /// template (never load-bearing at runtime), a <c>[Resource]</c> resource key template can bind the
 /// resource's own instance key (e.g. a bare <c>{Id}</c> or <c>{TenantId}</c> route placeholder) to a
-/// specific property, and that binding is lost by a blind drop. Measured against a large consuming app's migrated
+/// specific property, and that binding is lost by a blind drop. Measured against Signature365's migrated
 /// corpus, the fix is only safe when every placeholder in the template is an auth-claim reference
 /// (<c>{Auth:...}</c> or <c>{Auth....}</c>) — those are inferred automatically and the whole argument was
 /// dropped in every such case. Templates that reference any other property (a bare <c>{Id}</c> or

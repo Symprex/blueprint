@@ -8,7 +8,7 @@ namespace Blueprint.SourceGenerator.Sample.Contract.Api;
 
 /// <summary>
 /// Discards a template, answering with a legacy <see cref="ResourceDeleted{TResource}"/> made from the template's self
-/// query: the service writes it with its own <c>href</c> and no data, as legacy Blueprint services write a deletion. It needs
+/// query: the service writes it with its own <c>href</c> and no data, as Signature365's services write a deletion. It needs
 /// <c>("template", "write")</c>, as <see cref="ArchiveTemplateCommand"/> does. The sample gateway exposes it, and answers with
 /// the gateway's own href for the template (Symprex/blueprint#188). A published template is refused with
 /// <see cref="Published"/>, a 422 that is a problem of its own and not a validation failure, which the gateway passes back

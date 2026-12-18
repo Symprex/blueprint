@@ -6,12 +6,13 @@ namespace Blueprint.SourceGenerator.Tests.Helpers;
 /// <summary>
 /// Pins the descriptor name the generator bakes for an operation type to legacy Blueprint's
 /// <c>apiOperationType.Name.Replace("Query", string.Empty).Replace("Command", string.Empty).ToPascalCase()</c>
-/// (legacy Blueprint's <c>ApiOperationDescriptor</c>), and its casing rule to legacy
-/// <c>StringExtensions.ToPascalCase</c>.
+/// (S365 <c>8b40ecc961</c>, <c>backend/src/Blueprint/Blueprint/ApiOperationDescriptor.cs:50</c>), and its casing rule to
+/// legacy <c>StringExtensions.ToPascalCase</c> (<c>Blueprint/Utilities/StringExtensions.cs:65-120</c>).
 /// </summary>
 public class OperationNameHelpersTests
 {
-    // Every case legacy Blueprint's own suite pinned for StringExtensions.ToPascalCase, verbatim.
+    // Every case legacy's own suite pinned, verbatim (S365 8b40ecc961,
+    // backend/src/Blueprint/tests/Blueprint.Tests/Utilities/StringExtensions_Tests/Given_StringUtilities.cs:10-23).
     [Theory]
     [InlineData("imAString", "ImAString")]
     [InlineData("imAlsoString", "ImAlsoString")]

@@ -13,14 +13,14 @@ This is also one of the clearest areas where the rewrite can improve by precompu
 
 ## Evidence
 
-- Legacy: `<legacy Blueprint>\Blueprint\Middleware\ValidationMiddlewareBuilder.cs`
-- Legacy: `<legacy Blueprint>\Blueprint\Configuration\BlueprintValidationBuilder.cs`
-- Legacy: `<legacy Blueprint>\Blueprint\Validation\`
-- Generated evidence: a consuming admin app's generated `CreateLicenseKeyCommandExecutorPipeline.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Middleware\ValidationMiddlewareBuilder.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Configuration\BlueprintValidationBuilder.cs`
+- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Validation\`
+- Generated evidence: `D:\Projects\Signature365\src\Apps\AdminPortal\Symprex.Signature365.AdminPortal\Internal\Generated\Blueprint\AdminPortalCreateLicenseKeyCommandExecutorPipeline.cs`
 - Current: `src\Blueprint.SourceGenerator\Generators\Pipelines\CodeGen\PipelineCodeGenerator.cs`
-- Usage scan across a large consuming codebase: `RequiredIf` (40), `EmailAddress` (13), `GreaterThan` (10), `RequiredIfNot` (9), `PhoneNumber` (6), `GreaterThanProperty` (5), `Url` (3), `NotAllowedIf` (3); other legacy Blueprint validation attributes were not found in the usage scan
+- Signature365 usage scan across `D:\Projects\Signature365\src`: `RequiredIf` (40), `EmailAddress` (13), `GreaterThan` (10), `RequiredIfNot` (9), `PhoneNumber` (6), `GreaterThanProperty` (5), `Url` (3), `NotAllowedIf` (3); other legacy Blueprint validation attributes were not found in the usage scan
 - Consumer validation extensions: `ObjectStringLengthAttribute`, `SupportedRegionAttribute`, `SupportedCountryAttribute`, `ValidImageContentTypeAttribute`
-- Options validation generator evidence: a consuming CLI's `EntraIdConnectorOptions.cs`, a consuming CLI's `ContosoEndpointsOptions.cs`
+- Options validation generator evidence: `D:\Projects\Signature365\src\Apps\EntraId\Symprex.Signature365.EntraId.Cli\Configuration\EntraIdConnectorOptions.cs`, `D:\Projects\Signature365\src\Apps\EntraId\Symprex.Signature365.EntraId.Cli\Configuration\Signature365EndpointsOptions.cs`
 
 ## Migration goal
 

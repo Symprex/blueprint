@@ -3,7 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace Blueprint.SourceGenerator.Sample.Gateway.Api;
 
 /// <summary>
-/// The gateway's own tenant identifier: <c>tk_</c> followed by the tenant, as a prefixed <c>ApiId</c> is. It does
+/// The gateway's own tenant identifier: <c>tk_</c> followed by the tenant, as Signature365's prefixed <c>ApiId</c>. It does
 /// not convert to the inner service's <c>string</c> tenant, so <see cref="AddGatewayKeyedTenantNoteCommand"/> converts it
 /// in its map hook.
 /// </summary>

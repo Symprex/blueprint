@@ -9,8 +9,9 @@ namespace Blueprint.SourceGenerator.Tests.Modules;
 /// registered under the property's own name, as legacy Blueprint did.
 /// </summary>
 /// <remarks>
-/// Legacy Blueprint's <c>ApiOperationLink</c> found the operation's property with <c>BindingFlags.IgnoreCase</c>, and
-/// the resource's the same way, and routed the link at <c>"{" + property.Name + "}"</c>. A real-world analytics app's
+/// Legacy (Signature365 <c>origin/master</c>, <c>backend/src/Blueprint/Blueprint/ApiOperationLink.cs</c>) found the
+/// operation's property with <c>BindingFlags.IgnoreCase</c> (:59-61), and the resource's the same way (:110, :123-125),
+/// and routed the link at <c>"{" + property.Name + "}"</c> (:76). Signature365 Analytics'
 /// <c>IngestCampaignEventCommand</c> is <c>[RootLink("/track/{type}")]</c> on a property named <c>Type</c>.
 /// </remarks>
 public class RoutePlaceholderCaseTests

@@ -14,7 +14,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A consuming estate's 18 legacy documents carry 56 <c>deprecated: true</c>, every one on a component property (41 plain, 13 a
+/// Signature365's 18 legacy documents carry 56 <c>deprecated: true</c>, every one on a component property (41 plain, 13 a
 /// <c>oneOf</c> reference beside <c>nullable</c> and <c>description</c>, such as Outlook's
 /// <c>AgentConfiguration.newMailFont</c>), 54 with an <c>x-deprecatedMessage</c> and 2 without; none on an operation or a
 /// parameter. They carry <c>x-enumNames</c> on all 203 enums and never <c>x-enum-varnames</c>. Generators for the

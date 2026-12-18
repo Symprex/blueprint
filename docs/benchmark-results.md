@@ -75,7 +75,7 @@ Even the heaviest validated query pipeline (~1.7 µs) is faster than typical JSO
 
 ## Serialization Benchmarks
 
-JSON serialization performance for typical consuming-app response payloads. Compares source-generated
+JSON serialization performance for typical S365 response payloads. Compares source-generated
 `JsonSerializerContext` (the recommended path) vs reflection fallback.
 
 | Benchmark | Mean | Error | StdDev | Ratio | Gen0 | Allocated | Alloc Ratio |
@@ -117,7 +117,7 @@ JSON deserialization (request body binding) performance for different strategies
 ## Executor Dispatch Benchmarks
 
 Pipeline resolution and dispatch overhead, measured at different operation counts
-(simulating small → large API surfaces like a large consuming app's ~240 operations).
+(simulating small → large API surfaces like S365's ~240 operations).
 
 | Method | Operations | Mean | Error | StdDev | Allocated |
 |--------|---:|-----:|------:|-------:|----------:|
@@ -136,7 +136,7 @@ Pipeline resolution and dispatch overhead, measured at different operation count
 
 **Key insight:** Pipeline resolution is ~10-14ns with **zero allocations** regardless
 of operation count (dictionary lookup). Pipeline dispatch is ~32-48ns with a fixed
-144B allocation (the `Task<OperationResult>` state machine). For a large consuming app's ~240 operations,
+144B allocation (the `Task<OperationResult>` state machine). For S365's ~240 operations,
 the dispatch overhead is in single-digit nanoseconds — negligible.
 
 ---
@@ -175,7 +175,7 @@ One-time startup cost for `MapBlueprintApi()` at different API surface sizes.
 | 250 | 1,840 µs | 342 µs | 479 µs | 1,197 KB |
 | 500 | 4,573 µs | 380 µs | 569 µs | 2,393 KB |
 
-**Key insight:** Endpoint mapping is O(n) — roughly 8-9µs per operation. For a large consuming app's
+**Key insight:** Endpoint mapping is O(n) — roughly 8-9µs per operation. For S365's
 ~240 operations, startup mapping would take ~1.8ms and allocate ~1.2MB. This is a
 one-time cost at app startup, negligible compared to DI container build and Kestrel
 initialization.
@@ -184,7 +184,7 @@ initialization.
 
 ## Link Generation Benchmarks
 
-HATEOAS self-link creation cost for the heavily-used link pattern of legacy Blueprint consumers.
+HATEOAS self-link creation cost for S365's heavily-used link pattern.
 
 | Method | Mean | Error | StdDev | Gen0 | Allocated |
 |--------|-----:|------:|-------:|-----:|----------:|
@@ -194,7 +194,7 @@ HATEOAS self-link creation cost for the heavily-used link pattern of legacy Blue
 
 **Key insight:** Compiled URL builders generate self-links in **57-83ns**. The Guid variant
 now passes the Guid directly to the compiled builder (avoiding `Guid.ToString()`), reducing
-allocations from 416B to 352B (-15%). For a consuming app's typical 3-5 links per resource response,
+allocations from 416B to 352B (-15%). For S365's typical 3-5 links per resource response,
 the total link generation cost is ~200-350ns — invisible in production.
 
 ---
@@ -202,7 +202,7 @@ the total link generation cost is ~200-350ns — invisible in production.
 ## Authorization Benchmarks
 
 Resource-based authorization performance through `ScopePairClaimAuthorizationProvider`,
-configured to match a typical legacy consumer's pattern (CRUD verb hierarchy, `::` separator, no-scopes = full access).
+configured to match S365's pattern (CRUD verb hierarchy, `::` separator, no-scopes = full access).
 
 | Scenario | Mean | Error | StdDev | Ratio | Gen0 | Allocated | Alloc Ratio |
 |----------|-----:|------:|-------:|------:|-----:|----------:|------------:|
@@ -218,10 +218,10 @@ configured to match a typical legacy consumer's pattern (CRUD verb hierarchy, `:
 - **All authorization paths are sub-200ns** — authorization is negligible pipeline cost
 - **NoScopes fast-path**: 60ns — internal users with `ReadWrite.All` scopes skip all checking
 - **CRUD hierarchy (Manage includes Read)**: 130ns — verb expansion is nearly free
-- **16-scope user scan**: 122ns — linear scan over real large-consumer-scale scope counts is still fast
+- **16-scope user scan**: 122ns — linear scan over real S365-scale scope counts is still fast
 - **Authorization failure**: 163ns with 104B allocation (includes failure result)
 - **Unresolved vs resolved scope pairs**: 106ns vs 126ns — runtime parsing has no penalty
-- For a consuming app's `[Resource("Template", "Read")]` pattern with typical users holding 10-20 scopes,
+- For S365's `[Resource("Template", "Read")]` pattern with typical users holding 10-20 scopes,
   the authorization cost is **~100-130ns per request** — invisible in production
 
 ---
@@ -238,7 +238,7 @@ Measures pipeline overhead when using inline vs external (DI-resolved) handler i
 | ExternalHandlerValidatedCommand | 15.60 µs | 1.669 µs | 2.498 µs | 0.641 | 7.95 KB |
 
 **Key insight:** External handler resolution (DI) adds **no measurable overhead** compared to
-inline handlers (~2.1µs vs ~2.5µs, within noise). A large consuming app uses exclusively external handlers
+inline handlers (~2.1µs vs ~2.5µs, within noise). S365 uses exclusively external handlers
 resolved from the DI container — this confirms zero performance penalty for that pattern.
 
 ---
@@ -261,7 +261,7 @@ resolved from the DI container — this confirms zero performance penalty for th
 | TryFindMissingOperation | 500 | 9.4 ns | 1.1 ns | 1.6 ns | 0 B |
 
 **Key insight:** O(1) dictionary lookup — **8-11ns with zero allocations** regardless of
-whether the API surface has 10 or 500 operations. For a large consuming estate's ~540 operations across all
+whether the API surface has 10 or 500 operations. For S365's ~540 operations across all
 services, operation lookup is effectively free.
 
 ---
@@ -283,7 +283,7 @@ Individual validation rule execution times (selected highlights, sorted fastest 
 | Baseline (RequiredFallbackInvalid) | ~6.6 µs | 3.35 KB | 1.00x |
 
 **Key insight:** Source-generated fast-path validation is **2-3x faster** than runtime
-DataAnnotations fallback. For a large consuming app's 21 custom validation attributes that will use
+DataAnnotations fallback. For S365's 21 custom validation attributes that will use
 the fallback path, the overhead is still only ~4.5µs per attribute invocation.
 
 ---
@@ -327,12 +327,12 @@ Both initial (full) and incremental (cached) runs are measured to quantify scali
 
 **Key insights:**
 - **Near-linear scaling**: ~0.4 ms per additional operation for initial runs
-- **500 operations (large-consumer scale)**: 204 ms compile time, 113 MB — well within CI budget
+- **500 operations (S365 scale)**: 204 ms compile time, 113 MB — well within CI budget
 - **Incremental cached run**: 15.4 ms / 11.7 MB — the 11.7 MB is entirely Roslyn internal
   (compilation cloning + driver state). Our generators allocate **0 bytes** on cache-hit (0 Gen0 collections).
 - **Descriptor generation**: 17.1 ms (39% of total for 100 ops) — primarily symbol resolution
 - **Pipeline generation**: 7.9 ms — faster than descriptor due to cached symbol lookups
-- **Large-consumer impact**: its Portal service (~161 ops) adds ~50 ms to compilation. Source gen itself <1s for any project.
+- **S365 impact**: Portal (~161 ops) adds ~50 ms to compilation. Source gen itself <1s for any project.
 
 ### Optimizations contributing to Aug 4→5 improvement
 
@@ -396,7 +396,7 @@ No further per-request optimizations are available without changing the handler 
 1. **Inline response write** — Eliminate `OkResult<T>` wrapper (~40 B/request) for ops without
    link gen or audit. Requires architectural change to handler return contract.
 2. **IParsable NodaTime wrapper** — Eliminates TypeConverter fallback boxing for 2 operations
-   in a large consuming app. Negligible impact since TypeConverter is already cached as static field.
+   in S365. Negligible impact since TypeConverter is already cached as static field.
 
 **Conclusion:** No further optimization effort is justified. Focus has shifted to developer
 experience, migration tooling, and runtime observability.
@@ -414,9 +414,9 @@ Retained for trend tracking. See "Source Generator Compilation Benchmarks" above
 | PipelineOnly (100 ops) | 11.1 ms | 19.8 MB | Pipeline codegen is allocation-heavy |
 | DescriptorOnly (100 ops) | 27.9 ms | 12.1 MB | Descriptor analysis is the most CPU-intensive |
 | InitialRun (50 ops) | 29.6 ms | 18.1 MB | ~3.6x over 10 ops — roughly linear |
-| InitialRun (100 ops) | 60.6 ms | 36.1 MB | Large consuming app's medium service size |
+| InitialRun (100 ops) | 60.6 ms | 36.1 MB | S365 medium service size |
 | IncrementalCached (100 ops) | 32.0 ms | 21.5 MB | Cache-hit re-run — 47% faster than initial |
-| InitialRun (250 ops) | 156.0 ms | 89.7 MB | Large consuming app's largest service (Portal ~70 ops) |
+| InitialRun (250 ops) | 156.0 ms | 89.7 MB | S365 largest service (Portal ~70 ops) |
 
 ---
 

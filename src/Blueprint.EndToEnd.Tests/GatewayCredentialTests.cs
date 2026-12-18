@@ -9,7 +9,7 @@ namespace Blueprint.EndToEnd.Tests;
 /// A generated forward (<c>[Expose&lt;TInner&gt;]</c>) applies its operation's declared upstream credential and error
 /// translations (Symprex/blueprint#69, D7, D8), across the real gateway-to-inner hop:
 /// <c>GetGatewayTenantTemplateQuery</c> exchanges the caller's token for a tenant token through
-/// <c>TenantTokenCredentialStrategy</c>, as a real partner gateway does, and answers the inner service's
+/// <c>TenantTokenCredentialStrategy</c>, as Signature365's partner gateway does, and answers the inner service's
 /// <c>not_found</c> as its own problem.
 /// </summary>
 /// <remarks>

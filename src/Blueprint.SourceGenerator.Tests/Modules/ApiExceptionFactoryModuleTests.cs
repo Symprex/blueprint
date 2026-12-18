@@ -261,7 +261,7 @@ public class ApiExceptionFactoryModuleTests
     public void When_factory_is_a_static_auto_property_then_its_property_is_referenced_as_legacy_documented_its_backing_field()
     {
         // R137: legacy's GetFields(Static | NonPublic | Public) returned an auto-property's compiler-generated backing field
-        // too (legacy Blueprint's ApiExceptionFactoryResponseConvention), so a static ApiExceptionFactory
+        // too (Signature365 8b40ecc961, ApiExceptionFactoryResponseConvention.cs:16), so a static ApiExceptionFactory
         // auto-property was documented. The field is named <X>k__BackingField, which generated code cannot name, so the
         // descriptor reads the property it backs. Public and private alike; the property keeps its declaration order
         // beside a plain field at the same status (R133).

@@ -13,7 +13,7 @@ namespace Blueprint.Migration.Analyzers.Analyzers;
 /// </summary>
 /// <remarks>
 /// This is the companion to <see cref="MissingPartialAnalyzer"/> (BPMIG400), covering API resource
-/// classes (~60 in a large legacy Blueprint app) that also need the <c>partial</c> keyword. The shared
+/// classes (~60 in Signature 365) that also need the <c>partial</c> keyword. The shared
 /// <c>MissingPartialCodeFixProvider</c> handles both BPMIG400 and BPMIG401 in a single "Fix all" pass.
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]

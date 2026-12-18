@@ -302,7 +302,7 @@ public class AppDataModelSourceGeneratorTestsOpenTypedResponseMembers
     [Fact]
     public void When_a_declared_root_lives_in_a_referenced_assembly_the_app_does_not_scan_then_generator_still_walks_it()
     {
-        // A consuming admin app declares roots from other services' contract assemblies it does not scan; the UAT
+        // Signature365's AdminPortal declares roots from other services' contract assemblies it does not scan; the UAT
         // 500 was a Dictionary<string, object?> on one of them.
         var contract = TestHelpers.CreateReferenceFromSource(
             "namespace Contract { public sealed class ContractRoot { public System.Collections.Generic.Dictionary<string, object?> Data { get; set; } = new(); } }",

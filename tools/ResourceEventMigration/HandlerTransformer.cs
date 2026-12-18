@@ -45,7 +45,7 @@ public static class HandlerTransformer
                 return $"ICommand<{returnType}>";
             }
 
-            // Default to DeferredResourceEventResult (most common in legacy Blueprint consumers)
+            // Default to DeferredResourceEventResult (most common in S365)
             return $"ICommand<DeferredResourceEventResult<{resource}>>";
         });
 

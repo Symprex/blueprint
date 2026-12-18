@@ -19,7 +19,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Legacy's <c>AuthorisationMiddlewareBuilder</c> (legacy Blueprint,
+/// Legacy's <c>AuthorisationMiddlewareBuilder</c> (Signature365 <c>8b40ecc961</c>,
 /// <c>Blueprint/Authorisation/AuthorisationMiddlewareBuilder.cs</c>) threw, for an anonymous caller,
 /// <c>new UnauthorizedException("Access denied. Anonymous access is not allowed.")</c> (:16, :75-79); for a denial whose
 /// failure type was <c>Authorisation</c>, <c>new ForbiddenException(result, exposeSensitiveDetail)</c>, the detail exposed
@@ -161,8 +161,8 @@ public sealed class AuthorisationDenialWireTests
     private sealed record LoggedEntry(string Category, LogLevel Level, string Message);
 
     /// <summary>
-    /// Decides by the operation's <see cref="GetAuthorisationDenialQuery.Outcome"/>, as a consuming app's authoriser decides by
-    /// the user and operation (its claims authoriser's "Your account has been deactivated").
+    /// Decides by the operation's <see cref="GetAuthorisationDenialQuery.Outcome"/>, as a Signature365 authoriser decides by
+    /// the user and operation (S365ClaimsApiAuthoriser's "Your account has been deactivated").
     /// </summary>
     public sealed class OutcomeApiAuthoriser : IApiAuthoriser
     {

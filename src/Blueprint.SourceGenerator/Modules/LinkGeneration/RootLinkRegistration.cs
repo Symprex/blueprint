@@ -7,8 +7,8 @@ namespace Blueprint.SourceGenerator.Modules.LinkGeneration;
 /// </summary>
 /// <param name="Rel">
 /// The attribute's <c>Rel</c> when it has one, otherwise the operation's descriptor name: legacy Blueprint built each link
-/// with <c>linkAttribute.Rel ?? descriptor.Name</c> before an app's conventions renamed the descriptor (legacy
-/// Blueprint's <c>OperationScanner</c>).
+/// with <c>linkAttribute.Rel ?? descriptor.Name</c> before an app's conventions renamed the descriptor (Signature365
+/// <c>8b40ecc961</c>, <c>Blueprint/Configuration/OperationScanner.cs:294-303</c>).
 /// </param>
 /// <param name="Url">The route as declared.</param>
 public sealed record RootLinkRegistration(string Rel, string Url);

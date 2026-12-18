@@ -506,7 +506,7 @@ public sealed class ApiOperationContext : IHttpOperationContext
     /// Gets the <see cref="Microsoft.AspNetCore.Http.HttpContext"/> for the current operation,
     /// throwing <see cref="InvalidOperationException"/> when the operation is not being executed
     /// via the HTTP host. This mirrors the legacy Blueprint <c>GetHttpContext()</c> extension
-    /// method for legacy Blueprint compatibility.
+    /// method for Signature 365 compatibility.
     /// </summary>
     /// <returns>The non-null HTTP context.</returns>
     /// <exception cref="InvalidOperationException">The operation is not HTTP-hosted.</exception>

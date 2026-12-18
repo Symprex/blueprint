@@ -7,8 +7,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 
 /// <summary>
 /// Pins the descriptions of <see cref="Blueprint.Model.Expandable{T}"/>'s component and properties to the texts of legacy
-/// Blueprint's document (a consuming portal's committed document, <c>ExpandableOfAzureAdGroup</c>), which
-/// came from the XML docs of that consumer's own <c>Expandable&lt;T&gt;</c>.
+/// Blueprint's document (Signature365 8b40ecc961 committed Portal document, <c>ExpandableOfAzureAdGroup</c>), which
+/// came from the XML docs of Signature365's own <c>Expandable&lt;T&gt;</c>.
 /// </summary>
 /// <remarks>
 /// The expected texts are copied from that document, not derived from the framework's XML docs. The framework's summaries

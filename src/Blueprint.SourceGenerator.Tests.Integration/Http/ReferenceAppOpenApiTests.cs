@@ -174,7 +174,7 @@ public class ReferenceAppOpenApiTests
     [Fact]
     public async Task When_openapi_endpoint_invoked_under_legacy_naming_then_parameters_carry_no_validation_keywords()
     {
-        // R44: legacy (NJsonSchema) parameters carried only a type schema — a consuming partners app's committed
+        // R44: legacy (NJsonSchema) parameters carried only a type schema — Signature365's committed Partners
         // document's Page/PageSize query parameters are {"title": "Integer", "type": "integer", "format": "int32"},
         // no minimum/maximum, despite the underlying properties having range attributes. Under Legacy naming this
         // document must match: no minimum/maximum/minLength/maxLength/pattern on a parameter's schema, even though the
@@ -874,7 +874,7 @@ public class ReferenceAppOpenApiTests
             {
                 ops.Processors.Add((operation, descriptor) =>
                 {
-                    // Strip internal header parameters from the public spec (as a legacy consumer strips TenantId)
+                    // Strip internal header parameters from the public spec (like S365 strips TenantId)
                     var filtered = operation.Parameters
                         .Where(static p => !string.Equals(p.Name, "X-Correlation-Id", StringComparison.OrdinalIgnoreCase))
                         .ToImmutableArray();
@@ -1356,7 +1356,7 @@ public class ReferenceAppOpenApiTests
     [Fact]
     public async Task When_schema_name_formatter_is_configured_then_x_links_render_on_the_formatted_schema_key()
     {
-        // Strips the "ApiResource" suffix, as a legacy consumer's specs name TemplateApiResource-style schemas.
+        // Strips the "ApiResource" suffix, as Signature365's legacy specs name TemplateApiResource-style schemas.
         var (json, _) = await InvokeOpenApiEndpointAsync(static info => info.SchemaNameFormatter = static name =>
             name.EndsWith("ApiResource", StringComparison.Ordinal) ? name[..^"ApiResource".Length] : name);
         using var doc = JsonDocument.Parse(json);
@@ -1369,7 +1369,7 @@ public class ReferenceAppOpenApiTests
 
     /// <summary>
     /// Asserts <c>TemplateApiResource</c>'s <c>x-links</c> against the shape legacy Blueprint emitted, as committed in
-    /// a consuming portal's spec: an <c>x-links</c> array on the schema component itself, each entry exactly
+    /// Signature365's Portal spec: an <c>x-links</c> array on the schema component itself, each entry exactly
     /// <c>rel</c>, <c>operationId</c> (the linked operation's descriptor name) and <c>method</c> (upper case), and no
     /// entry for the <c>self</c> link. The expected entries come from the sample's <c>[Link]</c> declarations.
     /// </summary>

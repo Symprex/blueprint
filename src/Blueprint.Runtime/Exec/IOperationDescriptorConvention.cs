@@ -9,7 +9,8 @@ namespace Blueprint;
 /// </summary>
 /// <remarks>
 /// <para>
-/// It is legacy Blueprint's <c>IOperationScannerConvention</c>, which every descriptor was given as the API's operations
+/// It is legacy Blueprint's <c>IOperationScannerConvention</c> (Signature365 <c>8b40ecc961</c>,
+/// <c>Blueprint/Configuration/IOperationScannerConvention.cs</c>), which every descriptor was given as the API's operations
 /// were scanned at start-up, at the one point the source-generated app has left: its creation.
 /// </para>
 /// <para>

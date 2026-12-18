@@ -17,7 +17,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// </summary>
 /// <remarks>
 /// Legacy's NJsonSchema described a property from the DataAnnotations attributes it knows, and Blueprint's comparison
-/// attributes are plain <c>ValidationAttribute</c>s it does not: a consuming estate's twelve <c>[GreaterThan(0)]</c> properties
+/// attributes are plain <c>ValidationAttribute</c>s it does not: Signature365's twelve <c>[GreaterThan(0)]</c> properties
 /// (<c>CreateSubscriptionCommand.Quantity</c> and eleven more) are <c>{"type", "format", "description"}</c> in every
 /// committed document. Written as <c>"minimum": 0, "exclusiveMinimum": true</c>, they made the generated client's AJV
 /// (which reads draft-07's numeric form) reject the whole schema and stop generating. Default cannot write either form

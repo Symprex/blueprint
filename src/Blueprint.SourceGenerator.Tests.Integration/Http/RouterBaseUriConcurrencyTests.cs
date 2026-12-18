@@ -14,8 +14,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// base, however many requests for other hosts it is routing at the same time.
 /// </summary>
 /// <remarks>
-/// The base URI is what a request's links and resource event href are made under, and a consuming app stores the href with
-/// every audited event. Legacy made it per request from the request itself (legacy Blueprint,
+/// The base URI is what a request's links and resource event href are made under, and Signature365 stores the href with
+/// every audited event. Legacy made it per request from the request itself (Signature365 <c>8b40ecc961</c>,
 /// <c>Blueprint.Http/ApplicationBuilderExtensions.cs:232-234</c>), so a request never had another's.
 /// </remarks>
 public sealed class RouterBaseUriConcurrencyTests

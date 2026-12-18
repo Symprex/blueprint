@@ -1564,7 +1564,7 @@ public class ReferenceAppHttpEndToEndIntegrationTests
         response.ContentType.Should().StartWith("application/problem+json");
 
         // The authoriser's message as the title of legacy's ForbiddenException, and never its reason, which names the tenant
-        // (legacy Blueprint, Authorisation/AuthorisationMiddlewareBuilder.cs:40-46; Errors/ForbiddenException.cs:14-18).
+        // (Signature365 8b40ecc961, Authorisation/AuthorisationMiddlewareBuilder.cs:40-46; Errors/ForbiddenException.cs:14-18).
         response.Body.Should().Be("""{"type":"unauthorized","title":"tenant-isolation","status":403}""");
     }
 

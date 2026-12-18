@@ -56,8 +56,9 @@ internal readonly struct ResponseReadContext
     internal string? MediaType => this.Response.Content.Headers.ContentType?.MediaType;
 
     /// <summary>
-    /// Creates the exception legacy's client threw for a response it could not read as the declared result.
-    /// It names the path called, never the host.
+    /// Creates the exception legacy's client threw for a response it could not read as the declared result
+    /// (Signature365 <c>8b40ecc961</c>, <c>Common.Core/Api/BlueprintHttpClient.cs:228</c>). It names the path called,
+    /// never the host.
     /// </summary>
     /// <returns>The exception to throw.</returns>
     internal InvalidOperationException CreateNotUnderstoodException()
@@ -69,7 +70,7 @@ internal readonly struct ResponseReadContext
     /// <summary>
     /// Creates the exception legacy's client threw when a success response's JSON read was <see langword="null"/>: its
     /// <c>response_empty</c> problem, "Response deserialisation failed", "The response could not be deserialised", 502
-    /// as legacy's client made it. It carries
+    /// (Signature365 <c>8b40ecc961</c>, <c>Common.Core/Api/BlueprintHttpClient.cs:21-24</c>, <c>:203-208</c>). It carries
     /// the response's own status and body as every failure here does.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>

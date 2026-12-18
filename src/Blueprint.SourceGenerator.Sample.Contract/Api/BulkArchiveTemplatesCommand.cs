@@ -12,7 +12,7 @@ namespace Blueprint.SourceGenerator.Sample.Contract.Api;
 /// for fire-and-forget async operations where the caller does not need a tracking resource.
 /// <para>
 /// This mirrors the legacy Blueprint pattern <c>ICommand&lt;StatusCodeResult.Accepted&gt;</c>
-/// used extensively by legacy Blueprint consumers for background data-management operations.
+/// used extensively in Signature365 for background data-management operations.
 /// </para>
 /// </summary>
 [ApiOperations("Templates")]

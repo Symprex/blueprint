@@ -12,7 +12,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// </summary>
 /// <remarks>
 /// The integration app serialises with CLR property names, so its response schemas do; request bodies take their names from the
-/// generated binding. The expected property shapes are legacy's own, from a consuming partners app's committed document: a required nested
+/// generated binding. The expected property shapes are legacy's own, from Signature365's committed Partners document: a required nested
 /// object is a reference (<c>PartnerTenant.billingAccount</c>), a nullable one is <c>nullable</c> with the reference in
 /// <c>oneOf</c> (<c>PartnerTenant.closedInfo</c>), and a collection's items are a reference
 /// (<c>PartnerListOfCountry.values</c>).

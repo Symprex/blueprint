@@ -14,8 +14,8 @@ namespace Blueprint.Marten;
 /// <see cref="IOutboxDrainListener"/> it does so on every such save, which costs a round trip, and a database that is down
 /// then fails a save that had nothing to write. A drain that implements this is only run that way when
 /// <see cref="HasPendingMessages"/> says it has messages; otherwise the save does nothing, touching no database, as legacy
-/// Blueprint's did (its Rebus commit queued the outbox rows on the session before the save in each generated pipeline,
-/// so the session had work exactly when a message had been sent).
+/// Blueprint's did (Signature365 <c>8b40ecc961</c>: its Rebus commit queued the outbox rows on the session before the save,
+/// so the session had work exactly when a message had been sent, <c>AzureAdOauthReturnCommandExecutorPipeline.cs:133-137</c>).
 /// </para>
 /// <para>
 /// A session that has something else to save runs every listener anyway, so this is not asked then.

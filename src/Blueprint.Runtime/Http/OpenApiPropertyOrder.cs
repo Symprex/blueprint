@@ -16,8 +16,8 @@ namespace Blueprint.Runtime.Http;
 /// position.
 /// </para>
 /// <para>
-/// It was established against the declaration order of the C# type behind each of the 518 components of a large
-/// consuming app's 18 legacy documents that could be matched to one and had two or more properties in common: 486 have
+/// It was established against the declaration order of the C# type behind each of the 518 components of Signature365's
+/// 18 legacy documents (<c>8b40ecc961</c>) that could be matched to one and had two or more properties in common: 486 have
 /// no base type with properties to tell the rules apart, 29 do and fit only this, and three are unmatched (a lowercase
 /// member in one type, and two where the type matched is not the one documented). Listing each type's own properties
 /// before its bases' fits none of the 29, and the root's first, the bases' from the root down, misses the three

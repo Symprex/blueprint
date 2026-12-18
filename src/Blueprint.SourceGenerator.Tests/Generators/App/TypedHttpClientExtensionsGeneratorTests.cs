@@ -99,7 +99,7 @@ public class TypedHttpClientExtensionsGeneratorTests
     [Fact]
     public async Task When_operation_has_property_named_operation_then_generated_client_compiles()
     {
-        // Mirrors a real-world CompleteAiChatCommand, whose `Operation` property is part of the wire payload and so cannot
+        // Mirrors S365's CompleteAiChatCommand, whose `Operation` property is part of the wire payload and so cannot
         // be renamed. The flattened overload derives a parameter named `operation` from it, which the generated
         // method body must not shadow with its own local.
         var source = """
@@ -186,11 +186,11 @@ public class TypedHttpClientExtensionsGeneratorTests
     }
 
     [Fact]
-    public async Task When_operation_is_shaped_like_a_real_CompleteAiChatCommand_then_generated_client_compiles()
+    public async Task When_operation_is_shaped_like_S365_CompleteAiChatCommand_then_generated_client_compiles()
     {
-        // A consuming AI gateway's CompleteAiChatCommand, property for property: its `Operation` property made the
-        // generated CompleteAiChatAsync declare `operation` twice (CS0136, CS0841), so that gateway did not build on
-        // v1.0.2.
+        // Signature365 AiGateway's CompleteAiChatCommand, property for property (AiGateway.Contract/Api/CompleteAiChatCommand.cs):
+        // its `Operation` property made the generated CompleteAiChatAsync declare `operation` twice (CS0136, CS0841), so
+        // AiGateway did not build on v1.0.2.
         var source = """
                      public class AiChatMessage
                      {

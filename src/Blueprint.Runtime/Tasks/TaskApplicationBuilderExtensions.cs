@@ -20,10 +20,12 @@ public static class TaskApplicationBuilderExtensions
     /// </summary>
     /// <remarks>
     /// <para>
-    /// It behaves as legacy's <c>TaskRunnerMiddleware</c> did: it awaits the rest of the pipeline and then releases
+    /// It behaves as legacy's <c>TaskRunnerMiddleware</c> did (Signature365 <c>8b40ecc961</c>,
+    /// <c>Blueprint.Tasks.AspNetCore/TaskRunnerMiddleware.cs:32-36</c>): it awaits the rest of the pipeline and then releases
     /// the request's tasks, whatever status the request was answered with, and releases nothing when the rest of the
     /// pipeline throws. Register it so that the code enqueuing those tasks runs inside it, ahead of the endpoints, as
-    /// a legacy identity app registered legacy's between <c>UseAuthorization</c> and <c>UseEndpoints</c>.
+    /// Signature365's IdentityServer registered legacy's between <c>UseAuthorization</c> and <c>UseEndpoints</c>
+    /// (<c>Startup.cs:370-376</c>).
     /// </para>
     /// <para>
     /// It releases nothing for a request routed to a Blueprint operation. Legacy's HTTP host ran each operation in a scope

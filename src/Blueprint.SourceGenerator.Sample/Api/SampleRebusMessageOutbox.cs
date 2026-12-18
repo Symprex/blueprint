@@ -10,7 +10,7 @@ namespace Blueprint.SourceGenerator.Sample.Api;
 /// <remarks>
 /// <para>
 /// This is the equivalent of legacy Blueprint's <c>StartRebusTransactionScopeMiddleware</c> /
-/// <c>CommitRebusTransactionScopeMiddleware</c> pipeline pattern.
+/// <c>CommitRebusTransactionScopeMiddleware</c> pipeline pattern from Signature365.
 /// In production:
 /// <list type="number">
 /// <item>Pipeline opens a Rebus transaction scope (this outbox's constructor or <c>BeginAsync</c>)</item>

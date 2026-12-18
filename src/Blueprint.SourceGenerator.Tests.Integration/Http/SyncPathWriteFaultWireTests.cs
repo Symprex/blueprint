@@ -16,7 +16,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Legacy Blueprint wrote the exception its result writing threw
+/// Legacy (Signature365 <c>8b40ecc961</c>) wrote the exception its result writing threw
 /// (<c>Blueprint.Http/OkResultOperationExecutor.cs:48-65</c>, <c>UnhandledExceptionOperationResultExecutor.cs:30-68</c>),
 /// negotiating its content type with <see cref="Blueprint.Runtime.Http.BlueprintHttpOptions.NegotiateErrorContentType"/>
 /// switched on (R83).

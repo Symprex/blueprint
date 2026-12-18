@@ -8,7 +8,7 @@ This document covers how Blueprint source-gen renders OpenAPI documents, differe
 
 | Stack | Endpoint |
 |---|---|
-| Legacy Blueprint | `/api/openapi.json` or configured path |
+| Legacy Blueprint (S365) | `/api/openapi.json` or configured path |
 | Blueprint Source-Gen | `/{basePath}/.blueprint/openapi.json`, and legacy's `/{basePath}/openapi` (the same document, or a Scalar page for a browser) |
 
 The new Blueprint pre-renders the OpenAPI document at startup and serves it as a static response, making it faster than runtime-generated documents. A process that builds many hosts, such as a test suite that builds one per test, can set `BlueprintHttpOptions.RenderOpenApiDocumentOnFirstRequest` to render it on the first request (or first read of `PreRenderedOpenApiDocumentHolder.Document`, which writing it at build time makes) instead; a document that cannot be rendered then fails that request rather than the startup.
@@ -152,7 +152,7 @@ Operation IDs are derived exactly as legacy Blueprint derived them
 wherever they occur in the class name, and legacy's `ToPascalCase` then lower-cases every capital after the first
 character that is not followed by a lower-case letter (except an `A` or `I` after a lower-case letter), so acronyms fold —
 `GetVCardConfigurationQuery` is `GetvCardConfiguration`, `GetItemsETagQuery` is `GetItemseTag`, `GetHTMLPreviewQuery` is
-`GethtmlPreview`. Legacy consumers'
+`GethtmlPreview`. S365's
 generated TypeScript clients and route guards use those exact names. A type named only `Query` or `Command` keeps its
 name rather than legacy's empty one.
 
@@ -187,7 +187,7 @@ This is the most likely area of difference.
 | Forbidden | 403 | 403 |
 | Server error | 500 | 500 |
 
-**Potential difference:** If legacy operations return `StatusCodeResult.NoContent` (204) or `StatusCodeResult.Accepted` (202), the new Blueprint may document these differently. Check each operation's result type.
+**Potential difference:** If S365 operations return `StatusCodeResult.NoContent` (204) or `StatusCodeResult.Accepted` (202), the new Blueprint may document these differently. Check each operation's result type.
 
 ### 5. Request/Response Schemas
 
@@ -210,7 +210,7 @@ This is the most likely area of difference.
 | Location | Header `Authorization` | Header `Authorization` |
 | OpenAPI definition | Via `AddOpenApi()` config | Via `configureOpenApi` parameter |
 
-A legacy consumer may use IdentityServer4 for OAuth2. The OpenAPI security scheme should be configured in the `configureOpenApi` callback:
+S365 uses IdentityServer4 for OAuth2. The OpenAPI security scheme should be configured in the `configureOpenApi` callback:
 
 ```csharp
 app.MapBlueprintApi<MyApp, MyAppExecutor>(
@@ -240,9 +240,9 @@ app.MapBlueprintApi<MyApp, MyAppExecutor>(
 Before migrating a service, capture its current OpenAPI output:
 
 ```bash
-# Start the current legacy service
-cd <legacy app repository>
-dotnet run --project src/Services/Templates/Contoso.Templates.Api
+# Start the current S365 service
+cd D:\Projects\Signature365
+dotnet run --project src/Services/Templates/Symprex.Signature365.Templates.Api
 
 # Capture the OpenAPI document
 curl http://localhost:5000/api/openapi.json | python -m json.tool > openapi-baseline.json
@@ -254,7 +254,7 @@ After migrating the service:
 
 ```bash
 # Start the migrated service
-dotnet run --project src/Services/Templates/Contoso.Templates.Api
+dotnet run --project src/Services/Templates/Symprex.Signature365.Templates.Api
 
 # Capture the new OpenAPI document
 curl http://localhost:5001/api/.blueprint/openapi.json | python -m json.tool > openapi-candidate.json
@@ -280,11 +280,11 @@ diff <(jq -S . openapi-baseline.json) <(jq -S . openapi-candidate.json)
 
 ### Step 4: TypeScript Client Generation
 
-A legacy consumer may use **custom Handlebars templates**, not NSwag. Run its generator:
+S365 uses **custom Handlebars templates**, NOT NSwag. Run the S365 generator:
 
 ```bash
 # From the relevant frontend app directory
-cd <legacy app repository>\frontend\apps\portal
+cd D:\Projects\Signature365\frontend\apps\portal
 pnpm run openapi
 
 # This loads the OpenAPI spec from disk and generates api.ts
@@ -371,7 +371,7 @@ Common suffixes (`ApiResource`, `Resource`, `DTO`, `Response`) are stripped from
 argument name automatically.
 
 For **non-generic types**, the default format is `Namespace_Type_Name` (dots → underscores).
-Custom TypeScript templates of this kind use `$ref` keys for type resolution, so the exact format
+S365's custom TypeScript templates use `$ref` keys for type resolution, so the exact format
 matters. Use `SchemaNameFormatter` to produce short names:
 
 ```csharp
@@ -382,7 +382,7 @@ app.MapBlueprintApi<MyApp, MyAppExecutor>(
         options.Title = "Templates API";
         options.SchemaNameFormatter = clrName =>
         {
-            // Use last segment only: "Contoso.Api.TemplateApiResource" → "TemplateApiResource"
+            // Use last segment only: "Symprex.S365.Api.TemplateApiResource" → "TemplateApiResource"
             var lastDot = clrName.LastIndexOf('.');
             return lastDot >= 0 ? clrName[(lastDot + 1)..] : clrName;
         };
@@ -401,7 +401,7 @@ configureOpenApi: options =>
 {
     options.SchemaNaming = OpenApiSchemaNaming.Legacy;
 
-    // A consumer's own rule, as its legacy BlueprintSchemaNameGenerator applied it.
+    // Signature365's own rule, as its legacy BlueprintSchemaNameGenerator applied it.
     options.SchemaNameFormatter = name => name.Replace("ApiResource", "").Replace("PagedOf", "Paged");
 }
 ```
@@ -455,7 +455,7 @@ operation's request body, the one schema legacy made for the type (VCard's `Prev
 is also listed on `PreRenderedOpenApiDocument.Warnings`.
 
 A type written by a converter is documented as legacy documented it, whatever the naming. One whose type converter
-converts it to string, such as a legacy app's `ApiId`, is `{"type": "string"}` as a property, a parameter or a request
+converts it to string, such as Signature365's `ApiId`, is `{"type": "string"}` as a property, a parameter or a request
 body property, where it was an unknown `{}` or an `object`. A `byte[]` is `{"type": "string", "format": "byte"}`.
 Legacy took both from Newtonsoft.Json's contracts. One with only a System.Text.Json converter is still `{}`, because
 legacy described its CLR properties, which are not what the converter writes.
@@ -478,10 +478,10 @@ time.
 Two settings decide what there is to read:
 
 - `<GenerateDocumentationFile>true</GenerateDocumentationFile>` on the projects that declare the API's types, which
-  a consumer typically sets in a shared `Directory.Build.props`, and which puts each `.xml` beside its assembly in the
+  Signature365's `backend/src/Directory.Build.props` already sets, and which puts each `.xml` beside its assembly in the
   build and publish output.
-- `<CopyDocumentationFilesFromPackages>true</CopyDocumentationFilesFromPackages>` in the consuming app (for example in its root
-  `Directory.Build.props`, so its test projects render the same documents). The framework's own members —
+- `<CopyDocumentationFilesFromPackages>true</CopyDocumentationFilesFromPackages>` in the consuming app (for Signature365,
+  `backend/Directory.Build.props`, so its test projects render the same documents). The framework's own members —
   `$object`, `$links`, `$partial`, a list's and a page's members, `Link` and the resource event envelope — are
   documented in Blueprint's packages, whose `.xml` files the SDK does not copy to the build or publish output otherwise.
   Their summaries carry legacy's wording. Two envelope members, `changeType` and `href`, are described with legacy's
@@ -492,7 +492,7 @@ packs, which a deployed app does not have.
 
 ### Issue: TenantId in Path Parameters
 
-Legacy operations may expose `TenantId` as a path parameter in OpenAPI, but this is resolved from the JWT claim, not the URL.
+S365 operations may expose `TenantId` as a path parameter in OpenAPI, but this is resolved from the JWT claim, not the URL.
 
 **Solution:** Use `configureOpenApiOperations` to remove internal parameters:
 
@@ -534,9 +534,9 @@ its schema, never the app's start-up or its document.
 
 ---
 
-## Custom TypeScript Generator
+## S365 Custom TypeScript Generator
 
-> **Some legacy consumers do not use NSwag.** They use custom Handlebars templates in each frontend app.
+> **S365 does NOT use NSwag.** It uses custom Handlebars templates in each frontend app.
 
 ### Generator Architecture
 
@@ -563,7 +563,7 @@ its schema, never the app's start-up or its document.
 | Inline request body schemas | `determineDataType()` rejects inline `type: object` | ✅ Fixed — now emits `$ref` to component schemas |
 | Inline enum naming | Enums need component-level `title` or named types | Investigate during migration |
 
-### Compatibility Gaps (Template-side Fixes)
+### Compatibility Gaps (S365 Template-side Fixes)
 
 | Gap | Description | Effort |
 |-----|-------------|--------|
@@ -594,11 +594,11 @@ Before declaring a service migration "OpenAPI compatible":
 
 ---
 
-## Consumer-Specific OpenAPI Configuration
+## S365-Specific OpenAPI Configuration
 
 ### Operation Naming Convention
 
-A legacy portal service may use a `PortalOperationScannerConvention` which strips the "Portal" prefix
+S365's Portal service uses `PortalOperationScannerConvention` which strips the "Portal" prefix
 from operation names. In Blueprint source-gen, declare it on the app root:
 
 ```csharp
@@ -623,7 +623,7 @@ NSwag 14.2.0 document gave it (`OpenApiDocument.GenerateOperationIds`):
 - then the upper-cased method, when the methods differ;
 - then numbers: the first URL declared keeps the name, the next is `{Name}2`, then `{Name}3`.
 
-A legacy portal's `CheckTenantDomains` / `CheckTenantDomains2` and an admin app's
+S365's Portal `CheckTenantDomains` / `CheckTenantDomains2` and the Admin Portal's
 `GetAccountInjectionStatus` / `GetAccountInjectionStatus2` are named so, and a request body and an
 `x-links` entry keep the operation's own name. Up to v1.0.2 every URL carried the same id. An
 operation at several URLs with a request body also made the v1.0.3 document fail to render: two
@@ -633,7 +633,7 @@ components under one name. It is now written once.
 
 A `TenantId` is bound from the request like any other property, so it is published where the request
 carries it: a path parameter when the route has `{TenantId}`, a query parameter of a GET, a body
-property otherwise — as legacy Blueprint published it. A legacy portal app removed it from its document for
+property otherwise — as legacy Blueprint published it. S365's Portal removed it from its document for
 operations that do not allow anonymous access, with a `ConfigureOperation` callback; port that as a
 processor passed to `configureOpenApiOperations` (see the consumer migration guide). A `TenantId`
 marked `[FromAuthContext]` is not read from the request and is not published.
@@ -641,5 +641,5 @@ marked `[FromAuthContext]` is not read from the request and is not published.
 ### Security Scheme
 
 Blueprint defaults to Bearer JWT (`bearerAuth`, type=`http`, scheme=`bearer`, bearerFormat=`JWT`),
-which matches the OAuth2/JWT authentication legacy consumers typically use. Override via `OpenApiInfoOptions.SecuritySchemes`
+which matches S365's OAuth2/JWT authentication. Override via `OpenApiInfoOptions.SecuritySchemes`
 if a different scheme is needed.

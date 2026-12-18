@@ -14,7 +14,7 @@ class Program
         {
             Console.WriteLine("Usage: ResourceEventMigration <target-solution-root> [--dry-run]");
             Console.WriteLine();
-            Console.WriteLine("  target-solution-root  Path to the consuming repository root");
+            Console.WriteLine("  target-solution-root  Path to the S365 repository root");
             Console.WriteLine("  --dry-run             Show what would be changed without modifying files");
             return 1;
         }

@@ -10,8 +10,8 @@ public class OperationDescriptorSourceGeneratorTestsRootLinkTests
     [Fact]
     public void When_RootLink_has_no_Rel_then_descriptor_records_it_under_the_name_legacy_gave_the_operation()
     {
-        // Legacy's rel defaulted to the descriptor name when the link was built (legacy Blueprint's OperationScanner),
-        // and that name was cased (its ApiOperationDescriptor).
+        // Legacy's rel defaulted to the descriptor name when the link was built (Signature365 8b40ecc961,
+        // Blueprint/Configuration/OperationScanner.cs:294-298), and that name was cased (ApiOperationDescriptor.cs:50).
         // language=csharp
         var source = """
                      [RootLink("/vcards/{Id}")]
@@ -56,8 +56,9 @@ public class OperationDescriptorSourceGeneratorTestsRootLinkTests
     [Fact]
     public void When_operation_has_several_RootLinks_then_descriptor_records_each_under_its_own_Rel()
     {
-        // Legacy's RootLinkAttribute allowed several (AllowMultiple = true), and its scanner built a link from each,
-        // with that attribute's own Rel (legacy Blueprint's OperationScanner). The Rel is on the second, so pairing each URL with the
+        // Legacy's RootLinkAttribute allowed several (Signature365 8b40ecc961, Blueprint/RootLinkAttribute.cs:5,
+        // AllowMultiple = true), and its scanner built a link from each, with that attribute's own Rel
+        // (Blueprint/Configuration/OperationScanner.cs:294-298). The Rel is on the second, so pairing each URL with the
         // first attribute's Rel would key both by the operation's name.
         // language=csharp
         var source = """

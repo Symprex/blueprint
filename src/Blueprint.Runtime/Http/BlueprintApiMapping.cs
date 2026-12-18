@@ -49,9 +49,9 @@ internal sealed class BlueprintApiMapping
     /// <returns>The base path ending with one slash.</returns>
     public static string NormaliseBasePath(string basePath)
     {
-        // Ensure ends with a slash, but only one, as legacy did (legacy Blueprint's
-        // ApplicationBuilderExtensions). Every route is this followed by a URL without its leading slash
-        // (RouteUnder), as legacy appended its leading-slash-trimmed link URLs (ApiOperationLink), and
+        // Ensure ends with a slash, but only one, as legacy did (Signature365 8b40ecc961,
+        // Blueprint.Http/ApplicationBuilderExtensions.cs:45). Every route is this followed by a URL without its leading slash
+        // (RouteUnder), as legacy appended its leading-slash-trimmed link URLs (:105; Blueprint/ApiOperationLink.cs:48), and
         // every absolute path is that with a leading slash: "", "/" -> "/"; "api", "api/", "/api/" -> "/api/".
         return basePath.TrimEnd('/') + '/';
     }

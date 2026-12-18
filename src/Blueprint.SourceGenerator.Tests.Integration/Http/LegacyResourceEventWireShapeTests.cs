@@ -13,8 +13,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// <remarks>
 /// Legacy's <c>ResourceEvent</c> was a plain object, written through Newtonsoft.Json as an <c>OkResult</c>'s content. Here
 /// it is an <see cref="OperationResult"/>, and System.Text.Json wrote that type's public <c>WasSuccessful</c> too: a real
-/// consuming app's command (<c>CreatePartnerCompanyCommand</c>) written by the host's own response writer ended its
-/// event with <c>"wasSuccessful":true</c>. The expected members are those that app's committed partners document gives
+/// Signature365 command (Partners' <c>CreatePartnerCompanyCommand</c>) written by the host's own response writer ended its
+/// event with <c>"wasSuccessful":true</c>. The expected members are those Signature365's committed Partners document gives
 /// <c>ResourceEventOfPartnerCompany</c>.
 /// </remarks>
 public sealed class LegacyResourceEventWireShapeTests
@@ -36,7 +36,7 @@ public sealed class LegacyResourceEventWireShapeTests
         response.StatusCode.Should().Be(HttpStatusCode.OK, "the server raised: {0}", string.Join(" | ", host.ServerErrors.Select(static e => e.Message)));
         using var envelope = JsonDocument.Parse(body);
 
-        // The integration app writes its property names as declared; a consuming app's host camel-cases them.
+        // The integration app writes its property names as declared; Signature365's host camel-cases them.
         envelope.RootElement.EnumerateObject().Select(static p => p.Name)
             .Should().OnlyContain(name => _legacyEnvelopeMembers.Contains(name, StringComparer.OrdinalIgnoreCase));
         host.ServerErrors.Should().BeEmpty();
@@ -45,8 +45,8 @@ public sealed class LegacyResourceEventWireShapeTests
     [Fact]
     public async Task A_legacy_resource_event_with_no_changed_values_is_written_without_a_changedValues_key()
     {
-        // Legacy's converter wrote changedValues only when set (legacy Blueprint, JsonConverterFactoryForResourceEventOfT.cs),
-        // so a consuming app's create response had no key where this one carried "changedValues": null.
+        // Legacy's converter wrote changedValues only when set (Signature365 8b40ecc961, JsonConverterFactoryForResourceEventOfT.cs),
+        // so Signature365's CreateSignature response had no key where this one carried "changedValues": null.
         await using var host = await KestrelTestHost.StartAsync();
 
         using var response = await host.Client.PostAsync("api/href-events/legacy/widgets", new StringContent("{}", System.Text.Encoding.UTF8, "application/json"));

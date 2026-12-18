@@ -154,7 +154,7 @@ public sealed class ApiExceptionFactoryModule : IBlueprintSourceGeneratorModule,
         var builder = ImmutableArray.CreateBuilder<ApiExceptionFactoryRegistration>();
 
         // Every static field, whatever its accessibility and whether or not it is readonly: legacy's convention read
-        // GetFields(Static | NonPublic | Public) (legacy Blueprint's ApiExceptionFactoryResponseConvention).
+        // GetFields(Static | NonPublic | Public) (Signature365 8b40ecc961, ApiExceptionFactoryResponseConvention.cs:16).
         // The generated descriptor is nested in the operation's partial type, so it can read a private field. A static
         // auto-property's compiler-generated backing field is one of those fields, as legacy's GetFields returned it too;
         // the descriptor reads the property it backs, whose initializer is the one the field is given.
@@ -198,7 +198,7 @@ public sealed class ApiExceptionFactoryModule : IBlueprintSourceGeneratorModule,
         }
 
         // Declaration order, as legacy's GetFields returned the fields: it is the order of the example map a status
-        // documents (e.g. a billing app's GetInvoiceQuery 404 {MissingStripeAccount,
+        // documents (Signature365 8b40ecc961, e.g. Billing.Contract GetInvoiceQuery 404 {MissingStripeAccount,
         // MissingInvoice}). It is deterministic, and HttpResponseMetadataModule groups the responses by status itself.
         return builder.ToImmutable();
     }

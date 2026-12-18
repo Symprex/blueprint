@@ -9,7 +9,7 @@ namespace Blueprint.SourceGenerator.Sample.Api;
 /// </summary>
 /// <remarks>
 /// <para>
-/// This replaces the legacy <c>SaveMartenChangesMiddleware</c>.
+/// This replaces the legacy <c>SaveMartenChangesMiddleware</c> from Signature365.
 /// The generated pipeline calls <see cref="SaveChangesAsync"/> automatically:
 /// <list type="bullet">
 /// <item>After successful command execution (handler returned non-error result)</item>
@@ -18,7 +18,7 @@ namespace Blueprint.SourceGenerator.Sample.Api;
 /// </list>
 /// </para>
 /// <para>
-/// In a legacy Blueprint consumer, the same session is injected into both the handler (for domain writes) and
+/// In Signature365, the same session is injected into both the handler (for domain writes) and
 /// the Rebus outbox (for atomic message dispatch), ensuring messages and data changes are committed
 /// or rolled back together. This demonstrates that seam.
 /// </para>

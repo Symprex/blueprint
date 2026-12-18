@@ -25,7 +25,7 @@ namespace Blueprint.SourceGenerator.Modules.Tenancy;
 /// <para>
 /// Supported property types: <c>string</c>, any type implementing <c>IParsable&lt;T&gt;</c>,
 /// any type with a conventional <c>static TryParse</c> method, and types decorated with <c>[TypeConverter]</c>
-/// (e.g. a legacy strong-id <c>ApiId</c>). An app with <c>[BlueprintAppTenancy(TenantIdType = typeof(T))]</c> has only a
+/// (e.g. S365's <c>ApiId</c>). An app with <c>[BlueprintAppTenancy(TenantIdType = typeof(T))]</c> has only a
 /// <c>TenantId</c> of type <c>T</c> or <c>T?</c> filled, as legacy's <c>SetTenantMiddleware</c> filled only an
 /// <c>ApiId</c> or <c>ApiId?</c> (<c>SetTenantMiddleware.cs:65</c>). Whatever the app declares, an init-only
 /// <c>TenantId</c> is never filled, as legacy skipped one (<c>:65</c>, <c>:77-90</c>), nor one whose setter is not
@@ -108,7 +108,7 @@ public sealed class TenantModule : IBlueprintSourceGeneratorModule, IPipelineCon
         context.WriteStatement("}");
 
         // If the operation has a TenantId property, assign directly (no reflection). Legacy's SetTenantMiddleware
-        // filled it for an authenticated caller only,
+        // (Signature365 8b40ecc961, Common/Api/SetTenantMiddleware.cs:60-74) filled it for an authenticated caller only,
         // and only when the request had left it unset, so that a tenant the caller named reached the authorisers.
         if (tenantIdInfo is not null)
         {
@@ -176,8 +176,8 @@ public sealed class TenantModule : IBlueprintSourceGeneratorModule, IPipelineCon
                 {
                     // For TypeConverter-only types: use exception-based conversion with a try/catch guard. The converter
                     // is given the caller's tenant even when there is none, as legacy's ApiId.Hydrate(currentTenant) was
-                    // in SetTenantMiddleware: a legacy ApiId converter throws ArgumentOutOfRangeException for it,
-                    // which is not caught, so an authenticated caller with no tenant
+                    // (SetTenantMiddleware.cs:68): Signature365's ApiId converter throws ArgumentOutOfRangeException for it
+                    // (Common.Core/Data/ApiId.cs:116-126), which is not caught, so an authenticated caller with no tenant
                     // that names none fails as it did. A converter that cannot convert null throws NotSupportedException.
                     var fqType = info.TypeSymbol!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                     var defaultCheck = info.IsNullable
@@ -304,7 +304,7 @@ public sealed class TenantModule : IBlueprintSourceGeneratorModule, IPipelineCon
     /// <summary>
     /// Returns whether <c>TenantId</c> is exclusively route-owned — a placeholder in <em>every</em> one of the
     /// operation's route templates, legacy's "every link" ownership rule
-    /// (legacy Blueprint's <c>HttpRouteMessagePopulationSource</c>).
+    /// (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Http/MessagePopulation/HttpRouteMessagePopulationSource.cs:33-40</c>).
     /// A <c>TenantId</c> that is a placeholder in only some links is bound from the route when present and falls back to
     /// the query string or body otherwise (<c>PropertyOwnershipModule</c>'s own "every link" handling); this module's
     /// fill-when-unset guard still applies to it when neither source sets it, as legacy's own unconditional

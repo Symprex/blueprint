@@ -23,7 +23,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// <para>
 /// Every expected shape here is legacy's, from NJsonSchema 11.1 run with legacy's settings (its
 /// <c>BlueprintContractResolver</c>, <c>StringEnumConverter</c>, OpenAPI 3 and a flattened hierarchy) on the same types.
-/// A problem's <c>extensions</c> keeps the shape a consuming estate's committed documents record for it.
+/// A problem's <c>extensions</c> keeps the shape Signature365's committed documents record for it.
 /// </para>
 /// </remarks>
 public sealed class OpenApiExtensionDataTests
@@ -78,7 +78,7 @@ public sealed class OpenApiExtensionDataTests
         Normalise(problem.GetProperty("properties").GetProperty("extensions").GetRawText())
             .Should().Be(Normalise("""{ "type": "object", "nullable": true, "additionalProperties": {} }"""));
 
-        // A consuming partners app's committed document: the bucket appears once, as "extensions".
+        // Signature365's committed Partners document: the bucket appears once, as "extensions".
         problem.GetProperty("properties").EnumerateObject().Select(static p => p.Name)
             .Should().BeEquivalentTo("detail", "extensions", "instance", "status", "title", "type");
     }
