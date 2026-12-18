@@ -156,6 +156,13 @@ internal sealed class IncomingMessageAwareBus : IBus
 
         private static Task InIncomingMessageTransactionAsync(Func<Task> operation)
         {
+            // The copy is sent after the save, outside any outbox, so the inbox does not record this delivery (RebusInbox).
+            // Marked on the received message's transaction, whichever attempt asks: a rerun that asks for no copy is then
+            // left unrecorded too, which only means a redelivery runs it again. A plain handler runs in its message's own
+            // transaction, so that is the ambient one; MessageContext.Current is not read, as it throws in a transaction
+            // that is handling no message.
+            RebusInbox.MarkCopied(IncomingMessageContext.Current?.TransactionContext ?? AmbientTransactionContext.Current);
+
             // In an attempt of a [RetryOn] operation the copy is the attempt's, but it goes out in the received message's
             // transaction, which a rerun commits: held back until the attempt's own transaction commits, so a refused
             // attempt's copy is thrown away with it rather than sent beside the rerun's.

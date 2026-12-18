@@ -64,7 +64,7 @@ public sealed class InMemoryIdempotencyStore : IIdempotencyStore
     {
         ArgumentNullException.ThrowIfNull(record);
 
-        if (this._services.GetService<IUnitOfWork>() is not InMemoryIdempotencyUnitOfWork)
+        if (!InMemoryUnitOfWorkChain.Contains<InMemoryIdempotencyUnitOfWork>(this._services.GetService<IUnitOfWork>()))
         {
             throw new InvalidOperationException(
                 "An idempotency record was added in a scope whose unit of work will not write it: the IUnitOfWork resolved is not "

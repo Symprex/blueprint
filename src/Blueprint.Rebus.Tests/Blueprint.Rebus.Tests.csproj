@@ -19,6 +19,7 @@
 
     <ItemGroup>
         <ProjectReference Include="..\Blueprint.Rebus\Blueprint.Rebus.csproj" />
+        <ProjectReference Include="..\Blueprint.Testing\Blueprint.Testing.csproj" />
     </ItemGroup>
 
 </Project>

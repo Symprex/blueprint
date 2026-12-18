@@ -21,4 +21,5 @@ title. Add the new ADR to the index below.
 | [Rerunning an operation after a refused save](2026-11-27-rerunning-an-operation-after-a-refused-save.md) | 2026-11-27 |
 | [Nested executions leave their commits to the root](2026-12-01-nested-executions-leave-their-commits-to-the-root.md) (superseded 2026-12-15) | 2026-12-01 |
 | [Replaying a repeated request from an idempotency store](2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md) | 2026-12-01 |
+| [An inbox drops a redelivered Rebus message](2026-12-02-an-inbox-drops-a-redelivered-rebus-message.md) | 2026-12-02 |
 | [Resource events carry their own data; self queries and nested execution are removed](2026-12-15-resource-events-carry-their-own-data.md) | 2026-12-15 |
