@@ -15,14 +15,14 @@ namespace Blueprint.Codemod;
 /// <remarks>
 /// The apply strategy processes one project at a time, exhausting all fixable diagnostics within
 /// that project before moving on. This avoids re-scanning earlier projects after they are fully
-/// fixed, making the approach scale to solutions with thousands of diagnostics (e.g. S365 has
+/// fixed, making the approach scale to solutions with thousands of diagnostics (e.g. one large consuming estate has
 /// 2,784 auto-fixable instances across 158 projects).
 /// </remarks>
 public sealed class TransformationApplier
 {
     /// <summary>
     /// Safety limit per project to guard against infinite loops where a code fix continuously
-    /// re-introduces the same diagnostic. Sized above Signature365's largest single service:
+    /// re-introduces the same diagnostic. Sized above the largest single service in a large consuming estate:
     /// Portal is estimated at 900-1,000+ auto-fixable instances once BPMIG402 is included
     /// (~660 legacy namespace usings, ~66 <c>[FromResource(...)]</c> sites, ~96
     /// <c>[Resource(...)]</c> sites, and ~161 operation classes needing <c>partial</c>). A limit at

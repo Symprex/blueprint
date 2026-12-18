@@ -3,7 +3,7 @@
 ## DIRECTORY STRUCTURE
 
 \\\
-D:\Projects\Signature365\src\Blueprint\
+<legacy Blueprint>\
 ├── Blueprint/                              # Core library (operations, pipelines, validation, auth)
 ├── Blueprint.Compiler/                     # Code generation & compilation framework
 ├── Blueprint.Http/                         # HTTP/REST integration
@@ -504,7 +504,7 @@ public class ValidationFailures
 ## FULL EXPLORATION DOCUMENT
 
 Comprehensive documentation saved to:
-**D:\Projects\Signature365\Blueprint_Exploration.md** (32.22 KB)
+**Blueprint_Exploration.md** (32.22 KB)
 
 Contains:
 - Full directory structure with all projects

@@ -11,14 +11,14 @@ using Npgsql;
 namespace Blueprint.Marten.Tests;
 
 /// <summary>
-/// Signature365 #8054, against a real PostgreSQL: the idempotency store and its clean-up work when the app's Npgsql
-/// connections map dates with the NodaTime plugin, as Signature365's do. The record's <see cref="DateTimeOffset"/>
+/// Against a real PostgreSQL: the idempotency store and its clean-up work when the app's Npgsql
+/// connections map dates with the NodaTime plugin, as some consuming apps' do. The record's <see cref="DateTimeOffset"/>
 /// <c>expires_at</c> column is written, a committed record is found, an expired one is replaced (Marten's
 /// <c>expires_at &lt;= now</c> delete), and the clean-up's delete runs.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Signature365 turns the plugin on globally (<c>NpgsqlConnection.GlobalTypeMapper.UseNodaTime()</c>). These tests give the
+/// Such an app may turn the plugin on globally (<c>NpgsqlConnection.GlobalTypeMapper.UseNodaTime()</c>). These tests give the
 /// store connections from a data source with the plugin instead, which maps types the same way without changing every
 /// other test in the process.
 /// </para>

@@ -127,7 +127,7 @@ public static class OperationResultContractHelper
     /// <param name="redirectResultType">The resolved <c>Blueprint.Runtime.Http.RedirectResult</c> type when available.</param>
     /// <param name="fileStreamResultType">The resolved <c>Blueprint.Runtime.Exec.FileStreamResult</c> type when available.</param>
     /// <param name="statusCodeResultType">The resolved <c>Blueprint.Runtime.Exec.StatusCodeResult</c> base type when available.</param>
-    /// <param name="resourceEventType">The resolved <c>Blueprint.Http.ResourceEvent</c> base type when available (legacy S365 pattern).</param>
+    /// <param name="resourceEventType">The resolved <c>Blueprint.Http.ResourceEvent</c> base type when available (legacy Blueprint pattern).</param>
     /// <param name="httpResultType">The resolved <c>Blueprint.Http.HttpResult</c> base type when available (self-executing HTTP result).</param>
     /// <returns>Whether the current HTTP executor can translate the result type.</returns>
     public static bool IsSupportedByHttpOperationResultExecutor(
@@ -189,7 +189,7 @@ public static class OperationResultContractHelper
     /// <param name="redirectResultType">The resolved <c>Blueprint.Runtime.Http.RedirectResult</c> type when available.</param>
     /// <param name="fileStreamResultType">The resolved <c>Blueprint.Runtime.Exec.FileStreamResult</c> type when available.</param>
     /// <param name="statusCodeResultType">The resolved <c>Blueprint.Runtime.Exec.StatusCodeResult</c> base type when available.</param>
-    /// <param name="resourceEventType">The resolved <c>Blueprint.Http.ResourceEvent</c> base type when available (legacy S365 pattern).</param>
+    /// <param name="resourceEventType">The resolved <c>Blueprint.Http.ResourceEvent</c> base type when available (legacy Blueprint pattern).</param>
     /// <param name="httpResultType">The resolved <c>Blueprint.Http.HttpResult</c> base type when available (self-executing HTTP result).</param>
     /// <param name="httpAcceptedResultType">The resolved <c>Blueprint.Runtime.Http.HttpAcceptedResult</c> type when available.</param>
     /// <returns>Whether the current executor path has a deterministic response shape for the semantic result type.</returns>

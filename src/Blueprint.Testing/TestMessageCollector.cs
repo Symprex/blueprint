@@ -6,7 +6,7 @@ namespace Blueprint.Testing;
 /// <para>
 /// Register this as a singleton in test DI and have handlers or infrastructure call
 /// <see cref="Publish{T}"/> or <see cref="Send{T}"/> instead of the real bus. This mirrors
-/// the S365 <c>FakeBus</c> pattern but is bus-agnostic.
+/// the legacy <c>FakeBus</c> pattern but is bus-agnostic.
 /// </para>
 /// </summary>
 /// <remarks>
@@ -35,7 +35,7 @@ public sealed class TestMessageCollector
 
     /// <summary>
     /// Gets all captured messages (published + sent) as raw <see cref="object"/> instances.
-    /// S365-compatible alias for <c>FakeBus.Events</c> which exposes a flat list of all
+    /// Legacy-compatible alias for <c>FakeBus.Events</c> which exposes a flat list of all
     /// bus interactions for advanced filtering (e.g. <c>Bus.Events.OfType&lt;T&gt;()</c>).
     /// </summary>
     public IEnumerable<object> Events =>
@@ -180,7 +180,7 @@ public sealed class TestMessageCollector
     }
 
     /// <summary>
-    /// S365-compatible alias for <see cref="ClearAll"/>. S365 tests use <c>api.Bus.Clear()</c>
+    /// Legacy-compatible alias for <see cref="ClearAll"/>. Legacy tests use <c>api.Bus.Clear()</c>
     /// (56+ call sites) to reset collected events between operations within a single test.
     /// </summary>
     public void Clear()
@@ -189,8 +189,8 @@ public sealed class TestMessageCollector
     }
 
     /// <summary>
-    /// S365-compatible: returns the single published message of the specified type,
-    /// throwing if zero or more than one exist. Matches S365's
+    /// Legacy-compatible: returns the single published message of the specified type,
+    /// throwing if zero or more than one exist. Matches legacy Blueprint consumers'
     /// <c>bus.Should().HavePublishedSingle&lt;T&gt;()</c>.
     /// </summary>
     /// <typeparam name="T">The expected message type.</typeparam>
@@ -201,8 +201,8 @@ public sealed class TestMessageCollector
     }
 
     /// <summary>
-    /// S365-compatible: returns all published messages of the specified type, asserting
-    /// at least one exists. Matches S365's <c>bus.Should().HavePublished&lt;T&gt;()</c>
+    /// Legacy-compatible: returns all published messages of the specified type, asserting
+    /// at least one exists. Matches legacy Blueprint consumers' <c>bus.Should().HavePublished&lt;T&gt;()</c>
     /// (the overload that returns <c>List&lt;T&gt;</c>).
     /// </summary>
     /// <typeparam name="T">The message type to filter by.</typeparam>
@@ -222,9 +222,9 @@ public sealed class TestMessageCollector
     }
 
     /// <summary>
-    /// S365-compatible: returns all published messages of the specified type (zero or more).
+    /// Legacy-compatible: returns all published messages of the specified type (zero or more).
     /// Unlike <see cref="HavePublished{T}"/> this does not assert a minimum count, matching
-    /// S365's <c>bus.Should().HavePublishedAny&lt;T&gt;()</c> for optional presence checks.
+    /// legacy Blueprint consumers' <c>bus.Should().HavePublishedAny&lt;T&gt;()</c> for optional presence checks.
     /// </summary>
     /// <typeparam name="T">The message type to filter by.</typeparam>
     /// <returns>All matching message instances (may be empty).</returns>
@@ -234,8 +234,8 @@ public sealed class TestMessageCollector
     }
 
     /// <summary>
-    /// S365-compatible: throws if any messages of the specified type were published.
-    /// Matches S365's <c>bus.Should().NotHavePublished&lt;T&gt;()</c>.
+    /// Legacy-compatible: throws if any messages of the specified type were published.
+    /// Matches legacy Blueprint consumers' <c>bus.Should().NotHavePublished&lt;T&gt;()</c>.
     /// </summary>
     /// <typeparam name="T">The message type that should not have been published.</typeparam>
     public void NotHavePublished<T>() where T : notnull
@@ -244,8 +244,8 @@ public sealed class TestMessageCollector
     }
 
     /// <summary>
-    /// S365-compatible: returns the single sent message of the specified type,
-    /// throwing if zero or more than one exist. Matches S365's
+    /// Legacy-compatible: returns the single sent message of the specified type,
+    /// throwing if zero or more than one exist. Matches legacy Blueprint consumers'
     /// <c>bus.Should().HaveSent&lt;T&gt;()</c> which returns a single T.
     /// </summary>
     /// <typeparam name="T">The expected message type.</typeparam>
@@ -267,8 +267,8 @@ public sealed class TestMessageCollector
     }
 
     /// <summary>
-    /// S365-compatible: throws if any messages of the specified type were sent.
-    /// Matches S365's <c>bus.Should().NotHaveSent&lt;T&gt;()</c>.
+    /// Legacy-compatible: throws if any messages of the specified type were sent.
+    /// Matches legacy Blueprint consumers' <c>bus.Should().NotHaveSent&lt;T&gt;()</c>.
     /// </summary>
     /// <typeparam name="T">The message type that should not have been sent.</typeparam>
     public void NotHaveSent<T>() where T : notnull
@@ -287,7 +287,7 @@ public sealed class TestMessageCollector
     }
 
     /// <summary>
-    /// Returns <c>this</c> collector for FluentAssertions-style chaining, so S365 test code
+    /// Returns <c>this</c> collector for FluentAssertions-style chaining, so legacy test code
     /// like <c>api.Bus.Should().HavePublishedSingle&lt;T&gt;()</c> works without modification.
     /// The assertion methods (<see cref="HavePublishedSingle{T}"/>, <see cref="HavePublished{T}"/>,
     /// <see cref="NotHavePublished{T}"/>, etc.) are already defined on this class.

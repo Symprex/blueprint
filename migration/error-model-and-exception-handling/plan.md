@@ -19,8 +19,8 @@ The current rewrite only hard-codes a few catch blocks in the generated pipeline
 ## Evidence
 
 - Current: `src\Blueprint.SourceGenerator\Generators\Pipelines\CodeGen\PipelineCodeGenerator.cs`
-- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Configuration\ApiExceptionFactoryResponseConvention.cs`
-- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Errors\`
+- Legacy: `<legacy Blueprint>\Blueprint\Configuration\ApiExceptionFactoryResponseConvention.cs`
+- Legacy: `<legacy Blueprint>\Blueprint\Errors\`
 - Legacy generated output: exception handling in generated `*ExecutorPipeline.cs` files
 
 ## Migration goal

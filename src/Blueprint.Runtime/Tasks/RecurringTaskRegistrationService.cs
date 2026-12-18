@@ -20,7 +20,7 @@ namespace Blueprint.Runtime.Tasks;
 /// receives the complete current set, even an empty one, and a scheduler that throws declares nothing, as in legacy's
 /// <c>RecurringTaskManager</c>. The provider removes whatever that set no longer contains, so register this service
 /// (through <c>AddRecurringTaskProvider</c>) only in the process that registers every one of the app's recurring task
-/// schedulers. Signature365 did that under its task-processor condition, <c>ShouldRunTaskProcessor</c>.
+/// schedulers. A legacy consumer would do that under a task-processor condition of its own.
 /// </para>
 /// </remarks>
 public sealed class RecurringTaskRegistrationService : IHostedService
@@ -65,8 +65,8 @@ public sealed class RecurringTaskRegistrationService : IHostedService
             return;
         }
 
-        // As legacy's start-up only installed its provider's recurring registration job (Signature365 8b40ecc961,
-        // Blueprint.Tasks/RecurringJobManagerRegistrationHostedService.cs:37-43), which registered and removed schedules
+        // As legacy's start-up only installed its provider's recurring registration job (legacy Blueprint's
+        // RecurringJobManagerRegistrationHostedService), which registered and removed schedules
         // only when it ran.
         if (provider is IPeriodicRecurringTaskProvider periodicProvider)
         {

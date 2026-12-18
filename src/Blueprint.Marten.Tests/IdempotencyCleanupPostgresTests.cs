@@ -97,7 +97,7 @@ public class IdempotencyCleanupPostgresTests
     [PostgresFact]
     public async Task A_host_whose_document_store_is_scoped_cleans_up_in_every_tenant()
     {
-        // Issue #219: as Signature365 registers it, a scoped decorator over the one real store.
+        // Issue #219: as a consuming app registers it, a scoped decorator over the one real store.
         await using var database = await PostgresTestStore.CreateAsync(static options => options.AddBlueprintIdempotencyRecords());
         await SeedAsync(database, "tenant-a", "expired-a", _now.AddHours(-1));
         await SeedAsync(database, "tenant-b", "expired-b", _now.AddHours(-1));

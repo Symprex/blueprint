@@ -15,16 +15,16 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// <para>
 /// The generator gives a partial resource an <c>Object</c> override. The System.Text.Json generator of the assembly that
 /// declares the resource cannot see it, but that of an app assembly referencing it can, and without the base property's
-/// <c>[JsonPropertyName("$object")]</c> it took the override for a property of its own. Signature365's resources are
-/// declared in contract assemblies: Partners' <c>PartnerCompanyApiResource</c>, serialised through the Partners app's
+/// <c>[JsonPropertyName("$object")]</c> it took the override for a property of its own. A consuming app's resources are
+/// declared in contract assemblies: a partners app's <c>PartnerCompanyApiResource</c>, serialised through that app's
 /// own context, used to write <c>"Object":"partnerCompany"</c> beside <c>"$object":"partnerCompany"</c>. That context also
 /// described <c>ApiResource.ResourceKey</c>, whose <c>[JsonIgnore]</c> leaves it without a getter or setter; it was never
 /// written, but the document listed it as a property.
 /// </para>
 /// <para>
-/// Legacy wrote a resource through Newtonsoft.Json, which kept the base property's name for an override. Signature365's
+/// Legacy wrote a resource through Newtonsoft.Json, which kept the base property's name for an override. A consuming app's
 /// committed documents list <c>$object</c>, <c>$links</c> and <c>$partial</c> and no <c>object</c> or
-/// <c>resourceKey</c>. The sample app's resources are declared in its contract assembly, as Signature365's are.
+/// <c>resourceKey</c>. The sample app's resources are declared in its contract assembly, as a consuming app's are.
 /// </para>
 /// </remarks>
 public sealed class ApiResourceObjectPropertyTests
@@ -59,7 +59,7 @@ public sealed class ApiResourceObjectPropertyTests
     [Fact]
     public void Under_the_legacy_rule_a_resource_from_another_assembly_requires_its_object()
     {
-        // Signature365's committed documents require $object of every resource, as legacy's contract resolver required
+        // A consuming app's committed documents require $object of every resource, as legacy's contract resolver required
         // a property whose type is not nullable.
         var (_, rendered) = OpenApiDocumentEndpoint.Create(
             new SampleBlueprintApp(),

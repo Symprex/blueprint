@@ -15,10 +15,10 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// <remarks>
 /// <para>
 /// Legacy set <c>Summary = XmlDocsExtensions.GetXmlDocsSummary(operation.OperationType)</c> and <c>Description =
-/// GetXmlDocsRemarks(...)</c> (Signature365 <c>8b40ecc961</c>, <c>OpenApiDocumentBuilder.cs:103-104</c>), which read at run
+/// GetXmlDocsRemarks(...)</c> (legacy Blueprint, <c>OpenApiDocumentBuilder.cs:103-104</c>), which read at run
 /// time, kept line breaks, removed the first line's indentation, wrote a <c>&lt;see cref&gt;</c> as the last segment of its
 /// target and escaped text as XML (<c>Blueprint/Utilities/XmlDocsExtensions.cs</c>). NSwag wrote the empty string legacy
-/// gave an undocumented operation: Signature365's 18 legacy documents carry 590 empty descriptions.
+/// gave an undocumented operation: a consuming estate's 18 legacy documents carry 590 empty descriptions.
 /// </para>
 /// <para>
 /// The expected texts are legacy's algorithm applied by hand to the fixtures' comments below: the same reader as the

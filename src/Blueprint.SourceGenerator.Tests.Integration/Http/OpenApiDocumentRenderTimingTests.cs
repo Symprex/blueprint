@@ -15,8 +15,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// </summary>
 /// <remarks>
 /// Rendering is most of what mapping a large API costs. A test suite that builds a host per test pays it for every host,
-/// whether or not a test reads the document: building endpoints took 13% of the sampled thread time of Signature365's
-/// Portal test shard, against 22% for running the test methods themselves.
+/// whether or not a test reads the document: building endpoints took 13% of the sampled thread time of a consuming
+/// portal's test shard, against 22% for running the test methods themselves.
 /// </remarks>
 public sealed class OpenApiDocumentRenderTimingTests
 {

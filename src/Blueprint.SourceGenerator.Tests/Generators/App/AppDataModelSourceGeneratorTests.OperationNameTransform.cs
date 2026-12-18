@@ -31,8 +31,8 @@ public class AppDataModelSourceGeneratorTests_OperationNameTransform
     [Fact]
     public void When_Command_inside_a_name_was_replaced_before_the_removal_then_reports_BP011()
     {
-        // Legacy replaced "Command" anywhere (ApiOperationDescriptor.cs:50, S365 8b40ecc961), so "ExportCommandSample" was
-        // "ExportSample" before the app's convention removed "Sample" (OperationScanner.cs:286-303): it collides with
+        // Legacy replaced "Command" anywhere (legacy Blueprint's ApiOperationDescriptor), so "ExportCommandSample" was
+        // "ExportSample" before the app's convention removed "Sample" (its OperationScanner): it collides with
         // "ExportQuery" -> "Export". The replaced names themselves differ, so BP009 has nothing to report.
         var result = Compile(
             Operation("ExportCommandSample") + Operation("ExportQuery") + App("""[BlueprintAppOperationNames(Remove = "Sample")]"""));

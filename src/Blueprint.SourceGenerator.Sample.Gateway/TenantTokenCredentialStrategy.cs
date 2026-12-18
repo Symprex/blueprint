@@ -38,7 +38,7 @@ public sealed class ExchangeTenantTokenAttribute : UpstreamCredentialAttribute<T
 
 /// <summary>
 /// An <see cref="IUpstreamCredentialStrategy"/> that authenticates each forward with a tenant token, which
-/// <see cref="ITenantTokenExchanger"/> exchanges the caller's credential for: Signature365's partner-to-tenant exchange,
+/// <see cref="ITenantTokenExchanger"/> exchanges the caller's credential for: a partner-to-tenant exchange,
 /// declared rather than written into each handler.
 /// </summary>
 public sealed class TenantTokenCredentialStrategy : IUpstreamCredentialStrategy

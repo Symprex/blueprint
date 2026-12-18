@@ -19,12 +19,12 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// reaches the external caller of a second app unchanged (R112).
 /// </summary>
 /// <remarks>
-/// The live shape this reproduces is Signature365 Microsoft365.Gateway's
+/// The live shape this reproduces is a consuming app's Microsoft 365 gateway's
 /// <c>Microsoft365GatewayHandleGraphWebhookNotificationsCommand : ICommand&lt;HttpResult&gt;</c>, which forwards
-/// Microsoft365's bodiless 202 on to Microsoft Graph (found wiring S365 Microsoft365, commit <c>125e760410</c>). Legacy's
+/// its inner Microsoft 365 app's bodiless 202 on to Microsoft Graph. Legacy's
 /// client made that shape a <c>new StatusCodeResult(status)</c> whenever nothing else claimed the response and
 /// <c>StatusCodeResult</c> was assignable to the response type — legacy's <c>StatusCodeResult</c> derived from
-/// <c>HttpResult</c> (Signature365 <c>8b40ecc961</c>, <c>Common.Core/Api/BlueprintHttpClient.cs:199-225</c>). The upstream
+/// <c>HttpResult</c> (legacy Blueprint's HTTP client). The upstream
 /// host maps at the empty base path so the client's leading-slash URLs resolve against its root exactly.
 /// </remarks>
 public sealed class BodilessHttpResultForwardingWireTests
@@ -118,7 +118,7 @@ public sealed class BodilessHttpResultForwardingWireTests
     }
 }
 
-/// <summary>A status-only <see cref="HttpResult"/>, as a handler might define its own, shaped like S365's private one.</summary>
+/// <summary>A status-only <see cref="HttpResult"/>, as a handler might define its own, shaped like a real consuming app's private one.</summary>
 internal sealed class E2EBodilessAcceptedResult : HttpResult
 {
     public E2EBodilessAcceptedResult()

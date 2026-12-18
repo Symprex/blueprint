@@ -10,7 +10,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// and that under Legacy naming it is written only when a component references it, while Default naming always writes it.
 /// </summary>
 /// <remarks>
-/// In Signature365's 18 legacy documents (<c>8b40ecc961</c>) all 14 <c>Link</c> components have
+/// In a consuming estate's 18 legacy documents all 14 <c>Link</c> components have
 /// <c>additionalProperties: false</c>, like every other object component, and it is absent from the four documents
 /// (AiGateway, Microsoft365, Microsoft365.Gateway, VCard.Gateway) whose components have no <c>$links</c>: NJsonSchema
 /// wrote a component only when something reached it.

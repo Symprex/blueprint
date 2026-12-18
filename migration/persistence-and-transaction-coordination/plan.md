@@ -7,7 +7,7 @@
 
 ## Why this module exists
 
-Signature365 uses Blueprint middleware for unit-of-work and outbox patterns such as:
+A large consuming app uses Blueprint middleware for unit-of-work and outbox patterns such as:
 
 - save changes after a successful command
 - wrap execution in a transaction scope
@@ -17,10 +17,10 @@ These are important migration seams, but they should not force vendor-specific b
 
 ## Evidence
 
-- `D:\Projects\Signature365\src\Core\Symprex.Signature365.Common\Data\Marten\SaveMartenChangesMiddleware.cs`
-- `D:\Projects\Signature365\src\Core\Symprex.Signature365.Common\Data\Marten\UseMartenAsOutboxMiddleware.cs`
-- `D:\Projects\Signature365\src\Core\Symprex.Signature365.BlueprintRebus\StartRebusTransactionScopeMiddleware.cs`
-- `D:\Projects\Signature365\src\Core\Symprex.Signature365.BlueprintRebus\CommitRebusTransactionScopeMiddleware.cs`
+- a consuming app's `SaveMartenChangesMiddleware.cs`
+- a consuming app's `UseMartenAsOutboxMiddleware.cs`
+- a consuming app's `StartRebusTransactionScopeMiddleware.cs`
+- a consuming app's `CommitRebusTransactionScopeMiddleware.cs`
 
 ## Migration goal
 

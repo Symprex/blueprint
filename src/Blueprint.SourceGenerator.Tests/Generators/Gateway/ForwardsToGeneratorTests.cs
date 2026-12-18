@@ -64,7 +64,7 @@ public class ForwardsToGeneratorTests
 
             [BlueprintClient]
             [BlueprintClientInclude(typeof(Inner.CreateImportRunCommand))]
-            public partial class ImportApi;
+            public partial class ImportRunApi;
         }
         """;
 

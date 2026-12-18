@@ -141,7 +141,7 @@ public sealed class InProcessResourceAuthorizationIntegrationTests
     {
         // Every permissioned pipeline, HTTP included, calls this one check. A context skipping authorisation, as an
         // in-process host's can, skips the providers as it skips the authentication step and the authorisers: as
-        // legacy Blueprint skipped every authoriser, Signature 365's resource check among them
+        // legacy Blueprint skipped every authoriser, a consuming app's resource check among them
         var provider = new RecordingProvider(ExecutionAllowed.Yes);
         var app = new IntegrationTestBlueprintApp();
         var httpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = AuthenticatedUser() };

@@ -19,7 +19,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// <para>
 /// Legacy wrapped a handler's <see cref="ResourceEvent"/> in an <c>OkResult</c>, walked the event's own properties, and
 /// passed the event itself to the expander as <c>response</c>. So a property path is rooted at the event
-/// (<c>Data.Department</c>), and Signature365's <c>AzureAdGroupApiResourceExpander</c> finds its add-on through
+/// (<c>Data.Department</c>), and a consuming app's group expander finds its add-on through
 /// <c>response is ResourceEvent&lt;Microsoft365AddOnApiResource&gt;</c>.
 /// </para>
 /// </remarks>
@@ -75,8 +75,7 @@ public class ResourceEventExpansionIntegrationTests
     public async Task When_a_handler_returns_an_event_another_execution_expanded_then_its_own_pipeline_expands_it_too()
     {
         // Legacy's ResourceExpandMiddleware expanded the data of the event its operation returned whenever that data was
-        // there to expand (Signature365 8b40ecc961, Common/Api/ResourceExpandMiddleware.cs:53-84, :110-129), whichever
-        // pipeline had made the event.
+        // there to expand, whichever pipeline had made the event.
         var (context, pipeline, expander) = Create<PassOnAlwaysExpandEmployeeEventCommand>(new DefaultHttpContext());
 
         var result = await pipeline.ExecuteAsync(context);
@@ -131,8 +130,8 @@ public class ResourceEventExpansionIntegrationTests
     [Fact]
     public async Task When_resource_event_data_is_expanded_then_the_resource_event_audit_sink_was_given_it_as_committed_before_its_expansion()
     {
-        // Legacy expanded an event before auditing it (Signature365 8b40ecc961, Portal/.../
-        // AzureAdOauthReturnCommandExecutorPipeline.cs:142-149), and the sink used to be given it expanded too. It is
+        // Legacy expanded an event before auditing it (in every legacy generated
+        // pipeline), and the sink used to be given it expanded too. It is
         // audited at the commit now, before the expansion, so that a failure after the commit cannot leave it unaudited.
         // The sink copies the value out when it is called, because the pipeline goes on to mutate the same event object.
         var sink = new SnapshottingResourceEventAuditSink();

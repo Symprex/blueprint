@@ -7,7 +7,7 @@
 
 ## Why this module exists
 
-The source-generated rewrite only succeeds if it scales at Signature365 size.
+The source-generated rewrite only succeeds if it scales at the size of a large consuming estate.
 
 That means more than "the generators work on a small sample". It means:
 
@@ -25,7 +25,7 @@ Without an explicit scale plan, we risk building a compile-time-first architectu
 - `src\Blueprint.Runtime.Model\BlueprintApp.cs` currently performs duplicate URL checks by scanning previously-registered descriptors and URLs during registration.
 - `src\Blueprint.Runtime\Http\ApplicationBuilderExtensions.cs` maps endpoints by iterating the full registered operation and URL set at startup.
 
-Those are all reasonable current shapes for a small rewrite, but they are also the kinds of places that need explicit measurement before we claim Signature365-scale readiness.
+Those are all reasonable current shapes for a small rewrite, but they are also the kinds of places that need explicit measurement before we claim large-consumer-scale readiness.
 
 ## Migration goal
 
@@ -58,7 +58,7 @@ This tier is covered primarily by the reference app plan and ordinary integratio
 
 This tier should be exercised in normal CI through deterministic tests and selected benchmark/smoke runs.
 
-### Tier 3 - Signature365 stress scale
+### Tier 3 - Large-consumer stress scale
 
 - roughly 500+ operations across many projects
 - grouped handlers, auth metadata, links, validation, and result metadata all present
@@ -68,7 +68,7 @@ This tier should be exercised through scheduled or explicitly-invoked benchmark/
 
 #### Tier 3 readiness measurement plan
 
-Before Phase 1 or any Signature365-scale migration claims readiness, publish a reviewable Tier 3 package that includes:
+Before Phase 1 or any large-consumer-scale migration claims readiness, publish a reviewable Tier 3 package that includes:
 
 - at least one synthetic multi-project scenario at roughly 500 operations and one larger stretch scenario
 - cold-build, no-op-build, single-operation-edit, shared-contract-edit, and design-time-build telemetry captures
@@ -83,7 +83,7 @@ The Tier 3 review should compare the fresh package against the latest approved s
 - materially slower cold, no-op, or single-edit captures
 - materially higher generated-output volume or tracked-stage churn
 - runtime regressions in registration, dispatch, or endpoint mapping
-- any scenario that still lacks the auth, validation, link, or result-metadata surfaces expected at Signature365 scale
+- any scenario that still lacks the auth, validation, link, or result-metadata surfaces expected at large-consumer scale
 
 Do not turn Tier 3 into a vague aspiration. Treat it as a published readiness review with named scenarios, captured artifacts, and an explicit comparison point.
 
@@ -276,7 +276,7 @@ If a new module materially changes compile-time or runtime cost, it should also 
 - Make cacheability and invalidation locality first-class regression gates.
 - Prefer synthetic generated fixtures for large-scale stress work over bloating the human-facing reference app.
 - Expect every major module to declare how it participates in the scale harness once implemented.
-- Treat known O(n²) or obviously linear-scan registry hot paths as redesign candidates before claiming Signature365-scale readiness.
+- Treat known O(n²) or obviously linear-scan registry hot paths as redesign candidates before claiming large-consumer-scale readiness.
 
 ## Current migration status
 
@@ -306,7 +306,7 @@ If a new module materially changes compile-time or runtime cost, it should also 
 - Completed first high-volume link-generation stress harness: `SyntheticBlueprintFixtureScaleHarnessTests.cs` now drives a 100-operation synthetic fixture that stamps unique root links across every operation, proves generated descriptor output contains those links at scale, and locks in single-edit locality by requiring one root-link mutation to change only `SyntheticOperation050_Descriptor.g.cs`. The same slice also closes the incremental root cause behind stale link-only descriptor output: descriptor/app generators no longer suppress compilation edits behind a model-only combined-provider comparer, and `DescriptorPlan` equality now includes diagnostics plus metadata so link-only descriptor changes invalidate correctly.
 - The breaking-changes/tooling workstream has now closed its sample-app migration report review gate with a preserved `SimpleBlueprintApp` dry-run package, so the next approved cross-workstream follow-on returns here.
 - The reviewable performance-publication slice is now complete too: the scheduled/manual lane has a preserved package that copies the current BenchmarkDotNet markdown/HTML reports, captures fresh synthetic `build-telemetry` runner outputs for cold/no-op/single-edit/design-time builds, and links representative `scale-invalidation` plus `build-telemetry` snapshot evidence into one human-review bundle without introducing a new machine-readable contract.
-- The explicit Tier 3 readiness measurement-plan slice is now complete too: this plan now states the required Signature365-scale scenarios, scheduled/manual artifacts, comparison points, and review expectations so Phase 1 does not treat Tier 3 as a vague aspiration.
+- The explicit Tier 3 readiness measurement-plan slice is now complete too: this plan now states the required large-consumer-scale scenarios, scheduled/manual artifacts, comparison points, and review expectations so Phase 1 does not treat Tier 3 as a vague aspiration.
 - Completed first runtime benchmark-harness unification slice: `SyntheticBlueprintFixtureGenerator` now lives in `src\Blueprint.SourceGenerator.Benchmarks\Scale\SyntheticBlueprintFixtureGenerator.cs` so both `Blueprint.SourceGenerator.Tests` and `Blueprint.SourceGenerator.Benchmarks` consume the same synthetic scenario definition, and `BlueprintAppBenchmarkScenarioFactory` now derives benchmark descriptor identities from the shared synthetic operation files instead of a benchmark-only naming scheme. `RuntimeBenchmarkScenarioFactoryTests.cs` locks that contract by requiring runtime benchmark descriptor names to match the synthetic fixture's operation identities.
 - Completed first concurrent executor-dispatch shared-fixture follow-on: `ConcurrentExecutorDispatchStressHarness` now accepts an optional result-projection seam so the existing generated integration proof keeps its strict `OkResult` assertions while a second proof can drive `BenchmarkBlueprintAppExecutor` plus `BlueprintAppBenchmarkScenarioFactory` through the same repeated 64-dispatch stress path. That benchmark-backed stress proof now reuses the same shared synthetic descriptor identities as `ExecutorDispatchBenchmarks` instead of a separate runtime-only scenario.
 - Completed shared synthetic-fixture endpoint-mapping follow-on: `src\Blueprint.SourceGenerator.Tests\Artifacts\ManifestInspectionEndpointStressTests.cs` now seeds a test-local `SharedSyntheticManifestInspectionBlueprintApp` from `BlueprintAppBenchmarkScenarioFactory.CreateDescriptors(10)`, so the repeated 40-iteration startup stress proof and `BlueprintEndpointMappingBenchmarks` share synthetic descriptor identities while the hosted manifest resources still resolve from the test assembly that owns them.

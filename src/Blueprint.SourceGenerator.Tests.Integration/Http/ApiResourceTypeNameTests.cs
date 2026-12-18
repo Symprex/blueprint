@@ -10,9 +10,9 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// <c>Resource</c>, then <c>DTO</c>, each wherever it occurs in the type's name, then camelize.
 /// </summary>
 /// <remarks>
-/// Legacy is <c>Blueprint.Http/ApiResource.cs</c> at Signature365 8b40ecc961 (lines 68-77): three ordinal, case-sensitive
+/// Legacy is <c>Blueprint.Http/ApiResource.cs</c> in legacy Blueprint (lines 68-77): three ordinal, case-sensitive
 /// <c>Replace</c> calls in that order and <c>Camelize</c>, which PascalCases on underscores and lowers the first
-/// character. This stripped one suffix only, so Signature365's <c>EventStoreTestApiResourceWithDoNotAuditProperties</c> was
+/// character. This stripped one suffix only, so a consuming app's <c>EventStoreTestApiResourceWithDoNotAuditProperties</c> was
 /// <c>eventStoreTestApiResourceWithDoNotAuditProperties</c>, not legacy's <c>eventStoreTestWithDoNotAuditProperties</c>.
 /// The expected names are worked out by hand from that rule. The types are plain classes: only their names matter.
 /// </remarks>

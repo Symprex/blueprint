@@ -12,7 +12,7 @@ namespace Blueprint.Persistence;
 /// automatically committed (e.g., dry-run or preview operations, or a query whose handler must not keep what it stores).
 /// </para>
 /// <para>
-/// It takes the place of Signature365's own <c>DoNotSaveChangesAttribute</c>, which its legacy
+/// It takes the place of the <c>DoNotSaveChangesAttribute</c> legacy Blueprint consumers declared, which their legacy
 /// <c>SaveMartenChangesMiddleware</c> and <c>UseMartenAsOutboxMiddleware</c> honoured on any operation. Unlike that one,
 /// it is read from the operation's own type only, not inherited from a base class.
 /// </para>

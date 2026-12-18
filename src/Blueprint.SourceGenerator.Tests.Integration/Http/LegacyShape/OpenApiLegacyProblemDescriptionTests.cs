@@ -11,7 +11,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// framework does not ship, while Default naming describes only what it can read.
 /// </summary>
 /// <remarks>
-/// Every expected text is the one Signature365's 18 legacy documents carry, identical in all of them: 234 property and 36
+/// Every expected text is the one a consuming estate's 18 legacy documents carry, identical in all of them: 234 property and 36
 /// component descriptions (18 documents, each with a <c>ProblemDetails</c> of six described properties and a
 /// <c>ValidationProblemDetails</c> of seven, and a description of its own). Legacy gave an enum component without
 /// documentation the description <c>""</c> (17 of the 192 enum components: <c>ResourceEventChangeType</c> in ten documents,

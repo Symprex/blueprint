@@ -21,7 +21,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// <remarks>
 /// <para>
 /// Legacy made every link, <c>self</c> among them, the same way: <c>LinkGeneratorHandler.AddLinksAsync</c> ran every
-/// <c>IResourceLinkGenerator</c> (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Http/Middleware/LinkGeneratorHandler.cs:85-101</c>),
+/// <c>IResourceLinkGenerator</c> (legacy Blueprint, <c>Blueprint.Http/Middleware/LinkGeneratorHandler.cs:85-101</c>),
 /// and <c>EntityOperationResourceLinkGenerator</c> added each link registered for the resource's type, <c>self</c> no
 /// different, if the user could see it, with the href <c>IApiLinkGenerator.CreateUrl</c> made
 /// (<c>EntityOperationResourceLinkGenerator.cs:59-108</c>): the request's base URI followed by the link's filled URL
@@ -69,10 +69,10 @@ public sealed class ResourceLinkWireTests
         host.ServerErrors.Should().BeEmpty();
     }
 
-    // Legacy's Link.Type carried only a Newtonsoft ignore (Signature365 8b40ecc961, Blueprint/Link.cs:19-23), and its HTTP
+    // Legacy's Link.Type carried only a Newtonsoft ignore (legacy Blueprint, Blueprint/Link.cs:19-23), and its HTTP
     // output was System.Text.Json with BlueprintJsonOptions (Blueprint.Http/BlueprintHttpOptionsSetup.cs:20-22;
     // Formatters/SystemTextJsonResultOutputFormatter.cs:64), which set no DefaultIgnoreCondition (BlueprintJsonOptions.cs:22-45);
-    // no Signature365 app changed either. EntityOperationResourceLinkGenerator made each resource link with its Href alone
+    // no legacy consumer app changed either. EntityOperationResourceLinkGenerator made each resource link with its Href alone
     // (EntityOperationResourceLinkGenerator.cs:104-107). So every such link was written {"href":...,"type":null}, as a
     // program built from those two files verbatim writes it.
     [Fact]
@@ -130,7 +130,7 @@ public sealed class ResourceLinkWireTests
     public async Task A_self_links_placeholder_value_is_escaped_as_legacy_escaped_it()
     {
         // Legacy filled a placeholder through ApiOperationLink.CreateRelativeUrl, which escapes its value
-        // (Uri.EscapeDataString, Blueprint/ApiOperationLink.cs:264-285 at Signature365 8b40ecc961), not by interpolating
+        // (Uri.EscapeDataString, Blueprint/ApiOperationLink.cs:264-285 in legacy Blueprint), not by interpolating
         // it raw.
         await using var host = await LinkWireHost.StartAsync();
 
@@ -142,7 +142,7 @@ public sealed class ResourceLinkWireTests
     }
 
     // Legacy linked only in an app that called AddHateoasLinks(), which registered EntityOperationResourceLinkGenerator and
-    // the LinkGeneratorMiddlewareBuilder pipeline step (Signature365 8b40ecc961, Blueprint.Http/
+    // the LinkGeneratorMiddlewareBuilder pipeline step (legacy Blueprint, Blueprint.Http/
     // BlueprintApiBuilderExtensions.cs:101-111). An app that did not had no link step at all (EventStore's generated
     // pipelines have none), so its resources were written with the dictionary ApiResource always carries, empty
     // (ApiResource.cs:45-48): "$links":{} (EventStore.Tests/Handlers/ResourceEventCreatedEventHandlerTests.cs:70).
@@ -233,14 +233,14 @@ public sealed class ResourceLinkWireTests
     }
 
     // Legacy keyed a [Link] without a Rel by its operation's descriptor name, taken when the link was built and so before
-    // an app's conventions renamed the descriptor: `linkAttribute.Rel ?? descriptor.Name` (Signature365 8b40ecc961,
+    // an app's conventions renamed the descriptor: `linkAttribute.Rel ?? descriptor.Name` (legacy Blueprint,
     // Blueprint/Configuration/OperationScanner.cs:294-303), the name cased by Blueprint/ApiOperationDescriptor.cs:50 and
     // Utilities/StringExtensions.cs:65-120. So two such links on one resource had two keys: legacy's own test counted "2 +
-    // self" (Blueprint.Tests/ResourceEvents/Given_ResourceEvent_Data_Return.cs:99-100, fixtures :155-185). Signature365's
-    // committed documents show the same key in x-links: Portal's DeleteGroupCommand is "DeleteGroup"
-    // (Portal/Spec/openapi.json:26495), and Partners.Gateway's PartnersGatewayGetPartnerCountriesQuery is
-    // "PartnersGatewayGetPartnerCountries" beside the operationId "GetPartnerCountries" its convention made
-    // (Partners.Gateway/Spec/openapi.json:5443-5444). IntegrationTestBlueprintApp removes "Sample", as that convention did.
+    // self" (Blueprint.Tests/ResourceEvents/Given_ResourceEvent_Data_Return.cs:99-100, fixtures :155-185). A consuming
+    // estate's committed documents show the same key in x-links: its portal's DeleteGroupCommand is "DeleteGroup", and
+    // its partners gateway's PartnersGatewayGetPartnerCountriesQuery is "PartnersGatewayGetPartnerCountries" beside the
+    // operationId "GetPartnerCountries" its convention made. IntegrationTestBlueprintApp removes "Sample", as that
+    // convention did.
     [Fact]
     public async Task A_link_without_a_rel_is_keyed_by_its_operations_legacy_name_from_before_the_apps_removal()
     {
@@ -477,7 +477,7 @@ public partial class GetRelLessLinkWireWidgetQuery : IQuery<RelLessLinkWireWidge
 }
 
 /// <summary>
-/// Deletes a widget through a link without a <c>Rel</c>, as Signature365's <c>DeleteGroupCommand</c> does. Its name holds
+/// Deletes a widget through a link without a <c>Rel</c>, as a consuming portal's <c>DeleteGroupCommand</c> does. Its name holds
 /// the "Sample" <see cref="IntegrationTestBlueprintApp"/> removes, which legacy's rel kept.
 /// </summary>
 [AllowAnonymous]

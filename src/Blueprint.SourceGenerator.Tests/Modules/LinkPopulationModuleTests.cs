@@ -442,7 +442,7 @@ public class LinkPopulationModuleTests
     {
         // Two operations declare [SelfLink] for the same resource type with the same URL. The generated pipeline makes no
         // link itself: it hands its result, once, to the runtime link population, which makes every link, self included, as
-        // legacy's EntityOperationResourceLinkGenerator did (Signature365 8b40ecc961, EntityOperationResourceLinkGenerator.cs:59-108).
+        // legacy Blueprint's EntityOperationResourceLinkGenerator did.
         const string source = """
             using Blueprint;
             using Blueprint.Model;

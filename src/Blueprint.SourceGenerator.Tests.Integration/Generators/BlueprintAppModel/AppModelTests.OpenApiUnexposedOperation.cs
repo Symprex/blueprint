@@ -13,7 +13,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.BlueprintAppMod
 /// <see cref="ApiOperationDescriptor.IsExposed"/> was false, while an exposed operation on the same resource still renders.
 /// </summary>
 /// <remarks>
-/// The attribute hides an operation from documentation and link generation, not from routing: Signature365's
+/// The attribute hides an operation from documentation and link generation, not from routing: a consuming app's
 /// service-to-service and management endpoints (survey responses, the Hangfire message operations) are called over HTTP
 /// but must not appear in the published document or the clients generated from it.
 /// </remarks>

@@ -7,7 +7,7 @@
     <Authors>Symprex Limited</Authors>
     <Company>Symprex Limited</Company>
     <Copyright>2023 Symprex Limited</Copyright>
-    <Product>Symprex Signature 365</Product>
+    <Product>Blueprint</Product>
 
     <DefineConstants>$(DefineConstants);JETBRAINS_ANNOTATIONS</DefineConstants>
 

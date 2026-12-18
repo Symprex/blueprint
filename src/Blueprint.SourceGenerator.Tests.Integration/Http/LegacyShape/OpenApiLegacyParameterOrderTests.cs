@@ -14,7 +14,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// </summary>
 /// <remarks>
 /// Legacy added parameters in the order of the operation's properties (<c>GetProperties</c>: the derived type's, then each
-/// base's), and Signature365's generated client builds each method's positional arguments in document order, so a
+/// base's), and a consuming app's generated client builds each method's positional arguments in document order, so a
 /// base-class paged query's <c>Page</c> and <c>PageSize</c> come after the derived type's own filters
 /// (<c>GetLicenseKeysQuery</c>: ShowActive, ShowRedeemed, ShowRevoked, FilterBy, Page, PageSize, ...). Default keeps the
 /// order it has always had, which a consumer's positional generated client may already depend on.

@@ -10,14 +10,14 @@ namespace Blueprint.HttpClient.Tests;
 
 /// <summary>
 /// Proves that <see cref="BlueprintHttpClient{TApp}"/> reports a failed call as a <see cref="ApiException"/> with the
-/// problem's title, type, status and detail, as legacy Signature365's client did: an upstream's problem details are
+/// problem's title, type, status and detail, as legacy Blueprint's client did: an upstream's problem details are
 /// carried through, an upstream 5xx's detail and a connection failure's message are kept out of the detail (and so out
 /// of any response a gateway writes from it) but preserved in the inner exception, and a response that is not problem
 /// details still maps to a stable problem type.
 /// </summary>
 /// <remarks>
-/// The expected titles, types and details are legacy's, from
-/// <c>Symprex.Signature365.Common.Core/Api/BlueprintHttpClient.cs</c> before the framework replaced it.
+/// The expected titles, types and details are legacy's, from the <c>BlueprintHttpClient</c> a consuming app kept before
+/// the framework replaced it.
 /// </remarks>
 public class BlueprintHttpClientFailureTests : IClassFixture<SampleAppFixture>
 {
@@ -281,9 +281,8 @@ public class BlueprintHttpClientFailureTests : IClassFixture<SampleAppFixture>
     {
         // Legacy's ProblemDetailsJsonConverter read each extension into a dictionary keyed case-insensitively, a string as a
         // string, a number as a double, true and false as a bool, null as null, and anything else through
-        // JsonSerializer.Deserialize(object), which is a JsonElement (Signature365 8b40ecc961,
-        // Blueprint.Http/ProblemDetailsJsonConverter.cs:75-91); its client handed that dictionary to the ApiException
-        // (Common.Core/Api/BlueprintHttpClient.cs:158-172).
+        // JsonSerializer.Deserialize(object), which is a JsonElement (legacy Blueprint's
+        // ProblemDetailsJsonConverter); its client handed that dictionary to the ApiException.
         var client = this.CreateClient(
             HttpStatusCode.Conflict,
             """{"type":"template_conflict","title":"Conflict","status":409,"code":"stale","attempts":2.5,"retry":true,"final":false,"hint":null,"versions":[6,7],"owner":{"id":"u-1"}}""",
@@ -305,9 +304,8 @@ public class BlueprintHttpClientFailureTests : IClassFixture<SampleAppFixture>
     public async Task When_a_problem_writes_a_standard_member_in_another_casing_then_it_is_an_extension_as_legacy_read_it()
     {
         // Legacy's ProblemDetailsJsonConverter matched type, title, detail, instance and status by their exact names
-        // (reader.ValueTextEquals, Signature365 8b40ecc961, Blueprint.Http/ProblemDetailsJsonConverter.cs:47-74); any other
-        // member, one of those five in another casing included, was an extension (:75-91), and its client carried every
-        // extension of a 4xx problem (Common.Core/Api/BlueprintHttpClient.cs:167-172).
+        // (reader.ValueTextEquals); any other member, one of those five in another casing included, was an extension, and
+        // its client carried every extension of a 4xx problem.
         var client = this.CreateClient(
             HttpStatusCode.Conflict,
             """{"type":"template_conflict","Title":"Capitalised title","status":409,"Detail":"Capitalised detail","Instance":"/templates/t-1"}""",
@@ -350,8 +348,8 @@ public class BlueprintHttpClientFailureTests : IClassFixture<SampleAppFixture>
     public async Task When_a_problem_has_no_status_then_its_status_is_zero_as_legacys_was(string body)
     {
         // Legacy's ProblemDetails.Status was an int that its converter left at 0 when the member was absent or null
-        // (legacy ProblemDetails.cs:36-37, ProblemDetailsJsonConverter.cs:63-74), and its client threw with that status
-        // (Common.Core/Api/BlueprintHttpClient.cs:162, :171), not the response's.
+        // (legacy ProblemDetails.cs:36-37, ProblemDetailsJsonConverter.cs:63-74), and its client threw with that status,
+        // not the response's.
         var client = this.CreateClient(HttpStatusCode.Conflict, body, "application/problem+json");
 
         var act = () => client.SendAsync(new ArchiveTemplateCommand { Id = "t-1" });
@@ -381,7 +379,7 @@ public class BlueprintHttpClientFailureTests : IClassFixture<SampleAppFixture>
     public async Task When_a_success_response_is_json_null_then_throws_response_empty_as_legacy_did(HttpStatusCode status)
     {
         // Legacy read a JSON success body as the response type and, when that read was null, threw its response_empty
-        // ApiException (Signature365 8b40ecc961, Common.Core/Api/BlueprintHttpClient.cs:21-24, :199-208).
+        // ApiException.
         var client = this.CreateClient(status, "null", "application/json");
 
         var act = () => client.SendAsync<TemplateApiResource>(new GetTemplateQuery { Id = "t-1" });

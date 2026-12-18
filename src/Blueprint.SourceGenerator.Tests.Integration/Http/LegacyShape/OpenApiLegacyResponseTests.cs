@@ -10,9 +10,9 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// out the 400, 401 and 403 the pipeline adds for itself, while Default naming keeps the status texts and the responses.
 /// </summary>
 /// <remarks>
-/// Legacy's <c>HttpHost</c> gave every operation a 500 "Unexpected error" and a 422 "Validation failure" (Signature365
-/// 8b40ecc961, <c>Blueprint.Http/HttpHost.cs:90-94</c>) and documented no other response of its own: a 400, 401 or 403 came
-/// only from an <c>ApiException</c> factory, where one is declared. In the 18 legacy documents rendered for Signature365
+/// Legacy's <c>HttpHost</c> gave every operation a 500 "Unexpected error" and a 422 "Validation failure" (legacy
+/// Blueprint, <c>Blueprint.Http/HttpHost.cs:90-94</c>) and documented no other response of its own: a 400, 401 or 403 came
+/// only from an <c>ApiException</c> factory, where one is declared. In the 18 legacy documents rendered for a consuming estate
 /// all 628 422s read "Validation failure" and 595 of the 628 500s "Unexpected error" (the other 33 are null, R125), and
 /// every 400, 401 and 403 (99, 2 and 9) carries a factory's example. The generated client's
 /// error handling reads the status codes an operation documents, so a response legacy never had is one it never handled.

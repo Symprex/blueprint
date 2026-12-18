@@ -25,8 +25,8 @@ public class ManifestInspectionEndpointStressTests
         var expectedEndpointCount = descriptors.Count + 9;
         var requiredRoutePatterns = new[]
         {
-            // The root-metadata document legacy served at every HTTP app's base path (Signature365 8b40ecc961,
-            // Blueprint.Http/BlueprintApiBuilderExtensions.cs:84-92, RootMetadataOperation.cs:13).
+            // The root-metadata document legacy served at every HTTP app's base path (legacy Blueprint's
+            // BlueprintApiBuilderExtensions and RootMetadataOperation).
             "api/",
             "api/.blueprint/openapi.json",
 

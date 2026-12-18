@@ -16,8 +16,7 @@ public class UnauthorizedException : ApiException
     /// </summary>
     /// <param name="message">
     /// A description of why authentication failed, used as the problem title with no detail, as legacy Blueprint's
-    /// <c>UnauthorizedException(message)</c> was (Signature365 <c>8b40ecc961</c>,
-    /// <c>Blueprint/Errors/UnauthorizedException.cs:15-18</c>).
+    /// <c>UnauthorizedException(message)</c> was.
     /// </param>
     public UnauthorizedException(string message)
         : base(message, "security_failure", null, 401)

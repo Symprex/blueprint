@@ -5,7 +5,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 
 /// <summary>
 /// Proves that the <c>IpAddress</c> a resource event's metadata is given is the one legacy's
-/// <c>HttpContextMetadataProvider</c> gave it (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Http/HttpContextMetadataProvider.cs:18</c>),
+/// <c>HttpContextMetadataProvider</c> gave it (legacy Blueprint, <c>Blueprint.Http/HttpContextMetadataProvider.cs:18</c>),
 /// through legacy's <c>HttpRequestExtensions.GetClientIpAddress</c> (<c>Blueprint.Http/HttpRequestExtensions.cs:16-98</c>).
 /// Each expected value is worked from that code by hand.
 /// </summary>

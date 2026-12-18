@@ -16,13 +16,12 @@ namespace Blueprint.Rebus.Tests;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Legacy made every subscribed message an operation (<c>Symprex.Signature365.BlueprintRebus/BlueprintRebusConfiguration.cs:34-42</c>
-/// at Signature365 <c>8b40ecc961</c>), and gave each operation every scanned <c>IHandleMessages&lt;X&gt;</c> whose
-/// <c>X</c> it could be assigned to (<c>RebusHandleMessageOperationExecutorBuilderScanner.cs:50-75</c>, the
-/// <c>IsAssignableFrom</c> at <c>:67</c>). So Signature365's <c>SurveyThankYouKvPushHandler</c>, an
-/// <c>IHandleMessages&lt;SurveyEditedEvent&gt;</c>, ran for the subscribed <c>SurveyPausedEvent : SurveyEditedEvent</c>
-/// (Portal's generated <c>SurveyPausedEventExecutorPipeline.cs:68-71</c>). Rebus took no part: legacy's activator matched
-/// the message's own type to an operation and returned that operation's pipeline (<c>BlueprintApiActivator.cs:41-56</c>).
+/// Legacy made every subscribed message an operation (legacy Blueprint's <c>BlueprintRebusConfiguration</c>), and gave
+/// each operation every scanned <c>IHandleMessages&lt;X&gt;</c> whose <c>X</c> it could be assigned to (an
+/// <c>IsAssignableFrom</c> check in <c>RebusHandleMessageOperationExecutorBuilderScanner</c>). So a consuming app's
+/// <c>SurveyThankYouKvPushHandler</c>, an <c>IHandleMessages&lt;SurveyEditedEvent&gt;</c>, ran for the subscribed
+/// <c>SurveyPausedEvent : SurveyEditedEvent</c> (in its generated pipeline). Rebus took no part: legacy's activator matched
+/// the message's own type to an operation and returned that operation's pipeline.
 /// </para>
 /// <para>
 /// The scanner's other direction — an <c>IHandleMessages&lt;X&gt;</c> for an <c>X</c> derived from the operation's type
@@ -184,7 +183,7 @@ public sealed class BaseTypeLog
 /// <summary>A marker interface a derived message implements, as a base type a handler can handle.</summary>
 public interface IBaseTypeMarker;
 
-/// <summary>A base message, as Signature365's <c>SurveyEditedEvent</c>.</summary>
+/// <summary>A base message, as a real-world <c>SurveyEditedEvent</c> is.</summary>
 public class BaseTypeEditedEvent
 {
     public string Name { get; set; } = string.Empty;

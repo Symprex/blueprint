@@ -8,9 +8,9 @@ namespace Blueprint.SourceGenerator.Tests.Generators.OperationDescriptor;
 /// </summary>
 /// <remarks>
 /// Legacy's <c>OperationScanner</c> made one pass over <c>GetCustomAttributes&lt;LinkAttribute&gt;()</c> in declaration
-/// order (Signature365 <c>8b40ecc961</c>, <c>Blueprint/Configuration/OperationScanner.cs:294-298</c>), which covers
+/// order, which covers
 /// <c>[SelfLink]</c> and <c>[RootLink]</c> as derived attributes. The order of an operation's URLs is what numbers the
-/// operation ids of a document rendered as legacy's was (<c>AdminPortalGetAccountInjectionQuery</c> declares a
+/// operation ids of a document rendered as legacy's was (a real-world <c>GetAccountInjectionQuery</c> declares a
 /// <c>[SelfLink]</c> and then a <c>[RootLink]</c>), so registering by kind numbered them the other way round.
 /// </remarks>
 public class OperationDescriptorSourceGeneratorTestsLinkAttributeOrderTests

@@ -12,9 +12,9 @@ namespace Blueprint.SourceGenerator.Modules;
 /// </summary>
 /// <remarks>
 /// <para>
-/// This is legacy's rule: Signature365's <c>SaveMartenChangesMiddleware</c> matched any operation whose type had no
-/// <c>[DoNotSaveChanges]</c> (Signature365 <c>8b40ecc961</c>, <c>Common/Data/Marten/SaveMartenChangesMiddleware.cs:24-29</c>),
-/// so a query's pipeline saved its session too (Portal <c>Microsoft365AddOnConnectQueryExecutorPipeline.cs:133-134</c>).
+/// This is legacy's rule: legacy Blueprint's <c>SaveMartenChangesMiddleware</c> matched any operation whose type had no
+/// <c>[DoNotSaveChanges]</c>,
+/// so a query's pipeline saved its session too (as legacy generated query pipelines show).
 /// </para>
 /// <para>
 /// The begin step follows the save's rule. It is rendered once the operation is authorised and
@@ -346,8 +346,7 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
 
     /// <summary>
     /// Whether the pipeline generated for <paramref name="operationType"/> saves the unit of work: any operation without
-    /// <c>[DoNotSaveChanges]</c>, as legacy's <c>SaveMartenChangesMiddleware</c> matched (Signature365 <c>8b40ecc961</c>,
-    /// <c>Common/Data/Marten/SaveMartenChangesMiddleware.cs:24-29</c>).
+    /// <c>[DoNotSaveChanges]</c>, as legacy's <c>SaveMartenChangesMiddleware</c> matched.
     /// </summary>
     /// <remarks>
     /// The one definition of that condition, shared with modules that must know whether a save will follow — the Rebus

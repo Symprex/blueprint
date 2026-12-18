@@ -21,7 +21,7 @@ public sealed class EndToEndAppOptions
     /// <c>Authorization</c> header, unless the request already sets one.
     /// </summary>
     /// <remarks>
-    /// This stands in for the caller-credential pass-through a gateway in Signature365 does by hand today.
+    /// This stands in for the caller-credential pass-through a hand-written consumer gateway does today.
     /// The sample gateway does no credential handling of its own yet, and without this the inner app, which
     /// requires a scoped caller, refuses every hop. Leave it off for an app whose own credential strategy is
     /// what a test is proving, or the harness would supply the header the app was meant to.

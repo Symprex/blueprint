@@ -17,12 +17,12 @@ To migrate real functionality, the rewrite needs a composable execution plan rat
 - Current: `src\Blueprint.SourceGenerator\Generators\Pipelines\HandlerDiscovery.cs`
 - Current: `src\Blueprint.SourceGenerator\Generators\Pipelines\ParameterAnalyzer.cs`
 - Current runtime contract: `src\Blueprint.Runtime\Exec\IOperationExecutorPipeline.cs`
-- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Middleware\OperationExecutorMiddlewareBuilder.cs`
-- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Middleware\IOperationExecutorBuilderScanner.cs`
-- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\CodeGennedExecutor.cs`
-- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint.Http\Middleware\ResourceEventHandler.cs`
-- Legacy generated output: `D:\Projects\Signature365\src\Apps\AdminPortal\Symprex.Signature365.AdminPortal\Internal\Generated\Blueprint\AdminPortalCreateLicenseKeyCommandExecutorPipeline.cs`
-- Signature365 extension evidence: `D:\Projects\Signature365\src\Core\Symprex.Signature365.Common.Core\Api\OperationsHandlerScanner.cs`
+- Legacy: `<legacy Blueprint>\Blueprint\Middleware\OperationExecutorMiddlewareBuilder.cs`
+- Legacy: `<legacy Blueprint>\Blueprint\Middleware\IOperationExecutorBuilderScanner.cs`
+- Legacy: `<legacy Blueprint>\Blueprint\CodeGennedExecutor.cs`
+- Legacy: `<legacy Blueprint>\Blueprint.Http\Middleware\ResourceEventHandler.cs`
+- Legacy generated output: a consuming admin app's generated `CreateLicenseKeyCommandExecutorPipeline.cs`
+- Consumer extension evidence: a consuming app's `OperationsHandlerScanner.cs`
 
 ## Migration goal
 
@@ -91,7 +91,7 @@ This question must be closed before Phase 2 resource-model implementation begins
 
 Decision process:
 
-1. review the concrete Signature365 resource-event scenarios that currently depend on self-query
+1. review the concrete consumer resource-event scenarios that currently depend on self-query
 2. prove whether handler output plus generated post-processing can supply the required event payload and links directly
 3. only if that fails for required scenarios, bless the narrow internal re-query path as the implementation strategy
 

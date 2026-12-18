@@ -369,7 +369,7 @@ public sealed class LegacyActivationCodeFixTests
     {
         // A template whose only placeholder is an auth-claim reference is inferred automatically
         // by the source-generated model, so dropping the argument is behaviour-preserving. This
-        // mirrors every one of Signature365's "/Tenants/{Auth:AccountId}" migrations, which were
+        // mirrors every one of a large consuming app's "/Tenants/{Auth:AccountId}" migrations, which were
         // all dropped to a two-argument [Resource(noun, verb)].
         const string source = """
             namespace Legacy.Blueprint;
@@ -418,7 +418,7 @@ public sealed class LegacyActivationCodeFixTests
     public async Task When_bpmig203_is_reported_on_a_tenantid_resource_key_template_then_code_fix_does_not_register_a_fix()
     {
         // A "{TenantId}" placeholder is bound from the operation's own property rather than an
-        // auth claim; Signature365 hand-rewrote these to "{TenantId:Auth.AccountId}" instead of
+        // auth claim; a large consuming app hand-rewrote these to "{TenantId:Auth.AccountId}" instead of
         // dropping them, so the fix must not attempt that rewrite automatically.
         const string source = """
             namespace Legacy.Blueprint;
@@ -441,7 +441,7 @@ public sealed class LegacyActivationCodeFixTests
     [Xunit.Fact]
     public async Task When_bpmig203_is_reported_on_resource_with_a_details_named_argument_then_code_fix_removes_only_the_resource_key_template_argument()
     {
-        // Mirrors Signature365's GetAccountStateQuery: a pure auth-claim template plus a
+        // Mirrors a real-world GetAccountStateQuery: a pure auth-claim template plus a
         // Details = "..." named argument. The template is dropped but Details is preserved.
         const string source = """
             namespace Legacy.Blueprint;

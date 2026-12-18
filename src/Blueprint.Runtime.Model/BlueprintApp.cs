@@ -196,7 +196,7 @@ public class BlueprintApp
             {
                 // Duplicate rel for the same resource type — the compile-time BPLG004 diagnostic
                 // already warns about this. At runtime, silently skip the later registration so
-                // apps that aggregate operations from multiple services (e.g. admin portals that
+                // apps that aggregate operations from multiple services (e.g. admin apps that
                 // wrap operations from many Contract projects) do not crash on startup.
                 return;
             }

@@ -434,11 +434,11 @@ public class ScopePairClaimAuthorizationProviderTests
     public async Task WithCrudVerbHierarchy_additional_ignored_scopes_are_skipped()
     {
         var provider = ScopePairClaimAuthorizationProvider.WithCrudVerbHierarchy(
-            "Signature365.ReadWrite.All", "legacy.scope");
+            "Contoso.ReadWrite.All", "legacy.scope");
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
             [
-                new Claim("scope", "Signature365.ReadWrite.All"),
+                new Claim("scope", "Contoso.ReadWrite.All"),
                 new Claim("scope", "legacy.scope"),
             ],
             "TestAuth"));
@@ -583,10 +583,10 @@ public class ScopePairClaimAuthorizationProviderTests
             separator: "::",
             legacyScopeMapper: null,
             allowWhenNoScopeClaims: true,
-            additionalIgnoredScopes: ["Signature365.ReadWrite.All", "Signature365ReadWrite"]);
+            additionalIgnoredScopes: ["Contoso.ReadWrite.All", "ContosoReadWrite"]);
 
         // Principal has only ignored scopes — should still be granted access
-        var principal = CreatePrincipal("openid", "profile", "Signature365.ReadWrite.All");
+        var principal = CreatePrincipal("openid", "profile", "Contoso.ReadWrite.All");
         var scopePairs = Resolve(new ScopePair("Template", "Read"));
 
         var result = await provider.IsAuthorizedAsync(
@@ -621,7 +621,7 @@ public class ScopePairClaimAuthorizationProviderTests
     [Fact]
     public async Task An_exact_ignored_scope_set_adds_none_of_the_default_ignored_scopes()
     {
-        // Signature 365 ignores openid and profile but not offline_access: a token whose only scope is offline_access
+        // A legacy consumer ignores openid and profile but not offline_access: a token whose only scope is offline_access
         // carries an API scope, matches nothing and is refused, rather than being read as unrestricted.
         var provider = new ScopePairClaimAuthorizationProvider("scope", "::", ignoredScopes: ["openid", "profile"], allowWhenNoScopeClaims: true);
 
@@ -645,7 +645,7 @@ public class ScopePairClaimAuthorizationProviderTests
     [Fact]
     public async Task An_unauthenticated_caller_is_allowed_when_the_provider_is_told_to_allow_one()
     {
-        // Signature 365's scope check abstains for an unauthenticated caller and leaves refusing it to the permission
+        // A legacy consumer's scope check abstains for an unauthenticated caller and leaves refusing it to the permission
         // check, so registered beside that one it must not refuse first with its own 403.
         var provider = new ScopePairClaimAuthorizationProvider("scope", "::", allowUnauthenticated: true);
 
@@ -729,7 +729,7 @@ public class ScopePairClaimAuthorizationProviderTests
     [Fact]
     public async Task An_ordinal_provider_refuses_a_scope_that_differs_from_the_pair_only_in_case()
     {
-        // Signature 365's scope check is ordinal throughout, so signature::read never satisfied Signature::Read there.
+        // A legacy consumer's scope check is ordinal throughout, so signature::read never satisfied Signature::Read there.
         var provider = CreateOrdinalProvider();
 
         var result = await provider.IsAuthorizedAsync(

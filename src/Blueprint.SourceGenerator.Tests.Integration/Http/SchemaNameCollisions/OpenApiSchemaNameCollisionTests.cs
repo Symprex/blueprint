@@ -14,7 +14,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.SchemaNameCollisions;
 /// Legacy registered each schema under NJsonSchema's <c>DefaultTypeNameGenerator</c>: the first type to reach a name
 /// keeps it, and each later one takes the name with the first free counter from 2 appended. It reached them in the
 /// order it walked the document — operation by operation, a request body before the responses, a type before the types
-/// its properties reach. Signature365's committed Generation document has four such pairs (<c>RuleMatch</c> and
+/// its properties reach. A consuming generation app's committed document has four such pairs (<c>RuleMatch</c> and
 /// <c>RuleMatch2</c>, and so on): each a Generation <c>...ApiResource</c> and the Portal type of the same name that
 /// <c>Replace("ApiResource", "")</c> maps it to.
 /// </para>
@@ -33,7 +33,7 @@ public class OpenApiSchemaNameCollisionTests
     [Fact]
     public void Types_a_formatter_maps_together_take_legacy_counters_in_the_order_the_document_reaches_them()
     {
-        using var document = RenderAsSignature365();
+        using var document = RenderAsLegacyConsumer();
 
         // The log's match is reached first, though the preview sorts first by name and Portal's type sorts first by its own.
         Properties(document, "CollisionMatch").Should().Equal("OnlyOnMatchResource");
@@ -45,7 +45,7 @@ public class OpenApiSchemaNameCollisionTests
     [Fact]
     public void A_name_three_types_share_counts_on_from_2_whichever_way_they_came_to_share_it()
     {
-        using var document = RenderAsSignature365();
+        using var document = RenderAsLegacyConsumer();
 
         // One by the formatter, two by a shared simple name: legacy counted all three as one.
         Properties(document, "CollisionItem").Should().Equal("OnlyOnResource");
@@ -57,7 +57,7 @@ public class OpenApiSchemaNameCollisionTests
     [Fact]
     public void Every_reference_to_a_colliding_type_lands_on_its_own_component()
     {
-        using var document = RenderAsSignature365();
+        using var document = RenderAsLegacyConsumer();
         var holder = Component(document, "CollisionHolder").GetProperty("properties");
 
         RefsIn(holder.GetProperty("Alpha")).Should().Equal(Schemas + "CollisionItem");
@@ -75,7 +75,7 @@ public class OpenApiSchemaNameCollisionTests
     [Fact]
     public void An_enum_shares_the_names_objects_are_given()
     {
-        using var document = RenderAsSignature365();
+        using var document = RenderAsLegacyConsumer();
         var holder = Component(document, "CollisionHolder").GetProperty("properties");
 
         Component(document, "CollisionKind").GetProperty("enum").EnumerateArray().Select(static value => value.GetString()).Should().Equal("Plain", "Fancy");
@@ -87,7 +87,7 @@ public class OpenApiSchemaNameCollisionTests
     [Fact]
     public void Two_distinct_enums_of_one_simple_name_each_get_a_component_with_its_own_values()
     {
-        using var document = RenderAsSignature365();
+        using var document = RenderAsLegacyConsumer();
         var holder = Component(document, "CollisionHolder").GetProperty("properties");
 
         Component(document, "CollisionStatus").GetProperty("enum").EnumerateArray().Select(static value => value.GetString()).Should().Equal("Draft", "Live");
@@ -145,7 +145,7 @@ public class OpenApiSchemaNameCollisionTests
         ComponentNames(document).Should().OnlyHaveUniqueItems();
     }
 
-    private static JsonDocument RenderAsSignature365()
+    private static JsonDocument RenderAsLegacyConsumer()
     {
         return Render(new OpenApiInfoOptions
         {

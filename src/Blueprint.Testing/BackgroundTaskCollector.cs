@@ -9,7 +9,7 @@ namespace Blueprint.Testing;
 /// </summary>
 /// <remarks>
 /// <para>
-/// This class mirrors the S365 <c>BackgroundTaskCollector</c> pattern. Tasks are captured
+/// This class mirrors the legacy <c>BackgroundTaskCollector</c> pattern. Tasks are captured
 /// into public lists so tests can assert on them directly.
 /// </para>
 /// </remarks>
@@ -25,7 +25,7 @@ public sealed class BackgroundTaskCollector : IBackgroundTaskScheduleProvider
     /// Use <c>.OfType&lt;T&gt;()</c> or casting to retrieve specific task types.
     /// </summary>
     /// <remarks>
-    /// Mirrors S365's <c>BackgroundTaskCollector.Enqueued</c> which returns <c>IEnumerable&lt;IBackgroundTask&gt;</c>.
+    /// Mirrors legacy Blueprint consumers' <c>BackgroundTaskCollector.Enqueued</c> which returns <c>IEnumerable&lt;IBackgroundTask&gt;</c>.
     /// </remarks>
     public IEnumerable<object> Enqueued => this._enqueued.Select(static e => (object)e.Task);
 
@@ -43,7 +43,7 @@ public sealed class BackgroundTaskCollector : IBackgroundTaskScheduleProvider
 
     /// <summary>
     /// Gets all collected tasks (enqueued + scheduled + child) as a combined sequence.
-    /// Mirrors the S365 <c>BackgroundTaskCollector.All</c> property.
+    /// Mirrors the legacy <c>BackgroundTaskCollector.All</c> property.
     /// </summary>
     public IEnumerable<object> All =>
         this._enqueued.Select(static e => (object)e.Task)

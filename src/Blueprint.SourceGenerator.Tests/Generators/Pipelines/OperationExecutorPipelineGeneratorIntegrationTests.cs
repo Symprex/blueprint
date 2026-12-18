@@ -853,7 +853,7 @@ public class OperationExecutorPipelineGeneratorIntegrationTests
     }
 
     [Fact]
-    public async Task External_handler_with_full_s365_apioperations_base_class_generates_correctly()
+    public async Task External_handler_with_full_legacy_apioperations_base_class_generates_correctly()
     {
         var source = """
                      using Blueprint;
