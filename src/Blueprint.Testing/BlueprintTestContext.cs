@@ -172,7 +172,7 @@ public sealed class BlueprintTestContext
 
     /// <summary>
     /// Convenience method that creates an authenticated user with scope-pair claims.
-    /// This matches the Signature 365 authorization model where users hold scope pairs
+    /// This matches the legacy authorization model where users hold scope pairs
     /// (noun.verb combinations such as <c>"Template.Read"</c> or <c>"SentEmail.Create"</c>)
     /// that the generated <c>IResourceAuthorizationProvider</c> checks at runtime.
     /// </summary>
@@ -185,7 +185,7 @@ public sealed class BlueprintTestContext
 
     /// <summary>
     /// Convenience method that creates an authenticated user with scope-pair claims stored under
-    /// a custom claim type plus a tenant claim. This covers the common Signature 365 test pattern
+    /// a custom claim type plus a tenant claim. This covers the common legacy test pattern
     /// where every operation runs in a tenant context with specific scope pairs.
     /// </summary>
     /// <param name="tenantId">The tenant identifier to assign.</param>

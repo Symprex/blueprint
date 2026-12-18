@@ -99,4 +99,4 @@ Otherwise: minimised repro → failing test → watch it fail → smallest fix �
 Then ask what would have prevented it. If the answer is structural, say so with specifics — but say it **after** the fix, not instead of it.
 
 ---
-*The six-phase structure, the Phase 1 gate, the debug-tagging convention and the redaction rule are adapted from [mattpocock/skills](https://github.com/mattpocock/skills) `engineering/diagnosing-bugs` (MIT). The one-hypothesis-at-a-time and escalation rules come from the Signature365 `systematic-debugging` skill.*
+*The six-phase structure, the Phase 1 gate, the debug-tagging convention and the redaction rule are adapted from [mattpocock/skills](https://github.com/mattpocock/skills) `engineering/diagnosing-bugs` (MIT). The one-hypothesis-at-a-time and escalation rules come from an internal Symprex product's `systematic-debugging` skill.*

@@ -7,12 +7,12 @@ namespace Blueprint.SourceGenerator.Tests.Generators.ApiResource;
 /// Proves that the generated <c>Object</c> override names a resource by the rule legacy Blueprint named it by.
 /// </summary>
 /// <remarks>
-/// Legacy (Signature365 <c>origin/master</c>, <c>Blueprint.Http/ApiResource.cs:28-31</c>, <c>:68-77</c>) set <c>$object</c> to
+/// Legacy Blueprint's <c>ApiResource</c> set <c>$object</c> to
 /// <c>GetTypeName(GetType())</c>: <c>Replace("ApiResource")</c>, <c>Replace("Resource")</c>, <c>Replace("DTO")</c>, each
 /// wherever it occurs, then <c>Camelize</c>, which raises the character at the start and after each underscore, removing
 /// the underscore, and lowers the first character only. <c>ApiResource.GetTypeName</c> is that rule (R167), so the
 /// override must be too, or a resource's <c>$object</c> and its events' <c>eventId</c> and <c>resourceObject</c> disagree.
-/// An explicit name of a legacy resource, such as Signature365's <c>GatewayImportRunApiResource</c>
+/// An explicit name of a legacy resource, such as a consuming gateway's <c>GatewayImportRunApiResource</c>
 /// (<c>[JsonSchema("ImportRun")]</c>, <c>this.Object = ....Name.Camelize()</c>), was camelized the same way.
 /// </remarks>
 public class ApiResourceObjectNameTests

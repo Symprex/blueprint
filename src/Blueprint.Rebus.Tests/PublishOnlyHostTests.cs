@@ -13,8 +13,8 @@ namespace Blueprint.Rebus.Tests;
 /// emits for an app with a <c>[BlueprintAppScan]</c>.
 /// </summary>
 /// <remarks>
-/// Legacy Signature365's GraphProxy, which declares no operations, called <c>AddBlueprintApi</c> only because its Rebus
-/// setup went through Blueprint (Signature365 <c>8b40ecc961</c>, <c>GraphProxy/Startup.cs:95-100</c>). Legacy's
+/// A legacy Blueprint app's Graph proxy service, which declares no operations, called <c>AddBlueprintApi</c> only because its Rebus
+/// setup went through Blueprint. Legacy's
 /// activator needed only the data model to be built (<c>BlueprintRebus/BlueprintApiActivator.cs:28-31</c>), the Rebus
 /// configuration for a message that was not an operation (:64), and the executor only to run an operation (:88). This
 /// one needs the same: the app (<c>BlueprintApiActivator.cs:52</c>), the configuration (:143) and the executor only for

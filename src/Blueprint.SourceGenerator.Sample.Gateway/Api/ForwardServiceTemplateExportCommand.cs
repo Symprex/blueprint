@@ -7,7 +7,7 @@ namespace Blueprint.SourceGenerator.Sample.Gateway.Api;
 /// <summary>
 /// Starts a template export job through a hand-written forward, as the gateway's own service identity. Its key is marked
 /// <c>[IdempotencyKey(Forwarded = true)]</c>: the gateway stores nothing and copies the key into the inner command, whose
-/// forward sends it derived from the caller (ADR 0003, App-wide keys).
+/// forward sends it derived from the caller (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md, App-wide keys).
 /// </summary>
 [ApiOperations("GatewayTemplates")]
 [MustBeAuthenticated]

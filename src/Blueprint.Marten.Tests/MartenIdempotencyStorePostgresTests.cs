@@ -15,7 +15,7 @@ namespace Blueprint.Marten.Tests;
 /// in-memory store does. A record is inserted into the operation's session and committed by its save, with the change, or
 /// not at all; one another request committed first makes that save throw <see cref="ConcurrencyConflictException"/>; an
 /// expired one is replaced, without losing that clash when two requests replace it at once; and each tenant's records are
-/// its own (ADR 0003).
+/// its own (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md).
 /// </summary>
 /// <remarks>
 /// <see cref="PostgresFactAttribute"/>s, run against the container the test process starts or the database

@@ -21,7 +21,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// <summary>
 /// Issue #242: an app that opts in with <c>UseIdempotencyKeys()</c> answers a repeat of a request to any of its eligible
 /// commands, which declare no <c>[IdempotencyKey]</c> property, from the key the request sends, with the first answer
-/// (ADR 0003, App-wide keys). An app that does not opt in, and a request without a key, run exactly as before.
+/// (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md, App-wide keys). An app that does not opt in, and a request without a key, run exactly as before.
 /// </summary>
 public class AppWideIdempotencyKeyIntegrationTests
 {

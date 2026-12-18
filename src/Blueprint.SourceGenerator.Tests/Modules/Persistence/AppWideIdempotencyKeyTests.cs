@@ -7,7 +7,7 @@ namespace Blueprint.SourceGenerator.Tests.Modules.Persistence;
 /// <summary>
 /// Issue #242: a command that declares no <c>[IdempotencyKey]</c> property, but could, is marked eligible for the app-wide
 /// key <c>UseIdempotencyKeys()</c> turns on, and its pipeline carries the replay and record steps, dormant unless its app
-/// opted in, with the concurrency rerun only for a request that sent a key (ADR 0003, App-wide keys). A command that could
+/// opted in, with the concurrency rerun only for a request that sent a key (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md, App-wide keys). A command that could
 /// not take a key is skipped, not refused.
 /// </summary>
 public class AppWideIdempotencyKeyTests

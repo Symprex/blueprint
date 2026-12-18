@@ -7,7 +7,7 @@ namespace Blueprint.SourceGenerator.Sample.Api;
 /// a tenant ID from a hypothetical <c>ITenantAccessor</c> ambient service.
 /// </summary>
 /// <remarks>
-/// In Signature365, this pattern ensures background tasks execute in the same tenant scope
+/// In a multi-tenant consumer, this pattern ensures background tasks execute in the same tenant scope
 /// as the original request. The tenant ID stored in the envelope travels through Hangfire
 /// serialization and is restored before the handler runs.
 /// </remarks>

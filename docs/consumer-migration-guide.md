@@ -1,6 +1,6 @@
 # Consumer migration guide
 
-This guide walks through migrating a legacy Blueprint application (such as a Signature365 service) to the source-generated Blueprint stack. The new stack replaces runtime middleware discovery with compile-time code generation, giving you deterministic pipelines, build-time validation, and zero-reflection execution.
+This guide walks through migrating a legacy Blueprint application (such as one service of a larger estate) to the source-generated Blueprint stack. The new stack replaces runtime middleware discovery with compile-time code generation, giving you deterministic pipelines, build-time validation, and zero-reflection execution.
 
 ## Prerequisites
 
@@ -282,7 +282,7 @@ blueprint.AddOperationAuthoriser<TenantIsolationAuthoriser>();
 string or body — like any other property, and appears in the OpenAPI document where the request carries it. `TenantModule`
 fills it from the caller's tenant only when the caller is authenticated and the request left it unset; a tenant the
 caller names is what the authorisers see, so an authoriser such as the one above is what stops a caller using another
-tenant's. For a type-converter `TenantId` (such as Signature365's `ApiId`), an authenticated caller with no tenant that
+tenant's. For a type-converter `TenantId` (such as a legacy app's `ApiId`), an authenticated caller with no tenant that
 leaves it unset has the converter called with null, as legacy's `ApiId.Hydrate(null)` was. Mark a `TenantId`
 `[FromAuthContext]` to take it from the caller's claims alone. Coming from legacy Blueprint nothing changes. Coming from
 v1.0.2, a non-route `TenantId` was never read from the request, was left out of the OpenAPI document, and was filled from
@@ -330,7 +330,7 @@ A descriptor allows anonymous access for an `[AllowAnonymous]` operation, for ev
 was, so such a task executed with no user is now refused where legacy ran it — and for every message an
 `AddBlueprintRebusConsumer` subscribes to, from the moment
 the app is made, whether the consumer is registered before or after `AddBlueprintApi` — as legacy's
-`BackgroundTaskAllowAnonymousConvention` and Signature365's `RebusScannerConvention` marked them at start-up. An
+`BackgroundTaskAllowAnonymousConvention` and its Rebus scanner convention marked them at start-up. An
 integration can mark descriptors the same way with an `IOperationDescriptorConvention`. Coming from legacy Blueprint
 nothing changes. Coming from v1.0.5 or earlier, an operation with no link was neither refused nor authorised, and was given
 no user's context, so its handler's `Identity` was `null` whoever executed it; a subscribed message was marked anonymous
@@ -343,9 +343,9 @@ operation by default (`skipAuthorisation` defaults to `false`): it is refused wi
 with the user's context it inherits, which is reused rather than loaded again. The parent's `SkipAuthorisation` is not
 inherited. A resource event's self query is still executed skipping authorisation, as the framework passes
 `skipAuthorisation: true` for it. This is what legacy Blueprint did: its `CreateNested` left `SkipAuthorisation` false and
-its nested pipeline kept the authorisation middleware (Signature365 `8b40ecc961`, `Blueprint/ApiOperationContext.cs:163-180`,
-`Authorisation/AuthorisationMiddlewareBuilder.cs:21`), while its `ResourceEventHandler` set `SkipAuthorisation = true` on
-the self query's nested context (`Blueprint.Http/Middleware/ResourceEventHandler.cs:113-121`). Coming from legacy Blueprint
+its nested pipeline kept the authorisation middleware (legacy `ApiOperationContext.CreateNested` and
+`AuthorisationMiddlewareBuilder`), while its `ResourceEventHandler` set `SkipAuthorisation = true` on
+the self query's nested context. Coming from legacy Blueprint
 nothing changes. Coming from v1.0.5 or earlier, `CreateNested` skipped authorisation unless told otherwise; a caller that
 relied on that must pass `skipAuthorisation: true`. A call compiled against v1.0.5 keeps the old default until it is
 recompiled, as an optional parameter's default is compiled into the call.
@@ -888,8 +888,7 @@ app.UseBlueprintTaskRunner();
 app.UseEndpoints(endpoints => endpoints.MapRazorPages());
 ```
 
-As legacy's `TaskRunnerMiddleware` did (`Blueprint.Tasks.AspNetCore/TaskRunnerMiddleware.cs:32-36` at Signature365
-`8b40ecc961`), it awaits the rest of the pipeline and then calls `RunNowAsync()` on the request's
+As legacy Blueprint's `TaskRunnerMiddleware` did, it awaits the rest of the pipeline and then calls `RunNowAsync()` on the request's
 `IBackgroundTaskScheduler`, whatever status the request was answered with, and releases nothing when the rest of the
 pipeline throws. Two differences:
 
@@ -920,8 +919,8 @@ The generated pipeline for background tasks includes validation, unit-of-work, m
 **Behaviour change for plain Rebus handlers (v1.0.3).** Before v1.0.3, a background task that a plain (non-operation)
 `IHandleMessages<T>` enqueued through its `IBackgroundTaskScheduler` was never released: only a generated pipeline
 flushed the scheduler, and `BlueprintApiActivator` ran no pipeline around such a handler, so the task was discarded with
-the message's scope. Legacy ran every subscribed message as an operation whose pipeline called `RunNowAsync()` after its
-save (`AccessTokenRenewalFailedEventExecutorPipeline.cs:74-82` at Signature365 `8b40ecc961`). The activator now releases
+the message's scope. Legacy ran every subscribed message as an operation whose generated pipeline called `RunNowAsync()` after its
+save. The activator now releases
 the scope's tasks when Rebus commits the message's transaction, straight after it saves the scope's unit of work, and:
 
 - only when the delivery succeeded — not for a handler that threw, a save that threw, or a message moved to the error
@@ -934,8 +933,7 @@ A consumer whose plain handlers enqueue tasks sees them dispatched. One with no 
 sees no change.
 
 **Behaviour change for recurring tasks on Hangfire (v1.0.3).** `Blueprint.Hangfire`'s `HangfireRecurringTaskProvider`
-now registers and removes recurring jobs as legacy Blueprint's provider did (Signature365 `8b40ecc961`,
-`Blueprint.Tasks.Hangfire/HangfireRecurringTaskProvider.cs:52-66,85-86`). Before v1.0.3 it registered every declared
+now registers and removes recurring jobs as legacy Blueprint's `HangfireRecurringTaskProvider` did. Before v1.0.3 it registered every declared
 schedule at host start under a `blueprint:{Name}` id and removed nothing. Now:
 
 - **Registration runs from a scheduler job, not at start-up.** Start-up only installs the recurring job
@@ -945,7 +943,7 @@ schedule at host start under a `blueprint:{Name}` id and removed nothing. Now:
 - **Every undeclared recurring job is removed.** Each registration removes every recurring job the Hangfire storage
   lists that is not a declared schedule and is not the scheduler job, whatever its id. In a storage shared with other
   apps or with recurring jobs created outside Blueprint, those jobs are removed too, as they were under legacy;
-  partition the storage by app (as Signature365's `RecurringJobPartitionedSqlServerStorage` does) before upgrading.
+  partition the storage by app (for example with a storage that partitions recurring jobs per app) before upgrading.
 - **Job ids change** to legacy's `{SchedulerType}:{Name}`, so the jobs v1.0.2 registered under `blueprint:{Name}` are
   removed by the first registration and replaced.
 - **A scheduler that throws declares nothing.** Its exception is logged ("Its recurring tasks will be removed") and its
@@ -978,10 +976,9 @@ public partial class PreviewCommand : ICommand<OkResult<Preview>> { }
 
 **Behaviour change for queries (v1.0.3).** Before v1.0.3 only commands and background tasks saved the unit of work,
 opened a Rebus transaction scope and enlisted it (`IRebusTransactionEnlistment`); a query did none of them. Legacy
-Blueprint did all three after any operation: Signature365's `SaveMartenChangesMiddleware` and
+Blueprint did all three after any operation: its Marten `SaveMartenChangesMiddleware` and
 `UseMartenAsOutboxMiddleware` matched every operation without `[DoNotSaveChanges]`, and
-`StartRebusTransactionScopeMiddleware` every one without `[NoRebusTransaction]`
-(`Common/Data/Marten/SaveMartenChangesMiddleware.cs:24-29` at Signature365 `8b40ecc961`). A query now does too:
+`StartRebusTransactionScopeMiddleware` every one without `[NoRebusTransaction]`. A query now does too:
 
 - a document a query stores in the scope's session is saved, and a message it sends is held in its Rebus transaction
   and sent when the query completes, rather than at once (through the enlisted outbox, where one is registered);
@@ -1091,11 +1088,10 @@ A task that relied on its outbox messages being dropped needs `[DoNotPublishMess
 **Behaviour change for handlers of a base message type (v1.0.3).** Before v1.0.3, `AddBlueprintRebusConsumer`
 registered each scanned `IHandleMessages<T>` for its own `T` only, and `BlueprintApiActivator` resolves a message's
 handlers by the message's exact type, so a handler of a base class or interface never ran for a derived message:
-Signature365's `SurveyThankYouKvPushHandler`, an `IHandleMessages<SurveyEditedEvent>`, did nothing for a
+a consumer's `SurveyThankYouKvPushHandler`, an `IHandleMessages<SurveyEditedEvent>`, did nothing for a
 `SurveyPausedEvent : SurveyEditedEvent`, which Rebus then failed to dispatch. Legacy made every subscribed message an
 operation and gave it every scanned handler of a type it could be assigned to
-(`Symprex.Signature365.BlueprintRebus/RebusHandleMessageOperationExecutorBuilderScanner.cs:50-75` at Signature365
-`8b40ecc961`). `AddBlueprintRebusConsumer` now does the same when it scans the calling assembly:
+(legacy's `RebusHandleMessageOperationExecutorBuilderScanner`). `AddBlueprintRebusConsumer` now does the same when it scans the calling assembly:
 
 - a scanned `IHandleMessages<TBase>` is also registered as the handler of every subscribed message type assignable to
   `TBase`, whether `TBase` is a base class or an interface;
@@ -1106,8 +1102,8 @@ operation and gave it every scanned handler of a type it could be assigned to
 
 A handler that implements both `IHandleMessages<TBase>` and `IHandleMessages<TDerived>` now runs twice for a subscribed
 `TDerived`, both times through its `TDerived` method, as legacy's pipeline called it twice: its scanner matched the
-handler once per interface and kept both (`RebusHandleMessageOperationExecutorBuilderScanner.cs:54-74`,
-`ApiOperationDescriptor.cs:179-194`). Handlers registered by hand rather than by the scan are unchanged.
+handler once per interface and kept both (legacy's `RebusHandleMessageOperationExecutorBuilderScanner` and
+`ApiOperationDescriptor`). Handlers registered by hand rather than by the scan are unchanged.
 
 **Behaviour change for deferring an operation delivered as a message (v1.0.7).** In the handler of an operation that
 Rebus delivers, `bus.Advanced.TransportMessage.Defer(delay)` and `Forward(address)` now act on the message being handled,
@@ -1115,15 +1111,14 @@ and an injected Rebus `IMessageContext` is that message's context, so a handler 
 deferring after a number of attempts. Before v1.0.7 both calls threw `KeyNotFoundException: Could not find an item with
 the key 'stepContext'`, and resolving `IMessageContext` threw "Attempted to resolve IMessageContext outside of a Rebus
 handler": `BlueprintApiActivator` and the generated pipeline run such a handler inside a `RebusTransactionScope` of their
-own, which hides the message being handled from Rebus. Legacy Blueprint failed the same way (Signature365's
-`Symprex.Signature365.BlueprintRebus`, fixed there in the same way by Signature365 PR #7001). A plain `IHandleMessages<T>`
+own, which hides the message being handled from Rebus. Legacy Blueprint failed the same way, and a consumer's Rebus integration fixed it there in the same way. A plain `IHandleMessages<T>`
 and a `[NoRebusTransaction]` operation run in the message's own transaction, so neither call threw there, and a
 `[NoRebusTransaction]` operation is unchanged.
 
 A plain `IHandleMessages<T>` whose message's transaction has an outbox enlisted in it — which `BlueprintApiActivator` does
 whenever an `IUnitOfWork` is registered — changes too. Before v1.0.7 its deferred or forwarded copy was held by that outbox,
 so completing the message saved it and needed the database: a handler deferring because the database was down, as
-Signature365's Billing `ActiveUserEventHandler` does, failed the delivery instead, and the message went to the error queue
+a billing service's `ActiveUserEventHandler` might, failed the delivery instead, and the message went to the error queue
 once its retries ran out. The copy is now sent in a transaction of its own, past the outbox, once the message's transaction
 has committed — after the unit of work's save — and never when a handler throws or the save fails. A handler that wrote or
 sent nothing else therefore completes its message without the database. Legacy Blueprint ran such a handler in a pipeline
@@ -1250,10 +1245,9 @@ optional segment but leaves one before it null, such as `Month` but not `Year` i
 build too (BPGW029), since the forward would have no URL to send; `[Hide]` the earlier one if the inner operation or
 `OnMap` sets it.
 
-**Behaviour change (v1.0.3).** A client registered with `AddBlueprintClient<TInterface, TImplementation>` (since the next major release `TImplementation` must be a generated `[BlueprintClient]`; see [Migrating Signature 365 service clients](#migrating-signature-365-service-clients-to-blueprint-clients)) serialises and
+**Behaviour change (v1.0.3).** A client registered with `AddBlueprintClient<TInterface, TImplementation>` (since the next major release `TImplementation` must be a generated `[BlueprintClient]`; see [Migrating legacy service clients](#migrating-legacy-service-clients-to-blueprint-clients)) serialises and
 deserialises through the app's configured `BlueprintJsonOptions` (`services.AddOptions<BlueprintJsonOptions>()` or
-`ConfigureJson`), as legacy's did: its `BlueprintHttpClient` took `IOptions<BlueprintJsonOptions>` from DI
-(`Common.Core/Api/BlueprintHttpClientRegistration.cs:83`, `BlueprintHttpClient.cs:40-44` in Signature365). Before v1.0.3
+`ConfigureJson`), as legacy's did: its `BlueprintHttpClient` took `IOptions<BlueprintJsonOptions>` from DI. Before v1.0.3
 it always used Blueprint's defaults, so a NodaTime `Instant` (or any other converter-dependent type) in a
 service-to-service request or response could not be read (`JsonException`) or was written in another format. An app that
 configures no options gets the defaults, as before. `AddBlueprintHttpClient<TApp>` is unchanged: it takes its
@@ -1271,8 +1265,8 @@ default name are given it, not a named or per-scope copy. Options you configure 
 still has a schema component in the document, though it references none and the operation has no `requestBody`: a closed
 empty object, `{"type":"object","description":…,"additionalProperties":false}`, keyed as the operation type's own schema
 is (by `OpenApiRequestBodyNaming` and the `SchemaNameFormatter`) and described by the type's XML summary. Legacy
-registered the schema of the operation's type as it generated it and only then dropped the empty body
-(`Blueprint.OpenApi/OpenApiDocumentBuilder.cs:347`, `:357-360`, `:601-611` in Signature365); Signature365's 18 legacy
+registered the schema of the operation's type as it generated it and only then dropped the empty body (legacy's
+`OpenApiDocumentBuilder`); a large consuming estate's 18 legacy
 documents carry 128 such operations and 128 such components, and no GET has one. A client generated from the document
 gets a factory and a validator for each (a form built around a body-less command needs one). Default naming writes none,
 as before.
@@ -1280,7 +1274,7 @@ as before.
 The same holds for an operation published as GET and another method (legacy generated per method, so it had the
 component from the non-GET one), and for a body an operation processor (`OpenApiOperationProcessorOptions`) empties and
 drops: legacy's `ConfigureOperation` edited the registered schema in place and then removed the body, so the emptied
-component stayed. Signature365's Portal drops an auto-populated `TenantId` this way from 22 commands whose only body
+component stayed. One consuming portal app drops an auto-populated `TenantId` this way from 22 commands whose only body
 property it is.
 
 **Behaviour change (v1.0.3).** Under `OpenApiSchemaNaming.Legacy`, a validation attribute implies a schema `format` only
@@ -1340,7 +1334,7 @@ above. See `Streaming request bodies` in the `using-blueprint` skill.
 ## Upgrading to 4.0.0
 
 **Breaking: resource-event self queries and nested execution are removed (v4.0.0).** The reasoning is in
-[ADR 0004](adr/0004-resource-events-carry-their-own-data.md). What goes, and what to write instead:
+[Resource events carry their own data; self queries and nested execution are removed](adr/2026-12-15-resource-events-carry-their-own-data.md). What goes, and what to write instead:
 
 | Removed in 4.0 | Instead |
 |---|---|
@@ -1369,7 +1363,7 @@ return CampaignEvents.Created.New(campaign);
 Keep a shared loader, and make the GET handler a thin wrapper over it so the query and the event data cannot drift apart,
 only where it works from the entities the handler has tracked, or where the handler saves first. A handler's own save
 commits on its own and stays when the attempt fails: a `[RetryOn]` rerun finds what it wrote, so the rerun must tolerate it (a find-or-create does) or it creates it twice, and
-under `[IdempotencyKey]` only the pipeline's save is held to the key (ADR 0001 and ADR 0003). Prefer mapping.
+under `[IdempotencyKey]` only the pipeline's save is held to the key ([Rerunning an operation after a refused save](adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md) and [Replaying a repeated request from an idempotency store](adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md)). Prefer mapping.
 
 **A deleted event with no data.** On 3.x the query constructors were the only way to raise a deleted event without data. In
 4.0 give `ForHref` the URL the generator built on the GET query that holds the resource's self link:
@@ -1575,7 +1569,7 @@ it is now wrapped in `oneOf` too.
 **Behaviour change for an operation's and a parameter's deprecation message under `Legacy` naming (v1.0.3).** Under
 `SchemaNaming = Legacy`, a deprecated operation's or parameter's message is written as `x-deprecatedMessage`, as a
 deprecated property's is, and no longer as `x-deprecated-reason`; `deprecated: true` is unchanged. Legacy Blueprint's own
-document generator never marked an operation or parameter deprecated (none of Signature365's 18 legacy documents has
+document generator never marked an operation or parameter deprecated (none of a large consuming estate's 18 legacy documents has
 one), so this follows the key NJsonSchema wrote for a schema, which NSwag's parameter is. `Default` naming still writes
 `x-deprecated-reason`.
 
@@ -1681,7 +1675,7 @@ After migration, verify:
 
 ## Consumer-space companion packages
 
-The source-generated Blueprint framework provides proven extensibility seams for consumer-specific infrastructure. Signature365 services should implement these as companion generator packages in their own repositories:
+The source-generated Blueprint framework provides proven extensibility seams for consumer-specific infrastructure. Consuming services should implement these as companion generator packages in their own repositories:
 
 ### Marten / EF Core persistence
 
@@ -1845,9 +1839,9 @@ rather than runtime:
 | BPOW001–002 | Property ownership route placeholder mismatches |
 | BPMIG001–200 | Migration diagnostics for legacy patterns |
 
-## Full migration example: Signature365-style service
+## Full migration example: a typical legacy service
 
-This shows the complete before/after for a typical Signature365 service startup.
+This shows the complete before/after for a typical legacy Blueprint service startup.
 
 ### Before (legacy Blueprint)
 
@@ -1868,7 +1862,7 @@ public class Startup
                 .ScanCallingAssembly()
                 .Scan(typeof(ITemplatesApi).Assembly))
             .AddOpenApi(o => { o.PostConfigure = d => { d.Info = new OpenApiInfo { Title = "Templates API" }; }; })
-            .AddAuthentication(a => a.UseContextLoader<Sig365UserContextFactory>())
+            .AddAuthentication(a => a.UseContextLoader<LegacyUserContextFactory>())
             .AddAuthorisation()
             .AddResourceEvents<BusResourceEventAuditRepository>());
     }
@@ -1899,7 +1893,7 @@ public class Startup
 
         services.AddBlueprintApi<TemplatesBlueprintApp, TemplatesBlueprintAppExecutor>(blueprint =>
         {
-            blueprint.AddUserAuthorisationContextFactory<Sig365UserContextFactory>();
+            blueprint.AddUserAuthorisationContextFactory<LegacyUserContextFactory>();
             blueprint.AddResourceEventAuditSink<BusResourceEventAuditSink>();
             blueprint.AddUnitOfWork<MartenUnitOfWork>();
             blueprint.AddMessageOutbox<RebusMessageOutbox>();
@@ -2014,13 +2008,13 @@ v1.0.2 it was a plain `Exception` with only `StatusCode` and `ResponseBody`, whi
   exception); a 404 with a body that is not JSON becomes `not_found`; any other body that is not JSON becomes
   `invalid_json`; an unreachable server becomes `service_unavailable` (500) and a timeout `service_timeout` (408).
 
-### Migrating Signature 365 service clients to Blueprint clients
+### Migrating legacy service clients to Blueprint clients
 
-**Breaking change (next major release).** Signature 365's `ServiceApiSourceGenerator` clients move to Blueprint's `[BlueprintClient]`. The generated `IXApi` method signatures are unchanged, so call sites and NSubstitute mocks keep compiling; what changes is the declaration, the extension points and the registration. A consumer on the previous major release is unaffected until it upgrades, and the upgrade is made in one step.
+**Breaking change (next major release).** Clients generated by a consumer's legacy `ServiceApiSourceGenerator` move to Blueprint's `[BlueprintClient]`. The generated `IXApi` method signatures are unchanged, so call sites and NSubstitute mocks keep compiling; what changes is the declaration, the extension points and the registration. A consumer on the previous major release is unaffected until it upgrades, and the upgrade is made in one step.
 
 #### Source changes
 
-| Before (S365 / previous Blueprint) | After |
+| Before (legacy consumer / previous Blueprint) | After |
 |---|---|
 | `[ServiceApiInclude(typeof(Op))]` | `[BlueprintClient]` on the class, plus `[BlueprintClientInclude(typeof(Op))]` per operation |
 | `api.UpdateJwt(jwt)` | `api.WithCredential(new BearerTokenCredential(jwt))`, which returns a new client and leaves the original unchanged |
@@ -2028,7 +2022,7 @@ v1.0.2 it was a plain `Exception` with only `StatusCode` and `ResponseBody`, whi
 | Direct use of `DefaultModifyRequest` | `protected WithRequestModifier(Action<HttpRequestMessage>)` (`private` on a sealed client) |
 | The `BlueprintHttpClient` interface property | Removed; the transport is private to the generated client |
 | `new XApi(new BlueprintHttpClient<RuntimeScanBlueprintApp>(httpClient, jsonOptions))` | `new XApi(new BlueprintHttpClient(httpClient, jsonOptions))` |
-| `AddBlueprintClient<IX, X>((sp, c) => …, typeof(Op).Assembly)` (the trailing `contractsAssembly` was optional, and most S365 sites omitted it; it returned `void`) | `AddBlueprintClient<IX, X>((sp, c) => …)`, which returns `IHttpClientBuilder` |
+| `AddBlueprintClient<IX, X>((sp, c) => …, typeof(Op).Assembly)` (the trailing `contractsAssembly` was optional, and most call sites omitted it; it returned `void`) | `AddBlueprintClient<IX, X>((sp, c) => …)`, which returns `IHttpClientBuilder` |
 | `RuntimeScanBlueprintApp`, non-generic `CallAsync`/`SendVoidAsync`, `BlueprintHttpClient.From<TApp>` | Removed; use the generated client, or `BlueprintHttpClient<TApp>` with your own app |
 | A test reading `[ServiceApiInclude]` by reflection | No replacement: `[BlueprintClient]` and `[BlueprintClientInclude]` are `[Conditional("CODE_ANALYSIS")]` and absent from the compiled assembly |
 
@@ -2078,8 +2072,8 @@ Notes on each change:
 
 - **Query keys.** Blueprint servers bind query strings case-insensitively, so a Blueprint service reads either form. A non-Blueprint server, a gateway matching on the exact key or a recorded fixture does not; update it.
 - **`bool?`.** `bool.TryParse` accepts both spellings. A server or fixture comparing the raw text must expect `True`/`False`.
-- **Non-query properties on GET.** The research found none in Signature 365: the only header-bound property is `IdempotencyKey`, on two POST operations, and it is sent in the body on both paths.
-- **URL templates.** In Signature 365 only `CheckTenantDomainsCommand` declares two. Supply the placeholder the first template needs.
+- **Non-query properties on GET.** The research found none in a large consuming estate: the only header-bound property is `IdempotencyKey`, on two POST operations, and it is sent in the body on both paths.
+- **URL templates.** In that estate only `CheckTenantDomainsCommand` declares two. Supply the placeholder the first template needs.
 
 #### Typed extension methods are opt-in
 
@@ -2113,7 +2107,7 @@ A declared-mode migration, from an inheriting operation:
 // Before: inherits every inner property, rules and all, and forwards by hand.
 public class CreateImportRunCommand : Inner.CreateImportRunCommand, ICommand<ImportRunApiResource>
 {
-    public static async Task<ImportRunApiResource> Invoke(CreateImportRunCommand operation, IImportApi api)
+    public static async Task<ImportRunApiResource> Invoke(CreateImportRunCommand operation, IImportRunsApi api)
     {
         return await api.CreateImportRunAsync(new Inner.CreateImportRunCommand
         {
@@ -2259,7 +2253,7 @@ the `Expandable<T>` properties of its data expanded too, as legacy did: the path
 An expander that cannot expand because the upstream system failed (for example an authentication
 error calling Microsoft Graph) leaves `Value` null and sets `Expandable<T>.ExpandError` to a reason
 such as `"authentication_error"`. It is serialised as `expandError` and written as `null` when unset,
-the same wire shape as Signature365's legacy `Expandable<T>`.
+the same wire shape as legacy Blueprint consumers' `Expandable<T>`.
 
 ## Source-generation optimization notes
 

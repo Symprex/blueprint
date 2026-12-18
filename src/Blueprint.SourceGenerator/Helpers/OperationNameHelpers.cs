@@ -20,7 +20,7 @@ internal static class OperationNameHelpers
     /// <summary>
     /// Gives the descriptor name of an operation type exactly as legacy Blueprint did:
     /// <c>apiOperationType.Name.Replace("Query", string.Empty).Replace("Command", string.Empty).ToPascalCase()</c>
-    /// (S365 <c>8b40ecc961</c>, <c>backend/src/Blueprint/Blueprint/ApiOperationDescriptor.cs:50</c>). So
+    /// (legacy Blueprint's <c>ApiOperationDescriptor</c>). So
     /// <c>GetSentEmailQuery</c> is <c>GetSentEmail</c>, but <c>GenerateVCardQuery</c> is <c>GeneratevCard</c> and
     /// <c>GetInvoicesV2Query</c> is <c>GetInvoicesv2</c>. The name flows to OpenAPI <c>operationId</c> values,
     /// request-body schema keys, <c>x-links</c> and anything reading <c>ApiOperationDescriptor.Name</c>, such as an
@@ -48,8 +48,8 @@ internal static class OperationNameHelpers
     }
 
     /// <summary>
-    /// Ports legacy Blueprint's <c>StringExtensions.ToPascalCase</c> (S365 <c>8b40ecc961</c>,
-    /// <c>backend/src/Blueprint/Blueprint/Utilities/StringExtensions.cs:65-120</c>) character for character: a space,
+    /// Ports legacy Blueprint's <c>StringExtensions.ToPascalCase</c>
+    /// character for character: a space,
     /// <c>-</c> or <c>_</c> is dropped and upper-cases the next character; a digit is kept and upper-cases the next
     /// character; the first character is upper-cased; after that a letter keeps its case only when the next character is
     /// lower-case, or when it is <c>A</c> or <c>I</c> and the previous character is lower-case, and is otherwise
@@ -119,7 +119,7 @@ internal static class OperationNameHelpers
     /// applied: every ordinal occurrence of <paramref name="removal"/> is removed from a name that
     /// <see cref="GetDescriptorName"/> has already produced. That order and those semantics are legacy Blueprint's
     /// <c>descriptor.Name.Replace(prefix, string.Empty)</c> convention, which ran on the constructed descriptor's name
-    /// (S365 <c>8b40ecc961</c>, <c>Blueprint/Configuration/OperationScanner.cs:286-303</c>), so on the cased name.
+    /// (legacy Blueprint's <c>OperationScanner</c>), so on the cased name.
     /// </summary>
     /// <param name="descriptorName">The descriptor name <see cref="GetDescriptorName"/> gave the operation.</param>
     /// <param name="removal">The text the app removes; an empty value leaves the name unchanged.</param>

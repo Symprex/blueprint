@@ -8,7 +8,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 
 /// <summary>
 /// Proves the items of a collection whose element is a nullable value type (<c>double?[]</c>, <c>List&lt;int?&gt;</c>)
-/// carry <c>"nullable": true</c>, as legacy Blueprint's document had them (Signature365's
+/// carry <c>"nullable": true</c>, as legacy Blueprint's document had them (a consuming app's
 /// <c>SurveyApiResource.ScoreTrend</c>), while the items of a collection of non-nullable value types stay as they were.
 /// </summary>
 public sealed class OpenApiNullableValueItemsTests

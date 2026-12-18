@@ -276,7 +276,7 @@ public class HandlerDiscoveryTests
     [Fact]
     public void FindHandler_WithBaseClassProperties_DetectsPropertyInjections()
     {
-        // Arrange — mirrors the S365 ApiOperations pattern
+        // Arrange — mirrors the legacy consumers' ApiOperations base class pattern
         var source = """
             using Blueprint.Model;
             using Blueprint.Runtime.Exec;

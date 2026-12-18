@@ -11,7 +11,7 @@ namespace Blueprint.Marten.MessageInbox;
 /// <summary>
 /// A hosted service that deletes the <see cref="MessageInboxEntry"/> documents that have expired, in every tenant, once when the
 /// host starts and then every <see cref="ExpiredMessageInboxEntryCleanupOptions.Interval"/>. Registered by
-/// <see cref="MartenServiceCollectionExtensions.AddMartenMessageInbox"/> (ADR 0005).
+/// <see cref="MartenServiceCollectionExtensions.AddMartenMessageInbox"/> (docs/adr/2026-12-02-an-inbox-drops-a-redelivered-rebus-message.md).
 /// </summary>
 /// <remarks>
 /// <para>

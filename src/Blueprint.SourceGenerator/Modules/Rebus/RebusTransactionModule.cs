@@ -35,9 +35,8 @@ namespace Blueprint.SourceGenerator.Modules;
 /// </para>
 /// <para>
 /// Every operation participates — commands, background tasks and queries alike — as legacy's
-/// <c>StartRebusTransactionScopeMiddleware</c> matched any operation without <c>[NoRebusTransaction]</c> (Signature365
-/// <c>8b40ecc961</c>, <c>BlueprintRebus/StartRebusTransactionScopeMiddleware.cs:25-30</c>; Portal
-/// <c>Microsoft365AddOnConnectQueryExecutorPipeline.cs:114-131</c> opens, enlists and completes a query's scope).
+/// <c>StartRebusTransactionScopeMiddleware</c> matched any operation without <c>[NoRebusTransaction]</c>; a
+/// legacy generated query pipeline opens, enlists and completes a query's scope.
 /// Operations decorated with <c>[NoRebusTransaction]</c> (or the full name
 /// <c>Blueprint.Rebus.NoRebusTransactionAttribute</c>) are excluded from transaction wrapping.
 /// </para>
@@ -88,7 +87,7 @@ public sealed class RebusTransactionModule : IBlueprintSourceGeneratorModule, IP
             return;
         }
 
-        // The inbox needs the save that writes its record, and Blueprint.Rebus, which defines it (ADR 0005).
+        // The inbox needs the save that writes its record, and Blueprint.Rebus, which defines it (docs/adr/2026-12-02-an-inbox-drops-a-redelivered-rebus-message.md).
         var inbox = IsInInbox(context);
 
         // Skip operations that have opted out of Rebus transaction wrapping. Such an operation has no transaction of its own
@@ -161,7 +160,7 @@ public sealed class RebusTransactionModule : IBlueprintSourceGeneratorModule, IP
     }
 
     /// <summary>
-    /// Drops a redelivered message before the handler, or records its id for the save to write (ADR 0005). Only with an
+    /// Drops a redelivered message before the handler, or records its id for the save to write (docs/adr/2026-12-02-an-inbox-drops-a-redelivered-rebus-message.md). Only with an
     /// <c>IUnitOfWork</c> registered, whose save writes the record.
     /// </summary>
     private static void RenderInbox(PipelineRenderContext context)
@@ -231,7 +230,7 @@ public sealed class RebusTransactionModule : IBlueprintSourceGeneratorModule, IP
     /// <summary>
     /// Whether the operation is in the Rebus inbox: Rebus and Blueprint.Rebus are referenced, it has its own Rebus transaction
     /// (no <c>[NoRebusTransaction]</c>) for an outbox to be enlisted in, it saves a unit of work, which
-    /// writes its record, and it has no <c>[NoRebusInbox]</c> (ADR 0005). Shared with <see cref="RebusInboxRecordModule"/>,
+    /// writes its record, and it has no <c>[NoRebusInbox]</c> (docs/adr/2026-12-02-an-inbox-drops-a-redelivered-rebus-message.md). Shared with <see cref="RebusInboxRecordModule"/>,
     /// which adds the record this module's lookup keeps.
     /// </summary>
     /// <param name="context">The operation's contributor context.</param>

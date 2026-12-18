@@ -11,7 +11,7 @@ namespace Blueprint.SourceGenerator.Sample.Api;
 /// </summary>
 /// <remarks>
 /// <para>
-/// This is the consumer-space equivalent of Signature365's tenant-scoped authorisation checks.
+/// This is the consumer-space equivalent of a multi-tenant consumer's tenant-scoped authorisation checks.
 /// The generated pipeline calls <see cref="IOperationAuthoriser.CanExecuteOperationAsync"/> during the
 /// Authorisation stage, after authentication and user-context loading have completed.
 /// </para>

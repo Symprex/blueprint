@@ -1,6 +1,6 @@
 # Integration Packages Reference
 
-This document covers Blueprint's integration packages for Marten, Rebus, Hangfire, HTTP client, and testing infrastructure. It serves as the reference for migrating Signature 365 services from their bespoke middleware to Blueprint's standardised abstractions.
+This document covers Blueprint's integration packages for Marten, Rebus, Hangfire, HTTP client, and testing infrastructure. It serves as the reference for migrating legacy Blueprint services from their bespoke middleware to Blueprint's standardised abstractions.
 
 ---
 
@@ -42,9 +42,9 @@ services.AddMarten(options =>
 subclassing them) must call `options.AddBlueprintSessionListeners()` on them. It is idempotent, so doing both
 does not dispatch or publish an event twice.
 
-### S365 Migration Mapping
+### Legacy Migration Mapping
 
-| S365 Pattern | Blueprint Equivalent |
+| Legacy Pattern | Blueprint Equivalent |
 |---|---|
 | `SaveMartenChangesMiddleware` | `UnitOfWorkModule` → `IUnitOfWork.SaveChangesAsync()` |
 | `StartRebusTransactionMiddleware` | `RebusTransactionModule` → a generated `RebusTransactionScope` (`IMessageOutbox`, committed by `MessageOutboxModule`, is a separate seam legacy did not have) |
@@ -53,7 +53,7 @@ does not dispatch or publish an event twice.
 
 ### Multi-Tenancy Gap
 
-Blueprint.Marten does **not** provide built-in multi-tenant document session isolation. S365 services that need per-tenant Marten stores should configure Marten's built-in tenancy (`options.Policies.ForAllDocumentTypes(x => x.TenancyStyle = TenancyStyle.Conjoined)`) and set the tenant ID on the session before the pipeline runs.
+Blueprint.Marten does **not** provide built-in multi-tenant document session isolation. Services that need per-tenant Marten stores should configure Marten's built-in tenancy (`options.Policies.ForAllDocumentTypes(x => x.TenancyStyle = TenancyStyle.Conjoined)`) and set the tenant ID on the session before the pipeline runs.
 
 **Recommended approach:** Use ASP.NET Core middleware to extract the tenant claim and set it on a scoped `ICurrentTenantAccessor`, then configure Marten to read from that accessor. A host serving its operations as MCP tools gives that middleware to `MapBlueprintMcp` too ([Blueprint.Mcp](#blueprintmcp)), or a tool call's operation is given no tenant.
 
@@ -92,9 +92,9 @@ services.AddRebus((configure, sp) =>
 });
 ```
 
-### S365 Migration Mapping
+### Legacy Migration Mapping
 
-| S365 Pattern | Blueprint Equivalent |
+| Legacy Pattern | Blueprint Equivalent |
 |---|---|
 | `BlueprintApiActivator` | Same class — `BlueprintApiActivator` |
 | `config.RebusConsumer(c => c.Subscribe<T>())` | `services.AddBlueprintRebus(r => r.Subscribe<T>())` |
@@ -104,7 +104,7 @@ services.AddRebus((configure, sp) =>
 | Per-message DI scope | Fresh scope created per message automatically |
 | `bus.Advanced.TransportMessage.Defer`/`Forward` and an injected `IMessageContext` in a subscribed message's handler | Work in an operation's handler too (since v1.0.7): the `IBus` that `AddBlueprintRebus` registers defers and forwards the message being handled in its own transaction, past the pipeline's `RebusTransactionScope`, and `IMessageContext` is that message's context. In a plain handler whose message's transaction has an outbox enlisted in it, the copy is sent in a transaction of its own once that transaction commits, past the outbox, so deferring needs no database. `Reply` is not covered ([consumer-migration-guide.md](consumer-migration-guide.md#14-messaging)) |
 | `SaveMartenChangesMiddleware` around a subscribed message's `IHandleMessages<T>` | A plain (non-operation) handler's scoped `IUnitOfWork`, when registered, is saved when Rebus commits the message's transaction — after every handler has returned, before the messages they sent go out, and never for a delivery that failed or was moved to the error queue |
-| `BackgroundTaskRunnerMiddleware` around a subscribed message's `IHandleMessages<T>` | The tasks a plain handler enqueued through its scope's `IBackgroundTaskScheduler` are released (`RunNowAsync`) in the same commit callback, straight after that save and only once it has returned, with or without a unit of work — as legacy's runner followed its save (`AccessTokenRenewalFailedEventExecutorPipeline.cs:74-82` at Signature365 `8b40ecc961`) and matched every operation |
+| `BackgroundTaskRunnerMiddleware` around a subscribed message's `IHandleMessages<T>` | The tasks a plain handler enqueued through its scope's `IBackgroundTaskScheduler` are released (`RunNowAsync`) in the same commit callback, straight after that save and only once it has returned, with or without a unit of work — as legacy's runner followed its save in each generated message pipeline and matched every operation |
 
 ### Transaction Scope
 
@@ -145,7 +145,7 @@ callbacks run after both. A message sent from any of those joins the transaction
 run, so it is not in the saved session. The outbox must refuse it, or send it without the outbox; queued into the saved
 session, it would never be written. Legacy had no such window, because it completed its scope before it saved, and
 flushed and audited after it had completed the scope — still ambient, as its `using var` lasted to the end of the
-method (`AzureAdOauthReturnCommandExecutorPipeline.cs:117`, `:133-149` at Signature365 `8b40ecc961`). A send there
+generated pipeline's method. A send there
 joined nothing:
 
 - if it was the scope's first, the transport's `GetOrAdd` factory registered its commit callback on the completed
@@ -216,13 +216,13 @@ A find-or-create loses its race after its handler has returned, so it cannot ans
 save is refused. Every attempt, the first included, runs in a DI scope of its own, disposed before the next begins, so a refused attempt's transaction is rolled back rather than left open and the rerun gets a fresh session whose lookup finds the winner. After the last rerun
 the answer is the concurrency-conflict 409 described earlier in this section. Every execution is a root and is rerun, but never a cancelled one. Each
 rerun loads the user's authorisation context again, unless the host supplied one. The decision and its reasoning are
-[ADR 0001](adr/0001-rerunning-an-operation-after-a-refused-save.md).
+[Rerunning an operation after a refused save](adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md).
 
 Only the races `MartenUnitOfWork` raises as a concurrency conflict are rerun: a document's or a stream's version, or a
 document write that another request's write clashes with, on its id or on any unique index. Marten 6.4.2 raises a
 document's unique violation (PostgreSQL `23505`) as a `DocumentAlreadyExistsException`, whichever index it is on, so a
 find-or-create keyed on a natural key held unique by an index (`Schema.For<T>().UniqueIndex(...)`) is rerun like one
-keyed on the id, and its rerun's lookup finds the winner ([ADR 0001](adr/0001-rerunning-an-operation-after-a-refused-save.md),
+keyed on the id, and its rerun's lookup finds the winner ([Rerunning an operation after a refused save](adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md),
 *Unique-index violations*). So is a duplicate the handler never looked for: a handler that checks the key first gets its
 own validation error on the rerun, and one that does not gets the 409. A unique violation of SQL queued with
 `QueueSqlCommand` is not a document write: Marten raises it as a `MartenCommandException` around the `PostgresException`,
@@ -246,7 +246,7 @@ of that name. It covers a `23505` raised by SQL the save runs: SQL queued with `
 session's connection. A command the handler runs itself, before the save, fails in the handler and is not mapped. Name
 only a constraint whose violation means another request wrote first, so that the rerun's read finds the winner; a key the
 request supplies twice is met again by every rerun. Every other unique violation of queued SQL stays a 500
-([ADR 0001](adr/0001-rerunning-an-operation-after-a-refused-save.md), *Unique violations of queued SQL*).
+([Rerunning an operation after a refused save](adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md), *Unique violations of queued SQL*).
 
 Don't use it where the caller can force the conflict, such as a write checked against a version or ETag the client
 sent: every attempt then fails the same way, costing up to `Times` + 1 full pipeline runs, with no backoff between them.
@@ -360,7 +360,7 @@ redelivered by Rebus, and each delivery reruns again.
 A client that sends a request twice (a double submit, or a retry after a network error or a 5xx) can have the second send
 answered with the first's result, its change committed once. An operation opts in; the store keeps one record per
 request, committed in the same unit of work save as the operation's change. The decision and its reasoning are
-[ADR 0003](adr/0003-replaying-a-repeated-request-from-an-idempotency-store.md).
+[Replaying a repeated request from an idempotency store](adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md).
 
 #### Opting in
 
@@ -547,7 +547,7 @@ type, and an event whose resource has `Expandable<T>` properties, which a replay
 A save made before it, by the handler itself, has already committed by then. A duplicate that
 clashes on the record, or a root that then fails, leaves that earlier change in place, and a duplicate sent at the same
 time makes it twice. Give an opted-in operation one save, the pipeline's, and move outside writes into outbox messages
-(ADR 0003).
+([Replaying a repeated request from an idempotency store](adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md)).
 
 On a replay a Blueprint pipeline logs the key at Information level (`IdempotentReplay`), so a key that is sensitive in your
 system is logged.
@@ -689,7 +689,7 @@ message inbox, `IMessageInbox` (`AddMartenMessageInbox()`). With an `IUnitOfWork
 transactions (an `IRebusTransactionEnlistment`), it drops such a redelivery: it is acknowledged without running its
 handler. The inbox is its own store, independent of the idempotency store: an entry says only that a message was handled,
 and registering `AddMartenIdempotencyStore()` does not turn the inbox on. Reasoning:
-[ADR 0005](adr/0005-dropping-a-redelivered-rebus-message-with-an-inbox.md).
+[An inbox drops a redelivered Rebus message](adr/2026-12-02-an-inbox-drops-a-redelivered-rebus-message.md).
 
 ```mermaid
 flowchart TB
@@ -809,17 +809,15 @@ id to run it again.
 
 ### Multi-Tenancy Gap
 
-Blueprint.Rebus does **not** extract tenant context from message headers. S365 services that propagate tenant ID via Rebus headers should implement a custom `IBackgroundTaskContextProvider` or extract headers in a pipeline contribution.
+Blueprint.Rebus does **not** extract tenant context from message headers. Services that propagate tenant ID via Rebus headers should implement a custom `IBackgroundTaskContextProvider` or extract headers in a pipeline contribution.
 
 For a plain `IHandleMessages<T>` handler, Blueprint resolves no tenant at all. `BlueprintApiActivator` calls the
 `IRebusTransactionEnlistment`s, and resolves the handlers and their scoped dependencies, in a scope where no tenant has
-been set, so a tenant-scoped service resolved there (Signature365's Marten session, for example) gets its untenanted
+been set, so a tenant-scoped service resolved there (a tenanted Marten session, for example) gets its untenanted
 fallback. An enlistment must therefore not depend on a tenant. Legacy Blueprint ran a received message the same way:
-its message pipelines set the tenant only for an authenticated identity (for example
-`FieldDefinitionDeletedEventExecutorPipeline.cs:51-56` at Signature365 `8b40ecc961`), and its activator built the
-operation's context with no identity (`Symprex.Signature365.BlueprintRebus/BlueprintApiActivator.cs:90-100`). So the
-session that its `UseMartenAsOutboxMiddleware` and the handler shared was the untenanted `IdentitySession()`
-(`Symprex.Signature365.Common/Data/Marten/MartenRegistry.cs:87-96`).
+its generated message pipelines set the tenant only for an authenticated identity, and its Rebus activator built the
+operation's context with no identity. So the
+session that its `UseMartenAsOutboxMiddleware` and the handler shared was the consumer's untenanted fallback session.
 
 ---
 
@@ -854,9 +852,9 @@ services.AddHangfire(config => config
 services.AddHangfireServer();
 ```
 
-### S365 Migration Mapping
+### Legacy Migration Mapping
 
-| S365 Pattern | Blueprint Equivalent |
+| Legacy Pattern | Blueprint Equivalent |
 |---|---|
 | `BackgroundJob.Enqueue(...)` | Pipeline auto-flushes via `IBackgroundTaskScheduleProvider` |
 | Recurring jobs | `IRecurringTaskProvider.AddOrUpdateAsync(taskType, cron)` |
@@ -980,7 +978,7 @@ throws `InvalidOperationException`, as legacy's client did, rather than returnin
 type that can hold one fails as a `response_empty` problem rather than returning `null`. The generated typed clients
 below use these same readers, chosen at compile time.
 
-`BlueprintApiException` is an `ApiException` with the problem the failure describes, as legacy S365's client threw,
+`BlueprintApiException` is an `ApiException` with the problem the failure describes, as the legacy consumers' client threw,
 so a caller matches it by `Type`/`Title`/`HttpStatus` and a pipeline that lets it escape answers with the same problem:
 
 | Failure | Title / Type / HttpStatus / Detail |
@@ -1000,7 +998,7 @@ the call's `CancellationToken`, so pass one with a deadline.
 
 ### Typed Clients
 
-A typed client is a hand-written `partial` class that the source generator completes into an `I{Class}` interface (one method per included operation) and the class's implementation of it over a `BlueprintHttpClient`. It has the shape Signature 365's `ServiceApiSourceGenerator` clients have, so S365 gateways move over without changing their call sites. A call looks up no app or descriptor at run time: the HTTP method is a constant, the URL comes from the request builders generated onto the operation itself (`Op.Http`), and the response reader is chosen at compile time. The one run-time type check is on a body: an operation whose run-time type is derived from the declared one is written as that run-time type, because the declared type's metadata would drop the derived type's own members.
+A typed client is a hand-written `partial` class that the source generator completes into an `I{Class}` interface (one method per included operation) and the class's implementation of it over a `BlueprintHttpClient`. It has the shape legacy consumers' `ServiceApiSourceGenerator` clients have, so their gateways move over without changing their call sites. A call looks up no app or descriptor at run time: the HTTP method is a constant, the URL comes from the request builders generated onto the operation itself (`Op.Http`), and the response reader is chosen at compile time. The one run-time type check is on a body: an operation whose run-time type is derived from the declared one is written as that run-time type, because the declared type's metadata would drop the derived type's own members.
 
 #### Attributes
 
@@ -1291,12 +1289,12 @@ public partial class AddGatewayPartnerNoteCommand : ICommand<TenantNoteApiResour
 
 The `BPGW` diagnostics are listed in [diagnostic-reference.md](diagnostic-reference.md#gateway-operations-bpgw).
 
-### S365 Gateway Migration
+### Legacy Gateway Migration
 
-S365 gateways wrap inter-service calls. With Blueprint.HttpClient:
+Legacy gateways wrap inter-service calls. With Blueprint.HttpClient:
 
 ```csharp
-// Before (S365 gateway)
+// Before (legacy gateway)
 public class GetTemplateHandler : IQueryHandler<GetTemplateQuery, TemplateResource>
 {
     private readonly ITemplateServiceClient _client;
@@ -1313,7 +1311,7 @@ public class GetTemplateHandler : IQueryHandler<GetTemplateQuery, TemplateResour
 }
 ```
 
-### Gaps for S365
+### Gaps for Legacy Consumers
 
 - **No automatic Authorization header injection** — On a typed client use `WithCredential(new BearerTokenCredential(jwt))`; otherwise configure bearer token forwarding via `HttpClient` delegating handlers
 - **No distributed tracing** — Add `HttpClientHandler` for W3C trace context propagation
@@ -1479,10 +1477,10 @@ calls it there with the SDK's own MCP client.
 | Result assertions | `ResultAssertionExtensions` | `ShouldBeOk<T>()`, `ShouldBeValidationFailed()`, etc. |
 | Upstream double (package `Blueprint.Testing.HttpClient`) | `BlueprintClientStub<TClient>` (`services.StubBlueprintClient<TClient>()`) | Answers and records a `[BlueprintClient]`'s calls by operation type |
 
-### S365 Test Pattern Migration
+### Legacy Test Pattern Migration
 
 ```csharp
-// Before (S365)
+// Before (legacy)
 var factory = new WebApiFixtureFactory<Startup>();
 var fixture = factory.CreateFixture();
 fixture.AuthenticateAsTenantAdministrator("tenant-1");
@@ -1586,9 +1584,9 @@ upstream.Requests.Single().RequestAuthorization.Should().Be(new AuthenticationHe
 - **Base address.** A named client given no base address, for example because the test leaves out the app's `AddBlueprintClient` registration, gets `BlueprintClientStub<TClient>.DefaultBaseAddress`.
 - **Thread safety.** Calling `StubBlueprintClient` again for the same client returns the same stub. Responses and records may be added and read from any thread.
 
-### S365 Pattern Mapping
+### Legacy Pattern Mapping
 
-| S365 Testing Pattern | Blueprint Equivalent |
+| Legacy Testing Pattern | Blueprint Equivalent |
 |---|---|
 | `WebApiFixtureFactory<T>` | `BlueprintTestHostBuilder<TApp, TExec>` |
 | `ApiFixture` | `BlueprintTestHost<TApp, TExec>` |
@@ -1604,7 +1602,7 @@ upstream.Requests.Single().RequestAuthorization.Should().Be(new AuthenticationHe
 
 ## Package Readiness Summary
 
-| Package | Core Ready | S365 Patterns | Multi-Tenancy | Gaps |
+| Package | Core Ready | Legacy Patterns | Multi-Tenancy | Gaps |
 |---|---|---|---|---|
 | **Blueprint.Marten** | ✅ | ✅ UoW, outbox, events | ❌ Built-in | Tenant session isolation |
 | **Blueprint.Rebus** | ✅ | ✅ Activator, subscriptions | ❌ Built-in | Tenant from headers |
@@ -1615,12 +1613,12 @@ upstream.Requests.Single().RequestAuthorization.Should().Be(new AuthenticationHe
 
 ### Cross-Cutting: Multi-Tenancy
 
-Multi-tenancy is the primary gap across all integration packages. The recommended approach for S365:
+Multi-tenancy is the primary gap across all integration packages. The recommended approach for a multi-tenant consumer:
 
-1. **HTTP requests:** ASP.NET Core middleware extracts `sig365_tenant_id` claim → sets `ICurrentTenantAccessor`
+1. **HTTP requests:** ASP.NET Core middleware extracts the tenant ID claim → sets `ICurrentTenantAccessor`
 2. **Rebus messages:** Custom `IBackgroundTaskContextProvider` restores tenant from message headers
 3. **Hangfire tasks:** Custom `IBackgroundTaskContextProvider` restores tenant from job parameters
 4. **HTTP client:** Delegating handler forwards `X-Tenant-Id` header to downstream services
 5. **Marten:** Configure conjoined tenancy, session reads tenant from `ICurrentTenantAccessor`
 
-This pattern keeps tenant resolution in the application layer (S365-specific) while using Blueprint's pipeline abstractions for everything else.
+This pattern keeps tenant resolution in the application layer (consumer-specific) while using Blueprint's pipeline abstractions for everything else.

@@ -4,11 +4,11 @@ namespace Blueprint.Http;
 
 /// <summary>
 /// Finds the address of the client a request came from, as legacy Blueprint's <c>HttpRequestExtensions.GetClientIpAddress</c>
-/// found it (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Http/HttpRequestExtensions.cs:16-98</c>), for the <c>IpAddress</c>
+/// found it, for the <c>IpAddress</c>
 /// a command's resource event's metadata is given.
 /// </summary>
 /// <remarks>
-/// Legacy's quirks are kept, because Signature365 stores the address with every audited event: the first public address
+/// Legacy's quirks are kept, because legacy consumers store the address with every audited event: the first public address
 /// the request was forwarded for is taken, although legacy's comment says the last; an entry that does not parse, which
 /// includes any IPv6 one once its "port" is stripped and an empty one, fails the whole lookup as <c>0.0.0.0</c>; and when
 /// no forwarded address is public the connection's address is returned without being parsed.

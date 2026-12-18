@@ -11,9 +11,9 @@ OpenAPI is one of the clearest places where the new source-generated architectur
 
 ## Evidence
 
-- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint.OpenApi\BlueprintApiBuilderExtensions.cs`
-- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint.OpenApi\OpenApiDocumentBuilder.cs`
-- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint.OpenApi\BlueprintJsonSchemaGenerator.cs`
+- Legacy: `<legacy Blueprint>\Blueprint.OpenApi\BlueprintApiBuilderExtensions.cs`
+- Legacy: `<legacy Blueprint>\Blueprint.OpenApi\OpenApiDocumentBuilder.cs`
+- Legacy: `<legacy Blueprint>\Blueprint.OpenApi\BlueprintJsonSchemaGenerator.cs`
 - Generated usage evidence: `GetOpenApiQuery` appears as a normal generated operation in legacy apps
 
 ## Migration goal

@@ -589,7 +589,7 @@ public sealed class AuthorizationModule : IBlueprintSourceGeneratorModule, IDesc
 
     /// <summary>
     /// Resolves every segment of a dotted property path to a public instance property, starting at
-    /// <paramref name="type"/>, matching names exactly, as the generated access needs it and as Signature 365's link
+    /// <paramref name="type"/>, matching names exactly, as the generated access needs it and as legacy Blueprint's link
     /// authorisation looked them up. An interface's members include those it inherits from other interfaces, and a
     /// <see cref="Nullable{T}"/> segment is navigated through its underlying type.
     /// </summary>

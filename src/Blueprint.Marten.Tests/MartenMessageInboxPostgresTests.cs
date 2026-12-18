@@ -15,7 +15,7 @@ namespace Blueprint.Marten.Tests;
 /// Issue #206, against a real PostgreSQL: <see cref="MartenMessageInbox"/> writes an entry with the save of the handler's
 /// session, or not at all; an entry another delivery committed makes that save a <see cref="ConcurrencyConflictException"/>;
 /// an expired one no longer counts and is replaced; each tenant's entries are its own; and the clean-up deletes the expired
-/// ones (ADR 0005).
+/// ones (docs/adr/2026-12-02-an-inbox-drops-a-redelivered-rebus-message.md).
 /// </summary>
 /// <remarks>
 /// <see cref="PostgresFactAttribute"/>s, run against the container the test process starts or the database

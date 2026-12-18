@@ -15,7 +15,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// </summary>
 /// <remarks>
 /// Legacy's NJsonSchema echoed a <see cref="StringLengthAttribute"/>'s <see cref="StringLengthAttribute.MinimumLength"/>
-/// verbatim, including its default of 0. Signature365's committed Portal document proves it: 21 properties across the
+/// verbatim, including its default of 0. A consuming portal's committed document proves it: 21 properties across the
 /// document carry <c>"minLength": 0</c> (e.g. a signature's optional description, bounded only by
 /// <c>[StringLength(200)]</c>) — a fact that constrains nothing, which this document otherwise correctly leaves out.
 /// </remarks>
@@ -49,7 +49,7 @@ public sealed class OpenApiLegacyMinLengthZeroTests
     [Fact]
     public void Under_legacy_naming_a_nested_components_string_length_max_only_property_carries_minLength_zero()
     {
-        // Legacy wrote it on nested components too: Signature365's Portal TenantCustomFieldValue.token, .displayName and
+        // Legacy wrote it on nested components too: a consuming portal's TenantCustomFieldValue.token, .displayName and
         // .value, and EditableUserFieldValue.token, are bounded only above.
         var (_, rendered) = OpenApiDocumentEndpoint.Create(
             new IntegrationTestBlueprintApp(),

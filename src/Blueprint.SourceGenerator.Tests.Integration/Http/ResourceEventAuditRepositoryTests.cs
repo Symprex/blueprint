@@ -25,12 +25,12 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Legacy's <c>ResourceEventHandler.HandleAsync</c> (Signature365 <c>8b40ecc961</c>,
+/// Legacy's <c>ResourceEventHandler.HandleAsync</c> (legacy Blueprint,
 /// <c>Blueprint.Http/Middleware/ResourceEventHandler.cs</c>) stamped the event with the request's correlation id and the
 /// operation (<c>:38-39</c>), made its href from its resource type's self link (<c>:54-65</c>), and then, unless the
 /// operation's type carried <c>[DoNotAudit]</c>, handed it to <c>IResourceEventAuditRepository.AddAsync</c>
-/// (<c>:72-77</c>). Signature365 registers its <c>BusResourceEventAuditRepository</c> this way in Partners, Subscriptions,
-/// EventStore, Import, VCard and ExchangeTransportAgent, and publishes every event it is given to its audit trail.
+/// (<c>:72-77</c>). A large consuming estate registers its bus-backed audit repository this way in six of its apps,
+/// and publishes every event it is given to its audit trail.
 /// </para>
 /// <para>
 /// Each test runs the app as a consumer runs it, <c>AddBlueprintApi</c> and <c>MapBlueprintApi</c> on Kestrel, because
@@ -63,8 +63,8 @@ public sealed class ResourceEventAuditRepositoryTests
     [Fact]
     public async Task A_commands_resource_event_reaches_the_repository_as_committed_before_its_data_is_expanded_and_is_answered_expanded()
     {
-        // Legacy's ResourceExpandMiddleware ran before its ResourceEventHandlerMiddlewareBuilder (Signature365 8b40ecc961,
-        // Portal/.../AzureAdOauthReturnCommandExecutorPipeline.cs:142-149), so AddAsync used to be given the event expanded.
+        // Legacy's ResourceExpandMiddleware ran before its ResourceEventHandlerMiddlewareBuilder (in every
+        // legacy generated pipeline), so AddAsync used to be given the event expanded.
         // It is audited at the commit now, so that a later failure, an expander's included, cannot leave it unaudited.
         var records = new AuditRecords();
         await using var host = await AuditingHost.StartAsync(records, static blueprint => blueprint.AddResourceEventAuditRepository<RecordingResourceEventAuditRepository>());
@@ -110,12 +110,12 @@ public sealed class ResourceEventAuditRepositoryTests
     public async Task A_repository_that_throws_is_logged_as_an_error_by_the_pipeline_and_does_not_fail_the_command_whose_changes_it_audits()
     {
         // Not legacy: its handler let AddAsync's exception out (ResourceEventHandler.cs:76), failing, after the save, an
-        // operation whose changes were already committed. Signature365's repository swallowed every exception itself
-        // (EventStore.Contract/Domain/BusResourceEventAuditRepository.cs:86-101), so nothing it raised ever reached the
-        // handler. The repository is called as the sink is, best-effort (IResourceEventAuditSink's remarks).
+        // operation whose changes were already committed. A consuming app's repository swallowed every exception
+        // itself, so nothing it raised ever reached the handler. The repository is called as the sink is, best-effort
+        // (IResourceEventAuditSink's remarks).
         // As legacy, though, the failure is logged at Error by the operation's pipeline logger: legacy's escaped into the
         // generated pipeline's catch, which logged it through its _logger, category "{Operation}ExecutorPipeline", as
-        // _UnhandledException (Signature365 8b40ecc961, AdminPortalCloseTenantCommandExecutorPipeline.cs:23-25, :163-177).
+        // _UnhandledException (as every legacy generated pipeline did).
         var records = new AuditRecords();
         await using var host = await AuditingHost.StartAsync(records, static blueprint => blueprint
             .AddResourceEventAuditRepository<ThrowingResourceEventAuditRepository>()
@@ -135,8 +135,7 @@ public sealed class ResourceEventAuditRepositoryTests
     {
         // Legacy's pipeline catch logged an escaped ApiException whose HttpStatus was below 500 as _NonException: Information,
         // EventId(4, "Non500Exception"), "A non-5xx ApiException has occurred with message {ExceptionMessage}", and only any
-        // other exception as the Error above (Signature365 8b40ecc961, AdminPortalCloseTenantCommandExecutorPipeline.cs:15,
-        // :165-176).
+        // other exception as the Error above (in every legacy generated pipeline).
         var records = new AuditRecords();
         await using var host = await AuditingHost.StartAsync(records, static blueprint => blueprint
             .AddResourceEventAuditRepository<ClientErrorResourceEventAuditRepository>());
@@ -155,7 +154,7 @@ public sealed class ResourceEventAuditRepositoryTests
     [Fact]
     public async Task A_repository_that_throws_a_server_error_ApiException_is_logged_as_an_error_as_legacy_logged_it()
     {
-        // The other branch of the same catch (AdminPortalCloseTenantCommandExecutorPipeline.cs:16, :170-176).
+        // The other branch of the same catch.
         var records = new AuditRecords();
         await using var host = await AuditingHost.StartAsync(records, static blueprint => blueprint
             .AddResourceEventAuditRepository<ServerErrorResourceEventAuditRepository>());
@@ -172,8 +171,8 @@ public sealed class ResourceEventAuditRepositoryTests
     public async Task A_repository_that_cannot_be_constructed_is_logged_as_an_error_by_the_pipeline_and_does_not_fail_the_command_whose_changes_it_audits()
     {
         // As a repository whose AddAsync throws (above): its failure is the audit's, not the saved operation's. Legacy
-        // resolved the repository in the pipeline's try (GetRequiredService, AdminPortalCloseTenantCommandExecutorPipeline
-        // .cs:141), so its construction's failure was logged by the pipeline's catch too.
+        // resolved the repository in the pipeline's try (GetRequiredService), so
+        // its construction's failure was logged by the pipeline's catch too.
         var records = new AuditRecords();
         await using var host = await AuditingHost.StartAsync(records, static blueprint => blueprint
             .AddResourceEventAuditRepository<UnconstructableResourceEventAuditRepository>()
@@ -191,14 +190,13 @@ public sealed class ResourceEventAuditRepositoryTests
     [Fact]
     public async Task A_querys_resource_event_is_neither_stamped_nor_given_an_href_nor_audited()
     {
-        // Legacy's ResourceEventHandlerMiddlewareBuilder matched commands only (Signature365 8b40ecc961,
+        // Legacy's ResourceEventHandlerMiddlewareBuilder matched commands only (legacy Blueprint,
         // Blueprint.Http/Middleware/ResourceEventHandlerMiddlewareBuilder.cs:12-15, IsCommand being
         // typeof(ICommand).IsAssignableFrom(OperationType), Blueprint/ApiOperationDescriptor.cs:124). So a query's event
-        // was never stamped (ResourceEventHandler.cs:38-39), given an href (:54-65) or audited (:72-77): AdminPortal's
-        // AdminPortalDisableInjectionOverrideCommand is an IQuery<ResourceEvent<...>>, and its generated pipeline has a
-        // LinkGeneratorMiddlewareBuilder step and no ResourceEventHandlerMiddlewareBuilder one
-        // (AdminPortalDisableInjectionOverrideCommandExecutorPipeline.cs:114-115). It passes on the event Subscriptions
-        // returned, with Subscriptions' href and correlation id.
+        // was never stamped (ResourceEventHandler.cs:38-39), given an href (:54-65) or audited (:72-77): a consuming
+        // admin app's DisableInjectionOverrideCommand is an IQuery<ResourceEvent<...>>, and its generated pipeline has a
+        // LinkGeneratorMiddlewareBuilder step and no ResourceEventHandlerMiddlewareBuilder one. It passes on the event a
+        // subscriptions service returned, with that service's href and correlation id.
         var records = new AuditRecords();
         await using var host = await AuditingHost.StartAsync(records, static blueprint => blueprint
             .AddResourceEventAuditRepository<RecordingResourceEventAuditRepository>()
@@ -220,10 +218,10 @@ public sealed class ResourceEventAuditRepositoryTests
     [Fact]
     public async Task A_commands_resource_event_carries_legacys_metadata_in_legacys_order_to_the_repository_and_the_wire()
     {
-        // Legacy's ResourceEventHandler.HandleAsync (Signature365 8b40ecc961, Blueprint.Http/Middleware/
+        // Legacy's ResourceEventHandler.HandleAsync (legacy Blueprint, Blueprint.Http/Middleware/
         // ResourceEventHandler.cs) filled the event's Metadata, by indexer (:34), from:
-        // - the user's authorisation context (:36), as Signature365UserAuthorisationContext.PopulateMetadata adds Id then
-        //   TenantId (Common.Core/Authorisation/Signature365UserAuthorisationContext.cs:207-219);
+        // - the user's authorisation context (:36), as a consuming app's user context's PopulateMetadata adds Id then
+        //   TenantId;
         // - then every IContextMetadataProvider (:41-46), the first of which is HttpContextMetadataProvider, registered by
         //   AddHttp (Blueprint.Http/BlueprintApiBuilderExtensions.cs:80): IpAddress always, UserAgent only when the request
         //   has one (HttpContextMetadataProvider.cs:18-25);
@@ -231,8 +229,7 @@ public sealed class ResourceEventAuditRepositoryTests
         // Keys the handler added itself came first, as they were already in the dictionary, and a key the handler had
         // added that the pipeline added again kept its place and took the pipeline's value, the indexer replacing it. The
         // IpAddress is the first public address the request was forwarded for (HttpRequestExtensions.cs:12, :37-44).
-        // Signature365 stores the dictionary as JSON with the audited event (EventStore.Contract/Messages/EventMapper.cs:29),
-        // in this order.
+        // A consuming app stores the dictionary as JSON with the audited event, in this order.
         var records = new AuditRecords();
         await using var host = await AuditingHost.StartAsync(records, static blueprint =>
         {
@@ -267,7 +264,7 @@ public sealed class ResourceEventAuditRepositoryTests
     [Fact]
     public async Task A_command_loads_the_users_context_once()
     {
-        // Signature365's factory builds a claims-expanded context, about 28 KB, so a second load of the same request's user
+        // A consuming app's factory builds a claims-expanded context, about 28 KB, so a second load of the same request's user
         // is a wasted factory call.
         var factory = new CountingUserContextFactory();
         await using var host = await AuditingHost.StartAsync(
@@ -317,9 +314,9 @@ public sealed class ResourceEventAuditRepositoryTests
     public async Task A_commands_resource_event_is_audited_before_its_data_is_linked()
     {
         // Legacy's generated pipeline ran ResourceEventHandler, which audited the event (ResourceEventHandler.cs:72-77),
-        // before LinkGeneratorHandler.AddLinksAsync linked its data, and returned it only after both (Signature365
-        // 8b40ecc961, AdminPortalCloseTenantCommandExecutorPipeline.cs:140-149: the audit at :141-143, the links at :146,
-        // the return at :149). So the data Signature365 stored had only the links its handler gave it, none here, and the
+        // before LinkGeneratorHandler.AddLinksAsync linked its data, and returned it only after both (as every
+        // legacy generated pipeline did). So the data a consuming app stored had only the links its handler gave it, none
+        // here, and the
         // response, written after, carried them all.
         var records = new AuditRecords();
         await using var host = await AuditingHost.StartAsync(records, static blueprint => blueprint.AddResourceEventAuditRepository<RecordingResourceEventAuditRepository>());
@@ -384,7 +381,7 @@ public sealed class ResourceEventAuditRepositoryTests
     public async Task A_commands_resource_event_that_is_a_member_of_its_results_union_is_stamped_given_its_href_and_audited()
     {
         // Legacy's ResourceEventHandler matched the result its command returned, an OkResult whose content was a
-        // ResourceEvent (Signature365 8b40ecc961, ResourceEventHandler.cs:26-30), not the command's declared type, so an
+        // ResourceEvent (legacy Blueprint, ResourceEventHandler.cs:26-30), not the command's declared type, so an
         // event was stamped (:38-39), given its href (:54-65) and audited (:72-77) whatever the command declared. A
         // Results<,> is only declared: the handler returns one of its members.
         var records = new AuditRecords();
@@ -502,7 +499,7 @@ public sealed class ResourceEventAuditRepositoryTests
         }
     }
 
-    /// <summary>A user whose metadata is Signature365's user's: its Id, then its TenantId.</summary>
+    /// <summary>A user whose metadata is a consuming app's user's: its Id, then its TenantId.</summary>
     public sealed class MetadataUserContext(string id) : Blueprint.Authorization.IUserAuthorisationContext
     {
         public bool IsActive => true;
@@ -861,7 +858,7 @@ public partial class CreateAuditedEmployeeCommand : ICommand<ResourceCreated<Alw
 
 /// <summary>
 /// A query that passes on a legacy event another service returned, with that service's href and correlation id, as
-/// Signature365's AdminPortal injection override queries pass on Subscriptions' events.
+/// a consuming admin app's injection override queries pass on its subscriptions service's events.
 /// </summary>
 [AllowAnonymous]
 [RootLink("/audited-events/passed-on-widgets")]

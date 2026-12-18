@@ -61,7 +61,7 @@ public sealed record OpenApiDocumentBuilderContext(
             ? responseMetadata.Responses
             : ImmutableArray<OperationHttpResponseMetadata>.Empty;
 
-        // App-wide keys (ADR 0003, #242): the command declares no key, so its generated metadata has no idempotency 400 or
+        // App-wide keys (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md, #242): the command declares no key, so its generated metadata has no idempotency 400 or
         // 422; the app's UseIdempotencyKeys() covers it at run time, and the pipeline then answers a bad key and a key reused
         // for a different request with these, as it does a declared key.
         if (operation.AppWideIdempotencyKey)

@@ -12,7 +12,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 
 /// <summary>
 /// Issue #203: how long a record answers a repeat of its key is the operation's <c>RetainForHours</c> when it sets one,
-/// else the store-wide <see cref="IdempotencyOptions.Retention"/>, else a day (ADR 0003, D8).
+/// else the store-wide <see cref="IdempotencyOptions.Retention"/>, else a day (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md, D8).
 /// </summary>
 public class IdempotencyRetentionTests
 {

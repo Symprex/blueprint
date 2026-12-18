@@ -19,7 +19,7 @@ Pick model invocation only when the agent must reach the skill on its own, or an
 
 In this marketplace that resolves to two standing rules:
 
-- **Workflow stages** — `disable-model-invocation: true`. A stage that starts itself because the conversation drifted near it is a disaster; the human decides when a session begins.
+- **Workflow stages** — neither key, with the description written as an explicit gate: it fires on a request for the stage or on a hand-off from the stage before, never because the conversation drifted near it. Each needs activation cases in both directions. Setup and destructive skills stay `disable-model-invocation: true`.
 - **Guidelines** — neither key. They exist to fire when relevant, which is the whole point.
 
 Setting both keys makes the skill uninvokable. Do not.

@@ -1,4 +1,4 @@
-# ADR 0001: Rerunning an operation after a refused save
+# Rerunning an operation after a refused save
 
 - **Status:** Accepted (2026-11-27)
 - **Date:** 2026-11-27
@@ -9,7 +9,7 @@
 #198 turns a unit of work save that the store refuses because another request wrote first
 (`ConcurrencyException`, `DocumentAlreadyExistsException`) into `ConcurrencyConflictException`, answered with the
 operation's `[ConcurrencyConflictError]` 409. The save runs after the handler has returned, so a find-or-create handler
-(Signature365's *Ensure organisation for a HubSpot company*) never sees the clash and cannot return the winner.
+(such as a consumer's *Ensure organisation for a HubSpot company*) never sees the clash and cannot return the winner.
 Today such handlers save part-way, in a session of their own, to catch it.
 
 Rerunning the operation fixes that with no special code: the rerun's lookup finds the winner. But a rerun is only
@@ -25,7 +25,7 @@ The generated pipeline, for an operation that saves (no `[DoNotSaveChanges]`), r
 3. `using var rebusTransactionScope = new RebusTransactionScope()` (when Rebus is registered, the operation has no
    `[NoRebusTransaction]`), enlisted when a unit of work is registered;
 4. the handler;
-5. (a resource event's self query, which saved first, until ADR 0004 removed it; the numbers below are unchanged);
+5. (a resource event's self query, which saved first, until [Resource events carry their own data; self queries and nested execution are removed](2026-12-15-resource-events-carry-their-own-data.md) removed it; the numbers below are unchanged);
 6. `SaveUnitOfWorkAsync` — **the refusal is thrown here**;
 7. `CommitMessageOutboxAsync`, `FlushBackgroundTasksAsync`;
 8. `rebusTransactionScope.CompleteAsync()`;
@@ -63,7 +63,7 @@ restored, when the pipeline returns or, when completion observers are told of th
 them), once the executor shell has told them, so they see the services the handler had (#241). A context whose provider
 has no `IServiceScopeFactory` runs once, in the host's scope, and is not rerun.
 
-Every execution is a root, so every execution is rerun, unless it is cancelled. (Until ADR 0004 a nested execution let
+Every execution is a root, so every execution is rerun, unless it is cancelled. (Until [Resource events carry their own data; self queries and nested execution are removed](2026-12-15-resource-events-carry-their-own-data.md) a nested execution let
 the refusal through to its root.)
 
 ### What each side effect does on a rerun
@@ -92,7 +92,7 @@ directly is safe only if every such call is **idempotent across reruns**:
 Chargebee is the case in hand: its `chargebee-idempotency-key` lasts 30 minutes, answers a repeat whose body differs
 with a 422, replays a cached 5xx, and does not cover the estimate APIs. So a rerun that recomputes a body (a new
 timestamp, a re-read price) gets a 422, and a key that changes per rerun gets a second charge. A key made from
-something the rerun does not change — the operation's own identity (a Rebus message id, as Signature365's
+something the rerun does not change — the operation's own identity (a Rebus message id, as one consumer's
 `ChargebeeIdempotencyKeys.ForMessage` already does) plus the call's purpose — passes both.
 
 Better still, and the direction this ADR sets: **move the outside call out of the handler** into a message the
@@ -100,7 +100,7 @@ handler sends through the outbox, handled by its own handler keyed by message id
 discarded with it (table above) and the call happens once, after the save that made it right. That is what makes a
 handler rerunnable without a rule to follow.
 
-Signature365 now makes that the rule: an API handler makes no third-party writes, and sends them through the outbox
+The largest consumer now makes that the rule: an API handler makes no third-party writes, and sends them through the outbox
 instead. Under that rule nothing an API handler does directly needs a key that survives a rerun, so its rerun is safe
 apart from what the generator refuses: BPRT002 (no pipeline Rebus transaction, so sends escape), BPRT004 (a stream the
 first attempt has read) and BPRT005 (a background task, whose context is in a scope the attempt does not have).
@@ -411,7 +411,7 @@ names.
 - **Carry a background task's restored context on the operation context**, as the Rebus host carries a message's,
   instead of writing it into scoped services. Then an attempt's scope needs nothing seeded, BPRT005 can go, and a task
   reads its context where a Wolverine-style handler reads its envelope's.
-- ~~**Defer a nested execution's commits to its root** (#204).~~ Done: ADR 0002, which ADR 0004 supersedes by removing nested execution.
+- ~~**Defer a nested execution's commits to its root** (#204).~~ Done: [Nested executions leave their commits to the root](2026-12-01-nested-executions-leave-their-commits-to-the-root.md), which [Resource events carry their own data; self queries and nested execution are removed](2026-12-15-resource-events-carry-their-own-data.md) supersedes by removing nested execution.
 - **An attempt-stable operation key.** A key Blueprint gives every root execution, kept across reruns: the
   `Idempotency-Key` header when the caller sent one, the Rebus message id for a message, otherwise one made once per
   execution. Handlers derive outside-call keys from it.

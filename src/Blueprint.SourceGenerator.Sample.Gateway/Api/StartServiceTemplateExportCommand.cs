@@ -6,7 +6,7 @@ namespace Blueprint.SourceGenerator.Sample.Gateway.Api;
 /// <summary>
 /// Starts a template export job through the upstream template service as the gateway's own service identity rather than as
 /// the caller. The inner service sees every caller as that one identity, so the <c>Idempotency-Key</c> the inner command's
-/// key property carries is sent derived from the caller (ADR 0003, App-wide keys): two callers who choose one key start a
+/// key property carries is sent derived from the caller (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md, App-wide keys): two callers who choose one key start a
 /// job each, and a caller's repeat gets its own first job again.
 /// </summary>
 /// <remarks>

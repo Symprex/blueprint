@@ -1,8 +1,8 @@
-# ADR 0003: Replaying a repeated request from an idempotency store
+# Replaying a repeated request from an idempotency store
 
 - **Status:** Accepted (2026-12-01)
 - **Date:** 2026-12-01
-- **Issues:** Symprex/blueprint#203, #213 (resource events) and #250 (the `IdempotencyKey` type), part of #199. Builds on #200 / #202 (ADR 0001).
+- **Issues:** Symprex/blueprint#203, #213 (resource events) and #250 (the `IdempotencyKey` type), part of #199. Builds on #200 / #202 ([Rerunning an operation after a refused save](2026-11-27-rerunning-an-operation-after-a-refused-save.md)).
 
 ## Context
 
@@ -16,8 +16,8 @@ an API handler makes no third-party writes; it changes our own state, and outsid
 message handlers keyed by message id. So this store is about one thing: **a repeated request gets the first request's
 answer, and its change is committed once.**
 
-ADR 0001 already gives the concurrency half: an operation marked `[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]`
-(`[RetryOn("db-concurrency-conflict")]`, named `[RetryOnConflict]` when ADR 0001 was written) is rerun in a fresh scope and unit of work when its save is refused
+[Rerunning an operation after a refused save](2026-11-27-rerunning-an-operation-after-a-refused-save.md) already gives the concurrency half: an operation marked `[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]`
+(`[RetryOn("db-concurrency-conflict")]`, named `[RetryOnConflict]` when [Rerunning an operation after a refused save](2026-11-27-rerunning-an-operation-after-a-refused-save.md) was written) is rerun in a fresh scope and unit of work when its save is refused
 because another request wrote first.
 
 ## Decision
@@ -33,12 +33,12 @@ property, the key travels through `[Expose]` gateways and typed clients like any
 `[Expose]` forwarder carries the property and forwards the header, but is not itself opted in and needs no store.
 
 The generator marks the operation's descriptor as idempotent, as it marks `AnonymousAccessAllowed`. A stored key
-**brings the `db-concurrency-conflict` rerun with it** (ADR 0001): a concurrent duplicate needs the rerun to replay the
+**brings the `db-concurrency-conflict` rerun with it** ([Rerunning an operation after a refused save](2026-11-27-rerunning-an-operation-after-a-refused-save.md)): a concurrent duplicate needs the rerun to replay the
 winner, so the pipeline adds it after any policies the operation's own `[RetryOn]` names, and one the operation names
 itself keeps its `Times` (decided 2026-12-03, on review of #216). A key the operation only forwards (`Forwarded = true`)
 stores nothing and brings no rerun. The generator refuses at compile time:
 
-- `[IdempotencyKey]` on an operation that cannot be rerun (BPP009): ADR 0001's own refusals of the rerun
+- `[IdempotencyKey]` on an operation that cannot be rerun (BPP009): [Rerunning an operation after a refused save](2026-11-27-rerunning-an-operation-after-a-refused-save.md)'s own refusals of the rerun
   (`[DoNotSaveChanges]`, `[NoRebusTransaction]`, streams, background tasks);
 - `[IdempotencyKey]` on an `[AllowAnonymous]` operation — with no caller, the scope cannot keep one client from
   replaying another's result;
@@ -131,7 +131,7 @@ any other result, with these differences.
   `KeyOnlyResourceEventResult`, which has none. Its record is added before the pipeline's save, as any other result's is.
 - **A legacy `ResourceEvent` is refused (BPP012):** a `ResourceEvent`, `ResourceEvent<T>`, `ResourceCreated<T>`,
   `ResourceUpdated<T>` or `ResourceDeleted<T>`. It is never written to a record, so the key would be silently ignored.
-  The fix is to return a `ResourceEventResult<T>` with its data. (Until ADR 0004 removed self queries, the reason was
+  The fix is to return a `ResourceEventResult<T>` with its data. (Until [Resource events carry their own data; self queries and nested execution are removed](2026-12-15-resource-events-carry-their-own-data.md) removed self queries, the reason was
   that such an event's data was loaded by a self query after the save, so it could not be in the record that save wrote.)
 - **`SecureData` is never stored.** It is the event's bag for what must not be kept; a replay answers without it.
 - **A replay rebuilds the event**, regenerating its links, `href` and a created event's `Location`, and nothing is
@@ -273,7 +273,7 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
 - **Resource events** are recorded and replayed as for a declared key (#213). A command that returns a legacy
   `ResourceEvent` is skipped, as BPP012 refuses a declared key on it: it is never recorded.
 - **The Rebus inbox** (#239) is unaffected: it keeps a delivered message's id in a store of its own, `IMessageInbox`
-  (ADR 0005), not in this one. Blueprint.Rebus marks a subscribed command anonymous, and an anonymous operation never takes the app-wide
+  ([An inbox drops a redelivered Rebus message](2026-12-02-an-inbox-drops-a-redelivered-rebus-message.md)), not in this one. Blueprint.Rebus marks a subscribed command anonymous, and an anonymous operation never takes the app-wide
   key, so a delivery runs as before even where `RequireIdempotencyKeys()` forces keys.
 
 This answers the two objections that first rejected reading the raw header (see Alternatives): a gateway no longer drops
@@ -377,7 +377,7 @@ attempt and runs again rather than replaying; no code or configuration changes.
 - **Run the self query again on replay**, storing the self query in place of the data and adding the record before the
   self query's save, as #213 first did. Rejected on 2026-12-03, on review: it is not idempotent. A replay could differ
   from the first answer, returning different data, or fail if the resource had changed or been deleted since. A replay
-  answers only with what was stored. (Self queries are gone since ADR 0004; BPP012 still refuses a legacy event.)
+  answers only with what was stored. (Self queries are gone since [Resource events carry their own data; self queries and nested execution are removed](2026-12-15-resource-events-carry-their-own-data.md); BPP012 still refuses a legacy event.)
 - **Run without idempotency when no store is registered**, with a warning. Rejected: it fails silently on exactly the
   path the key exists to protect.
 - **Hash the raw request body.** Simpler, but rejected: the body is not the whole request. A route or query value, such
@@ -389,8 +389,8 @@ attempt and runs again rather than replaying; no code or configuration changes.
   request's base URI, and there is no raw-replay path in the result executor.
 - **Require `[RetryOn("db-concurrency-conflict")]` beside a stored key**, as BPP009 did until review of #216. Rejected on
   2026-12-03: this ADR first chose it so the rerun, which also answers the operation's other refused saves, stayed the
-  author's statement (ADR 0001). But no stored key could go without it, so requiring it changed no behaviour; it only
-  made every author write it and made the attribute read as a separate choice, which reviewers took it for. ADR 0001's
+  author's statement ([Rerunning an operation after a refused save](2026-11-27-rerunning-an-operation-after-a-refused-save.md)). But no stored key could go without it, so requiring it changed no behaviour; it only
+  made every author write it and made the attribute read as a separate choice, which reviewers took it for. [Rerunning an operation after a refused save](2026-11-27-rerunning-an-operation-after-a-refused-save.md)'s
   refusals of the rerun still apply, as BPP009.
 - **Scope a key by key alone, or allow anonymous operations.** Rejected: one caller could replay another's result.
 - **Find opted-in operations by reflection at startup.** Rejected: the generated descriptor already carries such

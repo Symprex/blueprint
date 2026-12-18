@@ -13,7 +13,7 @@ namespace Blueprint.Rebus;
 
 /// <summary>
 /// The Rebus inbox: drops a redelivered message rather than handle it again, by recording each handled message's id in the
-/// app's <see cref="IMessageInbox"/> with the handler's own save (ADR 0005).
+/// app's <see cref="IMessageInbox"/> with the handler's own save (docs/adr/2026-12-02-an-inbox-drops-a-redelivered-rebus-message.md).
 /// </summary>
 /// <remarks>
 /// <para>

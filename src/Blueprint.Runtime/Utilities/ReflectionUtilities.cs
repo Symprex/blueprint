@@ -11,7 +11,7 @@ public static class ReflectionUtilities
     /// <summary>
     /// If the given type is <see cref="Nullable{T}"/> returns the underlying type;
     /// otherwise returns the input unchanged, a <see langword="null"/> type included, as legacy Blueprint did
-    /// (Signature365 <c>Blueprint/Utilities/ReflectionUtilities.cs:21-29</c>).
+    /// (legacy Blueprint's <c>ReflectionUtilities</c>).
     /// </summary>
     /// <param name="type">The type to potentially unwrap.</param>
     /// <returns>The underlying type or the original type.</returns>

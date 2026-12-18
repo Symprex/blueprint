@@ -12,9 +12,9 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// </summary>
 /// <remarks>
 /// Legacy's <c>BlueprintLinkSchemaProcessor</c> wrote an <c>x-links</c> entry for every link of a resource with no
-/// filter on whether the linked operation was exposed (Signature365 <c>8b40ecc961</c>,
+/// filter on whether the linked operation was exposed (legacy Blueprint,
 /// <c>Blueprint.OpenApi/BlueprintLinkSchemaProcessor.cs:31-48</c>), and the generated client builds a stub for an
-/// <c>x-links</c> operation id that has no path (<c>generator.mts:1045-1057</c>). Signature365's <c>User.DeleteUser</c>
+/// <c>x-links</c> operation id that has no path. A consuming portal's <c>User.DeleteUser</c>
 /// and <c>Group.DeleteGroup</c> are two such links in the Portal's legacy document; without them the client has no
 /// <c>canExecute</c> for the action.
 /// </remarks>

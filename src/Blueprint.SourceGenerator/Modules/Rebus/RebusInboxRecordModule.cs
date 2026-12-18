@@ -4,7 +4,7 @@ namespace Blueprint.SourceGenerator.Modules;
 
 /// <summary>
 /// Contributes the PostExecution step that adds a message's Rebus inbox record once its handler has succeeded, for the
-/// save that commits the change to write it (ADR 0005). <see cref="RebusTransactionModule"/> looks the message up before
+/// save that commits the change to write it (docs/adr/2026-12-02-an-inbox-drops-a-redelivered-rebus-message.md). <see cref="RebusTransactionModule"/> looks the message up before
 /// the handler and keeps the record; this adds it.
 /// </summary>
 /// <remarks>

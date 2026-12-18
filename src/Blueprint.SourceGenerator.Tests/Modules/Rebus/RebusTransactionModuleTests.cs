@@ -47,8 +47,8 @@ public class RebusTransactionModuleTests
 
         var contributions = result.Value!.Contributions;
 
-        // Opened in Validation, not Setup: legacy opened the scope after validation, straight before the handler (legacy
-        // AzureAdOauthReturnCommandExecutorPipeline.cs:91-117 at Signature365 8b40ecc961).
+        // Opened in Validation, not Setup: legacy opened the scope after validation, straight before the handler (as
+        // legacy generated command pipelines did).
         contributions.Should().ContainInOrder(
             new PipelineContribution(PipelineStage.Validation, nameof(RebusTransactionModule)),
             new PipelineContribution(PipelineStage.Execution, nameof(HandlerExecutionModule)),
@@ -61,9 +61,8 @@ public class RebusTransactionModuleTests
     [Fact]
     public void When_query_operation_then_plan_contains_rebus_validation_and_post_execution()
     {
-        // R138: legacy's StartRebusTransactionScopeMiddleware matched any operation without [NoRebusTransaction]
-        // (Signature365 8b40ecc961, BlueprintRebus/StartRebusTransactionScopeMiddleware.cs:25-30), queries included:
-        // Portal's Microsoft365AddOnConnectQueryExecutorPipeline.cs:114-131 opens, enlists and completes the scope.
+        // R138: legacy's StartRebusTransactionScopeMiddleware matched any operation without [NoRebusTransaction],
+        // queries included: a legacy generated query pipeline opened, enlisted and completed the scope.
         var compilation = CreateCompilation(
             """
             using Blueprint.Model;
@@ -251,8 +250,8 @@ public class RebusTransactionModuleTests
         result.Diagnostics.Should().BeEmpty();
         result.Value.Should().NotBeNull();
 
-        // As for a command: legacy's task pipelines validated, then opened the scope (legacy
-        // BillingSoftDeleteBackgroundTaskExecutorPipeline.cs:48-51 at Signature365 8b40ecc961).
+        // As for a command: legacy's task pipelines validated, then opened the scope (as legacy generated background
+        // task pipelines did).
         result.Value!.Contributions.Should().ContainInOrder(
             new PipelineContribution(PipelineStage.Validation, nameof(RebusTransactionModule)),
             new PipelineContribution(PipelineStage.Execution, nameof(HandlerExecutionModule)),
@@ -583,7 +582,7 @@ public class RebusTransactionModuleTests
     public void When_command_saves_a_unit_of_work_then_the_inbox_follows_the_enlistment_and_drops_a_redelivery_before_the_handler()
     {
         // #206: the record must be added to the attempt's own unit of work, after the tenant is resolved, and a redelivery
-        // returned before the handler runs (ADR 0005).
+        // returned before the handler runs (docs/adr/2026-12-02-an-inbox-drops-a-redelivered-rebus-message.md).
         var lines = GeneratePipelineLines(
             """
             public partial class PlaceOrderCommand : ICommand<string>
@@ -656,7 +655,7 @@ public class RebusTransactionModuleTests
     public void When_command_has_NoRebusTransaction_then_it_opens_no_scope_and_is_not_in_the_inbox()
     {
         // With no Rebus transaction of its own there is nothing for an outbox to be enlisted in, so its sends are not durable
-        // and a record could outlive them (ADR 0005).
+        // and a record could outlive them (docs/adr/2026-12-02-an-inbox-drops-a-redelivered-rebus-message.md).
         var lines = GeneratePipelineLines(
             """
             [Blueprint.Rebus.NoRebusTransaction]

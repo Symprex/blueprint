@@ -26,7 +26,7 @@ namespace Blueprint.Retry;
 /// is the same on every rerun and send the same request — or, better, be moved into a message sent through the outbox.
 /// Writes a handler saved part-way, itself or through an operation it executed in a scope of its own, are committed and
 /// stay. See
-/// <c>docs/adr/0001-rerunning-an-operation-after-a-refused-save.md</c>.
+/// <c>docs/adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md</c>.
 /// </para>
 /// <para>
 /// The policy is named by a string, so any name compiles: whether a policy has it is known only to the running

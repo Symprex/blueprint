@@ -29,7 +29,7 @@ public sealed class BlueprintMartenOptions
     /// is an expected-version check, such as <c>(stream_id, version)</c>, whose losing writer is refused on that key. Do not
     /// name one a rerun meets again, such as a key the request itself supplies twice. A unique violation of any constraint
     /// not named escapes the save unchanged, as a 500. A document write's unique violation is a conflict whatever its index,
-    /// with no name needed (ADR 0001, <i>Unique-index violations</i>).
+    /// with no name needed (docs/adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md, <i>Unique-index violations</i>).
     /// </para>
     /// <para>
     /// The name is compared whole and exactly, as PostgreSQL reports it: a dot in it is part of the name, never a schema.

@@ -14,7 +14,7 @@ namespace Blueprint.Marten.Tests;
 
 /// <summary>
 /// Issue #203, against a real PostgreSQL: one pass of <see cref="ExpiredIdempotencyRecordCleanupService"/> deletes the
-/// records that have expired by the app's clock, in every tenant, and keeps the rest (ADR 0003, D8).
+/// records that have expired by the app's clock, in every tenant, and keeps the rest (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md, D8).
 /// </summary>
 /// <remarks>
 /// <see cref="PostgresFactAttribute"/>s, run against the container the test process starts or the database
@@ -97,7 +97,7 @@ public class IdempotencyCleanupPostgresTests
     [PostgresFact]
     public async Task A_host_whose_document_store_is_scoped_cleans_up_in_every_tenant()
     {
-        // Issue #219: as Signature365 registers it, a scoped decorator over the one real store.
+        // Issue #219: as a consuming app registers it, a scoped decorator over the one real store.
         await using var database = await PostgresTestStore.CreateAsync(static options => options.AddBlueprintIdempotencyRecords());
         await SeedAsync(database, "tenant-a", "expired-a", _now.AddHours(-1));
         await SeedAsync(database, "tenant-b", "expired-b", _now.AddHours(-1));

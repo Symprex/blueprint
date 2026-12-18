@@ -22,9 +22,9 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// outbox that writes the transaction's messages into the unit of work during the save does not see it.
 /// </summary>
 /// <remarks>
-/// Legacy did not have this window: it completed the Rebus scope before it saved the Marten session (legacy
-/// <c>AzureAdOauthReturnCommandExecutorPipeline.cs:133-137</c> at Signature365 <c>8b40ecc961</c>), and ran the background-task
-/// flush and the resource-event audit after both, outside any scope (<c>:139-149</c>).
+/// Legacy did not have this window: it completed the Rebus scope before it saved the Marten session (in every
+/// legacy generated pipeline), and ran the background-task
+/// flush and the resource-event audit after both, outside any scope.
 /// </remarks>
 public class RebusTransactionSaveBoundaryIntegrationTests
 {

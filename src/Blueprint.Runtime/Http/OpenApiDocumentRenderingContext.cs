@@ -41,7 +41,7 @@ public sealed record OpenApiDocumentRenderingContext(
     /// <param name="pathItemRendering">The path-item rendering context to assemble into a document model.</param>
     /// <param name="useLegacyResourceEventText">
     /// When <see langword="true"/>, the <c>changeType</c> and <c>href</c> properties of a synthesized ResourceEvent
-    /// envelope carry Signature365's legacy Blueprint's own worded descriptions (typo included) rather than the
+    /// envelope carry legacy Blueprint's own worded descriptions (typo included) rather than the
     /// framework's neutral ones — set from <c>infoOptions?.SchemaNaming == OpenApiSchemaNaming.Legacy</c> by the
     /// caller, the same way every other Legacy-only rendering choice is gated.
     /// </param>
@@ -111,7 +111,7 @@ public sealed record OpenApiDocumentRenderingContext(
         var builder = ImmutableArray.CreateBuilder<OpenApiSchemaComponentModel>();
 
         // An operation published at several URLs has one request body, which legacy wrote once, as the operation type's
-        // schema, and referenced from every URL (Signature365 8b40ecc961, Blueprint.OpenApi/OpenApiDocumentBuilder.cs:160-178).
+        // schema, and referenced from every URL (legacy Blueprint's OpenApiDocumentBuilder).
         // Only another operation's body under the same name is a clash, left for the component writer to report.
         var operationsByBodyName = new Dictionary<string, string>(StringComparer.Ordinal);
 
@@ -391,7 +391,7 @@ public sealed record OpenApiDocumentRenderingContext(
     /// <remarks>
     /// The synthetic name <c>Blueprint.Http.ResourceEvent&lt;Inner.Full.Name&gt;</c> is processed by
     /// <c>SimplifyClrTypeName</c> into the "Of" convention (e.g. <c>ResourceEventOfTemplateApiResource</c>)
-    /// matching the NJsonSchema naming used by S365's legacy Blueprint OpenAPI output.
+    /// matching the NJsonSchema naming used by legacy Blueprint's OpenAPI output.
     /// </remarks>
     internal static string BuildResourceEventEnvelopeBodyTypeName(string innerBodyTypeName)
     {
@@ -566,7 +566,7 @@ public sealed record OpenApiDocumentRenderingContext(
             Description: OpenApiXmlDocs.GetSchemaSummary(typeof(ResourceEvent<>)));
     }
 
-    // Signature365's committed documents describe these two members in legacy's words: legacy's change-type summary
+    // Documents committed by legacy Blueprint consumers describe these two members in legacy's words: legacy's change-type summary
     // had a stray "a" and named a Type property ResourceEvent does not have, and its href summary named the
     // ResourceEventMiddleware that populated it. Under Legacy naming only, the document keeps the words, typo and
     // all, for every consumer; a Default consumer gets the framework's own neutral summary instead (below), the same

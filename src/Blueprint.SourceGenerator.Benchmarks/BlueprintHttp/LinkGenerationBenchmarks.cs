@@ -10,7 +10,7 @@ using Blueprint.Runtime.Exec;
 namespace Blueprint.SourceGenerator.Benchmarks.RuntimeHttp;
 
 /// <summary>
-/// Measures link generation cost across the paths S365 uses most heavily: compiled self-link
+/// Measures link generation cost across the paths real consuming apps use most heavily: compiled self-link
 /// resolution and reflection-based convenience overloads. Results inform whether the anonymous-object
 /// convenience API (<c>CreateSelfLink&lt;T&gt;(string id)</c>) needs a source-generated fast path.
 /// </summary>

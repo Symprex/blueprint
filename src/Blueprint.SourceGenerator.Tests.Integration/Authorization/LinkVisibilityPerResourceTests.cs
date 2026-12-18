@@ -15,9 +15,9 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Authorization;
 /// </summary>
 /// <remarks>
 /// Legacy's <c>ApiAuthoriserAggregator.CanShowLinkAsync</c> asked every applicable <c>IApiAuthoriser</c>, on every call,
-/// with the resource it was given, and kept nothing between calls (Signature365 <c>8b40ecc961</c>,
-/// <c>Blueprint/Authorisation/ApiAuthoriserAggregator.cs:22-62</c>). Signature365's own authorisers decide by the resource:
-/// <c>S365ClaimsApiAuthoriser</c> and <c>RegenerateEntraIdClientSecretCommandLinkChecker</c>. So a list whose items the
+/// with the resource it was given, and kept nothing between calls (legacy Blueprint,
+/// <c>Blueprint/Authorisation/ApiAuthoriserAggregator.cs:22-62</c>). A consuming app's own authorisers decide by the resource:
+/// a claims authoriser and a client-secret link checker. So a list whose items the
 /// caller may act on differently showed each item's link as that item's check said.
 /// </remarks>
 public sealed class LinkVisibilityPerResourceTests
@@ -88,7 +88,7 @@ public sealed class LinkVisibilityPerResourceTests
         return results;
     }
 
-    /// <summary>Allows the link of a resource whose name is <c>allowed</c>, as a Signature365 authoriser decides by the resource.</summary>
+    /// <summary>Allows the link of a resource whose name is <c>allowed</c>, as a consuming app's authoriser decides by the resource.</summary>
     private sealed class ByResourceApiAuthoriser : IApiAuthoriser
     {
         public bool AppliesTo(ApiOperationDescriptor descriptor)

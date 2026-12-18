@@ -11,7 +11,7 @@ namespace Blueprint.HttpClient.Tests;
 /// <summary>
 /// Issue #251: a client registered with <c>ForwardIdempotencyKey()</c> sends the idempotency key of the request being
 /// served on a call that is not handed its context, such as a typed client's, derived per call as a forward's is
-/// (ADR 0003, App-wide keys).
+/// (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md, App-wide keys).
 /// </summary>
 public sealed class ForwardIdempotencyKeyHandlerTests : IAsyncLifetime
 {

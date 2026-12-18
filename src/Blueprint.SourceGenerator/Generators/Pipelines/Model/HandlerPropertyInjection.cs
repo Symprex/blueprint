@@ -3,7 +3,7 @@ namespace Blueprint.SourceGenerator.Generators.Pipelines.Model;
 /// <summary>
 /// Describes a settable property on an external handler class that should be populated from
 /// a well-known pipeline expression after the handler is instantiated. This supports the
-/// Signature 365 <c>ApiOperations</c> pattern where that consumer base class inherits
+/// <c>ApiOperations</c> pattern of legacy Blueprint apps, where a consumer base class inherits
 /// <c>BlueprintApiOperations</c> and exposes <c>Context</c>, <c>Identity</c>,
 /// <c>Logger</c>, and <c>CancellationToken</c> as base-class properties.
 /// </summary>

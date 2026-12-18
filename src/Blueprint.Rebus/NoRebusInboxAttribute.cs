@@ -1,7 +1,7 @@
 namespace Blueprint.Rebus;
 
 /// <summary>
-/// Takes a message out of the Rebus inbox, so a redelivery of it is handled again rather than dropped (ADR 0005).
+/// Takes a message out of the Rebus inbox, so a redelivery of it is handled again rather than dropped (docs/adr/2026-12-02-an-inbox-drops-a-redelivered-rebus-message.md).
 /// </summary>
 /// <remarks>
 /// <para>

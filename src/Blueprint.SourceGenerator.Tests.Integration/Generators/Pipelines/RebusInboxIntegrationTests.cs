@@ -21,7 +21,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// <summary>
 /// Issue #206: an operation delivered as a Rebus message is in the inbox of an app that registers an
 /// <see cref="IMessageInbox"/>. Its message id is recorded in the inbox with the pipeline's own save, and a redelivery
-/// of the same id to the same queue is acknowledged and dropped without running the handler (ADR 0005).
+/// of the same id to the same queue is acknowledged and dropped without running the handler (docs/adr/2026-12-02-an-inbox-drops-a-redelivered-rebus-message.md).
 /// </summary>
 /// <remarks>
 /// Each test runs a real bus on the in-memory transport, through <c>AddBlueprintRebus</c>, the real

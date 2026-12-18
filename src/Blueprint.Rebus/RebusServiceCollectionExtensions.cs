@@ -23,16 +23,15 @@ public static class RebusServiceCollectionExtensions
     /// <para>
     /// The conventions are an <see cref="IOperationDescriptorConvention"/>, which <c>AddBlueprintApi</c> applies as the app
     /// is made, whether this is called before or after it, so a subscribed message allows anonymous access before it first
-    /// executes, as legacy Signature365's <c>RebusScannerConvention</c> made it at start-up (Signature365 <c>8b40ecc961</c>,
-    /// <c>Symprex.Signature365.BlueprintRebus/RebusScannerConvention.cs:30-44</c>). A message is executed with no user, and
+    /// executes, as legacy Blueprint's <c>RebusScannerConvention</c> made it at start-up. A message is executed with no user, and
     /// an unlinked operation that does not allow anonymous access refuses one.
     /// </para>
     /// <para>
     /// An <c>IHandleMessages&lt;TBase&gt;</c> is also registered as the handler of every subscribed message type assignable
     /// to <c>TBase</c> — derived from a base class, or implementing an interface — so that it runs for such a message as it
     /// did in legacy, where every subscribed message was an operation given every scanned handler of a type it could be
-    /// assigned to (Signature365 <c>8b40ecc961</c>,
-    /// <c>Symprex.Signature365.BlueprintRebus/RebusHandleMessageOperationExecutorBuilderScanner.cs:50-75</c>). Only
+    /// assigned to (legacy Blueprint's
+    /// <c>RebusHandleMessageOperationExecutorBuilderScanner</c>). Only
     /// subscribed types are given base-type handlers, as only they were operations there. A handler of a type derived from
     /// the message's type is not registered for it: it cannot be given the message.
     /// </para>

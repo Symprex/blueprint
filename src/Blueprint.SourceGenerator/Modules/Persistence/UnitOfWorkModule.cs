@@ -12,9 +12,9 @@ namespace Blueprint.SourceGenerator.Modules;
 /// </summary>
 /// <remarks>
 /// <para>
-/// This is legacy's rule: Signature365's <c>SaveMartenChangesMiddleware</c> matched any operation whose type had no
-/// <c>[DoNotSaveChanges]</c> (Signature365 <c>8b40ecc961</c>, <c>Common/Data/Marten/SaveMartenChangesMiddleware.cs:24-29</c>),
-/// so a query's pipeline saved its session too (Portal <c>Microsoft365AddOnConnectQueryExecutorPipeline.cs:133-134</c>).
+/// This is legacy's rule: legacy Blueprint's <c>SaveMartenChangesMiddleware</c> matched any operation whose type had no
+/// <c>[DoNotSaveChanges]</c>,
+/// so a query's pipeline saved its session too (as legacy generated query pipelines show).
 /// </para>
 /// <para>
 /// The begin step follows the save's rule. It is rendered once the operation is authorised and
@@ -89,7 +89,7 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
         }
 
         // A key the operation stores brings the rerun that answers a concurrent duplicate with the first request's result
-        // (ADR 0003), after the operation's own policies. One it names itself keeps its Times; one that cannot be rerun is
+        // (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md), after the operation's own policies. One it names itself keeps its Times; one that cannot be rerun is
         // BPP009, which IdempotencyKeyModule reports.
         if (ImpliesConcurrencyConflictRetry(operationType))
         {
@@ -129,7 +129,7 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
     /// and this module reports it: BPRT006 for a null, empty or whitespace name, or a name an earlier attribute already
     /// has, BPRT001 for <c>db-concurrency-conflict</c> under <c>[DoNotSaveChanges]</c>, BPRT002 under
     /// <c>[NoRebusTransaction]</c>, BPRT003 for a <c>Times</c> given outside 1 to 5, BPRT004 with a <c>Stream</c> property,
-    /// BPRT005 on a background task (ADR 0001).
+    /// BPRT005 on a background task (docs/adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md).
     /// </summary>
     /// <remarks>
     /// Any other name is accepted: the policies are registered by the application, which the generator cannot see, and
@@ -346,8 +346,7 @@ public sealed class UnitOfWorkModule : IBlueprintSourceGeneratorModule, IPipelin
 
     /// <summary>
     /// Whether the pipeline generated for <paramref name="operationType"/> saves the unit of work: any operation without
-    /// <c>[DoNotSaveChanges]</c>, as legacy's <c>SaveMartenChangesMiddleware</c> matched (Signature365 <c>8b40ecc961</c>,
-    /// <c>Common/Data/Marten/SaveMartenChangesMiddleware.cs:24-29</c>).
+    /// <c>[DoNotSaveChanges]</c>, as legacy's <c>SaveMartenChangesMiddleware</c> matched.
     /// </summary>
     /// <remarks>
     /// The one definition of that condition, shared with modules that must know whether a save will follow — the Rebus

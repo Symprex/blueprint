@@ -5,7 +5,7 @@ namespace Blueprint.Messaging;
 
 /// <summary>
 /// The store of an app's message inbox: which received messages its handlers have already handled, so that a redelivery
-/// of one is dropped rather than handled again (ADR 0005). Registering one is what turns the inbox on.
+/// of one is dropped rather than handled again (docs/adr/2026-12-02-an-inbox-drops-a-redelivered-rebus-message.md). Registering one is what turns the inbox on.
 /// </summary>
 /// <remarks>
 /// <para>

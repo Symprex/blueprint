@@ -13,7 +13,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 
 /// <summary>
 /// Proves that ALL pipeline modules cooperate correctly in a single command execution,
-/// verifying the complete Signature365-equivalent pipeline: validation → handler →
+/// verifying the complete pipeline a legacy Blueprint app ran: validation → handler →
 /// unit-of-work save → message outbox commit → background task flush → audit (by completion observer).
 /// This is the definitive proof that the source-generated pipeline composition produces
 /// the correct execution order and short-circuit behavior.

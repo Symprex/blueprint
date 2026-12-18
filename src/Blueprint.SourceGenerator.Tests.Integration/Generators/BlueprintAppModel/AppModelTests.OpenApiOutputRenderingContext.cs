@@ -33,7 +33,7 @@ public class AppModelOpenApiOutputRenderingContextTests
 
         pathItem.TryGetProperty("get", out var operation).Should().BeTrue();
 
-        // Legacy removed "Query" anywhere in the type name (ApiOperationDescriptor.cs:50, S365 8b40ecc961).
+        // Legacy removed "Query" anywhere in the type name (legacy Blueprint's ApiOperationDescriptor.cs:50).
         operation.GetProperty("operationId").GetString().Should().Be("HttpResponseMetadataOp");
     }
 
@@ -819,7 +819,7 @@ public class AppModelOpenApiOutputRenderingContextTests
         var schemaComponents = new[]
         {
             new OpenApiSchemaComponentModel(
-                "Symprex.Signature365.Portal.Contract.Api.TemplateApiResource",
+                "Contoso.Portal.Contract.Api.TemplateApiResource",
                 "object",
                 [],
                 [new OpenApiSchemaComponentPropertyModel("Name", "string", false, false)]),
@@ -834,7 +834,7 @@ public class AppModelOpenApiOutputRenderingContextTests
 
         schemas.TryGetProperty("TemplateApiResource", out _).Should().BeTrue(
             "custom formatter should strip namespace from schema key");
-        schemas.TryGetProperty("Symprex_Signature365_Portal_Contract_Api_TemplateApiResource", out _).Should().BeFalse(
+        schemas.TryGetProperty("Contoso_Portal_Contract_Api_TemplateApiResource", out _).Should().BeFalse(
             "default simple-class-name key should not appear when custom formatter is configured");
     }
 

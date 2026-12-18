@@ -28,7 +28,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// Issue #203: an operation with an <c>[IdempotencyKey]</c> property answers a repeat of a request it has already answered
 /// with the first answer, from the record its first answer saved with its change, without running its handler again: its
 /// status, headers and content restored, its links made again for the request it answers, and
-/// <c>Idempotent-Replayed: true</c> added (ADR 0003).
+/// <c>Idempotent-Replayed: true</c> added (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md).
 /// </summary>
 public partial class IdempotencyKeyIntegrationTests
 {
@@ -502,7 +502,7 @@ public partial class IdempotencyKeyIntegrationTests
     [Fact]
     public async Task A_forwarded_key_marked_required_refuses_a_request_without_one_with_a_400_before_anything_is_forwarded()
     {
-        // As AdminPortal's hand-written forwards: the forward stores nothing, but refuses what its downstream operation would.
+        // As an admin app's hand-written forwards: the forward stores nothing, but refuses what its downstream operation would.
         await using var provider = BuildProvider();
         var app = new IntegrationTestBlueprintApp();
 
@@ -530,7 +530,7 @@ public partial class IdempotencyKeyIntegrationTests
     [Fact]
     public async Task An_app_that_requires_idempotency_keys_refuses_a_request_without_one_with_a_400()
     {
-        // The app-wide choice, as AdminPortal makes it, where the client is under the same control as the API.
+        // The app-wide choice, as an admin app makes it, where the client is under the same control as the API.
         await using var appServices = new ServiceCollection().AddLogging()
             .AddIntegrationTestBlueprintApi(static builder => builder.RequireIdempotencyKeys())
             .BuildServiceProvider();

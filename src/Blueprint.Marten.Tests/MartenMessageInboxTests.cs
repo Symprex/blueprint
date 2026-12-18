@@ -13,7 +13,7 @@ namespace Blueprint.Marten.Tests;
 /// <summary>
 /// Issue #206, with no database: <c>AddMartenMessageInbox()</c> registers the inbox on its own, apart from any idempotency
 /// store, with a conjoined, expiry-indexed document and its clean-up; and an inbox whose entries would not be kept apart by
-/// tenant refuses to be used (ADR 0005).
+/// tenant refuses to be used (docs/adr/2026-12-02-an-inbox-drops-a-redelivered-rebus-message.md).
 /// </summary>
 /// <remarks>
 /// <see cref="MartenMessageInboxPostgresTests"/> proves the inbox's contract against a real PostgreSQL.

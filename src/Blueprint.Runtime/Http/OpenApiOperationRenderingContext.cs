@@ -194,7 +194,7 @@ public sealed partial record OpenApiOperationRenderingContext(
         var bodyTypes = new RequestBodyTypeResolver(schemaProjection, requestBodyNamesByType, warnings);
         var (parameters, requestBody) = ProjectInputMetadata(operation.Operation, naming, schemaProjection.SchemaNamesByType, queryParameterNaming, schemaProjection.RequiredProperties, bodyTypes);
 
-        // App-wide keys (ADR 0003, #242): the command has no key property to describe, so its header is described here as a
+        // App-wide keys (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md, #242): the command has no key property to describe, so its header is described here as a
         // declared key's is, optional unless the app requires keys, and then required and never null. A command that binds
         // the header to a property of its own already has the parameter, so the key's rules are merged into it: a parameter
         // listed twice is invalid OpenAPI. The header is bounded, with its pattern, under every naming, Legacy included, as a
@@ -535,8 +535,8 @@ public sealed partial record OpenApiOperationRenderingContext(
 
             // R44: legacy generated a parameter's schema by reflection alone (generator.Generate(property.PropertyType)),
             // never applying its validation-attribute rules there — those applied only to a request-body schema's own
-            // property (NJsonSchema's JsonSchemaGenerator.GenerateWithReferenceAndNullability). Signature365's committed
-            // Partners document's Page/PageSize query parameters, for example, are a bare {"type","format"} despite the
+            // property (NJsonSchema's JsonSchemaGenerator.GenerateWithReferenceAndNullability). A large consuming app's committed
+            // partners document's Page/PageSize query parameters, for example, are a bare {"type","format"} despite the
             // properties carrying range attributes. A parameter's own "required" flag (isRequired, below) is unaffected —
             // legacy did reflect that. Under Legacy naming a parameter drops every schema-level validation keyword;
             // Default keeps them, since they are real, useful constraints legacy simply could not describe there.
@@ -567,7 +567,7 @@ public sealed partial record OpenApiOperationRenderingContext(
             var effectiveFormat = validationFormat ?? schemaFormat;
 
             // R132: a parameter's validation-derived format is one legacy never wrote either (the same reflection-only schema as
-            // R44); its type's format (int32, int64, date-time) is the only one Signature365's 811 committed parameters carry.
+            // R44); its type's format (int32, int64, date-time) is the only one a large consuming app's 811 committed parameters carry.
             var parameterFormat = parameterConstraints.Format ?? schemaFormat;
 
             var obsoletePropertyAttr = clrProperty?.GetCustomAttribute<System.ObsoleteAttribute>();
@@ -706,7 +706,7 @@ public sealed partial record OpenApiOperationRenderingContext(
                     break;
 
                 case PropertyBindingSource.Header:
-                    // ADR 0003: a key is optional unless the operation or its app forces it (#213), and is then required and
+                    // docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md: a key is optional unless the operation or its app forces it (#213), and is then required and
                     // never null, as the pipeline answers a request without one with a 400. Sent, it is a bounded string either
                     // way: one of only whitespace or over 255 characters is a 400. A key the operation only forwards, and one an
                     // [Expose] gateway carries from its inner operation, is described the same: the downstream operation answers
@@ -871,7 +871,7 @@ public sealed partial record OpenApiOperationRenderingContext(
         }
 
         // R142: legacy listed parameters in the order of the operation's properties (the derived type's, then each base's,
-        // route, query and header interleaved as declared), which Signature365's generated client turns into a method's
+        // route, query and header interleaved as declared), which a legacy consumer's generated client turns into a method's
         // positional arguments. Default keeps its stable order by location and then name, which a consumer's own client may
         // already depend on. The ownership entries are already in declaration order.
         var orderedParameters = naming == OpenApiSchemaNaming.Legacy
@@ -1204,7 +1204,7 @@ public sealed partial record OpenApiOperationRenderingContext(
     /// <returns><see langword="true"/> when the property is part of the request body.</returns>
     /// <remarks>
     /// Legacy took an owned property out of a body schema by comparing <c>PropertyInfo</c> references
-    /// (Signature365 <c>8b40ecc961</c>, <c>OpenApiDocumentBuilder.cs:461-463</c>), and Newtonsoft's
+    /// (legacy Blueprint's <c>OpenApiDocumentBuilder</c>), and Newtonsoft's
     /// <c>ReflectionUtils.GetProperties</c> replaces a property declared on a base type with the one it gets from the
     /// declaring type, which is never the one in the operation's own list. An inherited owned property was so never taken
     /// out (R153). A property the operation declares itself, and every property of a GET, which has no body, behave as

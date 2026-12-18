@@ -11,12 +11,12 @@ HTTP is the primary host and the main consumer-facing contract surface. The lega
 
 ## Evidence
 
-- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint.Http\HttpHost.cs`
-- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint.Http\BlueprintApiBuilderExtensions.cs`
-- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Middleware\MessagePopulationMiddlewareBuilder.cs`
-- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint.Http\MessagePopulation\HttpBodyMessagePopulationSource.cs`
-- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint.Http\MessagePopulation\HttpRouteMessagePopulationSource.cs`
-- Legacy generated output: `D:\Projects\Signature365\src\Apps\AdminPortal\Symprex.Signature365.AdminPortal\Internal\Generated\Blueprint\GetOpenApiQueryExecutorPipeline.cs`
+- Legacy: `<legacy Blueprint>\Blueprint.Http\HttpHost.cs`
+- Legacy: `<legacy Blueprint>\Blueprint.Http\BlueprintApiBuilderExtensions.cs`
+- Legacy: `<legacy Blueprint>\Blueprint\Middleware\MessagePopulationMiddlewareBuilder.cs`
+- Legacy: `<legacy Blueprint>\Blueprint.Http\MessagePopulation\HttpBodyMessagePopulationSource.cs`
+- Legacy: `<legacy Blueprint>\Blueprint.Http\MessagePopulation\HttpRouteMessagePopulationSource.cs`
+- Legacy generated output: a consuming admin app's generated `GetOpenApiQueryExecutorPipeline.cs`
 - Current: `src\Blueprint.Runtime\Http\ApplicationBuilderExtensions.cs`
 - Current: `src\Blueprint.SourceGenerator\Modules\LinkGeneration\LinkGenerationModule.cs`
 

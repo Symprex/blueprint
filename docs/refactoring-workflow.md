@@ -4,7 +4,7 @@ Use this document when a change is large enough that manual edits or one-off sea
 
 The goal is to make large-scale refactorings deterministic, reviewable, and repeatable by both humans and AI agents.
 
-For the concrete consumer-app migration path from legacy Blueprint in Signature365 to the source-generated stack in this repo, see `Legacy Blueprint app migration workflow` below.
+For the concrete consumer-app migration path from legacy Blueprint to the source-generated stack in this repo, see `Legacy Blueprint app migration workflow` below.
 
 ## Choose the right layer
 
@@ -184,7 +184,7 @@ The current repo-native migration-diagnostics seam follows that same bucket voca
 
 ## Legacy Blueprint app migration workflow
 
-This is the default workflow for moving a single Signature365 app from the current legacy Blueprint stack to the source-generated Blueprint stack.
+This is the default workflow for moving a single consuming app from the current legacy Blueprint stack to the source-generated Blueprint stack.
 
 ### Phase 0 - Baseline capture
 

@@ -28,7 +28,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// the in-memory transport, registered as an app registers them (<c>AddMarten()</c>, <c>AddBlueprintMartenWithTenancy()</c>,
 /// <c>AddMartenMessageInbox()</c>, <c>AddBlueprintRebus()</c>): the message id is inserted into the handler's own session
 /// and committed with its change, a redelivery is dropped, two deliveries at once commit one change, and the store's
-/// inbox's clean-up deletes an expired id (ADR 0005). The idempotency store is registered too, for the keyed operation.
+/// inbox's clean-up deletes an expired id (docs/adr/2026-12-02-an-inbox-drops-a-redelivered-rebus-message.md). The idempotency store is registered too, for the keyed operation.
 /// </summary>
 /// <remarks>
 /// These need a database, so they are <see cref="PostgresFactAttribute"/>s. <see cref="RebusInboxIntegrationTests"/> proves

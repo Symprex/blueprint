@@ -16,7 +16,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// <remarks>
 /// NJsonSchema read a format from a property's <see cref="DataTypeAttribute"/> through its DataType map (EmailAddress,
 /// PhoneNumber, Url and the date types); <c>CreditCard</c> is not in it. Blueprint's attributes are
-/// <c>RegexAttribute</c>s, so it never saw them: Signature365's committed Portal document has no format on
+/// <c>RegexAttribute</c>s, so it never saw them: a consuming portal's committed document has no format on
 /// <c>PortalInviteTenantUserCommand.emailAddress</c> or the tenant social-profile URLs, while its
 /// <c>[System.ComponentModel.DataAnnotations.EmailAddress]</c> properties carry <c>email</c>. A generated client turns a
 /// format into a validator that rejects input, so a format legacy never wrote changes what its forms accept.

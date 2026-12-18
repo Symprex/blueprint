@@ -19,7 +19,7 @@ namespace Blueprint.Marten.Rebus.Tests;
 /// <summary>
 /// Issue #206, end to end against a real PostgreSQL: a plain handler that stores a document and sends a message through an
 /// app's own Marten outbox is in the inbox. The message id is inserted into the handler's own session, so the
-/// document, the outbox row and the id commit together, and a redelivery stores and sends nothing (ADR 0005).
+/// document, the outbox row and the id commit together, and a redelivery stores and sends nothing (docs/adr/2026-12-02-an-inbox-drops-a-redelivered-rebus-message.md).
 /// </summary>
 /// <remarks>
 /// <para>

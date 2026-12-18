@@ -12,7 +12,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Persistence;
 /// Issue #203: the in-memory idempotency store holds to the store's contract as the Marten store does. A record is written by
 /// its unit of work's save, with the change, or not at all; one another request committed first makes that save throw
 /// <see cref="ConcurrencyConflictException"/>, which <c>[RetryOn("db-concurrency-conflict")]</c> reruns; an expired one is replaced;
-/// and each tenant's records are its own (ADR 0003).
+/// and each tenant's records are its own (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md).
 /// </summary>
 public class InMemoryIdempotencyStoreTests
 {
