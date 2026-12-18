@@ -32,8 +32,38 @@ Written for someone who was not there and will not ask.
 - **What was deliberately not done**, and why. Scope you declined, a follow-up you spun off, a case you could not reproduce.
 - **What you are unsure about.** A reviewer told where to look reviews better than one told everything is fine.
 - **Show a visible change rather than describing it, and capture it on purpose.** If the change alters something a person looks at — a screen, a layout, a chart, a rendered document — run it and take the picture as a deliberate last step before opening the pull request. Not only when you happen to have one already: a before-and-after pair is worth more than any paragraph about spacing, and it is worth the two minutes it costs to go and get. Where a before shot needs the old behaviour, capture it before you change the code, or from the base branch afterwards.
+- **Where Storybook stories were reviewed for the change, attach a screenshot of each one**, with a before and after where the layout changed. A story name or link is not evidence: following it means running Storybook. Listing the stories reviewed does not replace the images, so a screenshots section is never "N/A" when stories were reviewed.
 - **An attached image has to be true.** Capture it from the branch as it stands, showing the behaviour the reviewer will get. A shot from an earlier state of the work, or one staged to look better than the thing does, misleads more than no image at all — and unlike prose, nobody re-reads it sceptically.
+- **A recording is a QA walkthrough, not a highlight reel.** Record one only where the value is the sequence — a multi-step flow, a drag, an animation, state that changes over several actions. A single static change is a screenshot. When you do record, follow *Recording a walkthrough* below.
 - **Follow the repository's pull-request template and its issue-linking rule exactly.** A closing keyword only works as a literal line in the body — `Closes #1234`, in whatever section the template designates. An issue linked in the sidebar closes nothing, and neither does prose saying the change resolves it. **Never remove a `Closes #` line that is already there** — not when reformatting, not when updating the description. A missing link is usually the difference between an issue closing and an issue being forgotten.
+
+### Recording a walkthrough
+
+Record it the way a tester would execute a test case: someone who has never seen the feature should be able to watch it once, then repeat it by hand and get the same result.
+
+**Write the script before you press record.** A numbered list, one action per step, each with the result it should produce:
+
+```markdown
+**Starting state:** signed in as an admin, reports list with three reports, none exported.
+
+1. Open **Reports** from the main navigation. → The reports list shows.
+2. Select **Q3 revenue**. → The report opens; **Export CSV** is enabled.
+3. Click **Export CSV**. → A "Preparing export" toast appears, then the file downloads.
+4. Reload the page. → **Q3 revenue** shows "Exported" with today's date.
+5. Return to **Reports** from the main navigation. → The reports list shows.
+6. Open **Empty pipeline**, a report with no rows. → **Export CSV** is disabled with the hint "Nothing to export".
+```
+
+Then record against that script:
+
+- **Start where a user starts.** From a stated starting state and the entry point a person would actually use — not deep-linked into the middle of the flow, and not with the form already half filled.
+- **One action, then its result, then the next action.** Leave a beat after each action so the result is on screen long enough to read. A driven browser moves faster than any viewer can follow; wait for the result to render before the next step.
+- **Show each expected result, not just the click.** The toast, the new row, the changed status. Where the claim is that something persisted, reload and show it still there.
+- **Cover the case the change handles, not only the happy path.** The validation error, the empty state, the permission refusal — whichever ones this change introduced or altered. One recording per flow; several short recordings beat one long one.
+- **One unedited take, from the branch as it stands.** No cuts, no off-camera setup between steps, no retakes spliced together. If a step fails on camera, that is a finding: fix it and record again rather than trimming it out.
+- **Readable at the size GitHub plays it.** A desktop viewport with no browser clutter, the relevant part of the screen not dwarfed by empty space, and under GitHub's size limit (below).
+
+**Put the script in the pull request body**, under the recording's heading, with any step that did not go to plan corrected. A video takes no alt text, so the script is the only caption it gets — and it is what a reviewer follows to reproduce the result without the video.
 
 ### Putting an image in an issue, pull request or comment
 

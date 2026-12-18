@@ -69,28 +69,18 @@ Offer one only when **all three** are true:
 
 Any one missing? Skip it. ADRs for routine decisions are how a team learns to stop reading ADRs, and then the one that mattered goes unread too.
 
-Offer, do not write unasked: the title and the decision in one line each, and let the engineer choose.
+Offer, do not write unasked: the decision as a one-sentence title, and let the engineer choose.
 
-```md
-# <NNNN>. <Title in the form of the decision taken>
+### Writing one
 
-Date: <YYYY-MM-DD>
-Status: Accepted
+Every Symprex repository uses one ADR convention. Read both before writing an ADR:
 
-## Context
-<The forces at play. What made this a decision rather than an obvious step.>
+- [references/writing-adrs.md](references/writing-adrs.md): the rules.
+- [references/adr-template.md](references/adr-template.md): the file to start from.
 
-## Decision
-<What was decided, in the active voice: "We will …">
+In short: the file is `YYYY-MM-DD-<the-decision-as-a-sentence>.md` with no number, the heading is the decision, and the body reads on its own, with no people and no issue, PR or spec ids. Context is in the present tense as of the decision date and is never rewritten; a later change is a dated "Amended" line in the status, or a superseding ADR. Issue, PR, epic, spec and external links go only in a closing `## References`; links to other ADRs and the glossary may appear anywhere.
 
-## Consequences
-<What becomes easier, what becomes harder, and what this commits us to.>
-
-## Alternatives considered
-<Each real alternative and the specific reason it lost.>
-```
-
-The alternatives section is what makes an ADR worth keeping. Without it, a future reader cannot tell whether their "obvious" idea was already considered and rejected, or simply never occurred to anyone.
+This convention wins over anything in the ADR directory itself. Older numbered ADRs, or a local template or README written before it, do not change how a new ADR is named or written. A README there may keep an index; it does not define the convention.
 
 ---
 *Adapted from [mattpocock/skills](https://github.com/mattpocock/skills) `engineering/domain-modeling` (MIT).*

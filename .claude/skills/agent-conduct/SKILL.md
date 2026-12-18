@@ -83,4 +83,4 @@ An agent that makes the same mistake twice will make it a third time, because no
 `writing-for-agents` covers how to write rungs 3 and 4 so they actually fire.
 
 ---
-*Adapted from the Signature365 `AGENTS.md` "Core Agent Principles" and "Output Style" sections and its `Signature365` output style.*
+*Adapted from an internal Symprex product's `AGENTS.md` "Core Agent Principles" and "Output Style" sections and its own output style.*
