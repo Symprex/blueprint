@@ -47,6 +47,28 @@ public abstract class ApiResource : ILinkableResource, IHaveResourceKey
     public IDictionary<string, Link> Links => this._links;
 
     /// <summary>
+    /// Gets or sets which links the upstream service this resource was read from wrote on it, and the Blueprint client that
+    /// read it; <see langword="null"/> for a resource no Blueprint client's transport read, or one it read where the upstream
+    /// checks no links (held in a property, say).
+    /// </summary>
+    /// <remarks>
+    /// Internal, so never serialised or read from JSON: it records the rels of the <c>$links</c> that
+    /// <see cref="Links"/> drops, without their hrefs. Read with <see cref="Model.UpstreamLinkEvidence.TryGet"/>, and carried
+    /// onto another resource with <see cref="Model.UpstreamLinkEvidence.CopyTo"/>.
+    /// </remarks>
+    internal UpstreamLinkEvidence? UpstreamLinkEvidence { get; set; }
+
+    /// <summary>
+    /// Gets or sets the rels of the <c>$links</c> a Blueprint client's transport read this resource with, empty when it had
+    /// none, until the read is done and they become its <see cref="UpstreamLinkEvidence"/> if the upstream checked links where
+    /// it sits; <see langword="null"/> once they have, or for a resource no client's transport read.
+    /// </summary>
+    /// <remarks>
+    /// Internal, so never serialised or read from JSON.
+    /// </remarks>
+    internal string[]? PendingUpstreamRels { get; set; }
+
+    /// <summary>
     /// Gets the stable key used when link generation needs to identify this resource instance in URLs.
     /// </summary>
     [JsonIgnore]

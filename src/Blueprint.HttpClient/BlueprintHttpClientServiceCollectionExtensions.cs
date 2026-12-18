@@ -236,10 +236,11 @@ public static class BlueprintHttpClientServiceCollectionExtensions
             var httpClient = sp.GetRequiredService<IHttpClientFactory>().CreateClient(httpClientName);
 
             // The one Blueprint JSON options instance, read-only, which a gateway's generated forward through this client
-            // uses too (BlueprintClientTransport).
+            // uses too (BlueprintClientTransport), and the client, which the transport records on what it reads as the
+            // forward's does.
             var jsonOptions = BlueprintClientTransport.GetJsonOptions(sp);
 
-            var client = TImplementation.Create(sp, new BlueprintHttpClient(httpClient, jsonOptions));
+            var client = TImplementation.Create(sp, new BlueprintHttpClient(httpClient, jsonOptions, typeof(TImplementation)));
 
             if (!withCallerCredential)
             {

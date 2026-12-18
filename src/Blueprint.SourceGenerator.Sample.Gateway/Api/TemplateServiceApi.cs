@@ -15,6 +15,7 @@ namespace Blueprint.SourceGenerator.Sample.Gateway.Api;
 [BlueprintClientInclude(typeof(AttachTemplateFileCommand))]
 [BlueprintClientInclude(typeof(ImportTemplateSourceCommand))]
 [BlueprintClientInclude(typeof(DiscardTemplateCommand))]
+[BlueprintClientInclude(typeof(ArchiveTemplateCommand))]
 [BlueprintClientInclude(typeof(StartTemplateExportCommand))]
 [BlueprintClientInclude(typeof(ExportTemplatesCommand))]
 [BlueprintClientInclude(typeof(DuplicateTemplateCommand))]

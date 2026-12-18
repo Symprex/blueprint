@@ -49,6 +49,19 @@ public interface IOperationLookup
 }
 
 /// <summary>
+/// What an <see cref="IOperationLookup"/> over a compilation also implements, for the gateway's search of the clients and
+/// inner contracts in it. Not a member of <see cref="IOperationLookup"/>, which companion generators implement, so adding
+/// one would stop theirs compiling.
+/// </summary>
+internal interface ICompilationLookup
+{
+    /// <summary>
+    /// Gets the compilation operations are looked up in.
+    /// </summary>
+    Compilation Compilation { get; }
+}
+
+/// <summary>
 /// Captures a resolved self-link URL template targeting a specific resource type.
 /// </summary>
 /// <param name="UrlTemplate">The URL template (e.g., "/templates/{Id}").</param>
@@ -66,7 +79,7 @@ public sealed record SelfLinkBindingInfo(string UrlTemplate, INamedTypeSymbol Re
 /// (the set of assemblies the <c>[BlueprintAppScan]</c> attributes target).
 /// When <see langword="null"/>, all compilation assemblies are scanned (backward-compatible default).
 /// </param>
-public sealed class CompilationOperationLookup(Compilation compilation, IReadOnlyCollection<IAssemblySymbol>? scannedAssemblies = null) : IOperationLookup
+public sealed class CompilationOperationLookup(Compilation compilation, IReadOnlyCollection<IAssemblySymbol>? scannedAssemblies = null) : IOperationLookup, ICompilationLookup
 {
     private const string OperationMetadataName = "Blueprint.Model.IOperation";
     private const string BlueprintAppScanAttributeMetadataName = "Blueprint.Model.BlueprintAppScanAttribute";
@@ -173,6 +186,9 @@ public sealed class CompilationOperationLookup(Compilation compilation, IReadOnl
             ? bindings
             : [];
     }
+
+    /// <inheritdoc />
+    Compilation ICompilationLookup.Compilation => compilation;
 
     /// <inheritdoc />
     public SemanticModel? GetSemanticModel(SyntaxTree syntaxTree)

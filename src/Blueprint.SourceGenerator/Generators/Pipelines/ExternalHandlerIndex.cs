@@ -41,7 +41,7 @@ public sealed class ExternalHandlerIndex
         this._gatewayClients = new Lazy<IReadOnlyDictionary<string, List<string>>>(
             () => compilation is null
                 ? new Dictionary<string, List<string>>(StringComparer.Ordinal)
-                : Modules.Gateway.GatewayForward.BuildClientIndex(compilation));
+                : Modules.Gateway.GatewayForward.GetClientIndex(compilation));
 
         var grouping = new Dictionary<INamedTypeSymbol, List<(INamedTypeSymbol, IMethodSymbol)>>(SymbolEqualityComparer.Default);
 
