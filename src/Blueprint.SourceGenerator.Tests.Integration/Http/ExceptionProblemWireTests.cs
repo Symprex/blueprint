@@ -17,7 +17,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Legacy (Signature365 <c>8b40ecc961</c>) made every exception an <c>UnhandledExceptionOperationResult</c>, written by
+/// Legacy Blueprint made every exception an <c>UnhandledExceptionOperationResult</c>, written by
 /// <c>Blueprint.Http/UnhandledExceptionOperationResultExecutor.cs</c>:
 /// </para>
 /// <list type="bullet">

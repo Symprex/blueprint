@@ -25,11 +25,11 @@ namespace Blueprint.Marten.Rebus.Tests;
 /// <remarks>
 /// <para>
 /// This is legacy's invariant, reached another way. Legacy queued the outbox rows on the session before it saved it, so
-/// one database transaction held data and rows (Signature365 <c>8b40ecc961</c>,
-/// <c>AzureAdOauthReturnCommandExecutorPipeline.cs:116-137</c>). Here the drain writes the rows during the save itself.
+/// one database transaction held data and rows (legacy
+/// Blueprint's generated pipelines). Here the drain writes the rows during the save itself.
 /// </para>
 /// <para>
-/// The transport decorator, enlistment and drain stand in for Signature365's: the decorator holds a send when the
+/// The transport decorator, enlistment and drain stand in for a consuming app's: the decorator holds a send when the
 /// transaction is enlisted, the enlistment records the transaction for the drain, and the drain reads it through
 /// <see cref="MartenScopeAccessor.Current"/>, which <see cref="MartenUnitOfWork"/> sets for the save. These tests use the
 /// plain-handler path, whose unit of work <see cref="BlueprintApiActivator"/> saves when the received transaction commits.

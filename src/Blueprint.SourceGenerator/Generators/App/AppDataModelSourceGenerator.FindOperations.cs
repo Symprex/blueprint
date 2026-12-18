@@ -79,7 +79,7 @@ public sealed partial class AppDataModelSourceGenerator
         }
 
         // Share a single CompilationOperationLookup across all operations so the self-link
-        // cache is built once instead of N times (significant at S365 scale: ~540 operations).
+        // cache is built once instead of N times (significant in a large consuming estate: ~540 operations).
         var sharedOperationLookup = new CompilationOperationLookup(compilation, scannedAssemblies);
 
         foreach (var attribute in attributes)

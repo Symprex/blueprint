@@ -12,7 +12,7 @@
   "current": {
     "activeWorkstream": "polish-and-aot-hardening",
     "frameworkStatus": "production-ready",
-    "frameworkStatusDetail": "Blueprint source-gen fully operational and performance-validated. 2,325 Blueprint tests pass (830 generator + 1179 integration + 47 CodeWriter + 52 HttpClient + 80 Testing + 14 Codemod + 110 Migration + 13 CodeFixes). Benchmarks validated: 2.1µs minimal pipeline, 10-14ns dispatch (zero alloc), 57-83ns link gen, sub-200ns auth. S365 migration: entire solution builds with ZERO Blueprint warnings. 2,748 S365 tests passing across 18+ non-DB test suites. Only Portal tests have known failures (1743 — Marten v8/Npgsql, separate branch). Architecture: FrozenDictionary dispatch, source-generated validation/links/auth/serializer, comprehensive AOT annotations, 90+ compile-time diagnostics.",
+    "frameworkStatusDetail": "Blueprint source-gen fully operational and performance-validated. 2,325 Blueprint tests pass (830 generator + 1179 integration + 47 CodeWriter + 52 HttpClient + 80 Testing + 14 Codemod + 110 Migration + 13 CodeFixes). Benchmarks validated: 2.1µs minimal pipeline, 10-14ns dispatch (zero alloc), 57-83ns link gen, sub-200ns auth. Large consuming app migration: its entire solution builds with ZERO Blueprint warnings. 2,748 consumer tests passing across 18+ non-DB test suites. Only Portal tests have known failures (1743 — Marten v8/Npgsql, separate branch). Architecture: FrozenDictionary dispatch, source-generated validation/links/auth/serializer, comprehensive AOT annotations, 90+ compile-time diagnostics.",
     "nextReadySlice": null,
     "lastCompletedSlice": {
       "id": "runtime-performance-profiling-and-aot-audit",
@@ -38,7 +38,7 @@
     {
       "id": "utility-types-port",
       "workstream": "authorization-and-parity-alignment",
-      "title": "Port 9 utility types + CiDetector from legacy Blueprint for S365 consumer parity",
+      "title": "Port 9 utility types + CiDetector from legacy Blueprint for consumer parity",
       "commit": "66a8e66"
     },
     {
@@ -546,39 +546,39 @@
       "commit": "26603df"
     },
     {
-      "id": "s365-generation-test-migration",
-      "workstream": "s365-service-test-migration",
+      "id": "consumer-generation-test-migration",
+      "workstream": "consumer-service-test-migration",
       "title": "Migrate Generation service tests — 24/24 passing",
       "commit": "a8723ddf10",
-      "s365Branch": "blueprint-codemod-test"
+      "consumerBranch": "blueprint-codemod-test"
     },
     {
-      "id": "s365-adminportal-test-migration",
-      "workstream": "s365-service-test-migration",
-      "title": "Migrate AdminPortal service tests — 84/84 passing",
+      "id": "consumer-admin-test-migration",
+      "workstream": "consumer-service-test-migration",
+      "title": "Migrate admin service tests — 84/84 passing",
       "commit": "a8723ddf10",
-      "s365Branch": "blueprint-codemod-test"
+      "consumerBranch": "blueprint-codemod-test"
     },
     {
-      "id": "s365-vcard-test-migration",
-      "workstream": "s365-service-test-migration",
+      "id": "consumer-vcard-test-migration",
+      "workstream": "consumer-service-test-migration",
       "title": "Migrate VCard service tests — 52/52 passing",
       "commit": "a8723ddf10",
-      "s365Branch": "blueprint-codemod-test"
+      "consumerBranch": "blueprint-codemod-test"
     },
     {
-      "id": "s365-partners-test-migration",
-      "workstream": "s365-service-test-migration",
+      "id": "consumer-partners-test-migration",
+      "workstream": "consumer-service-test-migration",
       "title": "Migrate Partners service tests — 109/109 passing",
       "commit": "ae6e71c55c",
-      "s365Branch": "blueprint-codemod-test"
+      "consumerBranch": "blueprint-codemod-test"
     },
     {
-      "id": "s365-outlook-test-migration",
-      "workstream": "s365-service-test-migration",
+      "id": "consumer-outlook-test-migration",
+      "workstream": "consumer-service-test-migration",
       "title": "Migrate Outlook service tests — 167/167 passing",
       "commit": "22d33181ec",
-      "s365Branch": "blueprint-codemod-test",
+      "consumerBranch": "blueprint-codemod-test",
       "blueprintFixes": [
         {
           "commit": "6058a5ca",
@@ -587,11 +587,11 @@
       ]
     },
     {
-      "id": "s365-subscriptions-test-migration",
-      "workstream": "s365-service-test-migration",
+      "id": "consumer-subscriptions-test-migration",
+      "workstream": "consumer-service-test-migration",
       "title": "Migrate Subscriptions service tests — 250/250 passing (4 skip)",
       "commit": "9554f90ae2",
-      "s365Branch": "blueprint-codemod-test",
+      "consumerBranch": "blueprint-codemod-test",
       "blueprintFixes": [
         {
           "commit": "7428a403",
@@ -600,11 +600,11 @@
       ]
     },
     {
-      "id": "s365-import-test-migration",
-      "workstream": "s365-service-test-migration",
+      "id": "consumer-import-test-migration",
+      "workstream": "consumer-service-test-migration",
       "title": "Migrate Import service tests — 264/264 passing",
       "commit": "26763050ee",
-      "s365Branch": "blueprint-codemod-test",
+      "consumerBranch": "blueprint-codemod-test",
       "blueprintFixes": [
         {
           "commit": "7cda3f75",
@@ -617,11 +617,11 @@
       ]
     },
     {
-      "id": "s365-billing-test-migration",
-      "workstream": "s365-service-test-migration",
+      "id": "consumer-billing-test-migration",
+      "workstream": "consumer-service-test-migration",
       "title": "Migrate Billing service tests — 571/576 passing (5 Stripe API failures)",
       "commit": "faf5045b90",
-      "s365Branch": "blueprint-codemod-test",
+      "consumerBranch": "blueprint-codemod-test",
       "blueprintFixes": [
         {
           "commit": "196361ca",
@@ -634,30 +634,30 @@
       ]
     },
     {
-      "id": "s365-identityserver-test-migration",
-      "workstream": "s365-service-test-migration",
-      "title": "IdentityServer tests — 575/575 passing (5 skipped)",
-      "s365Branch": "blueprint-codemod-test"
+      "id": "consumer-identity-test-migration",
+      "workstream": "consumer-service-test-migration",
+      "title": "Identity service tests — 575/575 passing (5 skipped)",
+      "consumerBranch": "blueprint-codemod-test"
     },
     {
-      "id": "s365-portal-test-migration",
-      "workstream": "s365-service-test-migration",
+      "id": "consumer-portal-test-migration",
+      "workstream": "consumer-service-test-migration",
       "title": "Portal tests — 375 pass, 1742 fail (ALL failures are Marten/Npgsql EnableDynamicJson, not Blueprint)",
-      "s365Branch": "blueprint-codemod-test",
+      "consumerBranch": "blueprint-codemod-test",
       "note": "All failures resolved by Marten v8 branch merge"
     },
     {
-      "id": "s365-common-apioperations-migration",
-      "workstream": "s365-service-test-migration",
+      "id": "consumer-common-apioperations-migration",
+      "workstream": "consumer-service-test-migration",
       "title": "Migrate Common.ApiOperations to Blueprint's ResourceAttribute API — 19/19 tests passing",
       "commit": "297a82aa59",
-      "s365Branch": "blueprint-codemod-test"
+      "consumerBranch": "blueprint-codemod-test"
     },
     {
-      "id": "s365-full-migration-validation",
-      "workstream": "s365-service-test-migration",
+      "id": "consumer-full-migration-validation",
+      "workstream": "consumer-service-test-migration",
       "title": "Full validation: 19 suites 100% green (1748 tests), all other failures confirmed Marten/Npgsql not Blueprint",
-      "s365Branch": "blueprint-codemod-test",
+      "consumerBranch": "blueprint-codemod-test",
       "blueprintFixes": [
         {
           "commit": "3ab7edb7",

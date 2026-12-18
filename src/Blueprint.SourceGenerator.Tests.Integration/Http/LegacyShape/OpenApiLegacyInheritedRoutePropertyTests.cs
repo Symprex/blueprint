@@ -16,17 +16,17 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// <remarks>
 /// <para>
 /// Legacy took an owned property out of a body schema in its contract resolver with
-/// <c>allOwned.All(o => o.Property != p)</c> (Signature365 <c>8b40ecc961</c>, <c>OpenApiDocumentBuilder.cs:461-463</c>).
+/// <c>allOwned.All(o => o.Property != p)</c> (legacy Blueprint, <c>OpenApiDocumentBuilder.cs:461-463</c>).
 /// Newtonsoft's <c>ReflectionUtils.GetProperties</c> replaces a property whose declaring type is not the type being
 /// serialized with the one it gets from the declaring type, so an inherited property was a different
 /// <c>PropertyInfo</c> from the one in the operation's own list and was never excluded. An owned property declared on the
 /// operation type itself was.
 /// </para>
 /// <para>
-/// Signature365's Admin Portal has three commands that derive from a Portal command declaring <c>[Required] ApiId TenantId</c>
-/// and <c>Id</c>: <c>AdminPortalStopLoggingSessionCommand</c>, <c>AdminPortalExtendLoggingSessionCommand</c> and
-/// <c>AdminPortalUpdateInvoiceDetailsCommand</c>. Their legacy bodies carry <c>tenantId</c> and <c>id</c> (each with
-/// <c>minLength: 1</c>), and the Admin Portal's client calls <c>stopLoggingSession(id, sessionId, {} as any)</c> with a
+/// A consuming admin app has three commands that derive from a portal command declaring <c>[Required] ApiId TenantId</c>
+/// and <c>Id</c>: its stop-logging-session, extend-logging-session and update-invoice-details commands. Their legacy
+/// bodies carry <c>tenantId</c> and <c>id</c> (each with <c>minLength: 1</c>), and the admin app's client calls
+/// <c>stopLoggingSession(id, sessionId, {} as any)</c> with a
 /// body argument as a result. A GET has no body, whatever it inherits.
 /// </para>
 /// </remarks>

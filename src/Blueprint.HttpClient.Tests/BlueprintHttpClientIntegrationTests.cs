@@ -126,7 +126,7 @@ public sealed class BlueprintHttpClientTests : IClassFixture<SampleAppFixture>
     public async Task SendAsync_delete_command_sends_the_operation_as_its_JSON_body_and_no_query_string()
     {
         // Legacy's client built a DELETE's URL without the query string it gave a GET, and sent every method but GET its
-        // operation as a JSON body (Signature365 8b40ecc961, Common.Core/Api/BlueprintHttpClient.cs:79, :88-91). A host reads
+        // operation as a JSON body. A host reads
         // a DELETE's body as it reads any non-GET's (Blueprint.Http/MessagePopulation/HttpBodyMessagePopulationSource.cs:147).
         string? pathAndQuery = null;
         string? mediaType = null;
@@ -153,7 +153,7 @@ public sealed class BlueprintHttpClientTests : IClassFixture<SampleAppFixture>
     // Legacy's client read a body only when it was JSON or text; a response with neither, a 204 among them, it read as a
     // StatusCodeResult of the response's status when the response type could hold one, and threw
     // InvalidOperationException("Could not understand the response of calling {operation}: {url}") for any other
-    // (Signature365 8b40ecc961, Common.Core/Api/BlueprintHttpClient.cs:199-228).
+    // (legacy's BlueprintHttpClient).
     [Fact]
     public async Task SendAsync_204_no_content_for_a_type_that_holds_no_status_code_result_throws_as_legacy_did()
     {
@@ -194,10 +194,10 @@ public sealed class BlueprintHttpClientTests : IClassFixture<SampleAppFixture>
     }
 
     // R112: legacy's client made a StatusCodeResult of any status whenever nothing else claimed the response and
-    // StatusCodeResult was assignable to the response type (Signature365 8b40ecc961, Common.Core/Api/BlueprintHttpClient.cs
-    // :199-225). Legacy's StatusCodeResult derived from HttpResult, so that covered HttpResult too. Here they are siblings,
-    // so HttpResult needs its own status-only result. Live: Microsoft365.Gateway's
-    // HandleGraphWebhookNotificationsCommand : ICommand<HttpResult> forwards Microsoft365's bodiless 202.
+    // StatusCodeResult was assignable to the response type. Legacy's StatusCodeResult derived from HttpResult, so that
+    // covered HttpResult too. Here they are siblings, so HttpResult needs its own status-only result. Live: a
+    // Microsoft 365 gateway's HandleGraphWebhookNotificationsCommand : ICommand<HttpResult> forwards Microsoft365's
+    // bodiless 202.
     [Fact]
     public async Task SendAsync_202_accepted_with_no_media_type_for_an_HttpResult_returns_a_status_only_result()
     {
@@ -315,7 +315,7 @@ public sealed class BlueprintHttpClientTests : IClassFixture<SampleAppFixture>
         ex.Which.Errors.Should().ContainKey("Name");
     }
 
-    // Legacy read a 422 as a ValidationProblemDetails (Signature365 8b40ecc961, Common.Core/Api/BlueprintHttpClient.cs:125-135),
+    // Legacy read a 422 as a ValidationProblemDetails,
     // whose converter took the errors from the member named exactly "errors" (Blueprint.Http/ValidationProblemDetailsJsonConverter.cs:13,
     // :30) into a dictionary it had made empty (:20-21), and threw a ValidationException of that dictionary whatever it held
     // (:129-131), or, for a JSON null, a response_empty ApiException (:134).
@@ -859,8 +859,8 @@ public sealed class BlueprintHttpClientTests : IClassFixture<SampleAppFixture>
     [Fact]
     public async Task HttpClient_is_the_inner_client_so_a_default_header_set_through_it_is_sent_with_the_next_call()
     {
-        // Legacy's client exposed its HttpClient (Signature365 Common.Core/Api/BlueprintHttpClient.cs:47-50), and
-        // Signature365ProxyTests reads DefaultRequestHeaders.UserAgent from it.
+        // Legacy's client exposed its HttpClient, and a consuming app's proxy tests read
+        // DefaultRequestHeaders.UserAgent from it.
         HttpRequestMessage? captured = null;
         var handler = new FakeHttpHandler(req =>
         {
@@ -875,11 +875,11 @@ public sealed class BlueprintHttpClientTests : IClassFixture<SampleAppFixture>
 
         client.HttpClient.BaseAddress.Should().Be(new Uri("https://localhost"));
 
-        client.HttpClient.DefaultRequestHeaders.UserAgent.ParseAdd("Signature365-Test/1.0");
+        client.HttpClient.DefaultRequestHeaders.UserAgent.ParseAdd("Contoso-Test/1.0");
 
         await client.SendAsync<TemplateApiResource[]>(new SearchTemplatesQuery { Q = "compat", Page = 1, PageSize = 5 });
 
         captured.Should().NotBeNull();
-        captured!.Headers.UserAgent.ToString().Should().Be("Signature365-Test/1.0");
+        captured!.Headers.UserAgent.ToString().Should().Be("Contoso-Test/1.0");
     }
 }

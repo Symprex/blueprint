@@ -32,7 +32,7 @@ public sealed partial class StringQueryOperation : IOperation
 /// Covers <c>BlueprintHttpClient.AppendQueryStringFromOwnership</c> and
 /// <c>AppendQueryStringFallback</c>, which both serialise a non-string <see cref="IEnumerable{T}"/>
 /// query property as one repeated <c>name=value</c> pair per element rather than a single
-/// comma-joined value. Signature365 commit <c>19e2da72bf</c> fixed the same defect in
+/// comma-joined value. A consuming app fixed the same defect in its own
 /// <c>ApiLinkGenerator</c>; these tests guard the equivalent Blueprint code path, which had no
 /// coverage of its own even though the production logic is already correct.
 /// <para>
@@ -174,7 +174,7 @@ public sealed class QueryStringSerializationTests
     public async Task Fallback_delete_sends_no_query_string_and_the_operation_as_its_JSON_body()
     {
         // Legacy's client gave a GET alone a query string and sent every other method's operation as its JSON body
-        // (Signature365 8b40ecc961, Common.Core/Api/BlueprintHttpClient.cs:79, :88-91).
+        // (legacy's BlueprintHttpClient).
         var (query, body) = await SendDeleteAsync(new ArrayQueryOperation { Ids = ["a", "b"] }, ownershipEntry: null);
 
         query.Should().BeEmpty();

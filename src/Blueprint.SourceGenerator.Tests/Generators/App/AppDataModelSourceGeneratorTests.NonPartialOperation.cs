@@ -15,7 +15,7 @@ namespace Blueprint.SourceGenerator.Tests.Generators.AppDataModel;
 /// BP005 alone, and the app's other operations are still described and registered.
 /// </summary>
 /// <remarks>
-/// Signature365's Portal met this when a merge brought in <c>ReconnectProbeBackgroundTask</c> as a plain
+/// A consuming app's Portal met this when a merge brought in <c>ReconnectProbeBackgroundTask</c> as a plain
 /// <c>public class</c>. The build reported BP005 for it and also a <c>CS1501</c> in the generated
 /// <c>PortalBlueprintApp_DataModelRegistration.g.cs</c>, which pointed at another task's <c>Configure()</c> call and
 /// made the one real error hard to find.

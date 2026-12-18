@@ -186,7 +186,7 @@ internal sealed record OpenApiValidationConstraints(
     /// <param name="useLegacyStringLengthZero">
     /// <see langword="true"/> under <see cref="OpenApiSchemaNaming.Legacy"/>: legacy's NJsonSchema echoed a
     /// <see cref="StringLengthAttribute"/>'s <see cref="StringLengthAttribute.MinimumLength"/> verbatim, including its
-    /// default of 0 (Signature365's committed Portal document, e.g. a description bounded only by
+    /// default of 0 (a legacy consumer's committed portal document, e.g. a description bounded only by
     /// <c>[StringLength(200)]</c>, carries <c>"minLength": 0</c>) — a fact this document otherwise leaves out under
     /// Default naming, since a minimum of 0 constrains nothing.
     /// </param>
@@ -512,7 +512,7 @@ internal sealed record OpenApiValidationConstraints(
     /// </summary>
     /// <remarks>
     /// Legacy documented none of the comparison attributes (R147): they are plain <c>ValidationAttribute</c>s, which its
-    /// NJsonSchema did not read, and no property of Signature365's twelve <c>[GreaterThan]</c> ones carries a bound in any
+    /// NJsonSchema did not read, and no property of a large consuming app's twelve <c>[GreaterThan]</c> ones carries a bound in any
     /// committed document. <see cref="GetMaximum"/> is the same for the upper bound.
     /// </remarks>
     private static (decimal? Value, bool IsExclusive) GetMinimum(IReadOnlyList<ValidationAttribute> validationAttributes, bool includeComparisonBounds)

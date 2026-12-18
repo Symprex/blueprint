@@ -26,19 +26,19 @@ namespace Blueprint.Marten.Rebus.Tests;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Signature365's Billing <c>ActiveUserEventHandler</c> defers its event when Postgres is restarting. Blueprint.Rebus enlists the
+/// A billing service's <c>ActiveUserEventHandler</c> defers its event when Postgres is restarting. Blueprint.Rebus enlists the
 /// outbox in a plain handler's own transaction (<see cref="BlueprintApiActivator"/>), and Rebus sends a deferred or forwarded copy
 /// in whatever transaction is ambient, so the copy used to be held by the outbox, and the unit of work's save then had a message
 /// to write and needed the database that was down: the delivery failed and the event went to the error queue rather than being
 /// deferred. Legacy Blueprint ran such a handler in a pipeline scope of its own, with the outbox enlisted there, so its deferral
-/// went out in the message's transaction and needed no database (Signature365 PR #7001).
+/// went out in the message's transaction and needed no database.
 /// </para>
 /// <para>
 /// Each test runs a real bus on the in-memory transport through <c>AddBlueprintRebus</c>, so the handler is given the
-/// <see cref="IBus"/> Blueprint registers. The outbox stands in for Signature365's: a transport decorator that holds a send made
+/// <see cref="IBus"/> Blueprint registers. The outbox stands in for a consuming app's: a transport decorator that holds a send made
 /// in a transaction the outbox is enlisted in, an <see cref="IRebusTransactionEnlistment"/> that enlists it, and a drain, added
 /// with <see cref="MartenServiceCollectionExtensions.AddBlueprintOutboxListener"/>, that is an <see cref="IOutboxDrainListener"/>
-/// so that a save with nothing held needs no database, as Signature365's <c>MartenOutboxDrainListener</c> is. One worker handles
+/// so that a save with nothing held needs no database, as a consuming app's <c>MartenOutboxDrainListener</c> is. One worker handles
 /// one message at a time, and a failed delivery goes straight to the error queue.
 /// </para>
 /// </remarks>
@@ -443,7 +443,7 @@ public sealed class PlainHandlerDeferralOutboxTests : IAsyncDisposable
         }
     }
 
-    /// <summary>Holds a send made in a transaction the outbox is enlisted in, as Signature365's outbox transport does; sends anything else.</summary>
+    /// <summary>Holds a send made in a transaction the outbox is enlisted in, as a consuming app's outbox transport does; sends anything else.</summary>
     private sealed class OutboxTransport(ITransport inner, Recorder recorder) : ITransport
     {
         public const string HeldKey = "test-outbox-held";

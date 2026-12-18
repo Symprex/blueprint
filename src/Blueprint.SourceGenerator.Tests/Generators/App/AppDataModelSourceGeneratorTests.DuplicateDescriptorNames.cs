@@ -82,7 +82,7 @@ public class AppDataModelSourceGeneratorTests_DuplicateDescriptorNames
     [Fact]
     public void When_two_operations_share_a_name_only_once_it_is_cased_as_legacy_did_then_reports_BP009()
     {
-        // Legacy ApiOperationDescriptor.cs:50 (S365 8b40ecc961) cased the name after removing "Query"/"Command", and its
+        // Legacy Blueprint's ApiOperationDescriptor cased the name after removing "Query"/"Command", and its
         // StringExtensions.ToPascalCase lower-cases a capital not followed by a lower-case letter: "GetVCard" and
         // "GetvCard" are both "GetvCard".
         var source = """

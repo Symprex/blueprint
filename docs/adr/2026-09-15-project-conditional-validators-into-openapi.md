@@ -17,9 +17,9 @@ This reverses the framework's existing decision, documented in code, that condit
 
 The omission was defensible while the framework had no consumer. It is not defensible now.
 
-Signature365 generates its frontend validation from `openapi.json`. Legacy Blueprint projects these
-validators (Signature365 commits `d93230472b`, "Export RequiredIf validation as OpenAPI conditional
-schema", and `b83ddba5d6`, "Reject whitespace-only items in exported RequiredItemsIf schema"), and
+A large consuming app generates its frontend validation from `openapi.json`. Legacy Blueprint projects these
+validators (one legacy change exports `RequiredIf` validation as an OpenAPI conditional schema, and a
+second rejects whitespace-only items in the exported `RequiredItemsIf` schema), and
 Portal's generated `validators.ts` carries conditional constraints at six sites as a result.
 
 Under the current omission those six sites lose their client-side constraint **silently** on the next
@@ -33,9 +33,9 @@ silently drops a constraint at the boundary it generates is worse than a reflect
 ## Considered options
 
 * **Project conditional validators into OpenAPI** — chosen.
-* **Keep the omission; Signature365 accepts the loss of client-side conditional validation.** Rejected:
+* **Keep the omission; the consumer accepts the loss of client-side conditional validation.** Rejected:
   it is a product regression traded for framework tidiness, and it arrives invisibly.
-* **Keep the omission; Signature365 hand-maintains the six conditional validators in `validators.ts`.**
+* **Keep the omission; the consumer hand-maintains the six conditional validators in `validators.ts`.**
   Rejected: hand-maintained code derived from a generated document drifts, and the drift is silent in
   exactly the same way.
 
@@ -45,7 +45,7 @@ Legacy Blueprint's `RequiredIfSchemaProcessor` is the behaviour to reproduce, no
 copy. The rules below are restated deliberately, because this framework's attributes do not mean what
 legacy's meant, and because two of legacy's rules disagree with legacy's own runtime.
 
-> **Three of these are deliberate divergences from `d93230472b`/`b83ddba5d6`, not oversights.** They are
+> **Three of these are deliberate divergences from the legacy projection, not oversights.** They are
 > marked **[divergence]** below. Each exists because copying legacy would make the emitted schema reject a
 > payload the server accepts, or drop a constraint the server enforces. Do not "fix" the schema back
 > toward legacy: the emitted document would start failing valid submissions client-side, invisibly to
@@ -74,7 +74,7 @@ reject.
 (`HasRequiredValue` → `!string.IsNullOrWhiteSpace`) and the generated fast path
 (`ConditionalRequiredValidationFastPathStrategyHelpers.TryGetRequiredStateExpressions`) reject a
 whitespace-only string. `"minLength": 1` alone does not, so a string target carries `"pattern": "\\S"`
-as well. Legacy made this correction for `RequiredItemsIf` elements in `b83ddba5d6` but never for the
+as well. Legacy made this correction for `RequiredItemsIf` elements in its whitespace-only change but never for the
 scalar `RequiredIf` case, where its exported schema still disagrees with its own attribute.
 
 **[divergence] Item constraints are element-type aware.** `HasItems` applies
@@ -118,7 +118,7 @@ guard legacy applies for `JsonIgnore`d and differently-owned properties.
 Schema Object, which the rendered document declares itself to be (`"openapi": "3.0.4"`). Emitting them
 is accepted deliberately:
 
-* Legacy Blueprint already ships exactly these keywords in the specs Signature365 generates from, and its
+* Legacy Blueprint already ships exactly these keywords in the specs that consumer generates from, and its
   consumers — AJV-generated validators, the TypeScript client generators — read them without complaint.
   The alternative is a document that is formally cleaner and silently less safe.
 * Strict validators tolerate *unknown* keywords far better than known keywords carrying illegal values.
@@ -168,14 +168,14 @@ typed to that model, so neither the schema-processor hook nor any post-render se
 ## Related correction
 
 Commit `48984b93` ("feat(validation): add RequiredItemsIf/RequiredItemsIfNot and collection-misuse
-diagnostics") shares a name with the Signature365 feature but is a different one. Its own message
+diagnostics") shares a name with the legacy Blueprint feature but is a different one. Its own message
 states that the OpenAPI-projection and root-metadata facets of the legacy work were deliberately out
 of scope, and that source-gen "avoided" them by design. Two gaps followed from that:
 
 | Gap | Legacy behaviour to reproduce | Status |
 |---|---|---|
 | `RequiredItemsIf` accepted whitespace-only elements — `HasItems` was a count check only, in both `RequiredItemsIfAttribute.cs` and the generated fast path in `ConditionalRequiredValidationFastPathStrategyHelpers.cs` | Every element non-null and non-whitespace | Closed: both now scan elements |
-| No conditional schema emitted at all | `allOf` / `if` / `then` per the two Signature365 commits above | Closed by this decision |
+| No conditional schema emitted at all | `allOf` / `if` / `then` per the two legacy changes above | Closed by this decision |
 
 Runtime attribute, generated fast path and projected schema are three implementations of one contract.
 Three that disagree is worse than one that is absent, which is why the schema rules above are pinned to
@@ -223,7 +223,7 @@ Only the **request-body** schema component carries conditionals. A conditional d
 that a body property `$ref`s is not projected: nested DTO components are built from serializer metadata
 in `OpenApiSchemaProjectionContext`, which does not carry the CLR property handles the extraction needs.
 Legacy does project those — its `SurveyCommentsSettings` and `ApplyToDto` conditionals are exactly this
-shape — so closing it is a prerequisite for the Signature365 swap-over, not an optional extra. It is
+shape — so closing it is a prerequisite for a legacy consumer's swap-over, not an optional extra. It is
 deliberately out of scope here rather than overlooked, and it fails the same silent way as the omission
 this decision reverses, so it needs its own task rather than a note.
 
@@ -232,6 +232,6 @@ this decision reverses, so it needs its own task rather than a note.
 No parity-tracking mechanism exists between this framework and the legacy Blueprint it replaces.
 `migration/legacy-blueprint/` is a one-time architecture snapshot, and `migration/plan.md:16` explicitly
 disclaims byte-for-byte parity as a goal. Eight functional legacy-Blueprint commits landed on
-Signature365's master in the four months after the migration branch forked; five were absent here and
-two partial, this one included. Until Signature365 is swapped over, every further legacy commit widens
+the legacy codebase's main branch in the four months after the migration branch forked; five were absent here and
+two partial, this one included. Until its consumers are swapped over, every further legacy commit widens
 that gap unobserved.

@@ -107,7 +107,7 @@ namespace Blueprint.Generated
             }
             var _bound_TenantId = context.UserPrincipal?.FindFirst("tenant_id")?.Value ?? throw new global::Blueprint.ForbiddenException("The caller's 'tenant_id' claim, which this operation needs, is missing.");
             var forwardInner = new global::Inner.CreateImportRunCommand { SourceName = operation.SourceName, RequestedRunType = operation.RequestedRunType, SourceId = operation.ExternalId, Owner = operation.Owner, TenantId = _bound_TenantId };
-            var forwardTransport = global::Blueprint.HttpClient.BlueprintClientTransport.Create<global::Gateway.ImportApi>(context.ServiceProvider);
+            var forwardTransport = global::Blueprint.HttpClient.BlueprintClientTransport.Create<global::Gateway.ImportRunApi>(context.ServiceProvider);
 
             var handlerResult = (Blueprint.OperationResult)new Blueprint.Runtime.Exec.OkResult<global::Inner.ImportRunResult>(await forwardTransport.ForwardAsync<global::Inner.CreateImportRunCommand, global::Inner.ImportRunResult>(context, forwardInner, null, context.OperationCancelled).ConfigureAwait(false));
 

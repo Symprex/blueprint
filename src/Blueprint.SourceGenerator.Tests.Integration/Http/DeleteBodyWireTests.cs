@@ -20,15 +20,15 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Legacy (Signature365 <c>8b40ecc961</c>) populated the operation from the body whenever the method was not GET
+/// Legacy Blueprint populated the operation from the body whenever the method was not GET
 /// (<c>Blueprint.Http/MessagePopulation/HttpBodyMessagePopulationSource.cs:145-147</c>). A request with no body or no
 /// content type left the operation as it was (<c>:52-55</c>). The query-string catch-all applied to a GET alone
 /// (<c>BlueprintApiBuilderExtensions.cs:68-73</c>). Its document gave a non-GET's properties as its request body, not as
 /// parameters (<c>Blueprint.OpenApi/OpenApiDocumentBuilder.cs:134-137</c>, <c>:159-175</c>).
 /// </para>
 /// <para>
-/// Signature365's Admin Portal sends <c>DELETE /messages/bulk-delete</c> with <c>{ ids }</c> (<c>DeleteMessagesCommand</c>,
-/// its generated <c>deleteMessagesOptions(body)</c>). Its Portal sends <c>{ force }</c> to <c>DELETE /folders/{id}</c> and
+/// A consuming admin app sends <c>DELETE /messages/bulk-delete</c> with <c>{ ids }</c> (<c>DeleteMessagesCommand</c>,
+/// its generated <c>deleteMessagesOptions(body)</c>). Its sibling portal sends <c>{ force }</c> to <c>DELETE /folders/{id}</c> and
 /// <c>/images/{id}</c> (<c>DeleteFolderCommand</c>, <c>DeleteImageContainerCommand</c>). The operations here are shaped as those.
 /// </para>
 /// </remarks>
@@ -62,7 +62,7 @@ public sealed class DeleteBodyWireTests
     public async Task A_DELETE_without_a_body_is_bound_from_its_route_alone()
     {
         // No body and no content type leaves the operation as it was (HttpBodyMessagePopulationSource.cs:52-55): most of
-        // Signature365's DELETEs send nothing but the URL.
+        // a large consuming app's DELETEs send nothing but the URL.
         await using var host = await DeleteBodyHost.StartAsync();
 
         var (status, body) = await host.DeleteAsync("delete-body/folders/folder-1", json: null);
@@ -77,7 +77,7 @@ public sealed class DeleteBodyWireTests
         // A body-less DELETE that nonetheless carries a Content-Type header (e.g. a proxy or client default) used to
         // reach PipelineHelpers.ReadJsonBodyAsync's content-type guard and 415, once R98 made DELETE a body method too.
         // Legacy ignored a body no parser could read for every non-GET alike (HttpBodyMessagePopulationSource.cs:80-86
-        // at Signature365 8b40ecc961): no parser selected, no error, the operation left as it was.
+        // in legacy Blueprint): no parser selected, no error, the operation left as it was.
         await using var host = await DeleteBodyHost.StartAsync();
 
         var (status, body) = await host.DeleteWithStrayContentTypeAsync("delete-body/folders/folder-1");
@@ -92,7 +92,7 @@ public sealed class DeleteBodyWireTests
     public async Task A_PATCH_or_PUT_with_a_stray_non_JSON_content_type_is_bound_from_its_route_alone(string method, string url, string expectedBody)
     {
         // R116: legacy's silent ignore is not only DELETE/HEAD/OPTIONS (R108) — POST/PUT/PATCH too, for the same reason
-        // (HttpBodyMessagePopulationSource.cs:80-86 at Signature365 8b40ecc961): no parser selected, no error, the
+        // (HttpBodyMessagePopulationSource.cs:80-86 in legacy Blueprint): no parser selected, no error, the
         // operation left as it was.
         await using var host = await DeleteBodyHost.StartAsync();
 
@@ -107,7 +107,7 @@ public sealed class DeleteBodyWireTests
     [InlineData("multipart/form-data; boundary=----stray", MultipartLabelBody)]
     public async Task A_POST_with_a_form_content_type_and_a_body_returns_415(string contentType, string body)
     {
-        // R117: legacy registered FormBodyParser by default (Signature365 8b40ecc961,
+        // R117: legacy registered FormBodyParser by default (legacy Blueprint,
         // Blueprint.Http/BlueprintHttpOptionsSetup.cs:25) for exactly these two media types
         // (Formatters/FormBodyParser.cs:29-30) and bound form fields/IFormFile from them. This framework has no form
         // binding, so a form POST must not silently reach the handler with its properties unset (R116's silent ignore
@@ -138,8 +138,8 @@ public sealed class DeleteBodyWireTests
     [InlineData("multipart/form-data; boundary=----stray")]
     public async Task A_body_less_DELETE_with_a_form_content_type_is_bound_from_its_route_alone(string contentType)
     {
-        // R128: legacy chose FormBodyParser by the content type alone (HttpBodyMessagePopulationSource.cs:68-78 at
-        // Signature365 8b40ecc961), and its ReadAsync read the form and wrote each field it held
+        // R128: legacy chose FormBodyParser by the content type alone (HttpBodyMessagePopulationSource.cs:68-78 in
+        // legacy Blueprint), and its ReadAsync read the form and wrote each field it held
         // (Formatters/FormBodyParser.cs:35-45). ASP.NET Core reads a request with Content-Length: 0 as an empty form for
         // both media types, so no field was written and the handler ran with the operation as it was. Only a form that
         // carries a body is one this framework cannot bind.
@@ -334,7 +334,7 @@ public sealed class DeleteBodyWireTests
     }
 }
 
-/// <summary>Shaped as Signature365 Admin Portal's <c>DeleteMessagesCommand</c>: a DELETE whose one property is its body.</summary>
+/// <summary>Shaped like a real admin app's <c>DeleteMessagesCommand</c>: a DELETE whose one property is its body.</summary>
 [AllowAnonymous]
 [RootLink("/delete-body/messages/bulk-delete")]
 [HttpDelete]
@@ -350,7 +350,7 @@ public partial class DeleteBodyMessagesCommand : ICommand<string>
 }
 
 /// <summary>
-/// Shaped as Signature365 Portal's <c>DeleteFolderCommand</c>: a DELETE with a route placeholder and a body property.
+/// Shaped like a real portal's <c>DeleteFolderCommand</c>: a DELETE with a route placeholder and a body property.
 /// </summary>
 [AllowAnonymous]
 [RootLink("/delete-body/folders/{Id}")]

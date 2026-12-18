@@ -48,7 +48,7 @@ namespace Blueprint.Rebus;
 /// the background tasks after the save and before it completes the scope, so a message any of them sends joins the
 /// transaction after the save. Legacy had no such window: it completed its scope before it saved its session, and
 /// flushed and audited after it had completed the scope, which was still ambient until the method returned (legacy
-/// <c>AzureAdOauthReturnCommandExecutorPipeline.cs:117</c>, <c>:133-149</c> at Signature365 <c>8b40ecc961</c>). A send
+/// Blueprint's generated pipelines). A send
 /// there joined nothing. If it was the scope's first, the transport's <c>GetOrAdd</c> factory registered its commit
 /// callback on the completed context, which Rebus 8.6 refuses (<c>TransactionContext.ThrowCompletedException</c>, wrapped
 /// in a <c>RebusApplicationException</c>). Otherwise the queue already existed and had been sent, so the message was

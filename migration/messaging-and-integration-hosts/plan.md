@@ -14,15 +14,15 @@ The legacy ecosystem supports more than HTTP:
 - bus integrations such as Rebus
 - consumer-specific pipeline extensions
 
-Signature365 proves that these seams are real and valuable. The new rewrite must expose them intentionally rather than leaving consumers to fork the generator.
+A large consuming app proves that these seams are real and valuable. The new rewrite must expose them intentionally rather than leaving consumers to fork the generator.
 
 ## Evidence
 
-- Legacy: `D:\Projects\Signature365\src\Blueprint\Blueprint\Middleware\IOperationExecutorBuilderScanner.cs`
-- Signature365 extension: `D:\Projects\Signature365\src\Core\Symprex.Signature365.Common.Core\Api\OperationsHandlerScanner.cs`
-- Signature365 extension: `D:\Projects\Signature365\src\Core\Symprex.Signature365.BlueprintRebus\RebusHandleMessageOperationExecutorBuilderScanner.cs`
-- Signature365 extension: `D:\Projects\Signature365\src\Core\Symprex.Signature365.Common\Api\SetTenantMiddleware.cs`
-- Signature365 extension: `D:\Projects\Signature365\src\Core\Symprex.Signature365.Common\Api\ResourceExpandMiddleware.cs`
+- Legacy: `<legacy Blueprint>\Blueprint\Middleware\IOperationExecutorBuilderScanner.cs`
+- Consumer extension: a consuming app's `OperationsHandlerScanner.cs`
+- Consumer extension: a consuming app's `RebusHandleMessageOperationExecutorBuilderScanner.cs`
+- Consumer extension: a consuming app's `SetTenantMiddleware.cs`
+- Consumer extension: a consuming app's `ResourceExpandMiddleware.cs`
 
 ## Migration goal
 
@@ -53,7 +53,7 @@ The generator composition root must be public and stable enough for consumers to
 
 ## Worked example expectation
 
-A consumer should be able to migrate a Signature365-style extension in one of two supported ways:
+A consumer should be able to migrate a legacy-consumer-style extension in one of two supported ways:
 
 1. the preferred path: ship a thin generator package that composes official and custom modules
 2. the fallback path: register a constrained runtime middleware contribution in a known stage when full generator participation is not justified

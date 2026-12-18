@@ -28,10 +28,10 @@ The rewrite needs a single canonical result model that is:
 - Current: `src\Blueprint.Runtime\Exec\ValidationFailedOperationResult.cs`
 - Current: `src\Blueprint.Runtime\Exec\UnhandledExceptionOperationResult.cs`
 - Current: `src\Blueprint.SourceGenerator\Generators\Pipelines\CodeGen\PipelineCodeGenerator.cs`
-- Legacy runtime/result evidence: `D:\Projects\Signature365\src\Blueprint\Blueprint.Http\`
-- Legacy host-neutral no-op result: `D:\Projects\Signature365\src\Blueprint\Blueprint\NoResultOperationResult.cs`
-- Legacy HTTP-specific result families: `D:\Projects\Signature365\src\Blueprint\Blueprint.Http\StatusCodeResult.cs`, `D:\Projects\Signature365\src\Blueprint\Blueprint.Http\HttpResult.cs`, `D:\Projects\Signature365\src\Blueprint\Blueprint.Http\PlainTextResult.cs`
-- Legacy testing helpers: `D:\Projects\Signature365\src\Blueprint\Blueprint.Testing\ResultTestingExtensions.cs`
+- Legacy runtime/result evidence: `<legacy Blueprint>\Blueprint.Http\`
+- Legacy host-neutral no-op result: `<legacy Blueprint>\Blueprint\NoResultOperationResult.cs`
+- Legacy HTTP-specific result families: `<legacy Blueprint>\Blueprint.Http\StatusCodeResult.cs`, `<legacy Blueprint>\Blueprint.Http\HttpResult.cs`, `<legacy Blueprint>\Blueprint.Http\PlainTextResult.cs`
+- Legacy testing helpers: `<legacy Blueprint>\Blueprint.Testing\ResultTestingExtensions.cs`
 - Dependent module plan: `../resource-model-links-and-post-processing/plan.md`
 
 ## Migration goal

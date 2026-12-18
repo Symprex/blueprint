@@ -16,8 +16,7 @@ namespace Blueprint.Validation;
 [AttributeUsage(AttributeTargets.Property, AllowMultiple = true)]
 public sealed class RequiredItemsIfAttribute : ValidationAttribute
 {
-    // Legacy's text, which says what IsValid checks: blank items fail too (Signature365 8b40ecc961,
-    // Blueprint/Validation/RequiredItemsIfAttribute.cs:24, :34, :98).
+    // Legacy's text, which says what IsValid checks: blank items fail too (legacy Blueprint's RequiredItemsIfAttribute).
     private const string RequiredFieldMessage = "The {0} field must contain at least one non-empty item if {1} field is {2}.";
     private readonly HashSet<string?> _dependentValueTexts;
 

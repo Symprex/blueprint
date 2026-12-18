@@ -35,9 +35,8 @@ namespace Blueprint.SourceGenerator.Modules;
 /// </para>
 /// <para>
 /// Every operation participates — commands, background tasks and queries alike — as legacy's
-/// <c>StartRebusTransactionScopeMiddleware</c> matched any operation without <c>[NoRebusTransaction]</c> (Signature365
-/// <c>8b40ecc961</c>, <c>BlueprintRebus/StartRebusTransactionScopeMiddleware.cs:25-30</c>; Portal
-/// <c>Microsoft365AddOnConnectQueryExecutorPipeline.cs:114-131</c> opens, enlists and completes a query's scope).
+/// <c>StartRebusTransactionScopeMiddleware</c> matched any operation without <c>[NoRebusTransaction]</c>; a
+/// legacy generated query pipeline opens, enlists and completes a query's scope.
 /// Operations decorated with <c>[NoRebusTransaction]</c> (or the full name
 /// <c>Blueprint.Rebus.NoRebusTransactionAttribute</c>) are excluded from transaction wrapping.
 /// </para>

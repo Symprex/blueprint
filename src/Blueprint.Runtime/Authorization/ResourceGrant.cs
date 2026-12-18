@@ -148,7 +148,7 @@ public readonly struct ResourceGrant : IEquatable<ResourceGrant>
     /// </para>
     /// <para>
     /// A <c>*</c> that is not a trailing <c>/*</c> is literal, so <c>/Tenants/ten_1/Users*</c> covers only itself and is
-    /// within <c>/Tenants/ten_1</c>. Signature 365's <c>ResourceKeyHelpers.IsWithin</c> refused any such grant, and compared
+    /// within <c>/Tenants/ten_1</c>. A legacy consumer's <c>ResourceKeyHelpers.IsWithin</c> refused any such grant, and compared
     /// case-insensitively; this decides by what the grant covers, as Blueprint matches it.
     /// </para>
     /// </remarks>

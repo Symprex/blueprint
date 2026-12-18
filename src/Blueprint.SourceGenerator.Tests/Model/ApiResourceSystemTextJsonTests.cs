@@ -7,7 +7,7 @@ namespace Blueprint.SourceGenerator.Tests.Model;
 public class ApiResourceSystemTextJsonTests
 {
     // Legacy wrote "type":null on a link without a type (R67): Link.Type carried only a Newtonsoft ignore, and
-    // Signature 365's System.Text.Json options set no DefaultIgnoreCondition.
+    // legacy consumers' System.Text.Json options set no DefaultIgnoreCondition.
     [Fact]
     public void System_text_json_serialization_preserves_resource_metadata_names_and_writes_null_link_type()
     {

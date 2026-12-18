@@ -16,7 +16,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// </summary>
 /// <remarks>
 /// <para>
-/// In Signature365's 18 legacy documents (<c>8b40ecc961</c>) 81 properties are a bare <c>$ref</c> and every other
+/// In a consuming estate's 18 legacy documents 81 properties are a bare <c>$ref</c> and every other
 /// reference is a <c>oneOf</c> of one <c>$ref</c> beside what it needs: a description (384), a description and
 /// <c>nullable</c> (247), <c>nullable</c> alone (2) or a deprecation (13). The framework wrote 79 bare and two wrapped
 /// with nothing beside them: <c>InjectionBlockedDetails.reasonCode</c> and <c>SendingBlockedDetails.reasonCode</c>, whose

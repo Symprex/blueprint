@@ -701,7 +701,7 @@ public sealed class BlueprintServiceBuilder
     /// <remarks>
     /// <para>
     /// Links are populated by default wherever link metadata exists. Legacy Blueprint linked only in an app that called
-    /// <c>AddHateoasLinks()</c> (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Http/BlueprintApiBuilderExtensions.cs:101-111</c>);
+    /// <c>AddHateoasLinks()</c> (legacy Blueprint's <c>BlueprintApiBuilderExtensions</c>);
     /// any other app had no link step, so every resource it returned, and every one it audited, carried
     /// <c>"$links":{}</c>. Call this when migrating such an app, to keep that output. The migration tooling cannot do
     /// it for you: <c>BPMIG002</c> removes an <c>AddHateoasLinks()</c> that is present, which is safe because linking is
@@ -762,7 +762,7 @@ public sealed class BlueprintServiceBuilder
     /// throws, or cannot be constructed, does not fail the operation, and is logged at Error by the operation's pipeline
     /// logger, as legacy's generated pipeline logged it. An app that registers none audits nothing and is not told, as a
     /// legacy app without <c>AddResourceEvents</c> was not: that call registered the repository with the pipeline step
-    /// that used it (Signature365 <c>8b40ecc961</c>, <c>BlueprintApiBuilderExtensions.cs:113-120</c>).
+    /// that used it (legacy Blueprint's <c>BlueprintApiBuilderExtensions</c>).
     /// </remarks>
     /// <typeparam name="T">The <see cref="Blueprint.Http.IResourceEventAuditRepository"/> implementation type.</typeparam>
     /// <returns>This builder for chaining.</returns>

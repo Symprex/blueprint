@@ -15,7 +15,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// registers none of them.
 /// </summary>
 /// <remarks>
-/// <see cref="ProblemDetails.Extensions" /> is <c>Dictionary&lt;string, object?&gt;</c>, open by design: Signature365 puts a
+/// <see cref="ProblemDetails.Extensions" /> is <c>Dictionary&lt;string, object?&gt;</c>, open by design: a consuming app puts a
 /// <c>List&lt;TemplateCompilationError&gt;</c> in it for a template syntax error, and an error proxied from another service
 /// arrives with <see cref="JsonElement" /> values. With the context as the only resolver, writing such a 400 threw and the
 /// response became a 500 (Symprex/blueprint#94).

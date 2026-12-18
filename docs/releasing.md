@@ -113,8 +113,8 @@ Changing any of these silently breaks publishing:
 
 ## Taking a new version in a consumer
 
-In Signature365, every `Blueprint.*` package is pinned to the same version in
-`backend/Directory.Packages.props`. Bump them all together, never one at a time.
+In a consumer that uses central package management, pin every `Blueprint.*` package to the same version in its
+`Directory.Packages.props`. Bump them all together, never one at a time.
 
 ## Packing locally to try a change in a consumer
 

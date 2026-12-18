@@ -158,7 +158,7 @@ Whether a link to a permissioned operation is written on a resource is decided b
 - with the operation's keys resolved against the **resource**, by generated code.
 
 For each resource type an operation links from (`[Link]`, `[SelfLink]`), the generator emits a resolver into the operation's descriptor, as `OperationLinkAuthorizationFeatureData`. The resolver reads the resource's properties directly, so a list's items are each decided by their own keys. Against a resource:
-- `{A:B}` uses `A` when the resource type has a public property `A`, and `B` only when it does not. Whether the property exists decides, not whether its value is null, as Signature 365 decides it.
+- `{A:B}` uses `A` when the resource type has a public property `A`, and `B` only when it does not. Whether the property exists decides, not whether its value is null, as legacy Blueprint consumers decide it.
 - A null value is written as an empty segment.
 - `{Auth.X}` resolves as it does at execution: from the user's context for the properties it has, otherwise from the claim of that name.
 - A token that matches no property of a linked resource type is a compile-time error (`BPAU011`).
@@ -216,7 +216,7 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(blueprint =>
         new ScopePairClaimAuthorizationProvider(
             scopeClaimType: "scope",
             separator: ".",
-            ignoredScopes: ["openid", "profile", "email", "Signature365.ReadWrite.All"],
+            ignoredScopes: ["openid", "profile", "email", "Contoso.ReadWrite.All"],
             verbInclusions: new Dictionary<string, string[]>
             {
                 ["Manage"] = ["Create", "Read", "Update", "Delete"],
@@ -234,9 +234,9 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(blueprint =>
 
 **Unauthenticated callers**: refused by default. Pass `allowUnauthenticated: true` when another provider registered beside this one refuses them itself, for example with a `401`, so this one does not answer first with a `403`.
 
-**Case**: scopes are compared case-insensitively by default, so `template::read` satisfies `Template::Read` and `OpenID` is ignored as `openid`. Pass `scopeComparison: StringComparison.Ordinal` to the full constructor to compare exactly, as Signature 365's own scope check does: the scope claim type, the ignored scopes, each claim's noun, separator and verb, and the verbs of `verbInclusions` are then all case-sensitive, so `signature::read` no longer satisfies `Signature::Read` and an `OpenID` scope counts as an API scope. `Signature::Manage` still satisfies `Signature::Read` through the verb hierarchy. Only `Ordinal` and `OrdinalIgnoreCase` are accepted; any other value throws `ArgumentOutOfRangeException`.
+**Case**: scopes are compared case-insensitively by default, so `template::read` satisfies `Template::Read` and `OpenID` is ignored as `openid`. Pass `scopeComparison: StringComparison.Ordinal` to the full constructor to compare exactly, as some legacy consumers' own scope checks do: the scope claim type, the ignored scopes, each claim's noun, separator and verb, and the verbs of `verbInclusions` are then all case-sensitive, so `signature::read` no longer satisfies `Signature::Read` and an `OpenID` scope counts as an API scope. `Signature::Manage` still satisfies `Signature::Read` through the verb hierarchy. Only `Ordinal` and `OrdinalIgnoreCase` are accepted; any other value throws `ArgumentOutOfRangeException`.
 
-**No-API-scope behavior**: When the user's only scopes are ignored scopes (e.g. `openid`, `Signature365.ReadWrite.All`), the `AllowWhenNoScopeClaims` virtual method is called. Override to `true` for full-access semantics (S365 pattern).
+**No-API-scope behavior**: When the user's only scopes are ignored scopes (e.g. `openid`, `Contoso.ReadWrite.All`), the `AllowWhenNoScopeClaims` virtual method is called. Override to `true` for full-access semantics (a common legacy consumer pattern).
 
 ### Verb hierarchy and the scope pair index
 
@@ -289,7 +289,7 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(blueprint => blueprint
 
 `AddResourceKeyAuthorization()` registers the provider, a singleton, once however often it is called, and the default `IResourceAccessChecker`, scoped, unless one is registered already. `AddResourceGrantSource<T>()` and `AddResourceKeyExpander<T>()` register scoped; `AddResourceGrantSource(instance)` registers a configured source as a singleton.
 
-`AddResourceAccessChecker()` registers that default `IResourceAccessChecker` alone, on the same terms, without enlisting the provider among those every operation must satisfy. Use it when only an app's own code asks the checker, or to run it beside an existing authoriser before Blueprint enforces, as Signature 365 does while it proves the two agree. `AddResourceKeyAuthorization()` calls it.
+`AddResourceAccessChecker()` registers that default `IResourceAccessChecker` alone, on the same terms, without enlisting the provider among those every operation must satisfy. Use it when only an app's own code asks the checker, or to run it beside an existing authoriser before Blueprint enforces, as a migrating app can while it proves the two agree. `AddResourceKeyAuthorization()` calls it.
 
 **Keys and grants.** A `ResourceKey` is a key being asked about: absolute when it starts with `/`, otherwise partial. A `ResourceGrant` is a key held, and is always absolute:
 - an exact grant covers its own key alone;
@@ -299,7 +299,7 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(blueprint => blueprint
 
 **Deciding a request.** In `Execute` and `Link` modes the request is allowed when any scope pair is. For each pair:
 1. Its resolved key is demanded, as a `ResourceDemand` of `request.Descriptor` (for a link, the linked operation) and the key.
-2. In `Link` mode, when the resource implements `IHaveResourceKeys` and the key is partial, the resource's own key that ends with it is demanded instead. The comparison is case-insensitive, and when several keys match, the last one wins, as in Signature 365.
+2. In `Link` mode, when the resource implements `IHaveResourceKeys` and the key is partial, the resource's own key that ends with it is demanded instead. The comparison is case-insensitive, and when several keys match, the last one wins, as in legacy consumers.
 3. A partial key goes through the `IResourceKeyExpander`s in registration order, and the first answer that is not `null` is its expansion. When none handles it, the pair is denied with a reason naming the key, and a warning is logged: a grant can only ever cover an absolute key.
 4. The grants of every `IResourceGrantSource` are combined, and the pair is allowed when any grant covers any of its keys.
 
@@ -331,7 +331,7 @@ A caller with no user context at all, as in an app without an `IUserAuthorisatio
 | `ResourceGrant.Root` | The root grant, `/*` | |
 | `ResourceGrant.TryParse(value, out _)` | Is the value absolute, as a grant must be? | |
 
-Each stops at a segment boundary and compares ordinally, as `Covers` does. They replace Signature 365's `ResourceKeyHelpers`, with two differences: its `IsWithin` compared case-insensitively, and refused any `*` that was not a trailing `/*`, where Blueprint treats such a `*` as literal, so the grant covers only itself.
+Each stops at a segment boundary and compares ordinally, as `Covers` does. They replace the `ResourceKeyHelpers` legacy consumers wrote, with two differences: its `IsWithin` compared case-insensitively, and refused any `*` that was not a trailing `/*`, where Blueprint treats such a `*` as literal, so the grant covers only itself.
 
 **Checking access directly.** A handler that must filter by what the caller may do with *another* operation asks its context, which every handler has without injecting anything:
 
@@ -404,12 +404,12 @@ The authentication diagnostics, BPAU001 and BPAU002, are listed with the rest in
 
 ---
 
-## Signature 365 Migration
+## Legacy Consumer Migration
 
 ### Attribute Mapping
 
 ```text
-S365:                                           Blueprint:
+Legacy consumer:                                Blueprint:
 ────────────────────────────────────────────    ────────────────────────────────────────────
 [Resource("Noun", "Verb", "/path/...")]    →    [Resource("Noun", "Verb", "/path/...")]
 [FromResource(typeof(X), "/path")]         →    [FromResource(typeof(X), "/path")]
@@ -420,30 +420,30 @@ The attribute constructors are identical — no code changes required for `[Reso
 ### Authorization Provider Mapping
 
 ```text
-S365:                                           Blueprint:
+Legacy consumer:                                Blueprint:
 ────────────────────────────────────────────    ────────────────────────────────────────────
 ScopeApiAuthoriser : IApiAuthoriser        →    ScopePairClaimAuthorizationProvider
                                                 (built-in, or custom IResourceAuthorizationProvider)
 
-S365ClaimsApiAuthoriser                    →    Generated pipeline code + ResourceKeyAuthorizationProvider
-(with S365ResourceAccessChecker)                (template expansion is compile-time, not runtime)
+ClaimsApiAuthoriser                        →    Generated pipeline code + ResourceKeyAuthorizationProvider
+(with LegacyResourceAccessChecker)              (template expansion is compile-time, not runtime)
 
 AuthResourceKeyTemplateExpander            →    ResourceKeyTemplateParser (compile-time)
 {Auth:AccountId} expansion                 →    Generated inline string interpolation
 
-IS365ResourceKeyExpander                   →    IResourceKeyExpander
+ILegacyResourceKeyExpander                 →    IResourceKeyExpander
 (hierarchical key expansion)
 
-IS365ResourceAccessChecker                 →    IResourceAccessChecker
+ILegacyResourceAccessChecker               →    IResourceAccessChecker
 
-IS365ResourceGrantsHolder                  →    IResourceGrantSource, keyed by operation type
+ILegacyResourceGrantsHolder                →    IResourceGrantSource, keyed by operation type
 ```
 
 ### User Authorization Context
 
-S365's `Signature365UserAuthorisationContext` maps to `IUserAuthorisationContext`:
+A legacy consumer's `LegacyUserAuthorisationContext` maps to `IUserAuthorisationContext`:
 
-| S365 Property | Blueprint Property | Notes |
+| Legacy Property | Blueprint Property | Notes |
 |---------------|-------------------|-------|
 | `Id` | `Id` | Direct match |
 | `IdentityId` | `IdentityId` | Direct match |
@@ -458,7 +458,7 @@ S365's `Signature365UserAuthorisationContext` maps to `IUserAuthorisationContext
 | `IsActive` | `IsActive` | Direct match |
 | `IsAnonymous` | `IsAnonymous` | Direct match |
 
-### Full S365 Authorization Provider Example
+### Full Legacy-Consumer Authorization Provider Example
 
 The recommended approach uses the `WithCrudVerbHierarchy` factory method, which pre-configures the
 standard CRUD verb hierarchy (`Manage → [Create, Read, Update, Delete]`):
@@ -469,16 +469,16 @@ services.AddBlueprintApi<PortalBlueprintApp, PortalBlueprintAppExecutor>(bluepri
 {
     blueprint.AddResourceAuthorizationProvider(
         ScopePairClaimAuthorizationProvider.WithCrudVerbHierarchy(
-            separator: "::",              // S365 uses :: as the scope separator
+            separator: "::",              // the legacy consumer uses :: as the scope separator
             legacyScopeMapper: null,
-            allowWhenNoScopeClaims: true,  // S365 grants full access when no restrictive scopes
+            allowWhenNoScopeClaims: true,  // the legacy consumer grants full access when no restrictive scopes
             additionalIgnoredScopes:
             [
-                "Signature365.ReadWrite.All",
-                "Signature365ReadWrite",
-                "Signature365Admin.ReadWrite.All",
-                "Signature365Admin.ReadWrite",
-                "Signature365Partner.ReadWrite",
+                "Contoso.ReadWrite.All",
+                "ContosoReadWrite",
+                "ContosoAdmin.ReadWrite.All",
+                "ContosoAdmin.ReadWrite",
+                "ContosoPartner.ReadWrite",
             ]));
 });
 ```
@@ -486,17 +486,17 @@ services.AddBlueprintApi<PortalBlueprintApp, PortalBlueprintAppExecutor>(bluepri
 Alternatively, subclass for app-specific overrides:
 
 ```csharp
-public class S365AuthorizationProvider : ScopePairClaimAuthorizationProvider
+public class ContosoAuthorizationProvider : ScopePairClaimAuthorizationProvider
 {
-    public S365AuthorizationProvider()
+    public ContosoAuthorizationProvider()
         : base(
             scopeClaimType: "scope",
             separator: "::",
             ignoredScopes:
             [
                 "openid", "profile", "email", "offline_access",
-                "Signature365.ReadWrite.All",
-                "Signature365ReadWrite",
+                "Contoso.ReadWrite.All",
+                "ContosoReadWrite",
             ],
             verbInclusions: new Dictionary<string, string[]>
             {
@@ -508,13 +508,13 @@ public class S365AuthorizationProvider : ScopePairClaimAuthorizationProvider
 }
 ```
 
-### What S365 Keeps Owning
+### What the Consumer Keeps Owning
 
 These remain consumer-level concerns:
 
-- **`Signature365UserAuthorisationContext`** — S365's implementation of `IUserAuthorisationContext` with app-specific properties
+- **`LegacyUserAuthorisationContext`** — the consumer's implementation of `IUserAuthorisationContext` with app-specific properties
 - **Grants and key expanders** — the builder of each user's per-operation grants, supplied as an `IResourceGrantSource`, and the expanders (Tenant, Folder, FieldDefinition), supplied as `IResourceKeyExpander`s. The matching is `ResourceKeyAuthorizationProvider`'s
-- **Role-based convenience helpers** — `AuthenticateAsTenantAdministrator`, `AuthenticateAsPartnerUser`, etc. stay in S365's test helpers
+- **Role-based convenience helpers** — `AuthenticateAsTenantAdministrator`, `AuthenticateAsPartnerUser`, etc. stay in the consumer's test helpers
 
 ### What Blueprint Handles at Compile Time
 

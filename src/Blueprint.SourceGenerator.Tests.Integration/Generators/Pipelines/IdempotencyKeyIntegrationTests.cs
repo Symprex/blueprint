@@ -502,7 +502,7 @@ public partial class IdempotencyKeyIntegrationTests
     [Fact]
     public async Task A_forwarded_key_marked_required_refuses_a_request_without_one_with_a_400_before_anything_is_forwarded()
     {
-        // As AdminPortal's hand-written forwards: the forward stores nothing, but refuses what its downstream operation would.
+        // As an admin app's hand-written forwards: the forward stores nothing, but refuses what its downstream operation would.
         await using var provider = BuildProvider();
         var app = new IntegrationTestBlueprintApp();
 
@@ -530,7 +530,7 @@ public partial class IdempotencyKeyIntegrationTests
     [Fact]
     public async Task An_app_that_requires_idempotency_keys_refuses_a_request_without_one_with_a_400()
     {
-        // The app-wide choice, as AdminPortal makes it, where the client is under the same control as the API.
+        // The app-wide choice, as an admin app makes it, where the client is under the same control as the API.
         await using var appServices = new ServiceCollection().AddLogging()
             .AddIntegrationTestBlueprintApi(static builder => builder.RequireIdempotencyKeys())
             .BuildServiceProvider();

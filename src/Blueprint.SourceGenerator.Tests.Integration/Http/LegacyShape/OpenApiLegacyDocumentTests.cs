@@ -7,10 +7,10 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 
 /// <summary>
 /// Proves, on the legacy-shaped fixtures, that the rendered OpenAPI document can reproduce the component names and
-/// shapes legacy Blueprint gave Signature365's documents, which its generated TypeScript clients import by name.
+/// shapes legacy Blueprint gave a consuming app's documents, which its generated TypeScript clients import by name.
 /// </summary>
 /// <remarks>
-/// The formatter used is Signature365's legacy rule, <c>Replace("ApiResource", "").Replace("PagedOf", "Paged")</c>
+/// The formatter used is that consumer's legacy rule, <c>Replace("ApiResource", "").Replace("PagedOf", "Paged")</c>
 /// (legacy Blueprint's <c>BlueprintSchemaNameGenerator</c>), supplied by the consumer rather than the framework. The
 /// expected keys follow from NJsonSchema's names for the same types, as <see cref="OpenApiLegacySchemaNamingTests"/>
 /// pins them.

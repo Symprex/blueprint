@@ -24,7 +24,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The outbox stands in for Signature365's: a transport decorator that holds a send made in a transaction the outbox is enlisted
+/// The outbox stands in for a consuming app's: a transport decorator that holds a send made in a transaction the outbox is enlisted
 /// in, an <see cref="IRebusTransactionEnlistment"/> that the pipeline calls for its own transaction, and a drain, added with
 /// <see cref="Blueprint.Marten.MartenServiceCollectionExtensions.AddBlueprintOutboxListener"/>, that is an <see cref="IOutboxDrainListener"/>, so a
 /// save with nothing held needs no database. The Marten store points at a port nothing listens on.
@@ -184,7 +184,7 @@ public sealed class RebusIncomingMessageOutboxIntegrationTests : IDisposable
         }
     }
 
-    /// <summary>Holds a send made in a transaction the outbox is enlisted in, as Signature365's outbox transport does; sends anything else.</summary>
+    /// <summary>Holds a send made in a transaction the outbox is enlisted in, as a consuming app's outbox transport does; sends anything else.</summary>
     private sealed class OutboxTransport(ITransport inner, RebusOutboxDeferralProbe probe) : ITransport
     {
         public const string HeldKey = "test-outbox-held";

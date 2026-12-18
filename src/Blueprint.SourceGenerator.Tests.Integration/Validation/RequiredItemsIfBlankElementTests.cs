@@ -12,7 +12,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Validation;
 /// Pins <c>RequiredItemsIf</c>/<c>RequiredItemsIfNot</c> rejecting collections whose elements are all
 /// <see langword="null"/> or whitespace-only, in both the runtime attribute (<see cref="RequiredItemsIfAttribute.IsValid"/>)
 /// and the generated fast path (<see cref="Blueprint.SourceGenerator.Modules.ConditionalRequiredValidationFastPathStrategyHelpers.TryCreateItemsRule"/>).
-/// Reproduces Signature365 legacy Blueprint commits <c>0df16f1168</c> and <c>b83ddba5d6</c>: a collection of
+/// Reproduces two legacy Blueprint fixes: a collection of
 /// whitespace-only strings must fail the requirement, not just an empty or null collection.
 /// </summary>
 public class RequiredItemsIfBlankElementTests

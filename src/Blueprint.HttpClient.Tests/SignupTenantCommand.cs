@@ -16,7 +16,7 @@ public partial class SignupTenantCommand : ICommand<string>
     /// Gets or sets the key that makes a repeated sign-up the same sign-up.
     /// </summary>
     /// <remarks>
-    /// Header-owned, as Signature365's is, so the client sends it itself and the hook's own header must still be the one sent.
+    /// Header-owned, as a real consuming app's is, so the client sends it itself and the hook's own header must still be the one sent.
     /// </remarks>
     [FromHeader("Idempotency-Key")]
     public string? IdempotencyKey { get; set; }

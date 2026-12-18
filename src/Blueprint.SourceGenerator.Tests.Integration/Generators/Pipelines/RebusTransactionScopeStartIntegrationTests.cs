@@ -21,9 +21,9 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// before the handler, which runs inside it.
 /// </summary>
 /// <remarks>
-/// Legacy set the tenant (<c>AzureAdOauthReturnCommandExecutorPipeline.cs:61-66</c> at Signature365 <c>8b40ecc961</c>),
-/// authorised (<c>:68-89</c>) and validated (<c>:91-114</c>) before <c>StartRebusTransactionScopeMiddleware</c> opened the
-/// scope (<c>:116-117</c>). Nothing ambient during those steps means a send from them left immediately, and was not
+/// Legacy's generated pipelines set the tenant,
+/// authorised and validated before <c>StartRebusTransactionScopeMiddleware</c> opened the
+/// scope. Nothing ambient during those steps means a send from them left immediately, and was not
 /// dropped when a later step refused the operation.
 /// </remarks>
 public class RebusTransactionScopeStartIntegrationTests

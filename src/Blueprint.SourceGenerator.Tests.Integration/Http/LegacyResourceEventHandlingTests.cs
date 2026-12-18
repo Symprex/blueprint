@@ -16,8 +16,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// event carries an href and no data, and an event whose resource type has no self link is logged.
 /// </summary>
 /// <remarks>
-/// Legacy loaded no data for a deleted event ("cannot, obviously, get for a deleted record", Signature365
-/// <c>8b40ecc961</c>, <c>Blueprint.Http/Middleware/ResourceEventHandler.cs:86-90</c>, the check at <c>:87</c>), and wrote it
+/// Legacy loaded no data for a deleted event ("cannot, obviously, get for a deleted record", legacy
+/// Blueprint, <c>Blueprint.Http/Middleware/ResourceEventHandler.cs:86-90</c>, the check at <c>:87</c>), and wrote it
 /// with no <c>data</c> key (<c>Blueprint.Http/JsonConverterFactoryForResourceEventOfT.cs</c>, the
 /// <c>Data != null</c> check; <c>Blueprint.Http/ResourceEvent.cs:122</c>, <c>NullValueHandling.Ignore</c>); and it logged
 /// <c>"No self link exists. Href property of the resource event of type {ResourceType} will not be populated"</c> as a
@@ -78,7 +78,7 @@ public sealed class LegacyResourceEventHandlingTests
     public async Task Every_event_is_stamped_with_the_request_correlation_id_and_its_operation(Type operationType)
     {
         // Legacy's ResourceEventHandler set both on every event, whatever its change type and whether or not it had data
-        // or a self link (ResourceEventHandler.cs:38-39); Signature365's audit stores both
+        // or a self link (ResourceEventHandler.cs:38-39); a consuming app's audit stores both
         // (ResourceEventCreatedEvent, ApiEvent).
         using var activity = new System.Diagnostics.Activity("resource-event-stamping").Start();
         var operation = Activator.CreateInstance(operationType)!;
@@ -156,7 +156,7 @@ public sealed class LegacyResourceEventHandlingTests
         }
     }
 
-    /// <summary>A user whose metadata is Signature365's user's: its Id, then its TenantId.</summary>
+    /// <summary>A user whose metadata is a consuming app's user's: its Id, then its TenantId.</summary>
     private sealed class MetadataUser : Blueprint.Authorization.IUserAuthorisationContext
     {
         public bool IsActive => true;

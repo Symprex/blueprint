@@ -18,8 +18,8 @@ namespace Blueprint.Hangfire.Tests;
 /// and the jobs of those no longer declared removed, only when that job runs.
 /// </summary>
 /// <remarks>
-/// Legacy's start-up hook called only <c>IRecurringTaskProvider.SetupRecurringManagerAsync</c> (Signature365
-/// <c>8b40ecc961</c>, <c>Blueprint.Tasks/RecurringJobManagerRegistrationHostedService.cs:37-43</c>). Its Hangfire provider
+/// Legacy's start-up hook called only <c>IRecurringTaskProvider.SetupRecurringManagerAsync</c> (legacy
+/// Blueprint's <c>RecurringJobManagerRegistrationHostedService</c>). Its Hangfire provider
 /// implemented that as one <c>AddOrUpdate</c> of <c>{DefaultQueue}:Scheduler</c>, cron <c>*/30 * * * *</c>, on the default
 /// queue, targeting <c>RecurringTaskManager.RescheduleAllAsync</c> (<c>Blueprint.Tasks.Hangfire/HangfireRecurringTaskProvider.cs:110-127</c>).
 /// Registering the schedules and removing stale jobs (<c>UpdateAsync</c>, <c>:50-107</c>) ran only from

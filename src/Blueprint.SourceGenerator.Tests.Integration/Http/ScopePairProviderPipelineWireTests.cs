@@ -13,11 +13,11 @@ using Microsoft.Extensions.Logging;
 namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 
 /// <summary>
-/// Proves <see cref="ScopePairClaimAuthorizationProvider"/>'s Signature 365 parity settings through the generated pipeline
+/// Proves <see cref="ScopePairClaimAuthorizationProvider"/>'s legacy-consumer parity settings through the generated pipeline
 /// of a permissioned operation, served by Kestrel as a consumer serves it, rather than by calling the provider directly.
 /// </summary>
 /// <remarks>
-/// The provider is configured as Signature 365 configures its scope check: an exact ignored-scope set with no built-in
+/// The provider is configured as a legacy consumer configures its scope check: an exact ignored-scope set with no built-in
 /// additions, a verb hierarchy deeper than one level, full access for a token with no API scopes, and abstaining for an
 /// unauthenticated caller.
 /// </remarks>
@@ -40,7 +40,7 @@ public sealed class ScopePairProviderPipelineWireTests
     public async Task A_scope_left_out_of_the_exact_ignored_set_counts_as_an_api_scope()
     {
         // The set given is exact, so offline_access is not ignored: it is a scope that matches no pair, so the token is
-        // scoped and refused, as Signature 365 refuses it
+        // scoped and refused, as a legacy consumer refuses it
         await using var host = await ScopePairHost.StartAsync();
 
         (await host.GetStatusAsync(authenticated: true, "offline_access")).Should().Be(403);

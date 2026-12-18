@@ -6,9 +6,9 @@ namespace Blueprint.Testing;
 /// Manages authentication state for test scenarios, providing scoped auth contexts
 /// that automatically apply to <see cref="BlueprintTestContext"/> configurations.
 /// <para>
-/// <strong>S365 compatibility</strong>: this class provides both the original
+/// <strong>Legacy compatibility</strong>: this class provides both the original
 /// <see cref="SetDefaultUser(ClaimsPrincipal)"/> / <see cref="AsUser(ClaimsPrincipal)"/> API
-/// and the S365 <c>Authentication</c> shape — <see cref="Set(ClaimsIdentity)"/>,
+/// and the legacy <c>Authentication</c> shape — <see cref="Set(ClaimsIdentity)"/>,
 /// <see cref="As(ClaimsIdentity)"/>, <see cref="MakeAnonymous"/>. Migrating test helpers
 /// can call either surface without code changes.
 /// </para>
@@ -56,11 +56,11 @@ public sealed class TestAuthenticationManager
     }
 
     // ──────────────────────────────────────────────
-    //  S365 Authentication compatibility API
+    //  Legacy Authentication compatibility API
     // ──────────────────────────────────────────────
 
     /// <summary>
-    /// Sets the ambient identity from a <see cref="ClaimsIdentity"/>. This matches the S365
+    /// Sets the ambient identity from a <see cref="ClaimsIdentity"/>. This matches the legacy
     /// <c>Authentication.Set(ClaimsIdentity)</c> pattern used by <c>AuthenticateAs*</c> helpers.
     /// </summary>
     /// <param name="identity">The identity to set as the ambient user.</param>
@@ -72,7 +72,7 @@ public sealed class TestAuthenticationManager
 
     /// <summary>
     /// Sets the ambient identity from a <see cref="ClaimsPrincipal"/>. Passing <c>null</c> clears
-    /// the ambient identity (equivalent to <see cref="MakeAnonymous"/>). This matches the S365
+    /// the ambient identity (equivalent to <see cref="MakeAnonymous"/>). This matches the legacy
     /// <c>Authentication.Set(ClaimsPrincipal?)</c> pattern.
     /// </summary>
     /// <param name="principal">The principal to set, or <c>null</c> to go anonymous.</param>
@@ -84,7 +84,7 @@ public sealed class TestAuthenticationManager
 
     /// <summary>
     /// Temporarily switches to the specified identity. Dispose the returned scope to restore
-    /// the previous state. This matches the S365 <c>Authentication.As(ClaimsIdentity)</c> pattern
+    /// the previous state. This matches the legacy <c>Authentication.As(ClaimsIdentity)</c> pattern
     /// used by <c>PerformOperationAsUserAsync</c>.
     /// </summary>
     /// <param name="identity">The temporary identity.</param>
@@ -96,7 +96,7 @@ public sealed class TestAuthenticationManager
 
     /// <summary>
     /// Permanently clears the ambient identity, making all subsequent operations anonymous.
-    /// This matches the S365 <c>Authentication.MakeAnonymous()</c> pattern.
+    /// This matches the legacy <c>Authentication.MakeAnonymous()</c> pattern.
     /// </summary>
     public void MakeAnonymous()
     {

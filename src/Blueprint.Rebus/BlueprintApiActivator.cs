@@ -185,9 +185,8 @@ public sealed class BlueprintApiActivator : IContainerAdapter
     /// Legacy ran every subscribed message as an operation whose pipeline called
     /// <c>IBackgroundTaskScheduler.RunNowAsync()</c> after it had completed its Rebus scope and saved the Marten session,
     /// in the same <c>try</c>, so a handler or a save that threw released nothing; and its runner matched every operation,
-    /// whether or not a session was saved (Signature365 <c>8b40ecc961</c>,
-    /// <c>AccessTokenRenewalFailedEventExecutorPipeline.cs:74-82</c>, catch <c>:101-115</c>;
-    /// <c>Blueprint.Tasks/BackgroundTaskRunnerMiddleware.cs:21-24</c>). So the tasks are released here with or without a
+    /// whether or not a session was saved (legacy
+    /// Blueprint's generated pipelines and its <c>BackgroundTaskRunnerMiddleware</c>). So the tasks are released here with or without a
     /// unit of work, and only once the save has returned: in the one callback, so that a save that throws skips the release
     /// whatever Rebus does with the commit callbacks after a failing one.
     /// </para>

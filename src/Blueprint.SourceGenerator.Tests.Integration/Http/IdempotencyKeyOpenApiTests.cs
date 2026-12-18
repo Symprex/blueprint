@@ -24,7 +24,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// Three operations are described so: <c>CreateIdempotentWidgetCommand</c> (<c>POST /idempotency/widgets</c>), which holds
 /// the store and which <c>IdempotencyKeyIntegrationTests</c> drives; an <c>[Expose]</c> gateway over an opted-in operation,
 /// which passes the inner 400 and 422 back; and a hand-written forward whose key is <c>Forwarded</c>. The last two are the
-/// front door a client is generated from (Signature365 #8054), and store nothing.
+/// front door a client is generated from, and store nothing.
 /// </para>
 /// <para>
 /// An operation without the attribute is unchanged: its header parameters and responses are covered by the existing
@@ -96,7 +96,7 @@ public sealed class IdempotencyKeyOpenApiTests
     [InlineData(OpenApiSchemaNaming.Legacy)]
     public void The_idempotency_key_header_of_every_operation_of_an_app_that_requires_keys_is_required(OpenApiSchemaNaming naming)
     {
-        // As AdminPortal makes the choice for its whole app, the gateway's and the forward's keys included.
+        // As an admin app makes the choice for its whole app, the gateway's and the forward's keys included.
         using var services = new ServiceCollection().AddLogging()
             .AddIntegrationTestBlueprintApi(static builder => builder.RequireIdempotencyKeys())
             .BuildServiceProvider();
@@ -208,7 +208,7 @@ public sealed class IdempotencyKeyOpenApiTests
     public void No_response_in_the_document_has_a_null_description(OpenApiSchemaNaming naming)
     {
         // OpenAPI 3 requires a response's description to be a string. Legacy naming used to write null where two of a
-        // status's responses disagreed, which the idempotency 400 and 422 made more common (Signature365 #8054).
+        // status's responses disagreed, which the idempotency 400 and 422 made more common.
         using var document = Render(naming);
 
         var nulls = document.RootElement.GetProperty("paths").EnumerateObject()
@@ -245,7 +245,7 @@ public sealed class IdempotencyKeyOpenApiTests
     [MemberData(nameof(Paths))]
     public void Under_legacy_naming_the_idempotency_problems_examples_are_named_as_codes(string path)
     {
-        // Signature365's client generator copies these keys into its error-code map, beside codes such as
+        // A consuming app's client generator copies these keys into its error-code map, beside codes such as
         // quote_expiry_not_in_future. A key used to be made from the problem's RFC URL ("Https://tools.ietf.org/...").
         using var document = Render(OpenApiSchemaNaming.Legacy);
 
@@ -259,7 +259,7 @@ public sealed class IdempotencyKeyOpenApiTests
     [MemberData(nameof(Paths))]
     public void Under_legacy_naming_the_idempotency_problems_types_are_snake_case_codes(string path)
     {
-        // The type is a public contract, a snake_case code as Blueprint's security_failure and Signature365's own are.
+        // The type is a public contract, a snake_case code as Blueprint's security_failure and a consuming app's own are.
         using var document = Render(OpenApiSchemaNaming.Legacy);
 
         var responses = Operation(document, path).GetProperty("responses");
