@@ -4,11 +4,10 @@ An ADR records one decision that is hard to reverse, would surprise a future rea
 
 ## Writing an ADR
 
-The convention and the template are company-wide, in the `domain-context` skill in Symprex/ai-engineering:
-[`writing-adrs.md`](https://github.com/Symprex/ai-engineering/blob/main/plugins/symprex-practices/skills/domain-context/references/writing-adrs.md)
-and
-[`adr-template.md`](https://github.com/Symprex/ai-engineering/blob/main/plugins/symprex-practices/skills/domain-context/references/adr-template.md).
-This repository vendors the skill under `.claude/skills/domain-context/`, so change them there, never here.
+The convention and the template are company-wide, in the `domain-context` skill that this repository vendors from
+Symprex/ai-engineering: [`writing-adrs.md`](../../.claude/skills/domain-context/references/writing-adrs.md) and
+[`adr-template.md`](../../.claude/skills/domain-context/references/adr-template.md). The skill sync overwrites those
+copies, so change them upstream, never here.
 
 In short: name the file `YYYY-MM-DD-<the-decision-as-a-sentence>.md`, with no number, and link to another ADR by its
 title. Add the new ADR to the index below.
