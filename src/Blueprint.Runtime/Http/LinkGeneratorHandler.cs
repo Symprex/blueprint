@@ -13,6 +13,9 @@ namespace Blueprint.Http;
 /// The result's content is what is linked: a bare resource or collection, which the pipeline returns in an
 /// <see cref="OkResult"/>, the content of an <see cref="OkResult"/>, <see cref="CreatedResult"/> or
 /// <see cref="AcceptedResult"/> (a union's member included), or a resource event's data.
+/// Every resource reached from the content is linked once: the content, the items of a collection, and each resource held
+/// in a property at any depth (see <see cref="NestedResourceWalk"/>), so a nested resource's link checks run as a top-level
+/// resource's do.
 /// </summary>
 public static class LinkGeneratorHandler
 {
@@ -153,41 +156,23 @@ public static class LinkGeneratorHandler
         ApiOperationContext context,
         object resource)
     {
-        if (resource is ILinkableResource linkableResource)
-        {
-            await AddLinksAsync(apiLinkGenerator, generators, context, linkableResource).ConfigureAwait(false);
-        }
-
-        // Determine enumerable surface: IApiResourceCollection (paged/list) takes priority,
-        // otherwise fall back to IEnumerable<object> for raw collections.
-        var enumerableResult = resource is IApiResourceCollection pagedResult
-            ? pagedResult.GetEnumerable()
+        var enumerable = resource is IApiResourceCollection collection
+            ? collection.GetEnumerable()
             : resource as IEnumerable<object>;
 
-        if (enumerableResult != null)
+        if (enumerable is IQueryable<object>)
         {
-            if (enumerableResult is IQueryable<object>)
-            {
-                // Materialise deferred queries so link mutations are preserved on the actual return
-                enumerableResult = enumerableResult.ToList();
-                resource = enumerableResult;
-            }
+            // Materialise deferred queries so link mutations are preserved on the actual return
+            resource = enumerable.ToList();
+        }
 
-            foreach (var obj in enumerableResult)
-            {
-                if (obj is ILinkableResource or IApiResourceCollection)
-                {
-                    // Recurse rather than call the ILinkableResource overload directly: an
-                    // enumerated item may itself be a resource collection (e.g. a ListApiResource
-                    // nested inside another collection), whose own children also need links.
-                    await AddResourceLinksAsync(apiLinkGenerator, generators, context, obj).ConfigureAwait(false);
-                }
-                else
-                {
-                    // If the first item is not linkable, assume all items are the same type
-                    break;
-                }
-            }
+        var walk = new NestedResourceWalk(resource);
+
+        // Linked one at a time, in the order the walk reached them: content first, then what it holds. The walk is
+        // complete before the first link is added, so a link generator never sees a graph that is still being walked.
+        foreach (var linkableResource in walk.Linkable)
+        {
+            await AddLinksAsync(apiLinkGenerator, generators, context, linkableResource).ConfigureAwait(false);
         }
 
         return resource;

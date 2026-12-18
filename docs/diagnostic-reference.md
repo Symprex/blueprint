@@ -22,6 +22,7 @@ For detailed explanations, see [compile-time-validation.md](compile-time-validat
 | BP011 | Error | Duplicate or empty descriptor name after the app's `[BlueprintAppOperationNames]` removal |
 | BP012 | Error | Response body member is open-typed |
 | BP013 | Error | Declared runtime type is not registered with the serializer context |
+| BP014 | Warning | Class holding resources should be partial for them to be linked: without `partial` the generator cannot write its `VisitNestedResources`, so the resources its properties hold are written with no links |
 
 ### BP012 — open-typed member reachable from a declared response root
 

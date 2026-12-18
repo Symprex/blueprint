@@ -95,7 +95,7 @@ public sealed class CamelCaseExpandableDepartment : ApiResource
     public string Name { get; set; } = string.Empty;
 }
 
-public sealed class CamelCaseExpandableEmployee : ApiResource
+public sealed partial class CamelCaseExpandableEmployee : ApiResource
 {
     public override string Object => "CamelCaseExpandableEmployee";
 

@@ -78,6 +78,8 @@ public class AppModelOpenApiSchemaProjectionContextTests
             "LinkAuthTenantRef",
             "LinkAuthUserApiResource",
             "LinkTestApiResource",
+            "LinkWireOrderApiResource",
+            "LinkWireOrderLineApiResource",
             "LinkWireWidgetApiResource",
             "ListApiResourceOfGrantFolder",
             "ListApiResourceOfLinkAuthTenant",

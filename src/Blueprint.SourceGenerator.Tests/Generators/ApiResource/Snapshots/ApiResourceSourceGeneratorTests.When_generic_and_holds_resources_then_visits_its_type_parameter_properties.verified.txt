@@ -1,0 +1,35 @@
+﻿Blueprint.SourceGenerator\Blueprint.SourceGenerator.Generators.ApiResources.ApiResourceSourceGenerator\TestNamespace.EnvelopeResource_ObjectProperty.g.cs:
+
+#nullable enable
+
+namespace TestNamespace
+{
+    /// <remarks>
+    /// The object type of this resource is "envelope".
+    /// </remarks>
+    public partial class EnvelopeResource<TItem, TValue>
+    {
+        /// <inheritdoc />
+        [global::System.Text.Json.Serialization.JsonPropertyName("$object")]
+        public override string Object => "envelope";
+    }
+}
+
+Blueprint.SourceGenerator\Blueprint.SourceGenerator.Generators.ApiResources.ApiResourceSourceGenerator\TestNamespace.EnvelopeResource_NestedResources.g.cs:
+
+#nullable enable
+
+namespace TestNamespace
+{
+    partial class EnvelopeResource<TItem, TValue>
+    {
+        /// <inheritdoc />
+        public override void VisitNestedResources(global::Blueprint.Model.INestedResourceVisitor visitor)
+        {
+            visitor.Visit(this.Item);
+            visitor.Visit(this.Items);
+        }
+    }
+}
+
+

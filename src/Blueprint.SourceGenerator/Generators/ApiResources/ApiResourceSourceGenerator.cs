@@ -1,4 +1,5 @@
 using System.Text;
+using Blueprint.SourceGenerator.Emit;
 using Blueprint.SourceGenerator.Helpers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -8,8 +9,15 @@ using Microsoft.CodeAnalysis.Text;
 namespace Blueprint.SourceGenerator.Generators.ApiResources;
 
 /// <summary>
-/// Incremental source generator that fills in the <c>Object</c> property for API resource types.
+/// Incremental source generator that fills in the <c>Object</c> property for API resource types, and the
+/// <c>VisitNestedResources</c> override through which the host links the resources one holds in its properties.
 /// </summary>
+/// <remarks>
+/// The visit is generated here, per resource type, rather than by a pipeline module: what a resource holds is a property of
+/// its type, not of an operation, and a resource is linked wherever it is returned. Generated in the assembly that declares
+/// the resource (a contract assembly included), it is a virtual override, so the runtime type of a nested value decides its
+/// walk with no reflection and nothing for the trimmer or AOT to keep.
+/// </remarks>
 [Generator(LanguageNames.CSharp)]
 public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITrackedSourceGenerator
 {
@@ -17,6 +25,14 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
         id: "BP001",
         title: "Class should be partial for optimized Object property",
         messageFormat: "The class '{0}' should be partial to generate an optimized Object property override; without partial, the base virtual implementation uses reflection at runtime",
+        category: "ApiResourceSourceGenerator",
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    private static readonly DiagnosticDescriptor _missingPartialForNestedResourcesRule = new(
+        id: "BP014",
+        title: "Class holding resources should be partial for them to be linked",
+        messageFormat: "The class '{0}' should be partial so that the resources its properties hold are linked; without partial they are written with no links",
         category: "ApiResourceSourceGenerator",
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
@@ -48,9 +64,19 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
                     return;
                 }
 
-                spc.AddSource(
-                    GeneratedNamespace.Qualify(classToGenerate.Namespace, $"{classToGenerate.ClassName}_ObjectProperty.g.cs"),
-                    SourceText.From(GenerateObjectProperty(classToGenerate), Encoding.UTF8));
+                if (classToGenerate.NeedsObject)
+                {
+                    spc.AddSource(
+                        GeneratedNamespace.Qualify(classToGenerate.Namespace, $"{classToGenerate.ClassName}_ObjectProperty.g.cs"),
+                        SourceText.From(GenerateObjectProperty(classToGenerate), Encoding.UTF8));
+                }
+
+                if (classToGenerate.NestedVisitBody is { } nestedVisitBody)
+                {
+                    spc.AddSource(
+                        GeneratedNamespace.Qualify(classToGenerate.Namespace, $"{classToGenerate.ClassName}_NestedResources.g.cs"),
+                        SourceText.From(GenerateNestedResourceVisit(classToGenerate, nestedVisitBody), Encoding.UTF8));
+                }
             });
     }
 
@@ -69,8 +95,12 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
             return null;
         }
 
-        // We will not try to implement anything because the class already implements Object
-        if (model.HasConcreteProperty("Object"))
+        // A class that already implements Object keeps its own; one that holds no resource, or visits them itself, needs no
+        // visit written.
+        var needsObject = !model.HasConcreteProperty("Object");
+        var nestedVisitBody = NestedResourceVisitPlanner.OverridesVisit(model) ? null : NestedResourceVisitPlanner.Plan(model);
+
+        if (!needsObject && nestedVisitBody is null)
         {
             return null;
         }
@@ -79,8 +109,19 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
 
         if (!isPartial)
         {
-            return Result<ClassToGenerate>.Failure(
-                new DiagnosticInfo(_missingPartialModifierRule, classNode.Identifier.GetLocation(), [model.Name]));
+            var diagnostics = new List<DiagnosticInfo>();
+
+            if (needsObject)
+            {
+                diagnostics.Add(new DiagnosticInfo(_missingPartialModifierRule, classNode.Identifier.GetLocation(), [model.Name]));
+            }
+
+            if (nestedVisitBody is not null)
+            {
+                diagnostics.Add(new DiagnosticInfo(_missingPartialForNestedResourcesRule, classNode.Identifier.GetLocation(), [model.Name]));
+            }
+
+            return Result<ClassToGenerate>.Failure(diagnostics.ToArray());
         }
 
         // Check for explicit [ResourceObjectName("name")] or [JsonSchema("Name")] overrides
@@ -92,7 +133,9 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
                 GeneratedNamespace.Of(model),
                 model.Name,
                 model.ImplementsInterface(apiResourceCollectionSymbol),
-                explicitName));
+                explicitName,
+                needsObject,
+                nestedVisitBody));
     }
 
     /// <summary>
@@ -171,14 +214,52 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
     }
 
     /// <summary>
-    /// Captures the minimal metadata needed to render the generated <c>Object</c> override for an API resource.
+    /// Renders the resource's <c>VisitNestedResources</c> override, which hands the host's link step every property value
+    /// that may hold a resource (see <see cref="NestedResourceVisitPlanner"/>). The partial declaration carries no
+    /// accessibility, so it fits a resource of any.
+    /// </summary>
+    private static string GenerateNestedResourceVisit(ClassToGenerate classToGenerate, string body)
+    {
+        var writer = new SourceWriter(IndentStyle.Spaces);
+
+        writer.AppendLine("#nullable enable");
+        writer.NewLine();
+
+        void WriteClass(ICodeWriter classWriter)
+        {
+            classWriter.Block($"partial class {classToGenerate.FullClassName}", typeWriter =>
+            {
+                typeWriter.AppendLine("/// <inheritdoc />");
+                typeWriter.Block(
+                    "public override void VisitNestedResources(global::Blueprint.Model.INestedResourceVisitor visitor)",
+                    methodWriter => NestedResourceVisitPlanner.AppendRendered(methodWriter, body));
+            });
+        }
+
+        if (classToGenerate.Namespace.Length == 0)
+        {
+            WriteClass(writer);
+        }
+        else
+        {
+            writer.Block($"namespace {classToGenerate.Namespace}", WriteClass);
+        }
+
+        return writer.Render();
+    }
+
+    /// <summary>
+    /// Captures the minimal metadata needed to render the generated <c>Object</c> and <c>VisitNestedResources</c> overrides
+    /// for an API resource.
     /// </summary>
     /// <param name="FullClassName">The resource type name as it should appear in generated code.</param>
     /// <param name="Namespace">The containing namespace for the generated partial type.</param>
     /// <param name="ClassName">The simple class name used to derive the resource object name.</param>
     /// <param name="IsEnumerable">Indicates whether the resource represents a collection payload.</param>
     /// <param name="ExplicitName">An explicit object name from <c>[ResourceObjectName]</c> or <c>[JsonSchema]</c>, or null for type-name derivation.</param>
-    private record ClassToGenerate(string FullClassName, string Namespace, string ClassName, bool IsEnumerable, string? ExplicitName);
+    /// <param name="NeedsObject">Whether the resource has no <c>Object</c> of its own, so one is generated.</param>
+    /// <param name="NestedVisitBody">The rendered statements of the <c>VisitNestedResources</c> override, or null when none is generated.</param>
+    private record ClassToGenerate(string FullClassName, string Namespace, string ClassName, bool IsEnumerable, string? ExplicitName, bool NeedsObject, string? NestedVisitBody);
 
     /// <summary>
     /// The names of the <see cref="ApiResourceSourceGenerator"/> stages, used in particular to test for the

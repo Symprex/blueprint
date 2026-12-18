@@ -103,6 +103,12 @@ leftover `Newtonsoft.Json` annotations in `Blueprint.Runtime.Model`. A link with
 `"type":null`, as legacy wrote it: legacy's only ignore on `Link.Type` was Newtonsoft's, and its output was
 `System.Text.Json` with no `DefaultIgnoreCondition`.
 
+The link step (`LinkGeneratorHandler`, run last in every HTTP pipeline) links every resource reachable from the result's
+content: the content, a collection's items, and each resource held in a property at any depth, once each
+(`NestedResourceWalk`). It finds what a resource holds through `ApiResource.VisitNestedResources`, which
+`ApiResourceSourceGenerator` overrides in every `partial` resource that has a property able to hold one, so the walk uses
+no reflection. See [Resources held in properties are linked through a generated visit](adr/2026-12-18-resources-held-in-properties-are-linked-through-a-generated-visit.md).
+
 `OpenApiSchemaProjectionContext` now also fails fast when a covered serializer-backed body type uses cross-property
 validation attributes that the current local property-constraint model cannot represent, including
 `CompareAttribute` and `GreaterThanPropertyAttribute`. `AppDataModelSourceGenerator` mirrors that same rule earlier as

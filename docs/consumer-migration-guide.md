@@ -1559,6 +1559,26 @@ action links declared against it. Before, links were attached only to a type the
 client lost the `canExecute` actions of a resource it received nested. A resource that is itself a nested class is found
 by its full name too. Regenerate clients and expect more resource components to carry `x-links`.
 
+**Behaviour change for a resource held in another resource's properties (v4.0.0).** The host now adds links to every
+resource reached from the response content through properties, at any depth: a resource property (`order.Customer`), the
+items of a collection or the values of a dictionary held in one (`order.Lines`), and a resource held by a plain class in
+between (an expanded `Expandable<T>.Value` included). Each runs the registered `IResourceLinkGenerator`s, so its
+permission and state-based link checks run as a top-level resource's do, and the links it is written with match the
+`x-links` the document advertises. Before, only the content and a collection's items were linked (as in legacy
+Blueprint), and a nested resource was written `"$links": {}`. A resource reached twice, or through a cycle, is linked once.
+What you should check:
+
+- **Cost:** a list of 50 orders with 5 lines each now checks 300 resources, not 50. A state-based link checker that loads
+  data per resource does that load for every nested one too; cache it per request.
+- **BP014:** the walk is a `VisitNestedResources` override the generator writes into a `partial` resource. A resource that
+  holds resources but is not `partial` gets none, so what it holds stays unlinked, and BP014 warns of it (an error where
+  warnings are errors). Make it `partial`.
+- **Not walked:** a `[JsonIgnore]` property; a deferred sequence held in a property (an `IEnumerable<T>` built by
+  `Select`), which the serializer would build again: hold a list or array instead; and a plain class already on the path,
+  so a recursive plain class is walked one level deep.
+- **Shared instances:** links are added to the instance. A handler that returns resources it keeps between requests (an
+  in-memory cache) shows each caller the links an earlier response added; return a new instance per response.
+
 **Behaviour change for a deprecated property that references a component (v1.0.3).** A deprecated property written as a
 reference to a component (an enum, or an object that is nullable or described) now carries `deprecated: true` and its
 message (`x-deprecated-reason`, or `x-deprecatedMessage` under `Legacy` naming), beside the `oneOf` around the `$ref`.

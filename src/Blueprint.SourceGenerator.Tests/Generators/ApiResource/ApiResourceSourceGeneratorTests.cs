@@ -181,6 +181,168 @@ namespace Blueprint.SourceGenerator.Tests.Generators.ApiResource
                 .VerifySuccessAsync(SnapshotsFolder);
         }
 
+        [Fact]
+        public async Task When_partial_and_holds_resources_then_visits_each_property_that_may_hold_one()
+        {
+            // Every shape a resource can be held in, beside ones that cannot hold one or are never written.
+            var source = """
+                         public abstract class AuditedResource : ApiResource
+                         {
+                             public ActorResource? CreatedBy { get; set; }
+                         }
+
+                         public partial class ActorResource : ApiResource
+                         {
+                             public string Id { get; set; }
+                         }
+
+                         public class Address
+                         {
+                             public ActorResource? Resident { get; set; }
+
+                             public Address? Previous { get; set; }
+
+                             public string Street { get; set; }
+                         }
+
+                         public struct Coordinates
+                         {
+                             public double Latitude { get; set; }
+                         }
+
+                         public partial class OrderResource : AuditedResource
+                         {
+                             public string Id { get; set; }
+
+                             public int Count { get; set; }
+
+                             public System.DateTimeOffset Created { get; set; }
+
+                             public ActorResource Customer { get; set; }
+
+                             public System.Collections.Generic.List<ActorResource> Approvers { get; set; }
+
+                             public ActorResource[] Watchers { get; set; }
+
+                             public System.Collections.Generic.IReadOnlyDictionary<string, ActorResource> Contacts { get; set; }
+
+                             public System.Collections.Generic.List<Address> Addresses { get; set; }
+
+                             public Address? Shipping { get; set; }
+
+                             public Coordinates? Location { get; set; }
+
+                             public Expandable<ActorResource>? Owner { get; set; }
+
+                             public ListApiResource<ActorResource> Reviewers { get; set; }
+
+                             public object? Extra { get; set; }
+
+                             public System.Collections.Generic.List<string> Tags { get; set; }
+
+                             [System.Text.Json.Serialization.JsonIgnore]
+                             public ActorResource? Hidden { get; set; }
+
+                             [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+                             public ActorResource? Optional { get; set; }
+
+                             public static ActorResource? Default { get; set; }
+
+                             public ActorResource? this[int index] => null;
+                         }
+                         """;
+
+            await Compile(source)
+                .VerifySuccessAsync(SnapshotsFolder);
+        }
+
+        [Fact]
+        public async Task When_generic_and_holds_resources_then_visits_its_type_parameter_properties()
+        {
+            var source = """
+                         public partial class EnvelopeResource<TItem, TValue> : ApiResource
+                             where TItem : ApiResource
+                             where TValue : struct
+                         {
+                             public TItem? Item { get; set; }
+
+                             public System.Collections.Generic.List<TItem> Items { get; set; }
+
+                             public TValue Value { get; set; }
+                         }
+                         """;
+
+            await Compile(source)
+                .VerifySuccessAsync(SnapshotsFolder);
+        }
+
+        [Fact]
+        public async Task When_implements_Object_and_holds_resources_then_only_visits_them()
+        {
+            var source = """
+                         public partial class ChildResource : ApiResource
+                         {
+                         }
+
+                         public partial class ParentResource : ApiResource
+                         {
+                             public override string Object => "parent";
+
+                             public ChildResource Child { get; set; }
+                         }
+                         """;
+
+            await Compile(source)
+                .VerifySuccessAsync(SnapshotsFolder);
+        }
+
+        [Fact]
+        public void When_overrides_VisitNestedResources_then_does_not_generate_it()
+        {
+            var source = """
+                         public partial class ChildResource : ApiResource
+                         {
+                         }
+
+                         public partial class ParentResource : ApiResource
+                         {
+                             public ChildResource Child { get; set; }
+
+                             public override void VisitNestedResources(INestedResourceVisitor visitor)
+                             {
+                             }
+                         }
+                         """;
+
+            var result = Compile(source);
+
+            result.Diagnostics.Where(static d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Should().BeEmpty();
+            result.Output.Select(static tree => tree.ToString()).Should().NotContain(
+                static text => text.Contains("VisitNestedResources", StringComparison.Ordinal),
+                "the resource's own override stands");
+        }
+
+        [Fact]
+        public async Task When_not_partial_and_holds_resources_then_reports_diagnostic()
+        {
+            // Without partial the generator cannot write the visit, so the resources it holds would never be linked.
+            var source = """
+                         public partial class ChildResource : ApiResource
+                         {
+                         }
+
+                         public class ParentResource : ApiResource
+                         {
+                             public override string Object => "parent";
+
+                             public ChildResource Child { get; set; }
+                         }
+                         """;
+
+            await Compile(source)
+                .VerifySuccessWithDiagnosticsAsync(SnapshotsFolder, "BP014");
+        }
+
         private static GenerationResult Compile(string source, bool assertCacheability = true)
         {
             return TestHelpers.Compile<ApiResourceSourceGenerator>("using Blueprint.Model;\n\nnamespace TestNamespace;\n\n" + source, assertCacheability);

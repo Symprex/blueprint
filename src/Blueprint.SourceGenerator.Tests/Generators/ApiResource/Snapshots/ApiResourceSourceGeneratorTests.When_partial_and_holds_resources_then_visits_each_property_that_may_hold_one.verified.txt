@@ -1,0 +1,82 @@
+﻿Blueprint.SourceGenerator\Blueprint.SourceGenerator.Generators.ApiResources.ApiResourceSourceGenerator\TestNamespace.ActorResource_ObjectProperty.g.cs:
+
+#nullable enable
+
+namespace TestNamespace
+{
+    /// <remarks>
+    /// The object type of this resource is "actor".
+    /// </remarks>
+    public partial class ActorResource
+    {
+        /// <inheritdoc />
+        [global::System.Text.Json.Serialization.JsonPropertyName("$object")]
+        public override string Object => "actor";
+    }
+}
+
+Blueprint.SourceGenerator\Blueprint.SourceGenerator.Generators.ApiResources.ApiResourceSourceGenerator\TestNamespace.OrderResource_ObjectProperty.g.cs:
+
+#nullable enable
+
+namespace TestNamespace
+{
+    /// <remarks>
+    /// The object type of this resource is "order".
+    /// </remarks>
+    public partial class OrderResource
+    {
+        /// <inheritdoc />
+        [global::System.Text.Json.Serialization.JsonPropertyName("$object")]
+        public override string Object => "order";
+    }
+}
+
+Blueprint.SourceGenerator\Blueprint.SourceGenerator.Generators.ApiResources.ApiResourceSourceGenerator\TestNamespace.OrderResource_NestedResources.g.cs:
+
+#nullable enable
+
+namespace TestNamespace
+{
+    partial class OrderResource
+    {
+        /// <inheritdoc />
+        public override void VisitNestedResources(global::Blueprint.Model.INestedResourceVisitor visitor)
+        {
+            visitor.Visit(this.Customer);
+            visitor.Visit(this.Approvers);
+            visitor.Visit(this.Watchers);
+            if (this.Contacts is { } items0 && (items0 is global::System.Collections.ICollection || items0 is global::System.Collections.Generic.IReadOnlyCollection<global::System.Collections.Generic.KeyValuePair<string, global::TestNamespace.ActorResource>>))
+            {
+                foreach (var item0 in items0)
+                {
+                    visitor.Visit(item0.Value);
+                }
+            }
+            if (this.Addresses is { } items1 && (items1 is global::System.Collections.ICollection || items1 is global::System.Collections.Generic.IReadOnlyCollection<global::TestNamespace.Address>))
+            {
+                foreach (var item1 in items1)
+                {
+                    if (item1 is { } holder2)
+                    {
+                        visitor.Visit(holder2.Resident);
+                    }
+                }
+            }
+            if (this.Shipping is { } holder3)
+            {
+                visitor.Visit(holder3.Resident);
+            }
+            if (this.Owner is { } holder4)
+            {
+                visitor.Visit(holder4.Value);
+            }
+            visitor.Visit(this.Reviewers);
+            visitor.Visit(this.Extra);
+            visitor.Visit(this.Optional);
+            visitor.Visit(this.CreatedBy);
+        }
+    }
+}
+
+
