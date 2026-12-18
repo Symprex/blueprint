@@ -70,19 +70,20 @@ public abstract class ApiResource : ILinkableResource, IHaveResourceKey
     }
 
     /// <summary>
-    /// Hands <paramref name="visitor"/> the value of each of this resource's properties that may be, or hold, a resource, so
-    /// that the host links a resource reached through another as it links the response content.
+    /// Hands <paramref name="walker"/> the value of each of this resource's properties that may be, or hold, a resource: one
+    /// step of a <see cref="ResourceWalker"/>'s walk, which visits this resource itself and goes on down through what is
+    /// handed here, so that the host links a resource reached through another as it links the response content.
     /// </summary>
     /// <remarks>
     /// The source generator overrides this for every <c>partial</c> resource that has such a property (one typed as a
     /// resource, a collection or dictionary of them, <see cref="object"/>, or a class that holds one, such as an
-    /// <see cref="Expandable{T}"/>), visiting every such property the type has, inherited ones included. A property the
-    /// serializer never writes (<c>[JsonIgnore]</c>) is not visited. The base implementation visits nothing, so the build
+    /// <see cref="Expandable{T}"/>), handing over every such property the type has, inherited ones included. A property
+    /// the serializer never writes (<c>[JsonIgnore]</c>) is not walked. The base implementation hands over nothing, so the build
     /// fails for a resource holding others that is not <c>partial</c> (BP014), and for a property declared as a deferred
     /// sequence that may hold one (BP015).
     /// </remarks>
-    /// <param name="visitor">The visitor to hand each value to.</param>
-    public virtual void VisitNestedResources(INestedResourceVisitor visitor)
+    /// <param name="walker">The walker to hand each value to, through <see cref="ResourceWalker.WalkProperty"/>.</param>
+    public virtual void WalkChildren(ResourceWalker walker)
     {
     }
 

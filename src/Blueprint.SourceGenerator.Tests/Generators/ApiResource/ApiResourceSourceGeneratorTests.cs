@@ -297,7 +297,7 @@ namespace Blueprint.SourceGenerator.Tests.Generators.ApiResource
         }
 
         [Fact]
-        public void When_overrides_VisitNestedResources_then_does_not_generate_it()
+        public void When_overrides_WalkChildren_then_does_not_generate_it()
         {
             var source = """
                          public partial class ChildResource : ApiResource
@@ -308,7 +308,7 @@ namespace Blueprint.SourceGenerator.Tests.Generators.ApiResource
                          {
                              public ChildResource Child { get; set; }
 
-                             public override void VisitNestedResources(INestedResourceVisitor visitor)
+                             public override void WalkChildren(ResourceWalker walker)
                              {
                              }
                          }
@@ -318,7 +318,7 @@ namespace Blueprint.SourceGenerator.Tests.Generators.ApiResource
 
             result.Diagnostics.Where(static d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Should().BeEmpty();
             result.Output.Select(static tree => tree.ToString()).Should().NotContain(
-                static text => text.Contains("VisitNestedResources", StringComparison.Ordinal),
+                static text => text.Contains("WalkChildren", StringComparison.Ordinal),
                 "the resource's own override stands");
         }
 

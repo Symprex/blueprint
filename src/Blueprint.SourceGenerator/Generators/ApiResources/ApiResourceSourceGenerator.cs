@@ -10,10 +10,11 @@ namespace Blueprint.SourceGenerator.Generators.ApiResources;
 
 /// <summary>
 /// Incremental source generator that fills in the <c>Object</c> property for API resource types, and the
-/// <c>VisitNestedResources</c> override through which the host links the resources one holds in its properties.
+/// <c>WalkChildren</c> override through which the host's <c>ResourceWalker</c> reaches, and links, the resources one holds in
+/// its properties.
 /// </summary>
 /// <remarks>
-/// The visit is generated here, per resource type, rather than by a pipeline module: what a resource holds is a property of
+/// The walk step is generated here, per resource type, rather than by a pipeline module: what a resource holds is a property of
 /// its type, not of an operation, and a resource is linked wherever it is returned. Generated in the assembly that declares
 /// the resource (a contract assembly included), it is a virtual override, so the runtime type of a nested value decides its
 /// walk with no reflection and nothing for the trimmer or AOT to keep.
@@ -79,11 +80,11 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
                         SourceText.From(GenerateObjectProperty(classToGenerate), Encoding.UTF8));
                 }
 
-                if (classToGenerate.NestedVisitBody is { } nestedVisitBody)
+                if (classToGenerate.WalkChildrenBody is { } walkChildrenBody)
                 {
                     spc.AddSource(
                         GeneratedNamespace.Qualify(classToGenerate.Namespace, $"{classToGenerate.ClassName}_NestedResources.g.cs"),
-                        SourceText.From(GenerateNestedResourceVisit(classToGenerate, nestedVisitBody), Encoding.UTF8));
+                        SourceText.From(GenerateWalkChildren(classToGenerate, walkChildrenBody), Encoding.UTF8));
                 }
             });
     }
@@ -103,11 +104,11 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
             return null;
         }
 
-        // A class that already implements Object keeps its own; one that holds no resource, or visits them itself, needs no
-        // visit written.
+        // A class that already implements Object keeps its own; one that holds no resource, or walks its children itself, needs
+        // no walk step written.
         var needsObject = !model.HasConcreteProperty("Object");
-        var deferredSequences = new List<NestedResourceVisitPlanner.DeferredSequence>();
-        var nestedVisitBody = NestedResourceVisitPlanner.OverridesVisit(model) ? null : NestedResourceVisitPlanner.Plan(model, deferredSequences);
+        var deferredSequences = new List<ChildWalkPlanner.DeferredSequence>();
+        var walkChildrenBody = ChildWalkPlanner.OverridesWalk(model) ? null : ChildWalkPlanner.Plan(model, deferredSequences);
 
         // A deferred sequence is reported whether or not the class is partial: making it partial alone would not link it.
         var diagnostics = deferredSequences
@@ -117,7 +118,7 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
                 [model.Name, d.Path, d.TypeName]))
             .ToList();
 
-        if (!needsObject && nestedVisitBody is null && diagnostics.Count == 0)
+        if (!needsObject && walkChildrenBody is null && diagnostics.Count == 0)
         {
             return null;
         }
@@ -131,7 +132,7 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
                 diagnostics.Add(new DiagnosticInfo(_missingPartialModifierRule, classNode.Identifier.GetLocation(), [model.Name]));
             }
 
-            if (!isPartial && nestedVisitBody is not null)
+            if (!isPartial && walkChildrenBody is not null)
             {
                 diagnostics.Add(new DiagnosticInfo(_missingPartialForNestedResourcesRule, classNode.Identifier.GetLocation(), [model.Name]));
             }
@@ -150,7 +151,7 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
                 model.ImplementsInterface(apiResourceCollectionSymbol),
                 explicitName,
                 needsObject,
-                nestedVisitBody));
+                walkChildrenBody));
     }
 
     /// <summary>
@@ -229,11 +230,11 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
     }
 
     /// <summary>
-    /// Renders the resource's <c>VisitNestedResources</c> override, which hands the host's link step every property value
-    /// that may hold a resource (see <see cref="NestedResourceVisitPlanner"/>). The partial declaration carries no
+    /// Renders the resource's <c>WalkChildren</c> override, which hands the host's <c>ResourceWalker</c> every property value
+    /// that may hold a resource (see <see cref="ChildWalkPlanner"/>). The partial declaration carries no
     /// accessibility, so it fits a resource of any.
     /// </summary>
-    private static string GenerateNestedResourceVisit(ClassToGenerate classToGenerate, string body)
+    private static string GenerateWalkChildren(ClassToGenerate classToGenerate, string body)
     {
         var writer = new SourceWriter(IndentStyle.Spaces);
 
@@ -246,8 +247,8 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
             {
                 typeWriter.AppendLine("/// <inheritdoc />");
                 typeWriter.Block(
-                    "public override void VisitNestedResources(global::Blueprint.Model.INestedResourceVisitor visitor)",
-                    methodWriter => NestedResourceVisitPlanner.AppendRendered(methodWriter, body));
+                    "public override void WalkChildren(global::Blueprint.Model.ResourceWalker walker)",
+                    methodWriter => ChildWalkPlanner.AppendRendered(methodWriter, body));
             });
         }
 
@@ -264,7 +265,7 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
     }
 
     /// <summary>
-    /// Captures the minimal metadata needed to render the generated <c>Object</c> and <c>VisitNestedResources</c> overrides
+    /// Captures the minimal metadata needed to render the generated <c>Object</c> and <c>WalkChildren</c> overrides
     /// for an API resource.
     /// </summary>
     /// <param name="FullClassName">The resource type name as it should appear in generated code.</param>
@@ -273,8 +274,8 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
     /// <param name="IsEnumerable">Indicates whether the resource represents a collection payload.</param>
     /// <param name="ExplicitName">An explicit object name from <c>[ResourceObjectName]</c> or <c>[JsonSchema]</c>, or null for type-name derivation.</param>
     /// <param name="NeedsObject">Whether the resource has no <c>Object</c> of its own, so one is generated.</param>
-    /// <param name="NestedVisitBody">The rendered statements of the <c>VisitNestedResources</c> override, or null when none is generated.</param>
-    private record ClassToGenerate(string FullClassName, string Namespace, string ClassName, bool IsEnumerable, string? ExplicitName, bool NeedsObject, string? NestedVisitBody);
+    /// <param name="WalkChildrenBody">The rendered statements of the <c>WalkChildren</c> override, or null when none is generated.</param>
+    private record ClassToGenerate(string FullClassName, string Namespace, string ClassName, bool IsEnumerable, string? ExplicitName, bool NeedsObject, string? WalkChildrenBody);
 
     /// <summary>
     /// The names of the <see cref="ApiResourceSourceGenerator"/> stages, used in particular to test for the

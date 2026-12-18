@@ -6,34 +6,34 @@ using Microsoft.CodeAnalysis.CSharp;
 namespace Blueprint.SourceGenerator.Generators.ApiResources;
 
 /// <summary>
-/// Plans the body of a resource's <c>VisitNestedResources</c> override: one visit for each property that may be, or hold,
+/// Plans the body of a resource's <c>WalkChildren</c> override: one <c>ResourceWalker.WalkProperty</c> call for each property that may be, or hold,
 /// another resource, so the host's link step can link it as it links the response content.
 /// </summary>
 /// <remarks>
 /// <para>
 /// The walk is decided here, at compile time, from each property's declared type, so the host neither reflects over a
-/// resource nor reads the serializer's metadata to find what it holds. The runtime visitor decides what a visited value is
-/// (a resource, a collection to enumerate, or neither), so a property is visited whenever its type could hold a resource:
+/// resource nor reads the serializer's metadata to find what it holds. The runtime walker decides what a value handed to it is
+/// (a resource, a collection to enumerate, or neither), so a property is handed over whenever its type could hold a resource:
 /// </para>
 /// <list type="bullet">
 /// <item>a resource or resource collection (<c>ILinkableResource</c>, <c>IApiResourceCollection</c>), <see cref="object"/>,
-/// an interface outside <c>System</c>, or a type parameter that may be a reference type, which is visited as it is;</item>
-/// <item>a collection of those, which is visited as it is and enumerated by the visitor;</item>
+/// an interface outside <c>System</c>, or a type parameter that may be a reference type, which is handed over as it is;</item>
+/// <item>a collection of those, which is handed over as it is and enumerated by the walker;</item>
 /// <item>a dictionary, or a collection of plain classes, that holds one, which is enumerated here;</item>
 /// <item>a plain class or struct outside <c>System</c> (an <c>Expandable&lt;T&gt;</c> included) that has such a property,
-/// whose properties are visited in turn. A plain class already on the path (an <c>Address</c> with a <c>Previous</c>
+/// whose properties are handed over in turn. A plain class already on the path (an <c>Address</c> with a <c>Previous</c>
 /// <c>Address</c>) is not entered again, so a recursive plain class is walked one level deep.</item>
 /// </list>
 /// <para>
 /// A property the serializer never writes (<c>[JsonIgnore]</c> with no condition, or <c>Always</c>) is skipped: it shows no
 /// links. A property that is a deferred sequence which may hold a resource (an <c>IEnumerable&lt;T&gt;</c>,
-/// <c>IQueryable&lt;T&gt;</c> or <c>IAsyncEnumerable&lt;T&gt;</c> that is not a collection) is not visited but reported
+/// <c>IQueryable&lt;T&gt;</c> or <c>IAsyncEnumerable&lt;T&gt;</c> that is not a collection) is not handed over but reported
 /// (BP015): it may be built again when the serializer enumerates it, so the resources linked here would not be the ones
-/// written. Each visit passes the property's path, so the host can name it when a value it cannot see into at compile time
+/// written. Each call passes the property's path, so the walker can name it when a value it cannot see into at compile time
 /// (through <see cref="object"/> or an interface) turns out to be such a sequence.
 /// </para>
 /// </remarks>
-internal sealed class NestedResourceVisitPlanner
+internal sealed class ChildWalkPlanner
 {
     private const string ApiResourceName = "Blueprint.Model.ApiResource";
     private const string LinkableResourceName = "Blueprint.Model.ILinkableResource";
@@ -50,7 +50,7 @@ internal sealed class NestedResourceVisitPlanner
     private Location? _location;
     private int _variableIndex;
 
-    private NestedResourceVisitPlanner(List<DeferredSequence> deferredSequences)
+    private ChildWalkPlanner(List<DeferredSequence> deferredSequences)
     {
         this._deferredSequences = deferredSequences;
     }
@@ -60,8 +60,8 @@ internal sealed class NestedResourceVisitPlanner
         /// <summary>Cannot hold a resource.</summary>
         None,
 
-        /// <summary>May be a resource, or a collection of them: visited as it is.</summary>
-        Visit,
+        /// <summary>May be a resource, or a collection of them: handed to the walker as it is.</summary>
+        Walk,
 
         /// <summary>A materialised collection whose items are entered here.</summary>
         Enumerate,
@@ -71,40 +71,40 @@ internal sealed class NestedResourceVisitPlanner
     }
 
     /// <summary>
-    /// Renders the statements of <paramref name="resource"/>'s <c>VisitNestedResources</c> override, unindented, or returns
+    /// Renders the statements of <paramref name="resource"/>'s <c>WalkChildren</c> override, unindented, or returns
     /// <see langword="null"/> when no property of it may hold a resource.
     /// </summary>
     /// <param name="resource">The concrete resource type.</param>
     /// <param name="deferredSequences">Receives each property, at any depth, that is a deferred sequence which may hold a
-    /// resource: it is not visited, and the generator reports it (BP015).</param>
+    /// resource: it is not handed over, and the generator reports it (BP015).</param>
     /// <returns>The statements, or <see langword="null"/>.</returns>
     public static string? Plan(INamedTypeSymbol resource, List<DeferredSequence> deferredSequences)
     {
-        var planner = new NestedResourceVisitPlanner(deferredSequences);
+        var planner = new ChildWalkPlanner(deferredSequences);
         var writer = new SourceWriter(IndentStyle.Spaces);
 
         planner._emitting.Add(resource);
 
-        var visited = false;
+        var walked = false;
 
         foreach (var property in GetWrittenProperties(resource))
         {
             planner._location = property.Locations.FirstOrDefault(static l => l.IsInSource);
-            visited |= planner.Emit(writer, property.Type, "this." + Escape(property.Name), property.Name);
+            walked |= planner.Emit(writer, property.Type, "this." + Escape(property.Name), property.Name);
         }
 
-        return visited ? writer.Render() : null;
+        return walked ? writer.Render() : null;
     }
 
     /// <summary>
-    /// Whether <paramref name="resource"/> declares its own <c>VisitNestedResources</c> override, which the generator then
+    /// Whether <paramref name="resource"/> declares its own <c>WalkChildren</c> override, which the generator then
     /// leaves as it is.
     /// </summary>
     /// <param name="resource">The resource type.</param>
     /// <returns><see langword="true"/> when the resource overrides it itself.</returns>
-    public static bool OverridesVisit(INamedTypeSymbol resource)
+    public static bool OverridesWalk(INamedTypeSymbol resource)
     {
-        return resource.GetMembers("VisitNestedResources").OfType<IMethodSymbol>().Any(static m => m.IsOverride);
+        return resource.GetMembers("WalkChildren").OfType<IMethodSymbol>().Any(static m => m.IsOverride);
     }
 
     /// <summary>
@@ -133,8 +133,8 @@ internal sealed class NestedResourceVisitPlanner
 
         switch (this.Classify(type))
         {
-            case HoldKind.Visit:
-                writer.AppendLine($"visitor.Visit({expression}, \"{path}\");");
+            case HoldKind.Walk:
+                writer.AppendLine($"walker.WalkProperty({expression}, \"{path}\");");
                 return true;
 
             case HoldKind.Enumerate:
@@ -281,12 +281,12 @@ internal sealed class NestedResourceVisitPlanner
     {
         if (type is ITypeParameterSymbol typeParameter)
         {
-            return typeParameter.HasValueTypeConstraint || typeParameter.HasUnmanagedTypeConstraint ? HoldKind.None : HoldKind.Visit;
+            return typeParameter.HasValueTypeConstraint || typeParameter.HasUnmanagedTypeConstraint ? HoldKind.None : HoldKind.Walk;
         }
 
         if (type.SpecialType == SpecialType.System_Object)
         {
-            return HoldKind.Visit;
+            return HoldKind.Walk;
         }
 
         if (type.SpecialType != SpecialType.None || type.TypeKind is TypeKind.Enum or TypeKind.Delegate or TypeKind.Pointer or TypeKind.FunctionPointer)
@@ -296,7 +296,7 @@ internal sealed class NestedResourceVisitPlanner
 
         if (IsResource(type))
         {
-            return HoldKind.Visit;
+            return HoldKind.Walk;
         }
 
         if (GetElementType(type) is { } elementType)
@@ -307,8 +307,8 @@ internal sealed class NestedResourceVisitPlanner
             {
                 HoldKind.None => HoldKind.None,
 
-                // A collection of resources (or of collections of them) is handed over whole: the visitor enumerates it.
-                HoldKind.Visit when valueSuffix.Length == 0 => HoldKind.Visit,
+                // A collection of resources (or of collections of them) is handed over whole: the walker enumerates it.
+                HoldKind.Walk when valueSuffix.Length == 0 => HoldKind.Walk,
                 _ => HoldKind.Enumerate,
             };
         }
@@ -321,7 +321,7 @@ internal sealed class NestedResourceVisitPlanner
         if (type.TypeKind == TypeKind.Interface)
         {
             // A resource may implement an interface of the consumer's own.
-            return HoldKind.Visit;
+            return HoldKind.Walk;
         }
 
         if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct))
@@ -443,7 +443,7 @@ internal sealed class NestedResourceVisitPlanner
     /// <summary>
     /// Whether <paramref name="type"/> is <c>ApiResource</c> or one of Blueprint's own resources built on it
     /// (<c>ListApiResource&lt;T&gt;</c>, <c>PagedApiResource&lt;T&gt;</c>), whose members a resource deriving from it does not
-    /// visit: <c>ApiResource</c>'s hold no resource, and a collection's items are enumerated by the visitor itself.
+    /// hand over: <c>ApiResource</c>'s hold no resource, and a collection's items are enumerated by the walker itself.
     /// </summary>
     private static bool IsBlueprintResource(ITypeSymbol type)
     {

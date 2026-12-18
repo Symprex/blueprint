@@ -14,7 +14,7 @@ namespace Blueprint.Http;
 /// <see cref="OkResult"/>, the content of an <see cref="OkResult"/>, <see cref="CreatedResult"/> or
 /// <see cref="AcceptedResult"/> (a union's member included), or a resource event's data.
 /// Every resource reached from the content is linked once: the content, the items of a collection, and each resource held
-/// in a property at any depth (see <see cref="NestedResourceWalk"/>), so a nested resource's link checks run as a top-level
+/// in a property at any depth (see <see cref="ResourceWalker"/>), so a nested resource's link checks run as a top-level
 /// resource's do.
 /// </summary>
 public static class LinkGeneratorHandler
@@ -166,11 +166,12 @@ public static class LinkGeneratorHandler
             resource = enumerable.ToList();
         }
 
-        var walk = new NestedResourceWalk(resource);
+        var toLink = new ResourcesToLink();
+        ResourceWalker.Walk(resource, toLink);
 
         // Linked one at a time, in the order the walk reached them: content first, then what it holds. The walk is
         // complete before the first link is added, so a link generator never sees a graph that is still being walked.
-        foreach (var linkableResource in walk.Linkable)
+        foreach (var linkableResource in toLink.Resources)
         {
             await AddLinksAsync(apiLinkGenerator, generators, context, linkableResource).ConfigureAwait(false);
         }
@@ -189,6 +190,20 @@ public static class LinkGeneratorHandler
         foreach (var resourceLinkGenerator in generators)
         {
             await resourceLinkGenerator.AddLinksAsync(apiLinkGenerator, context, result).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// The link step's visitor: collects every resource the walk reaches, so they are linked once the walk is complete.
+    /// Linking is asynchronous, which a visit is not.
+    /// </summary>
+    private sealed class ResourcesToLink : IResourceVisitor
+    {
+        public List<ILinkableResource> Resources { get; } = [];
+
+        public void Visit(ILinkableResource resource)
+        {
+            this.Resources.Add(resource);
         }
     }
 }

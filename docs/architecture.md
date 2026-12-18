@@ -105,9 +105,10 @@ leftover `Newtonsoft.Json` annotations in `Blueprint.Runtime.Model`. A link with
 
 The link step (`LinkGeneratorHandler`, run last in every HTTP pipeline) links every resource reachable from the result's
 content: the content, a collection's items, and each resource held in a property at any depth, once each
-(`NestedResourceWalk`). It finds what a resource holds through `ApiResource.VisitNestedResources`, which
+(`ResourceWalker`, handing each to the link step's `IResourceVisitor`). It finds what a resource holds through
+`ApiResource.WalkChildren`, which
 `ApiResourceSourceGenerator` overrides in every `partial` resource that has a property able to hold one, so the walk uses
-no reflection. A resource that holds resources but is not `partial` (BP014), or a property declared as a deferred sequence that may hold one (BP015), fails the build, and a deferred sequence reached through `object` or an interface fails the link step, so no nested resource is written with unchecked links. See [Resources held in properties are linked through a generated visit](adr/2026-12-18-resources-held-in-properties-are-linked-through-a-generated-visit.md).
+no reflection. A resource that holds resources but is not `partial` (BP014), or a property declared as a deferred sequence that may hold one (BP015), fails the build, and a deferred sequence reached through `object` or an interface fails the link step, so no nested resource is written with unchecked links. See [Resources held in properties are linked through a generated walk](adr/2026-12-18-resources-held-in-properties-are-linked-through-a-generated-walk.md).
 
 `OpenApiSchemaProjectionContext` now also fails fast when a covered serializer-backed body type uses cross-property
 validation attributes that the current local property-constraint model cannot represent, including

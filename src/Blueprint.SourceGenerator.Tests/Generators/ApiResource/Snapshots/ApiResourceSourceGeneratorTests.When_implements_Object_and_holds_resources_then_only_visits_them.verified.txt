@@ -24,9 +24,9 @@ namespace TestNamespace
     partial class ParentResource
     {
         /// <inheritdoc />
-        public override void VisitNestedResources(global::Blueprint.Model.INestedResourceVisitor visitor)
+        public override void WalkChildren(global::Blueprint.Model.ResourceWalker walker)
         {
-            visitor.Visit(this.Child, "Child");
+            walker.WalkProperty(this.Child, "Child");
         }
     }
 }

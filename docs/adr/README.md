@@ -22,4 +22,4 @@ title. Add the new ADR to the index below.
 | [Nested executions leave their commits to the root](2026-12-01-nested-executions-leave-their-commits-to-the-root.md) (superseded 2026-12-15) | 2026-12-01 |
 | [Replaying a repeated request from an idempotency store](2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md) | 2026-12-01 |
 | [Resource events carry their own data; self queries and nested execution are removed](2026-12-15-resource-events-carry-their-own-data.md) | 2026-12-15 |
-| [Resources held in properties are linked through a generated visit](2026-12-18-resources-held-in-properties-are-linked-through-a-generated-visit.md) | 2026-12-18 |
+| [Resources held in properties are linked through a generated walk](2026-12-18-resources-held-in-properties-are-linked-through-a-generated-walk.md) | 2026-12-18 |

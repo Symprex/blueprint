@@ -1570,7 +1570,7 @@ What you should check:
 
 - **Cost:** a list of 50 orders with 5 lines each now checks 300 resources, not 50. A state-based link checker that loads
   data per resource does that load for every nested one too; cache it per request.
-- **BP014 (error):** the walk is a `VisitNestedResources` override the generator writes into a `partial` resource. A
+- **BP014 (error):** the walk step is a `WalkChildren` override the generator writes into a `partial` resource. A
   resource that holds resources but is not `partial` would get none, so the build fails. Make it `partial` (the **Add
   'partial' modifier** code fix does).
 - **BP015 (error):** a property declared `IEnumerable<T>`, `IQueryable<T>` or `IAsyncEnumerable<T>` whose items may be

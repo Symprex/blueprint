@@ -8,7 +8,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 
 /// <summary>
 /// Proves that <see cref="LinkGeneratorHandler"/> links a resource reached through another resource's properties as it
-/// links the response content, through the <see cref="ApiResource.VisitNestedResources"/> override the generator writes
+/// links the response content, through the <see cref="ApiResource.WalkChildren"/> override the generator writes
 /// for each fixture resource below.
 /// </summary>
 /// <remarks>

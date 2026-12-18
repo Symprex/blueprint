@@ -24,10 +24,10 @@ namespace TestNamespace
     partial class EnvelopeResource<TItem, TValue>
     {
         /// <inheritdoc />
-        public override void VisitNestedResources(global::Blueprint.Model.INestedResourceVisitor visitor)
+        public override void WalkChildren(global::Blueprint.Model.ResourceWalker walker)
         {
-            visitor.Visit(this.Item, "Item");
-            visitor.Visit(this.Items, "Items");
+            walker.WalkProperty(this.Item, "Item");
+            walker.WalkProperty(this.Items, "Items");
         }
     }
 }

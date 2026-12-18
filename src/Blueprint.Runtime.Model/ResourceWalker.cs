@@ -1,0 +1,151 @@
+using System.Collections;
+
+namespace Blueprint.Model;
+
+/// <summary>
+/// Walks from a root value (a resource, a collection of them, or a resource collection) down through every resource it
+/// holds, at any depth, and hands each resource it reaches to an <see cref="IResourceVisitor"/> once.
+/// </summary>
+/// <remarks>
+/// <para>
+/// A resource's properties are reached through <see cref="ApiResource.WalkChildren"/>, which the source generator writes
+/// for each <c>partial</c> resource as one step of this walk: it hands each property that may be, or hold, a resource to
+/// <see cref="WalkProperty"/>. Nothing here reflects over a type, so the walk is safe under trimming and native AOT. The walk
+/// is breadth first over a queue and remembers every resource and collection it has queued by reference, so a resource
+/// reached twice is visited once and a cycle ends.
+/// </para>
+/// <para>
+/// The root is enumerated whatever sequence it is, so a caller that will enumerate it again (a serializer) materialises a
+/// query first. A collection held in a property must be materialised (an <see cref="ICollection"/> or an
+/// <see cref="IReadOnlyCollection{T}"/>): a deferred sequence is built again when it is enumerated a second time, so the
+/// resources visited would not be the ones written, and its work would run twice. The build rejects a property declared as
+/// one (BP015); one reached through a property the compiler cannot see into (<see cref="object"/>, an interface, a type
+/// parameter) fails the walk here, unenumerated. A collection's items are taken to be alike: its enumeration stops at the
+/// first item that is neither a resource nor a resource collection.
+/// </para>
+/// </remarks>
+public sealed class ResourceWalker
+{
+    private readonly HashSet<object> _queued = new(ReferenceEqualityComparer.Instance);
+    private readonly Queue<object> _pending = new();
+    private readonly IResourceVisitor _visitor;
+
+    // The resource whose children are being walked, which an error names.
+    private ApiResource? _holder;
+
+    private ResourceWalker(IResourceVisitor visitor)
+    {
+        this._visitor = visitor;
+    }
+
+    /// <summary>
+    /// Walks from <paramref name="root"/>, handing <paramref name="visitor"/> each resource reached, in the order reached:
+    /// the root first, then breadth first through what it holds.
+    /// </summary>
+    /// <param name="root">The value to walk from, such as a response's content.</param>
+    /// <param name="visitor">The visitor to hand each resource to.</param>
+    /// <exception cref="InvalidOperationException">A property holds a deferred sequence, whose resources could not be
+    /// visited without enumerating it a second time.</exception>
+    public static void Walk(object root, IResourceVisitor visitor)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(visitor);
+
+        var walker = new ResourceWalker(visitor);
+
+        walker._queued.Add(root);
+        walker.Step(root);
+
+        while (walker._pending.TryDequeue(out var next))
+        {
+            walker.Step(next);
+        }
+    }
+
+    /// <summary>
+    /// Queues the value of one of the current resource's properties to be walked, if it is a resource or a materialised
+    /// collection that has not been reached before. Called by a generated <see cref="ApiResource.WalkChildren"/> override.
+    /// </summary>
+    /// <param name="value">The property's value, which may be <see langword="null"/>.</param>
+    /// <param name="property">The property's path from the resource, its names joined with dots (<c>Address.Resident</c>),
+    /// which the error names when the value cannot be walked.</param>
+    /// <exception cref="InvalidOperationException">The value is a deferred sequence, whose resources could not be visited
+    /// without enumerating it a second time.</exception>
+    public void WalkProperty(object? value, string property)
+    {
+        if (value is null or ILinkableResource or IApiResourceCollection)
+        {
+            this.Enqueue(value);
+            return;
+        }
+
+        if (IsMaterialisedCollection(value))
+        {
+            this.Enqueue(value);
+        }
+        else if (value is IEnumerable<object> or IAsyncEnumerable<object>)
+        {
+            throw new InvalidOperationException(
+                $"The '{property}' property of '{this._holder?.GetType().Name}' holds a deferred sequence ('{value.GetType().Name}'), "
+                + "whose resources cannot be reached without enumerating it a second time. Materialise it before returning the "
+                + "resource, for example with .ToList().");
+        }
+    }
+
+    private static bool IsMaterialisedCollection(object value)
+    {
+        return value is IEnumerable<object> and (ICollection or IReadOnlyCollection<object>);
+    }
+
+    private void Enqueue(object? value)
+    {
+        if (value is null)
+        {
+            return;
+        }
+
+        if (this._queued.Add(value))
+        {
+            this._pending.Enqueue(value);
+        }
+    }
+
+    private void Step(object value)
+    {
+        if (value is ILinkableResource linkable)
+        {
+            this._visitor.Visit(linkable);
+        }
+
+        if (value is ApiResource resource)
+        {
+            this._holder = resource;
+            resource.WalkChildren(this);
+        }
+
+        // IApiResourceCollection (paged/list) takes priority, otherwise a raw collection.
+        var items = value is IApiResourceCollection collection
+            ? collection.GetEnumerable()
+            : value as IEnumerable<object>;
+
+        // Every collection queued from a property is materialised (WalkProperty rejects any other), so only the root may be
+        // a deferred sequence.
+        if (items is null)
+        {
+            return;
+        }
+
+        foreach (var item in items)
+        {
+            if (item is not (ILinkableResource or IApiResourceCollection))
+            {
+                // If the first item is not linkable, assume all items are the same type
+                break;
+            }
+
+            // An item may itself be a resource collection (a ListApiResource inside another collection), whose own items
+            // are walked in turn.
+            this.Enqueue(item);
+        }
+    }
+}

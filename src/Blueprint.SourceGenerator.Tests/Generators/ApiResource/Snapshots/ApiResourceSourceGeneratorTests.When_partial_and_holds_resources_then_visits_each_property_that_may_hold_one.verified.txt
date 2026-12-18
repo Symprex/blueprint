@@ -41,16 +41,16 @@ namespace TestNamespace
     partial class OrderResource
     {
         /// <inheritdoc />
-        public override void VisitNestedResources(global::Blueprint.Model.INestedResourceVisitor visitor)
+        public override void WalkChildren(global::Blueprint.Model.ResourceWalker walker)
         {
-            visitor.Visit(this.Customer, "Customer");
-            visitor.Visit(this.Approvers, "Approvers");
-            visitor.Visit(this.Watchers, "Watchers");
+            walker.WalkProperty(this.Customer, "Customer");
+            walker.WalkProperty(this.Approvers, "Approvers");
+            walker.WalkProperty(this.Watchers, "Watchers");
             if (this.Contacts is { } items0)
             {
                 foreach (var item0 in items0)
                 {
-                    visitor.Visit(item0.Value, "Contacts");
+                    walker.WalkProperty(item0.Value, "Contacts");
                 }
             }
             if (this.Addresses is { } items1)
@@ -59,22 +59,22 @@ namespace TestNamespace
                 {
                     if (item1 is { } holder2)
                     {
-                        visitor.Visit(holder2.Resident, "Addresses.Resident");
+                        walker.WalkProperty(holder2.Resident, "Addresses.Resident");
                     }
                 }
             }
             if (this.Shipping is { } holder3)
             {
-                visitor.Visit(holder3.Resident, "Shipping.Resident");
+                walker.WalkProperty(holder3.Resident, "Shipping.Resident");
             }
             if (this.Owner is { } holder4)
             {
-                visitor.Visit(holder4.Value, "Owner.Value");
+                walker.WalkProperty(holder4.Value, "Owner.Value");
             }
-            visitor.Visit(this.Reviewers, "Reviewers");
-            visitor.Visit(this.Extra, "Extra");
-            visitor.Visit(this.Optional, "Optional");
-            visitor.Visit(this.CreatedBy, "CreatedBy");
+            walker.WalkProperty(this.Reviewers, "Reviewers");
+            walker.WalkProperty(this.Extra, "Extra");
+            walker.WalkProperty(this.Optional, "Optional");
+            walker.WalkProperty(this.CreatedBy, "CreatedBy");
         }
     }
 }
