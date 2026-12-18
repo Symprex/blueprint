@@ -14,11 +14,11 @@ title. Add the new ADR to the index below.
 
 ## Index
 
-| Date | Decision |
+| Decision | Date |
 |---|---|
-| [2025-07-18](2025-07-18-no-general-nested-execution.md) | No general nested operation execution |
-| [2026-09-15](2026-09-15-project-conditional-validators-into-openapi.md) | Project conditional validators into OpenAPI |
-| [2026-11-27](2026-11-27-rerunning-an-operation-after-a-refused-save.md) | Rerunning an operation after a refused save |
-| [2026-12-01](2026-12-01-nested-executions-leave-their-commits-to-the-root.md) | Nested executions leave their commits to the root (superseded 2026-12-15) |
-| [2026-12-01](2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md) | Replaying a repeated request from an idempotency store |
-| [2026-12-15](2026-12-15-resource-events-carry-their-own-data.md) | Resource events carry their own data; self queries and nested execution are removed |
+| [No general nested operation execution](2025-07-18-no-general-nested-execution.md) | 2025-07-18 |
+| [Project conditional validators into OpenAPI](2026-09-15-project-conditional-validators-into-openapi.md) | 2026-09-15 |
+| [Rerunning an operation after a refused save](2026-11-27-rerunning-an-operation-after-a-refused-save.md) | 2026-11-27 |
+| [Nested executions leave their commits to the root](2026-12-01-nested-executions-leave-their-commits-to-the-root.md) (superseded 2026-12-15) | 2026-12-01 |
+| [Replaying a repeated request from an idempotency store](2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md) | 2026-12-01 |
+| [Resource events carry their own data; self queries and nested execution are removed](2026-12-15-resource-events-carry-their-own-data.md) | 2026-12-15 |
