@@ -43,38 +43,38 @@ namespace TestNamespace
         /// <inheritdoc />
         public override void VisitNestedResources(global::Blueprint.Model.INestedResourceVisitor visitor)
         {
-            visitor.Visit(this.Customer);
-            visitor.Visit(this.Approvers);
-            visitor.Visit(this.Watchers);
-            if (this.Contacts is { } items0 && (items0 is global::System.Collections.ICollection || items0 is global::System.Collections.Generic.IReadOnlyCollection<global::System.Collections.Generic.KeyValuePair<string, global::TestNamespace.ActorResource>>))
+            visitor.Visit(this.Customer, "Customer");
+            visitor.Visit(this.Approvers, "Approvers");
+            visitor.Visit(this.Watchers, "Watchers");
+            if (this.Contacts is { } items0)
             {
                 foreach (var item0 in items0)
                 {
-                    visitor.Visit(item0.Value);
+                    visitor.Visit(item0.Value, "Contacts");
                 }
             }
-            if (this.Addresses is { } items1 && (items1 is global::System.Collections.ICollection || items1 is global::System.Collections.Generic.IReadOnlyCollection<global::TestNamespace.Address>))
+            if (this.Addresses is { } items1)
             {
                 foreach (var item1 in items1)
                 {
                     if (item1 is { } holder2)
                     {
-                        visitor.Visit(holder2.Resident);
+                        visitor.Visit(holder2.Resident, "Addresses.Resident");
                     }
                 }
             }
             if (this.Shipping is { } holder3)
             {
-                visitor.Visit(holder3.Resident);
+                visitor.Visit(holder3.Resident, "Shipping.Resident");
             }
             if (this.Owner is { } holder4)
             {
-                visitor.Visit(holder4.Value);
+                visitor.Visit(holder4.Value, "Owner.Value");
             }
-            visitor.Visit(this.Reviewers);
-            visitor.Visit(this.Extra);
-            visitor.Visit(this.Optional);
-            visitor.Visit(this.CreatedBy);
+            visitor.Visit(this.Reviewers, "Reviewers");
+            visitor.Visit(this.Extra, "Extra");
+            visitor.Visit(this.Optional, "Optional");
+            visitor.Visit(this.CreatedBy, "CreatedBy");
         }
     }
 }

@@ -26,7 +26,7 @@ namespace TestNamespace
         /// <inheritdoc />
         public override void VisitNestedResources(global::Blueprint.Model.INestedResourceVisitor visitor)
         {
-            visitor.Visit(this.Child);
+            visitor.Visit(this.Child, "Child");
         }
     }
 }

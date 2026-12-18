@@ -26,9 +26,11 @@ namespace Blueprint.SourceGenerator.Generators.ApiResources;
 /// </list>
 /// <para>
 /// A property the serializer never writes (<c>[JsonIgnore]</c> with no condition, or <c>Always</c>) is skipped: it shows no
-/// links. A collection is enumerated only when it is materialised (an <see cref="System.Collections.ICollection"/> or
-/// <c>IReadOnlyCollection&lt;T&gt;</c>), because a deferred sequence is built again when the serializer enumerates it, so the
-/// resources linked here would not be the ones written.
+/// links. A property that is a deferred sequence which may hold a resource (an <c>IEnumerable&lt;T&gt;</c>,
+/// <c>IQueryable&lt;T&gt;</c> or <c>IAsyncEnumerable&lt;T&gt;</c> that is not a collection) is not visited but reported
+/// (BP015): it may be built again when the serializer enumerates it, so the resources linked here would not be the ones
+/// written. Each visit passes the property's path, so the host can name it when a value it cannot see into at compile time
+/// (through <see cref="object"/> or an interface) turns out to be such a sequence.
 /// </para>
 /// </remarks>
 internal sealed class NestedResourceVisitPlanner
@@ -44,7 +46,14 @@ internal sealed class NestedResourceVisitPlanner
     private readonly Dictionary<ITypeSymbol, HoldKind> _kinds = new(SymbolEqualityComparer.Default);
     private readonly HashSet<ITypeSymbol> _classifying = new(SymbolEqualityComparer.Default);
     private readonly HashSet<ITypeSymbol> _emitting = new(SymbolEqualityComparer.Default);
+    private readonly List<DeferredSequence> _deferredSequences;
+    private Location? _location;
     private int _variableIndex;
+
+    private NestedResourceVisitPlanner(List<DeferredSequence> deferredSequences)
+    {
+        this._deferredSequences = deferredSequences;
+    }
 
     private enum HoldKind
     {
@@ -66,10 +75,12 @@ internal sealed class NestedResourceVisitPlanner
     /// <see langword="null"/> when no property of it may hold a resource.
     /// </summary>
     /// <param name="resource">The concrete resource type.</param>
+    /// <param name="deferredSequences">Receives each property, at any depth, that is a deferred sequence which may hold a
+    /// resource: it is not visited, and the generator reports it (BP015).</param>
     /// <returns>The statements, or <see langword="null"/>.</returns>
-    public static string? Plan(INamedTypeSymbol resource)
+    public static string? Plan(INamedTypeSymbol resource, List<DeferredSequence> deferredSequences)
     {
-        var planner = new NestedResourceVisitPlanner();
+        var planner = new NestedResourceVisitPlanner(deferredSequences);
         var writer = new SourceWriter(IndentStyle.Spaces);
 
         planner._emitting.Add(resource);
@@ -78,7 +89,8 @@ internal sealed class NestedResourceVisitPlanner
 
         foreach (var property in GetWrittenProperties(resource))
         {
-            visited |= planner.Emit(writer, property.Type, "this." + Escape(property.Name));
+            planner._location = property.Locations.FirstOrDefault(static l => l.IsInSource);
+            visited |= planner.Emit(writer, property.Type, "this." + Escape(property.Name), property.Name);
         }
 
         return visited ? writer.Render() : null;
@@ -109,54 +121,60 @@ internal sealed class NestedResourceVisitPlanner
         }
     }
 
-    private bool Emit(ICodeWriter writer, ITypeSymbol type, string expression)
+    private bool Emit(ICodeWriter writer, ITypeSymbol type, string expression, string path)
     {
         type = Unwrap(type);
+
+        if (this.IsDeferredSequenceOfResources(type))
+        {
+            this._deferredSequences.Add(new DeferredSequence(path, type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat), this._location));
+            return false;
+        }
 
         switch (this.Classify(type))
         {
             case HoldKind.Visit:
-                writer.AppendLine($"visitor.Visit({expression});");
+                writer.AppendLine($"visitor.Visit({expression}, \"{path}\");");
                 return true;
 
             case HoldKind.Enumerate:
-                return this.EmitEnumeration(writer, type, expression);
+                return this.EmitEnumeration(writer, type, expression, path);
 
             case HoldKind.Enter:
-                return this.EmitEntry(writer, type, expression);
+                return this.EmitEntry(writer, type, expression, path);
 
             default:
                 return false;
         }
     }
 
-    private bool EmitEnumeration(ICodeWriter writer, ITypeSymbol type, string expression)
+    private bool EmitEnumeration(ICodeWriter writer, ITypeSymbol type, string expression, string path)
     {
         var elementType = GetElementType(type)!;
         var (itemType, valueSuffix) = GetItemType(elementType);
         var index = this._variableIndex++;
         var items = $"items{index}";
         var item = $"item{index}";
-        var element = elementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
         // Rendered on its own first, so a collection whose items turn out to hold nothing on this path writes no loop.
         var body = new SourceWriter(IndentStyle.Spaces);
 
-        if (!this.Emit(body, itemType, item + valueSuffix))
+        if (!this.Emit(body, itemType, item + valueSuffix, path))
         {
             return false;
         }
 
         var rendered = body.Render();
 
+        // Only a materialised collection reaches here (a deferred one is BP015), so enumerating it is safe.
         writer.If(
-            $"{expression} is {{ }} {items} && ({items} is global::System.Collections.ICollection || {items} is global::System.Collections.Generic.IReadOnlyCollection<{element}>)",
+            $"{expression} is {{ }} {items}",
             ifWriter => ifWriter.Block($"foreach (var {item} in {items})", loopWriter => AppendRendered(loopWriter, rendered)));
 
         return true;
     }
 
-    private bool EmitEntry(ICodeWriter writer, ITypeSymbol type, string expression)
+    private bool EmitEntry(ICodeWriter writer, ITypeSymbol type, string expression, string path)
     {
         // A plain class already being entered on this path is not entered again, which ends a recursive one.
         if (!this._emitting.Add(type))
@@ -172,7 +190,7 @@ internal sealed class NestedResourceVisitPlanner
 
             foreach (var property in GetWrittenProperties(type))
             {
-                any |= this.Emit(body, property.Type, $"{holder}.{Escape(property.Name)}");
+                any |= this.Emit(body, property.Type, $"{holder}.{Escape(property.Name)}", $"{path}.{property.Name}");
             }
 
             if (any)
@@ -188,6 +206,52 @@ internal sealed class NestedResourceVisitPlanner
         {
             this._emitting.Remove(type);
         }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="type"/> is a sequence that may hold a resource but is not known to be materialised: an
+    /// <c>IEnumerable&lt;T&gt;</c>, <c>IQueryable&lt;T&gt;</c> or <c>IAsyncEnumerable&lt;T&gt;</c> that is neither an array
+    /// nor a collection. Such a sequence may be built again each time it is enumerated, so the resources a link step found
+    /// in it would not be the ones the serializer writes.
+    /// </summary>
+    private bool IsDeferredSequenceOfResources(ITypeSymbol type)
+    {
+        if (type is IArrayTypeSymbol)
+        {
+            return false;
+        }
+
+        var elementType = GetAsyncElementType(type) ?? (IsMaterialised(type) ? null : GetElementType(type));
+
+        return elementType is not null && this.Classify(GetItemType(elementType).ItemType) != HoldKind.None;
+    }
+
+    private static bool IsMaterialised(ITypeSymbol type)
+    {
+        static bool IsCollection(ITypeSymbol candidate)
+        {
+            return candidate.OriginalDefinition.SpecialType is SpecialType.System_Collections_Generic_ICollection_T
+                    or SpecialType.System_Collections_Generic_IReadOnlyCollection_T
+                || candidate.ToDisplayString() == "System.Collections.ICollection";
+        }
+
+        return IsCollection(type) || type.AllInterfaces.Any(IsCollection);
+    }
+
+    private static ITypeSymbol? GetAsyncElementType(ITypeSymbol type)
+    {
+        static bool IsAsyncEnumerable(ITypeSymbol candidate)
+        {
+            return candidate is INamedTypeSymbol { IsGenericType: true } named
+                && named.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.IAsyncEnumerable<T>";
+        }
+
+        if (IsAsyncEnumerable(type))
+        {
+            return ((INamedTypeSymbol)type).TypeArguments[0];
+        }
+
+        return type.AllInterfaces.FirstOrDefault(IsAsyncEnumerable)?.TypeArguments[0];
     }
 
     private HoldKind Classify(ITypeSymbol type)
@@ -421,6 +485,15 @@ internal sealed class NestedResourceVisitPlanner
 
         return false;
     }
+
+    /// <summary>
+    /// A property, at any depth below a resource, that is a deferred sequence which may hold a resource.
+    /// </summary>
+    /// <param name="Path">The property's path from the resource, its names joined with dots (<c>Address.Lines</c>).</param>
+    /// <param name="TypeName">The property's declared type, as the consumer would write it.</param>
+    /// <param name="Location">Where the resource's own property on the path is declared, or <see langword="null"/> when it
+    /// is not in source.</param>
+    internal sealed record DeferredSequence(string Path, string TypeName, Location? Location);
 
     private static string Escape(string name)
     {

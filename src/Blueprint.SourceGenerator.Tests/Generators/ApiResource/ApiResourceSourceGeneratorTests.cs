@@ -339,8 +339,120 @@ namespace Blueprint.SourceGenerator.Tests.Generators.ApiResource
                          }
                          """;
 
+            var result = Compile(source);
+
+            result.Diagnostics.Should().ContainSingle(static d => d.Id == "BP014")
+                .Which.Severity.Should().Be(Microsoft.CodeAnalysis.DiagnosticSeverity.Error, "a resource written with unchecked links fails the build");
+
+            await result.VerifyCompilationFailedAsync(SnapshotsFolder);
+        }
+
+        [Fact]
+        public async Task When_a_property_is_a_deferred_sequence_of_resources_then_reports_diagnostic()
+        {
+            // Linking a sequence built again on each enumeration would link resources the serializer never writes.
+            var source = """
+                         public partial class ChildResource : ApiResource
+                         {
+                         }
+
+                         public partial class ParentResource : ApiResource
+                         {
+                             public System.Collections.Generic.IEnumerable<ChildResource> Children { get; set; }
+                         }
+                         """;
+
             await Compile(source)
-                .VerifySuccessWithDiagnosticsAsync(SnapshotsFolder, "BP014");
+                .VerifyCompilationFailedAsync(SnapshotsFolder);
+        }
+
+        public static TheoryData<string, string> DeferredSequences => new()
+        {
+            { "System.Collections.Generic.IEnumerable<ChildResource>", "Items" },
+            { "System.Linq.IQueryable<ChildResource>", "Items" },
+            { "System.Linq.IOrderedEnumerable<ChildResource>", "Items" },
+            { "System.Collections.Generic.IAsyncEnumerable<ChildResource>", "Items" },
+            { "System.Collections.Generic.IEnumerable<object>", "Items" },
+            { "System.Collections.Generic.IEnumerable<IShape>", "Items" },
+            { "System.Collections.Generic.IEnumerable<TItem>", "Items" },
+            { "System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string, ChildResource>>", "Items" },
+            { "System.Collections.Generic.IEnumerable<Holder>", "Items" },
+            { "LazyHolder", "Items.Lines" },
+            { "System.Collections.Generic.List<LazyHolder>", "Items.Lines" },
+        };
+
+        [Theory]
+        [MemberData(nameof(DeferredSequences))]
+        public void When_a_property_is_a_deferred_sequence_that_may_hold_a_resource_then_reports_an_error(string declaredType, string path)
+        {
+            var result = Compile(SequenceSource(declaredType));
+
+            var diagnostic = result.Diagnostics.Should().ContainSingle(static d => d.Id == "BP015").Which;
+
+            diagnostic.Severity.Should().Be(Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
+            diagnostic.GetMessage().Should().Contain($"'{path}'").And.Contain("IReadOnlyList<T>").And.Contain(".ToList()");
+        }
+
+        public static TheoryData<string> MaterialisedOrResourceFreeSequences =>
+        [
+            "System.Collections.Generic.List<ChildResource>",
+            "System.Collections.Generic.IReadOnlyList<ChildResource>",
+            "System.Collections.Generic.IList<ChildResource>",
+            "System.Collections.Generic.ICollection<ChildResource>",
+            "System.Collections.Generic.IReadOnlyCollection<ChildResource>",
+            "System.Collections.Generic.HashSet<ChildResource>",
+            "ChildResource[]",
+            "System.Collections.Generic.Dictionary<string, ChildResource>",
+            "System.Collections.Generic.IReadOnlyDictionary<string, ChildResource>",
+            "System.Collections.Immutable.ImmutableArray<ChildResource>",
+            "System.Collections.Generic.IEnumerable<string>",
+            "System.Collections.Generic.IEnumerable<int>",
+            "System.Collections.Generic.IAsyncEnumerable<string>",
+            "[System.Text.Json.Serialization.JsonIgnore] System.Collections.Generic.IEnumerable<ChildResource>",
+        ];
+
+        [Theory]
+        [MemberData(nameof(MaterialisedOrResourceFreeSequences))]
+        public void When_a_property_is_materialised_or_cannot_hold_a_resource_then_reports_no_error(string declaredType)
+        {
+            var result = Compile(SequenceSource(declaredType));
+
+            result.Diagnostics.Where(static d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Should().BeEmpty();
+        }
+
+        private static string SequenceSource(string declaredType)
+        {
+            // An attribute, when given, goes before the type, so "[JsonIgnore] IEnumerable<T>" reads as one argument.
+            var (attribute, type) = declaredType.StartsWith('[')
+                ? (declaredType[..(declaredType.IndexOf(']') + 1)], declaredType[(declaredType.IndexOf(']') + 2)..])
+                : (string.Empty, declaredType);
+
+            return $$"""
+                     public interface IShape
+                     {
+                     }
+
+                     public partial class ChildResource : ApiResource, IShape
+                     {
+                     }
+
+                     public class Holder
+                     {
+                         public ChildResource? Child { get; set; }
+                     }
+
+                     public class LazyHolder
+                     {
+                         public System.Collections.Generic.IEnumerable<ChildResource> Lines { get; set; }
+                     }
+
+                     public partial class ParentResource<TItem> : ApiResource
+                         where TItem : class
+                     {
+                         {{attribute}}
+                         public {{type}} Items { get; set; }
+                     }
+                     """;
         }
 
         private static GenerationResult Compile(string source, bool assertCacheability = true)

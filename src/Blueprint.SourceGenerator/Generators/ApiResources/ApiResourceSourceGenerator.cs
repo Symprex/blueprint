@@ -31,10 +31,18 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
 
     private static readonly DiagnosticDescriptor _missingPartialForNestedResourcesRule = new(
         id: "BP014",
-        title: "Class holding resources should be partial for them to be linked",
-        messageFormat: "The class '{0}' should be partial so that the resources its properties hold are linked; without partial they are written with no links",
+        title: "Class holding resources must be partial for them to be linked",
+        messageFormat: "The class '{0}' must be partial so that the resources its properties hold are linked; without partial they would be written with no links",
         category: "ApiResourceSourceGenerator",
-        DiagnosticSeverity.Warning,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    private static readonly DiagnosticDescriptor _deferredSequenceOfResourcesRule = new(
+        id: "BP015",
+        title: "Property that may hold resources must be a materialised collection",
+        messageFormat: "The property '{1}' of '{0}' is a deferred sequence ('{2}') that may hold resources, which cannot be linked without enumerating it twice; declare it as IReadOnlyList<T> and materialise it with .ToList()",
+        category: "ApiResourceSourceGenerator",
+        DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
     /// <inheritdoc />
@@ -98,25 +106,32 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
         // A class that already implements Object keeps its own; one that holds no resource, or visits them itself, needs no
         // visit written.
         var needsObject = !model.HasConcreteProperty("Object");
-        var nestedVisitBody = NestedResourceVisitPlanner.OverridesVisit(model) ? null : NestedResourceVisitPlanner.Plan(model);
+        var deferredSequences = new List<NestedResourceVisitPlanner.DeferredSequence>();
+        var nestedVisitBody = NestedResourceVisitPlanner.OverridesVisit(model) ? null : NestedResourceVisitPlanner.Plan(model, deferredSequences);
 
-        if (!needsObject && nestedVisitBody is null)
+        // A deferred sequence is reported whether or not the class is partial: making it partial alone would not link it.
+        var diagnostics = deferredSequences
+            .Select(d => new DiagnosticInfo(
+                _deferredSequenceOfResourcesRule,
+                d.Location ?? classNode.Identifier.GetLocation(),
+                [model.Name, d.Path, d.TypeName]))
+            .ToList();
+
+        if (!needsObject && nestedVisitBody is null && diagnostics.Count == 0)
         {
             return null;
         }
 
         var isPartial = classNode.Modifiers.Any(SyntaxKind.PartialKeyword);
 
-        if (!isPartial)
+        if (!isPartial || diagnostics.Count > 0)
         {
-            var diagnostics = new List<DiagnosticInfo>();
-
-            if (needsObject)
+            if (!isPartial && needsObject)
             {
                 diagnostics.Add(new DiagnosticInfo(_missingPartialModifierRule, classNode.Identifier.GetLocation(), [model.Name]));
             }
 
-            if (nestedVisitBody is not null)
+            if (!isPartial && nestedVisitBody is not null)
             {
                 diagnostics.Add(new DiagnosticInfo(_missingPartialForNestedResourcesRule, classNode.Identifier.GetLocation(), [model.Name]));
             }

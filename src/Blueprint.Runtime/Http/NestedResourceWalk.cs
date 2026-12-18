@@ -16,17 +16,22 @@ namespace Blueprint.Http;
 /// </para>
 /// <para>
 /// The content is enumerated as it always was, whatever sequence it is (a query is materialised before the walk). A
-/// collection held in a property is enumerated only when it is materialised (an <see cref="ICollection"/> or an
+/// collection held in a property must be materialised (an <see cref="ICollection"/> or an
 /// <see cref="IReadOnlyCollection{T}"/>): a deferred sequence is built again when the serializer enumerates it, so the
-/// resources linked would not be the ones written, and its work would run twice. As for the content, a collection's
-/// items are taken to be alike: the enumeration stops at the first item that is neither a resource nor a resource
-/// collection.
+/// resources linked would not be the ones written, and its work would run twice. The build rejects a property declared as
+/// one (BP015); one reached through a property the compiler cannot see into (<see cref="object"/>, an interface, a type
+/// parameter) fails the link step here, unenumerated, rather than be written with no links. As for the content, a
+/// collection's items are taken to be alike: the enumeration stops at the first item that is neither a resource nor a
+/// resource collection.
 /// </para>
 /// </remarks>
 internal sealed class NestedResourceWalk : INestedResourceVisitor
 {
     private readonly HashSet<object> _queued = new(ReferenceEqualityComparer.Instance);
     private readonly Queue<object> _pending = new();
+
+    // The resource whose properties are being visited, which an error names.
+    private ApiResource? _holder;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="NestedResourceWalk"/> class, walking from <paramref name="content"/>.
@@ -35,11 +40,11 @@ internal sealed class NestedResourceWalk : INestedResourceVisitor
     public NestedResourceWalk(object content)
     {
         this._queued.Add(content);
-        this.Walk(content, isContent: true);
+        this.Walk(content);
 
         while (this._pending.TryDequeue(out var next))
         {
-            this.Walk(next, isContent: false);
+            this.Walk(next);
         }
     }
 
@@ -49,9 +54,37 @@ internal sealed class NestedResourceWalk : INestedResourceVisitor
     public List<ILinkableResource> Linkable { get; } = [];
 
     /// <inheritdoc />
-    public void Visit(object? value)
+    /// <exception cref="InvalidOperationException">The value is a deferred sequence, whose resources could not be linked
+    /// without enumerating it a second time.</exception>
+    public void Visit(object? value, string property)
     {
-        if (value is null || !(value is ILinkableResource or IApiResourceCollection || IsMaterialisedCollection(value)))
+        if (value is null or ILinkableResource or IApiResourceCollection)
+        {
+            this.Enqueue(value);
+            return;
+        }
+
+        if (IsMaterialisedCollection(value))
+        {
+            this.Enqueue(value);
+        }
+        else if (value is IEnumerable<object> or IAsyncEnumerable<object>)
+        {
+            throw new InvalidOperationException(
+                $"The '{property}' property of '{this._holder?.GetType().Name}' holds a deferred sequence ('{value.GetType().Name}'), "
+                + "whose resources cannot be linked without enumerating it a second time. Materialise it before returning the "
+                + "resource, for example with .ToList().");
+        }
+    }
+
+    private static bool IsMaterialisedCollection(object value)
+    {
+        return value is IEnumerable<object> and (ICollection or IReadOnlyCollection<object>);
+    }
+
+    private void Enqueue(object? value)
+    {
+        if (value is null)
         {
             return;
         }
@@ -62,12 +95,7 @@ internal sealed class NestedResourceWalk : INestedResourceVisitor
         }
     }
 
-    private static bool IsMaterialisedCollection(object value)
-    {
-        return value is IEnumerable<object> and (ICollection or IReadOnlyCollection<object>);
-    }
-
-    private void Walk(object value, bool isContent)
+    private void Walk(object value)
     {
         if (value is ILinkableResource linkable)
         {
@@ -76,6 +104,7 @@ internal sealed class NestedResourceWalk : INestedResourceVisitor
 
         if (value is ApiResource resource)
         {
+            this._holder = resource;
             resource.VisitNestedResources(this);
         }
 
@@ -84,7 +113,9 @@ internal sealed class NestedResourceWalk : INestedResourceVisitor
             ? collection.GetEnumerable()
             : value as IEnumerable<object>;
 
-        if (items is null || (!isContent && value is not IApiResourceCollection && !IsMaterialisedCollection(items)))
+        // Every collection queued from a property is materialised (Visit rejects any other), so only the content may be a
+        // deferred sequence, which the link step has already materialised when it is a query.
+        if (items is null)
         {
             return;
         }
@@ -99,7 +130,7 @@ internal sealed class NestedResourceWalk : INestedResourceVisitor
 
             // An item may itself be a resource collection (a ListApiResource inside another collection), whose own items
             // are linked in turn.
-            this.Visit(item);
+            this.Enqueue(item);
         }
     }
 }

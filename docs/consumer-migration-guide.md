@@ -1570,12 +1570,19 @@ What you should check:
 
 - **Cost:** a list of 50 orders with 5 lines each now checks 300 resources, not 50. A state-based link checker that loads
   data per resource does that load for every nested one too; cache it per request.
-- **BP014:** the walk is a `VisitNestedResources` override the generator writes into a `partial` resource. A resource that
-  holds resources but is not `partial` gets none, so what it holds stays unlinked, and BP014 warns of it (an error where
-  warnings are errors). Make it `partial`.
-- **Not walked:** a `[JsonIgnore]` property; a deferred sequence held in a property (an `IEnumerable<T>` built by
-  `Select`), which the serializer would build again: hold a list or array instead; and a plain class already on the path,
-  so a recursive plain class is walked one level deep.
+- **BP014 (error):** the walk is a `VisitNestedResources` override the generator writes into a `partial` resource. A
+  resource that holds resources but is not `partial` would get none, so the build fails. Make it `partial` (the **Add
+  'partial' modifier** code fix does).
+- **BP015 (error):** a property declared `IEnumerable<T>`, `IQueryable<T>` or `IAsyncEnumerable<T>` whose items may be
+  resources (through `object`, an interface or a type parameter too, and inside a plain class held by the resource) fails
+  the build: the serializer would build the sequence again, so its resources could not be linked. Declare it
+  `IReadOnlyList<T>` and assign `.ToList()`. A hand-written `IApiResourceCollection` whose `Values` is an `IEnumerable<T>`
+  is one of these, even if its constructor already calls `.ToList()`.
+- **Run-time error:** a deferred sequence the compiler cannot see, held through a property typed `object`, an interface
+  or a type parameter, fails the response with an `InvalidOperationException` naming the resource and property. Before,
+  it was written with no links. A deferred sequence returned as the whole response is materialised as before.
+- **Not walked:** a `[JsonIgnore]` property, and a plain class already on the path, so a recursive plain class is walked
+  one level deep.
 - **Shared instances:** links are added to the instance. A handler that returns resources it keeps between requests (an
   in-memory cache) shows each caller the links an earlier response added; return a new instance per response.
 

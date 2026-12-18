@@ -77,8 +77,9 @@ public abstract class ApiResource : ILinkableResource, IHaveResourceKey
     /// The source generator overrides this for every <c>partial</c> resource that has such a property (one typed as a
     /// resource, a collection or dictionary of them, <see cref="object"/>, or a class that holds one, such as an
     /// <see cref="Expandable{T}"/>), visiting every such property the type has, inherited ones included. A property the
-    /// serializer never writes (<c>[JsonIgnore]</c>) is not visited. The base implementation visits nothing, so a resource
-    /// that is not <c>partial</c> keeps the links of what it holds empty (BP014 warns of it).
+    /// serializer never writes (<c>[JsonIgnore]</c>) is not visited. The base implementation visits nothing, so the build
+    /// fails for a resource holding others that is not <c>partial</c> (BP014), and for a property declared as a deferred
+    /// sequence that may hold one (BP015).
     /// </remarks>
     /// <param name="visitor">The visitor to hand each value to.</param>
     public virtual void VisitNestedResources(INestedResourceVisitor visitor)

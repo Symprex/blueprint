@@ -16,5 +16,7 @@ public interface INestedResourceVisitor
     /// Visits a value held in one of a resource's properties.
     /// </summary>
     /// <param name="value">The property's value, which may be <see langword="null"/>.</param>
-    void Visit(object? value);
+    /// <param name="property">The property's path from the resource, its names joined with dots (<c>Address.Resident</c>),
+    /// which the visitor names when it cannot link the value, such as a deferred sequence held through <see cref="object"/>.</param>
+    void Visit(object? value, string property);
 }

@@ -120,15 +120,17 @@ public class LinkGeneratorHandlerNestedResourceTests
     }
 
     [Fact]
-    public async Task A_deferred_sequence_held_in_a_property_is_not_enumerated()
+    public async Task A_deferred_sequence_held_in_a_property_typed_object_fails_the_link_step_unenumerated()
     {
-        // Linking a sequence that is built again each time it is enumerated would link resources the serializer never writes
-        // (it enumerates the sequence again and writes new ones), and run its work twice.
+        // The compiler cannot see a sequence through object. Linking one that is built again each time it is enumerated
+        // would link resources the serializer never writes, and skipping it used to write its resources with no links.
         var enumerations = 0;
-        var order = new NestedOrderApiResource { Id = "o1", Related = Related() };
+        var order = new NestedOrderApiResource { Id = "o1", Extra = Related() };
 
-        await LinkGeneratorHandler.AddLinksAsync(new NullApiLinkGenerator(), [new RecordingLinkGenerator()], CreateContext(), new OkResult(order));
+        var link = () => LinkGeneratorHandler.AddLinksAsync(new NullApiLinkGenerator(), [new RecordingLinkGenerator()], CreateContext(), new OkResult(order)).AsTask();
 
+        (await link.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("*'Extra'*'NestedOrderApiResource'*.ToList()*");
         enumerations.Should().Be(0);
 
         IEnumerable<NestedProductApiResource> Related()
@@ -136,6 +138,28 @@ public class LinkGeneratorHandlerNestedResourceTests
             enumerations++;
             yield return new NestedProductApiResource { Id = "p2" };
         }
+    }
+
+    [Fact]
+    public async Task A_deferred_sequence_held_through_a_plain_class_names_the_path_to_it()
+    {
+        var order = new NestedOrderApiResource { Id = "o1", Address = new NestedAddress { Note = Enumerable.Range(0, 1).Select(static i => new NestedProductApiResource { Id = $"p{i}" }) } };
+
+        var link = () => LinkGeneratorHandler.AddLinksAsync(new NullApiLinkGenerator(), [new RecordingLinkGenerator()], CreateContext(), new OkResult(order)).AsTask();
+
+        (await link.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("*'Address.Note'*'NestedOrderApiResource'*");
+    }
+
+    [Fact]
+    public async Task A_materialised_collection_held_in_a_property_typed_object_is_linked()
+    {
+        var product = new NestedProductApiResource { Id = "p3" };
+        var order = new NestedOrderApiResource { Id = "o1", Extra = new List<NestedProductApiResource> { product } };
+
+        await LinkGeneratorHandler.AddLinksAsync(new NullApiLinkGenerator(), [new RecordingLinkGenerator()], CreateContext(), new OkResult(order));
+
+        product.Links["self"].Href.Should().Be("/products/p3");
     }
 
     public static TheoryData<string> Results => ["ok", "created", "accepted", "resource-event-result", "resource-event", "collection"];
@@ -263,7 +287,7 @@ public partial class NestedOrderApiResource : ApiResource
 
     public NestedOrderApiResource? Parent { get; set; }
 
-    public IEnumerable<NestedProductApiResource>? Related { get; set; }
+    public object? Extra { get; set; }
 
     [JsonIgnore]
     public NestedCustomerApiResource? Internal { get; set; }
@@ -297,4 +321,6 @@ public sealed class NestedAddress
     public NestedCustomerApiResource? Resident { get; set; }
 
     public string Street { get; set; } = string.Empty;
+
+    public object? Note { get; set; }
 }

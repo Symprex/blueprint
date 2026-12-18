@@ -20,7 +20,7 @@ public sealed class AddPartialModifierCodeFixProviderTests
     [Fact]
     public void FixableDiagnosticIds_should_include_all_partial_diagnostics()
     {
-        this._provider.FixableDiagnosticIds.Should().BeEquivalentTo("BP001", "BP002", "BP005", "BP104");
+        this._provider.FixableDiagnosticIds.Should().BeEquivalentTo("BP001", "BP002", "BP005", "BP014", "BP104");
     }
 
     [Fact]
@@ -33,6 +33,7 @@ public sealed class AddPartialModifierCodeFixProviderTests
     [InlineData("BP001")]
     [InlineData("BP002")]
     [InlineData("BP005")]
+    [InlineData("BP014")]
     [InlineData("BP104")]
     public async Task When_class_is_not_partial_then_code_fix_adds_partial_modifier(string diagnosticId)
     {
