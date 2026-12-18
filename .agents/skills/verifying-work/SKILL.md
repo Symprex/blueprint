@@ -47,4 +47,4 @@ A narrower claim you can actually prove beats a broader one you cannot. "The thr
 Say so explicitly, give the reason, and provide fresh alternative evidence for the exact claim — a lint or type-check run, a story, a runtime observation. The escape hatch is stating it out loud. Quietly downgrading to "looks fine" is not the escape hatch.
 
 ---
-*Adapted from the Signature365 `verification-before-completion` skill.*
+*Adapted from an internal Symprex product's `verification-before-completion` skill.*

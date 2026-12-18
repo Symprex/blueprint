@@ -46,7 +46,7 @@ here. When a change alters the consumer contract the README describes, update th
 | `refactoring-workflow.md` | The layered toolchain plus the concrete workflow for larger refactors and legacy-app migrations. |
 | `implementation-checklists.md` | Practical checklists for common change types. |
 | `releasing.md` | PR title format, SemVer bump rules, and how the Publish workflow releases to nuget.org. |
-| `adr/` | Architecture decision records: one numbered file per decision, with its context, the options weighed and its consequences. |
+| `adr/` | Architecture decision records: one date-named file per decision, with its context, the options weighed and its consequences. [`adr/README.md`](adr/README.md) indexes them and points at the company-wide convention. |
 
 ## What these docs are not
 

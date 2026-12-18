@@ -290,7 +290,7 @@ public sealed class BlueprintServiceBuilder
     internal bool IdempotencyKeysRequired { get; private set; }
 
     /// <summary>
-    /// Gives every eligible command of this app the app-wide idempotency key (#242, ADR 0003): a request that sends an
+    /// Gives every eligible command of this app the app-wide idempotency key (#242, docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md): a request that sends an
     /// <c>Idempotency-Key</c> header, or an in-process caller that sets <c>ApiOperationContext.IdempotencyKey</c>, is answered
     /// from the <c>IIdempotencyStore</c> when it repeats one already answered, with no change to any operation. A command is
     /// eligible when it would be accepted with an <c>[IdempotencyKey]</c> property and declares none; any other operation runs

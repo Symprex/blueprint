@@ -1,8 +1,8 @@
-# ADR 0002: Nested executions leave their commits to the root
+# Nested executions leave their commits to the root
 
-- **Status:** Superseded by [ADR 0004](0004-resource-events-carry-their-own-data.md) (2026-12-15); accepted 2026-12-01
+- **Status:** Superseded by [Resource events carry their own data; self queries and nested execution are removed](2026-12-15-resource-events-carry-their-own-data.md) (2026-12-15); accepted 2026-12-01
 - **Date:** 2026-12-01
-- **Issues:** Symprex/blueprint#204, part of #199. Builds on ADR 0001 (#200).
+- **Issues:** Symprex/blueprint#204, part of #199. Builds on [Rerunning an operation after a refused save](2026-11-27-rerunning-an-operation-after-a-refused-save.md) (#200).
 
 ## Context
 
@@ -17,7 +17,7 @@ returned, before its root saved. It:
 - opened a Rebus transaction scope of its own, nested in the root's, and completed it (`RebusTransactionModule` skipped
   the scope only for a nested query, through `UnitOfWorkModule.IsSkippedWhenNested`).
 
-ADR 0001 found the first three in review and said the fourth was safe. It was not: the nested scope's sends went out,
+[Rerunning an operation after a refused save](2026-11-27-rerunning-an-operation-after-a-refused-save.md) found the first three in review and said the fourth was safe. It was not: the nested scope's sends went out,
 or were written by an enlisted outbox, when the nested command returned.
 
 So when the root's own save was then refused (#198's 409), or its handler threw after the nested call, all of these had
@@ -39,7 +39,7 @@ when it succeeds. A root that fails, or whose save is refused, drops it; a rerun
 | Its audit record, and its resource event's | Not written (#241): a nested execution is part of its root's, which is audited. The executor shell tells no completion observer of a nested execution, the audit sink's included, and `ExecuteAuditSinkAsync` and `ExecuteResourceEventAuditSinkAsync` write nothing for a nested context. A resource event is still stamped and given its href at once, since the nested caller uses the result. As first decided here, both were queued on the root context and written once the root had saved; see *The nested audit record*. |
 | A Rebus transaction scope of its own | None, for every kind of operation: `this._hasRebus && !context.IsNested`. Its sends join the root's transaction, are written by the root's enlisted outbox during the root's save, and go out when the root completes it. |
 
-The retry wrapper (ADR 0001) clears what a refused attempt's nested executions left the root before each attempt.
+The retry wrapper ([Rerunning an operation after a refused save](2026-11-27-rerunning-an-operation-after-a-refused-save.md)) clears what a refused attempt's nested executions left the root before each attempt.
 
 ### Nested executions after the root's own steps
 
@@ -53,7 +53,7 @@ unchanged. A `[DoNotPublishMessages]` root's step commits no outbox.
 
 ### A nested command's part-way save
 
-A nested command still saves the shared unit of work when it returns, and that save stays when the root fails (ADR 0001).
+A nested command still saves the shared unit of work when it returns, and that save stays when the root fails ([Rerunning an operation after a refused save](2026-11-27-rerunning-an-operation-after-a-refused-save.md)).
 Its messages do **not** follow that save: they follow the root. The root's outcome is the operation's outcome, and its
 nested Rebus sends already followed it once they joined its transaction. So a nested save can leave data whose message is
 never sent, which is the same anomaly as the save itself: the root failed part-way, and a rerun (or the caller's retry)
@@ -91,7 +91,7 @@ fast path.
 - A nested execution's effects now happen after its root's save rather than before it, in the root's order: outbox
   commit, background task flush, Rebus completion.
 - The effects are kept as state on the root context, not in new scoped services: the step towards handlers that return
-  their effects (ADR 0001, *Later*) rather than seed them into the scope.
+  their effects ([Rerunning an operation after a refused save](2026-11-27-rerunning-an-operation-after-a-refused-save.md), *Later*) rather than seed them into the scope.
 - A `[DoNotPublishMessages]` root keeps its meaning: its handler commits the outbox itself, nested messages included.
 - Since #241, a nested command's `ResourceEvent` is not audited, by an `IResourceEventAuditSink` or the
   `IResourceEventAuditRepository`, unless its root hands it on by returning it as its own result, which the root's
@@ -115,5 +115,5 @@ fast path.
 ## Later
 
 - **Stop nested commands saving part-way.** A nested command would leave its save to its root as a query already does.
-  That removes the part-way-save anomaly in ADR 0001 and the drain case above, but changes what a handler that reads its
+  That removes the part-way-save anomaly in [Rerunning an operation after a refused save](2026-11-27-rerunning-an-operation-after-a-refused-save.md) and the drain case above, but changes what a handler that reads its
   nested command's writes back sees.

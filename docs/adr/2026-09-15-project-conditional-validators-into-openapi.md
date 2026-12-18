@@ -1,4 +1,4 @@
-# Decision 002: Project Conditional Validators Into OpenAPI
+# Project Conditional Validators Into OpenAPI
 
 **Status:** Accepted
 **Date:** 2026-09-15

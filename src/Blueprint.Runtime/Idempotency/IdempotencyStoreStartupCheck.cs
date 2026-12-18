@@ -7,7 +7,7 @@ namespace Blueprint.Runtime.Idempotency;
 /// <summary>
 /// A hosted service that stops the host starting when an operation has opted in to idempotency with an
 /// <c>[IdempotencyKey]</c> property and no <see cref="IIdempotencyStore"/> is registered, so the mistake surfaces when the
-/// host starts rather than as a failure of the first request (ADR 0003).
+/// host starts rather than as a failure of the first request (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md).
 /// </summary>
 /// <remarks>
 /// <para>

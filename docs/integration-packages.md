@@ -215,13 +215,13 @@ A find-or-create loses its race after its handler has returned, so it cannot ans
 save is refused. Every attempt, the first included, runs in a DI scope of its own, disposed before the next begins, so a refused attempt's transaction is rolled back rather than left open and the rerun gets a fresh session whose lookup finds the winner. After the last rerun
 the answer is the concurrency-conflict 409 described earlier in this section. Every execution is a root and is rerun, but never a cancelled one. Each
 rerun loads the user's authorisation context again, unless the host supplied one. The decision and its reasoning are
-[ADR 0001](adr/0001-rerunning-an-operation-after-a-refused-save.md).
+[Rerunning an operation after a refused save](adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md).
 
 Only the races `MartenUnitOfWork` raises as a concurrency conflict are rerun: a document's or a stream's version, or a
 document write that another request's write clashes with, on its id or on any unique index. Marten 6.4.2 raises a
 document's unique violation (PostgreSQL `23505`) as a `DocumentAlreadyExistsException`, whichever index it is on, so a
 find-or-create keyed on a natural key held unique by an index (`Schema.For<T>().UniqueIndex(...)`) is rerun like one
-keyed on the id, and its rerun's lookup finds the winner ([ADR 0001](adr/0001-rerunning-an-operation-after-a-refused-save.md),
+keyed on the id, and its rerun's lookup finds the winner ([Rerunning an operation after a refused save](adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md),
 *Unique-index violations*). So is a duplicate the handler never looked for: a handler that checks the key first gets its
 own validation error on the rerun, and one that does not gets the 409. A unique violation of SQL queued with
 `QueueSqlCommand` is not a document write: Marten raises it as a `MartenCommandException` around the `PostgresException`,
@@ -245,7 +245,7 @@ of that name. It covers a `23505` raised by SQL the save runs: SQL queued with `
 session's connection. A command the handler runs itself, before the save, fails in the handler and is not mapped. Name
 only a constraint whose violation means another request wrote first, so that the rerun's read finds the winner; a key the
 request supplies twice is met again by every rerun. Every other unique violation of queued SQL stays a 500
-([ADR 0001](adr/0001-rerunning-an-operation-after-a-refused-save.md), *Unique violations of queued SQL*).
+([Rerunning an operation after a refused save](adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md), *Unique violations of queued SQL*).
 
 Don't use it where the caller can force the conflict, such as a write checked against a version or ETag the client
 sent: every attempt then fails the same way, costing up to `Times` + 1 full pipeline runs, with no backoff between them.
@@ -359,7 +359,7 @@ redelivered by Rebus, and each delivery reruns again.
 A client that sends a request twice (a double submit, or a retry after a network error or a 5xx) can have the second send
 answered with the first's result, its change committed once. An operation opts in; the store keeps one record per
 request, committed in the same unit of work save as the operation's change. The decision and its reasoning are
-[ADR 0003](adr/0003-replaying-a-repeated-request-from-an-idempotency-store.md).
+[Replaying a repeated request from an idempotency store](adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md).
 
 #### Opting in
 
@@ -546,7 +546,7 @@ type, and an event whose resource has `Expandable<T>` properties, which a replay
 A save made before it, by the handler itself, has already committed by then. A duplicate that
 clashes on the record, or a root that then fails, leaves that earlier change in place, and a duplicate sent at the same
 time makes it twice. Give an opted-in operation one save, the pipeline's, and move outside writes into outbox messages
-(ADR 0003).
+([Replaying a repeated request from an idempotency store](adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md)).
 
 On a replay a Blueprint pipeline logs the key at Information level (`IdempotentReplay`), so a key that is sensitive in your
 system is logged.

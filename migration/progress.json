@@ -683,7 +683,7 @@
       "id": "001",
       "title": "No general nested operation execution",
       "date": "2025-07-18",
-      "document": "migration/decisions/001-no-general-nested-execution.md"
+      "document": "docs/adr/2025-07-18-no-general-nested-execution.md"
     }
   ],
   "phaseStatus": {

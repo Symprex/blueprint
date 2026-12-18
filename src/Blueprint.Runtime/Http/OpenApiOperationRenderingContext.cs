@@ -194,7 +194,7 @@ public sealed partial record OpenApiOperationRenderingContext(
         var bodyTypes = new RequestBodyTypeResolver(schemaProjection, requestBodyNamesByType, warnings);
         var (parameters, requestBody) = ProjectInputMetadata(operation.Operation, naming, schemaProjection.SchemaNamesByType, queryParameterNaming, schemaProjection.RequiredProperties, bodyTypes);
 
-        // App-wide keys (ADR 0003, #242): the command has no key property to describe, so its header is described here as a
+        // App-wide keys (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md, #242): the command has no key property to describe, so its header is described here as a
         // declared key's is, optional unless the app requires keys, and then required and never null. A command that binds
         // the header to a property of its own already has the parameter, so the key's rules are merged into it: a parameter
         // listed twice is invalid OpenAPI. The header is bounded, with its pattern, under every naming, Legacy included, as a
@@ -706,7 +706,7 @@ public sealed partial record OpenApiOperationRenderingContext(
                     break;
 
                 case PropertyBindingSource.Header:
-                    // ADR 0003: a key is optional unless the operation or its app forces it (#213), and is then required and
+                    // docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md: a key is optional unless the operation or its app forces it (#213), and is then required and
                     // never null, as the pipeline answers a request without one with a 400. Sent, it is a bounded string either
                     // way: one of only whitespace or over 255 characters is a 400. A key the operation only forwards, and one an
                     // [Expose] gateway carries from its inner operation, is described the same: the downstream operation answers

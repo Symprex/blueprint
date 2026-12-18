@@ -1,8 +1,8 @@
-# ADR 0004: Resource events carry their own data; self queries and nested execution are removed
+# Resource events carry their own data; self queries and nested execution are removed
 
 - **Status:** Accepted (2026-12-15)
 - **Date:** 2026-12-15
-- **Supersedes:** ADR 0002. Amends ADR 0001 and ADR 0003.
+- **Supersedes:** [Nested executions leave their commits to the root](2026-12-01-nested-executions-leave-their-commits-to-the-root.md). Amends [Rerunning an operation after a refused save](2026-11-27-rerunning-an-operation-after-a-refused-save.md) and [Replaying a repeated request from an idempotency store](2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md).
 - **Released in:** 4.0.0
 
 ## Context
@@ -12,7 +12,7 @@ asked for it, sharing its unit of work, `IMessageOutbox`, background task schedu
 itself used it for one thing only: a resource event's **self query**. A handler returned an event with a query instead of
 data, and after the command saved, Blueprint ran that query nested to fill the event's data.
 
-Nesting was costly out of all proportion to that use. ADR 0002 had to defer a nested execution's commits to its root, so
+Nesting was costly out of all proportion to that use. [Nested executions leave their commits to the root](2026-12-01-nested-executions-leave-their-commits-to-the-root.md) had to defer a nested execution's commits to its root, so
 every pipeline carried a deferral step and every query pipeline an outbox step. Each of the unit of work, Rebus,
 property ownership, idempotency, `[RetryOn]`, audit and the completion observers had an `IsNested` branch. A nested query
 also ran the full query pipeline, authorisers included, in the middle of a command.
@@ -37,7 +37,7 @@ longer loads an event's data after the save.
   service's `Href` with its own.
 - **`CreateNested`, `Parent`, `IsNested` and `Root` are gone** from `ApiOperationContext`, with no `[Obsolete]` release
   first. `CanExecuteAsync`'s target context is a plain, unparented context.
-- **ADR 0002's deferral is gone with them:** the deferred outbox commit and task flush, `CompleteDeferredNestedEffectsAsync`
+- **[Nested executions leave their commits to the root](2026-12-01-nested-executions-leave-their-commits-to-the-root.md)'s deferral is gone with them:** the deferred outbox commit and task flush, `CompleteDeferredNestedEffectsAsync`
   and the query outbox step. A query pipeline commits no outbox.
 - **Every `IsNested` branch goes, keeping the root behaviour.** Unit of work, Rebus, property ownership and idempotency
   render as a root's always do, and `[RetryOn]`, the completion observers and both audit paths have no nested case.
@@ -59,7 +59,7 @@ longer loads an event's data after the save.
   with a declared result in an inner app that has opted in to `UseIdempotencyKeys()`, or any operation with a stored
   `[IdempotencyKey]` property of its own. Make the check a query with no such property, or forward without the context,
   on a client not registered with `.ForwardIdempotencyKey()`. The migration guide has the detail.
-- ADR 0001 and ADR 0003 no longer describe nested executions or self queries as live behaviour. Their reasoning for the
+- [Rerunning an operation after a refused save](2026-11-27-rerunning-an-operation-after-a-refused-save.md) and [Replaying a repeated request from an idempotency store](2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md) no longer describe nested executions or self queries as live behaviour. Their reasoning for the
   cases they cover stands.
 
 ## Alternatives considered

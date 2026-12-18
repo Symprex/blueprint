@@ -373,7 +373,7 @@ public sealed class HttpResponseMetadataModule : IBlueprintSourceGeneratorModule
             });
         }
 
-        // [IdempotencyKey] (ADR 0003): the pipeline answers a missing or invalid key with a 400 and a key reused for a
+        // [IdempotencyKey] (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md): the pipeline answers a missing or invalid key with a 400 and a key reused for a
         // different request with a 422, through PipelineHelpers' own factories, so both are documented as those factories.
         // A forwarded key and an [Expose] gateway's key pass the downstream operation's 400 and 422 back, so are documented
         // the same, as the gateway is the front door a client is generated from.

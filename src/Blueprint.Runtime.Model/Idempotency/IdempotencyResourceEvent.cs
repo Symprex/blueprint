@@ -4,7 +4,7 @@ using JetBrains.Annotations;
 namespace Blueprint.Idempotency;
 
 /// <summary>
-/// The resource event an <see cref="IdempotencyRecord"/> answers with: what a replay rebuilds the event from (ADR 0003, #213).
+/// The resource event an <see cref="IdempotencyRecord"/> answers with: what a replay rebuilds the event from (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md, #213).
 /// </summary>
 /// <remarks>
 /// <para>

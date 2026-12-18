@@ -250,7 +250,7 @@ This phase ends when the repository can prove a coherent source-generated HTTP e
 - [x] Operation discovery, pipeline composition, result model, error model, HTTP host, validation, auth, and observability all work together.
 - [x] The reference app is runnable with real handlers and deterministic seeded behavior.
 - [x] At least one end-to-end reference-app test exercises discovery -> pipeline -> result -> error -> HTTP host -> validation/auth/observability together.
-- [x] The re-query decision gate is explicitly closed (`migration/decisions/001-no-general-nested-execution.md`).
+- [x] The re-query decision gate is explicitly closed (`docs/adr/2025-07-18-no-general-nested-execution.md`).
 - [x] Generated inspection surfaces are good enough for humans and AI agents to inspect the app surface.
 - [x] The Phase 1 review artifact set exists: route/host manifest, auth/result manifest, generated diff review, and end-to-end test evidence.
 
@@ -681,7 +681,7 @@ Run this as a paired design loop with workstream 7. Do not freeze pipeline, HTTP
 - [ ] Implement the shared executor shell for activity, logging, exception handling, and cleanup.
 - [ ] Support handler discovery for inline handlers, external handlers, and grouped handlers.
 - [ ] Define result normalization and post-execution contribution points.
-- [x] Close the re-query decision gate explicitly before resource work starts (`migration/decisions/001-no-general-nested-execution.md`).
+- [x] Close the re-query decision gate explicitly before resource work starts (`docs/adr/2025-07-18-no-general-nested-execution.md`).
 
 ### Acceptance criteria
 
