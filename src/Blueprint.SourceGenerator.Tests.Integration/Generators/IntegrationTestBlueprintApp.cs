@@ -91,6 +91,7 @@ public partial class IntegrationTestBlueprintApp : BlueprintApp;
 [JsonSerializable(typeof(Http.LinkWireWidgetApiResource))]
 [JsonSerializable(typeof(ListApiResource<Http.LinkWireWidgetApiResource>))]
 [JsonSerializable(typeof(Http.RelLessLinkWireWidgetApiResource))]
+[JsonSerializable(typeof(Http.LinkWireOrderApiResource))]
 [JsonSerializable(typeof(ListApiResource<Http.LinkAuthTenantApiResource>))]
 [JsonSerializable(typeof(Http.LinkAuthUserApiResource))]
 [JsonSerializable(typeof(Http.LinkAuthTenantRef))]

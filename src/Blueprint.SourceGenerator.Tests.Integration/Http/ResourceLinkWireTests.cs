@@ -288,6 +288,36 @@ public sealed class ResourceLinkWireTests
         links.EnumerateObject().Should().BeEmpty("an app without AddHateoasLinks() had no link step; the resource was {0}", resource.GetRawText());
     }
 
+    [Fact]
+    public async Task A_resource_reached_through_another_resources_properties_is_written_with_its_links()
+    {
+        // The link step used to link the content and a collection's items only, so a widget held in a property, in a
+        // collection held in one, or on the order's lines was written "$links": {} with no link check run for it. Legacy
+        // linked no more than that either. A cycle cannot reach the wire (the serializer refuses one), so it is proven at the
+        // link step (LinkGeneratorHandlerNestedResourceTests).
+        await using var host = await LinkWireHost.StartAsync();
+
+        var raw = await host.SendAsync(System.Net.Http.HttpMethod.Get, "api/link-wire/orders/order-1");
+        using var body = JsonDocument.Parse(raw);
+
+        var order = body.RootElement;
+        string? Href(JsonElement resource, string rel)
+        {
+            return resource.GetProperty("$links").TryGetProperty(rel, out var link) ? link.GetProperty("href").GetString() : null;
+        }
+
+        Href(order, "self").Should().Be(host.AbsoluteUri("api/link-wire/orders/order-1"));
+        Href(order.GetProperty("featured"), "self").Should().Be(host.AbsoluteUri("api/link-wire/widgets/widget-7"), "the response was {0}", raw);
+        Href(order.GetProperty("featured"), "archive").Should().Be(host.AbsoluteUri("api/link-wire/widgets/widget-7/archive"));
+        order.GetProperty("widgets").EnumerateArray().Select(w => Href(w, "self")).Should().Equal(
+            host.AbsoluteUri("api/link-wire/widgets/widget-7"),
+            host.AbsoluteUri("api/link-wire/widgets/widget-8"));
+        Href(order.GetProperty("lines")[0].GetProperty("widget"), "self").Should().Be(
+            host.AbsoluteUri("api/link-wire/widgets/widget-9"),
+            "a resource two deep is linked too");
+        host.ServerErrors.Should().BeEmpty();
+    }
+
     /// <summary>The integration app registered and mapped as a consumer registers and maps it, served by Kestrel.</summary>
     private sealed class LinkWireHost : IAsyncDisposable
     {
@@ -516,5 +546,44 @@ public partial class CreateLinkWireWidgetCommand : ICommand<ResourceCreated<Link
     public static ResourceCreated<LinkWireWidgetApiResource> Handle(CreateLinkWireWidgetCommand command)
     {
         return new ResourceCreated<LinkWireWidgetApiResource>(new LinkWireWidgetApiResource { Id = "widget-2" });
+    }
+}
+
+/// <summary>An order holding widgets in a property, in a collection and on its lines, one of them twice.</summary>
+public partial class LinkWireOrderApiResource : ApiResource
+{
+    public string Id { get; init; } = "order-1";
+
+    public LinkWireWidgetApiResource? Featured { get; init; }
+
+    public List<LinkWireWidgetApiResource> Widgets { get; init; } = [];
+
+    public List<LinkWireOrderLineApiResource> Lines { get; init; } = [];
+}
+
+/// <summary>A line of a <see cref="LinkWireOrderApiResource"/>, holding the widget it is for.</summary>
+public partial class LinkWireOrderLineApiResource : ApiResource
+{
+    public LinkWireWidgetApiResource? Widget { get; init; }
+}
+
+/// <summary>Gets an order, whose widgets are reached only through its properties.</summary>
+[AllowAnonymous]
+[SelfLink(typeof(LinkWireOrderApiResource), "/link-wire/orders/{Id}")]
+public partial class GetLinkWireOrderQuery : IQuery<LinkWireOrderApiResource>
+{
+    public string Id { get; set; } = null!;
+
+    public static LinkWireOrderApiResource Handle(GetLinkWireOrderQuery query)
+    {
+        var featured = new LinkWireWidgetApiResource { Id = "widget-7" };
+
+        return new LinkWireOrderApiResource
+        {
+            Id = query.Id,
+            Featured = featured,
+            Widgets = [featured, new LinkWireWidgetApiResource { Id = "widget-8" }],
+            Lines = [new LinkWireOrderLineApiResource { Widget = new LinkWireWidgetApiResource { Id = "widget-9" } }],
+        };
     }
 }

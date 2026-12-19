@@ -1,4 +1,5 @@
 using System.Text;
+using Blueprint.SourceGenerator.Emit;
 using Blueprint.SourceGenerator.Helpers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -8,8 +9,16 @@ using Microsoft.CodeAnalysis.Text;
 namespace Blueprint.SourceGenerator.Generators.ApiResources;
 
 /// <summary>
-/// Incremental source generator that fills in the <c>Object</c> property for API resource types.
+/// Incremental source generator that fills in the <c>Object</c> property for API resource types, and the
+/// <c>WalkChildren</c> override through which the host's <c>ResourceWalker</c> reaches, and links, the resources one holds in
+/// its properties.
 /// </summary>
+/// <remarks>
+/// The walk step is generated here, per resource type, rather than by a pipeline module: what a resource holds is a property of
+/// its type, not of an operation, and a resource is linked wherever it is returned. Generated in the assembly that declares
+/// the resource (a contract assembly included), it is a virtual override, so the runtime type of a nested value decides its
+/// walk with no reflection and nothing for the trimmer or AOT to keep.
+/// </remarks>
 [Generator(LanguageNames.CSharp)]
 public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITrackedSourceGenerator
 {
@@ -19,6 +28,22 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
         messageFormat: "The class '{0}' should be partial to generate an optimized Object property override; without partial, the base virtual implementation uses reflection at runtime",
         category: "ApiResourceSourceGenerator",
         DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    private static readonly DiagnosticDescriptor _missingPartialForNestedResourcesRule = new(
+        id: "BP014",
+        title: "Class holding resources must be partial for them to be linked",
+        messageFormat: "The class '{0}' must be partial so that the resources its properties hold are linked; without partial they would be written with no links",
+        category: "ApiResourceSourceGenerator",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    private static readonly DiagnosticDescriptor _deferredSequenceOfResourcesRule = new(
+        id: "BP015",
+        title: "Property that may hold resources must be a materialised collection",
+        messageFormat: "The property '{1}' of '{0}' is a deferred sequence ('{2}') that may hold resources, which cannot be linked without enumerating it twice; declare it as IReadOnlyList<T> and materialise it with .ToList()",
+        category: "ApiResourceSourceGenerator",
+        DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
     /// <inheritdoc />
@@ -48,9 +73,19 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
                     return;
                 }
 
-                spc.AddSource(
-                    GeneratedNamespace.Qualify(classToGenerate.Namespace, $"{classToGenerate.ClassName}_ObjectProperty.g.cs"),
-                    SourceText.From(GenerateObjectProperty(classToGenerate), Encoding.UTF8));
+                if (classToGenerate.NeedsObject)
+                {
+                    spc.AddSource(
+                        GeneratedNamespace.Qualify(classToGenerate.Namespace, $"{classToGenerate.ClassName}_ObjectProperty.g.cs"),
+                        SourceText.From(GenerateObjectProperty(classToGenerate), Encoding.UTF8));
+                }
+
+                if (classToGenerate.WalkChildrenBody is { } walkChildrenBody)
+                {
+                    spc.AddSource(
+                        GeneratedNamespace.Qualify(classToGenerate.Namespace, $"{classToGenerate.ClassName}_NestedResources.g.cs"),
+                        SourceText.From(GenerateWalkChildren(classToGenerate, walkChildrenBody), Encoding.UTF8));
+                }
             });
     }
 
@@ -69,18 +104,40 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
             return null;
         }
 
-        // We will not try to implement anything because the class already implements Object
-        if (model.HasConcreteProperty("Object"))
+        // A class that already implements Object keeps its own; one that holds no resource, or walks its children itself, needs
+        // no walk step written.
+        var needsObject = !model.HasConcreteProperty("Object");
+        var deferredSequences = new List<ChildWalkPlanner.DeferredSequence>();
+        var walkChildrenBody = ChildWalkPlanner.OverridesWalk(model) ? null : ChildWalkPlanner.Plan(model, deferredSequences);
+
+        // A deferred sequence is reported whether or not the class is partial: making it partial alone would not link it.
+        var diagnostics = deferredSequences
+            .Select(d => new DiagnosticInfo(
+                _deferredSequenceOfResourcesRule,
+                d.Location ?? classNode.Identifier.GetLocation(),
+                [model.Name, d.Path, d.TypeName]))
+            .ToList();
+
+        if (!needsObject && walkChildrenBody is null && diagnostics.Count == 0)
         {
             return null;
         }
 
         var isPartial = classNode.Modifiers.Any(SyntaxKind.PartialKeyword);
 
-        if (!isPartial)
+        if (!isPartial || diagnostics.Count > 0)
         {
-            return Result<ClassToGenerate>.Failure(
-                new DiagnosticInfo(_missingPartialModifierRule, classNode.Identifier.GetLocation(), [model.Name]));
+            if (!isPartial && needsObject)
+            {
+                diagnostics.Add(new DiagnosticInfo(_missingPartialModifierRule, classNode.Identifier.GetLocation(), [model.Name]));
+            }
+
+            if (!isPartial && walkChildrenBody is not null)
+            {
+                diagnostics.Add(new DiagnosticInfo(_missingPartialForNestedResourcesRule, classNode.Identifier.GetLocation(), [model.Name]));
+            }
+
+            return Result<ClassToGenerate>.Failure(diagnostics.ToArray());
         }
 
         // Check for explicit [ResourceObjectName("name")] or [JsonSchema("Name")] overrides
@@ -92,7 +149,9 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
                 GeneratedNamespace.Of(model),
                 model.Name,
                 model.ImplementsInterface(apiResourceCollectionSymbol),
-                explicitName));
+                explicitName,
+                needsObject,
+                walkChildrenBody));
     }
 
     /// <summary>
@@ -171,14 +230,52 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
     }
 
     /// <summary>
-    /// Captures the minimal metadata needed to render the generated <c>Object</c> override for an API resource.
+    /// Renders the resource's <c>WalkChildren</c> override, which hands the host's <c>ResourceWalker</c> every property value
+    /// that may hold a resource (see <see cref="ChildWalkPlanner"/>). The partial declaration carries no
+    /// accessibility, so it fits a resource of any.
+    /// </summary>
+    private static string GenerateWalkChildren(ClassToGenerate classToGenerate, string body)
+    {
+        var writer = new SourceWriter(IndentStyle.Spaces);
+
+        writer.AppendLine("#nullable enable");
+        writer.NewLine();
+
+        void WriteClass(ICodeWriter classWriter)
+        {
+            classWriter.Block($"partial class {classToGenerate.FullClassName}", typeWriter =>
+            {
+                typeWriter.AppendLine("/// <inheritdoc />");
+                typeWriter.Block(
+                    "public override void WalkChildren(global::Blueprint.Model.ResourceWalker walker)",
+                    methodWriter => ChildWalkPlanner.AppendRendered(methodWriter, body));
+            });
+        }
+
+        if (classToGenerate.Namespace.Length == 0)
+        {
+            WriteClass(writer);
+        }
+        else
+        {
+            writer.Block($"namespace {classToGenerate.Namespace}", WriteClass);
+        }
+
+        return writer.Render();
+    }
+
+    /// <summary>
+    /// Captures the minimal metadata needed to render the generated <c>Object</c> and <c>WalkChildren</c> overrides
+    /// for an API resource.
     /// </summary>
     /// <param name="FullClassName">The resource type name as it should appear in generated code.</param>
     /// <param name="Namespace">The containing namespace for the generated partial type.</param>
     /// <param name="ClassName">The simple class name used to derive the resource object name.</param>
     /// <param name="IsEnumerable">Indicates whether the resource represents a collection payload.</param>
     /// <param name="ExplicitName">An explicit object name from <c>[ResourceObjectName]</c> or <c>[JsonSchema]</c>, or null for type-name derivation.</param>
-    private record ClassToGenerate(string FullClassName, string Namespace, string ClassName, bool IsEnumerable, string? ExplicitName);
+    /// <param name="NeedsObject">Whether the resource has no <c>Object</c> of its own, so one is generated.</param>
+    /// <param name="WalkChildrenBody">The rendered statements of the <c>WalkChildren</c> override, or null when none is generated.</param>
+    private record ClassToGenerate(string FullClassName, string Namespace, string ClassName, bool IsEnumerable, string? ExplicitName, bool NeedsObject, string? WalkChildrenBody);
 
     /// <summary>
     /// The names of the <see cref="ApiResourceSourceGenerator"/> stages, used in particular to test for the

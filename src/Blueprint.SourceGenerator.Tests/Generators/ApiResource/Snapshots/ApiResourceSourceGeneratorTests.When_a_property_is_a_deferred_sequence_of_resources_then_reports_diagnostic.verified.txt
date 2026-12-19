@@ -1,0 +1,14 @@
+﻿File: Input0.cs
+using Blueprint.Model;
+
+namespace TestNamespace;
+
+public partial class ChildResource : ApiResource
+{
+}
+
+public partial class ParentResource : ApiResource
+{
+    public System.Collections.Generic.IEnumerable<ChildResource> Children { get; set; }
+                                                                 ^^^^^^^^ [Error:BP015] The property 'Children' of 'ParentResource' is a deferred sequence ('IEnumerable<ChildResource>') that may hold resources, which cannot be linked without enumerating it twice; declare it as IReadOnlyList<T> and materialise it with .ToList()
+}

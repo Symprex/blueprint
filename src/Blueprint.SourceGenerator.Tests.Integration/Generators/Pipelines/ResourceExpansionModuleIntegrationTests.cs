@@ -285,14 +285,14 @@ public class DepartmentResource : ApiResource
     public string Name { get; set; } = string.Empty;
 }
 
-public class ExpandableTestEmployee : ApiResource
+public partial class ExpandableTestEmployee : ApiResource
 {
     public override string Object => "ExpandableTestEmployee";
 
     public Expandable<DepartmentResource> Department { get; set; } = new("dept-1");
 }
 
-public class AlwaysExpandTestEmployee : ApiResource
+public partial class AlwaysExpandTestEmployee : ApiResource
 {
     public override string Object => "AlwaysExpandTestEmployee";
 
@@ -341,7 +341,7 @@ public class LocationResource : ApiResource
     public string City { get; set; } = string.Empty;
 }
 
-public class MultiExpandableTestEmployee : ApiResource
+public partial class MultiExpandableTestEmployee : ApiResource
 {
     public override string Object => "MultiExpandableTestEmployee";
 

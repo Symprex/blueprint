@@ -181,6 +181,280 @@ namespace Blueprint.SourceGenerator.Tests.Generators.ApiResource
                 .VerifySuccessAsync(SnapshotsFolder);
         }
 
+        [Fact]
+        public async Task When_partial_and_holds_resources_then_visits_each_property_that_may_hold_one()
+        {
+            // Every shape a resource can be held in, beside ones that cannot hold one or are never written.
+            var source = """
+                         public abstract class AuditedResource : ApiResource
+                         {
+                             public ActorResource? CreatedBy { get; set; }
+                         }
+
+                         public partial class ActorResource : ApiResource
+                         {
+                             public string Id { get; set; }
+                         }
+
+                         public class Address
+                         {
+                             public ActorResource? Resident { get; set; }
+
+                             public Address? Previous { get; set; }
+
+                             public string Street { get; set; }
+                         }
+
+                         public struct Coordinates
+                         {
+                             public double Latitude { get; set; }
+                         }
+
+                         public partial class OrderResource : AuditedResource
+                         {
+                             public string Id { get; set; }
+
+                             public int Count { get; set; }
+
+                             public System.DateTimeOffset Created { get; set; }
+
+                             public ActorResource Customer { get; set; }
+
+                             public System.Collections.Generic.List<ActorResource> Approvers { get; set; }
+
+                             public ActorResource[] Watchers { get; set; }
+
+                             public System.Collections.Generic.IReadOnlyDictionary<string, ActorResource> Contacts { get; set; }
+
+                             public System.Collections.Generic.List<Address> Addresses { get; set; }
+
+                             public Address? Shipping { get; set; }
+
+                             public Coordinates? Location { get; set; }
+
+                             public Expandable<ActorResource>? Owner { get; set; }
+
+                             public ListApiResource<ActorResource> Reviewers { get; set; }
+
+                             public object? Extra { get; set; }
+
+                             public System.Collections.Generic.List<string> Tags { get; set; }
+
+                             [System.Text.Json.Serialization.JsonIgnore]
+                             public ActorResource? Hidden { get; set; }
+
+                             [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+                             public ActorResource? Optional { get; set; }
+
+                             public static ActorResource? Default { get; set; }
+
+                             public ActorResource? this[int index] => null;
+                         }
+                         """;
+
+            await Compile(source)
+                .VerifySuccessAsync(SnapshotsFolder);
+        }
+
+        [Fact]
+        public async Task When_generic_and_holds_resources_then_visits_its_type_parameter_properties()
+        {
+            var source = """
+                         public partial class EnvelopeResource<TItem, TValue> : ApiResource
+                             where TItem : ApiResource
+                             where TValue : struct
+                         {
+                             public TItem? Item { get; set; }
+
+                             public System.Collections.Generic.List<TItem> Items { get; set; }
+
+                             public TValue Value { get; set; }
+                         }
+                         """;
+
+            await Compile(source)
+                .VerifySuccessAsync(SnapshotsFolder);
+        }
+
+        [Fact]
+        public async Task When_implements_Object_and_holds_resources_then_only_visits_them()
+        {
+            var source = """
+                         public partial class ChildResource : ApiResource
+                         {
+                         }
+
+                         public partial class ParentResource : ApiResource
+                         {
+                             public override string Object => "parent";
+
+                             public ChildResource Child { get; set; }
+                         }
+                         """;
+
+            await Compile(source)
+                .VerifySuccessAsync(SnapshotsFolder);
+        }
+
+        [Fact]
+        public void When_overrides_WalkChildren_then_does_not_generate_it()
+        {
+            var source = """
+                         public partial class ChildResource : ApiResource
+                         {
+                         }
+
+                         public partial class ParentResource : ApiResource
+                         {
+                             public ChildResource Child { get; set; }
+
+                             public override void WalkChildren(ResourceWalker walker)
+                             {
+                             }
+                         }
+                         """;
+
+            var result = Compile(source);
+
+            result.Diagnostics.Where(static d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Should().BeEmpty();
+            result.Output.Select(static tree => tree.ToString()).Should().NotContain(
+                static text => text.Contains("WalkChildren", StringComparison.Ordinal),
+                "the resource's own override stands");
+        }
+
+        [Fact]
+        public async Task When_not_partial_and_holds_resources_then_reports_diagnostic()
+        {
+            // Without partial the generator cannot write the visit, so the resources it holds would never be linked.
+            var source = """
+                         public partial class ChildResource : ApiResource
+                         {
+                         }
+
+                         public class ParentResource : ApiResource
+                         {
+                             public override string Object => "parent";
+
+                             public ChildResource Child { get; set; }
+                         }
+                         """;
+
+            var result = Compile(source);
+
+            result.Diagnostics.Should().ContainSingle(static d => d.Id == "BP014")
+                .Which.Severity.Should().Be(Microsoft.CodeAnalysis.DiagnosticSeverity.Error, "a resource written with unchecked links fails the build");
+
+            await result.VerifyCompilationFailedAsync(SnapshotsFolder);
+        }
+
+        [Fact]
+        public async Task When_a_property_is_a_deferred_sequence_of_resources_then_reports_diagnostic()
+        {
+            // Linking a sequence built again on each enumeration would link resources the serializer never writes.
+            var source = """
+                         public partial class ChildResource : ApiResource
+                         {
+                         }
+
+                         public partial class ParentResource : ApiResource
+                         {
+                             public System.Collections.Generic.IEnumerable<ChildResource> Children { get; set; }
+                         }
+                         """;
+
+            await Compile(source)
+                .VerifyCompilationFailedAsync(SnapshotsFolder);
+        }
+
+        public static TheoryData<string, string> DeferredSequences => new()
+        {
+            { "System.Collections.Generic.IEnumerable<ChildResource>", "Items" },
+            { "System.Linq.IQueryable<ChildResource>", "Items" },
+            { "System.Linq.IOrderedEnumerable<ChildResource>", "Items" },
+            { "System.Collections.Generic.IAsyncEnumerable<ChildResource>", "Items" },
+            { "System.Collections.Generic.IEnumerable<object>", "Items" },
+            { "System.Collections.Generic.IEnumerable<IShape>", "Items" },
+            { "System.Collections.Generic.IEnumerable<TItem>", "Items" },
+            { "System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string, ChildResource>>", "Items" },
+            { "System.Collections.Generic.IEnumerable<Holder>", "Items" },
+            { "LazyHolder", "Items.Lines" },
+            { "System.Collections.Generic.List<LazyHolder>", "Items.Lines" },
+        };
+
+        [Theory]
+        [MemberData(nameof(DeferredSequences))]
+        public void When_a_property_is_a_deferred_sequence_that_may_hold_a_resource_then_reports_an_error(string declaredType, string path)
+        {
+            var result = Compile(SequenceSource(declaredType));
+
+            var diagnostic = result.Diagnostics.Should().ContainSingle(static d => d.Id == "BP015").Which;
+
+            diagnostic.Severity.Should().Be(Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
+            diagnostic.GetMessage().Should().Contain($"'{path}'").And.Contain("IReadOnlyList<T>").And.Contain(".ToList()");
+        }
+
+        public static TheoryData<string> MaterialisedOrResourceFreeSequences =>
+        [
+            "System.Collections.Generic.List<ChildResource>",
+            "System.Collections.Generic.IReadOnlyList<ChildResource>",
+            "System.Collections.Generic.IList<ChildResource>",
+            "System.Collections.Generic.ICollection<ChildResource>",
+            "System.Collections.Generic.IReadOnlyCollection<ChildResource>",
+            "System.Collections.Generic.HashSet<ChildResource>",
+            "ChildResource[]",
+            "System.Collections.Generic.Dictionary<string, ChildResource>",
+            "System.Collections.Generic.IReadOnlyDictionary<string, ChildResource>",
+            "System.Collections.Immutable.ImmutableArray<ChildResource>",
+            "System.Collections.Generic.IEnumerable<string>",
+            "System.Collections.Generic.IEnumerable<int>",
+            "System.Collections.Generic.IAsyncEnumerable<string>",
+            "[System.Text.Json.Serialization.JsonIgnore] System.Collections.Generic.IEnumerable<ChildResource>",
+        ];
+
+        [Theory]
+        [MemberData(nameof(MaterialisedOrResourceFreeSequences))]
+        public void When_a_property_is_materialised_or_cannot_hold_a_resource_then_reports_no_error(string declaredType)
+        {
+            var result = Compile(SequenceSource(declaredType));
+
+            result.Diagnostics.Where(static d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Should().BeEmpty();
+        }
+
+        private static string SequenceSource(string declaredType)
+        {
+            // An attribute, when given, goes before the type, so "[JsonIgnore] IEnumerable<T>" reads as one argument.
+            var (attribute, type) = declaredType.StartsWith('[')
+                ? (declaredType[..(declaredType.IndexOf(']') + 1)], declaredType[(declaredType.IndexOf(']') + 2)..])
+                : (string.Empty, declaredType);
+
+            return $$"""
+                     public interface IShape
+                     {
+                     }
+
+                     public partial class ChildResource : ApiResource, IShape
+                     {
+                     }
+
+                     public class Holder
+                     {
+                         public ChildResource? Child { get; set; }
+                     }
+
+                     public class LazyHolder
+                     {
+                         public System.Collections.Generic.IEnumerable<ChildResource> Lines { get; set; }
+                     }
+
+                     public partial class ParentResource<TItem> : ApiResource
+                         where TItem : class
+                     {
+                         {{attribute}}
+                         public {{type}} Items { get; set; }
+                     }
+                     """;
+        }
+
         private static GenerationResult Compile(string source, bool assertCacheability = true)
         {
             return TestHelpers.Compile<ApiResourceSourceGenerator>("using Blueprint.Model;\n\nnamespace TestNamespace;\n\n" + source, assertCacheability);

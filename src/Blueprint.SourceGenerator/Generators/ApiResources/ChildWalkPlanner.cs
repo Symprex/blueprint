@@ -1,0 +1,502 @@
+using Blueprint.SourceGenerator.Emit;
+using Blueprint.SourceGenerator.Helpers;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+namespace Blueprint.SourceGenerator.Generators.ApiResources;
+
+/// <summary>
+/// Plans the body of a resource's <c>WalkChildren</c> override: one <c>ResourceWalker.WalkProperty</c> call for each property that may be, or hold,
+/// another resource, so the host's link step can link it as it links the response content.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The walk is decided here, at compile time, from each property's declared type, so the host neither reflects over a
+/// resource nor reads the serializer's metadata to find what it holds. The runtime walker decides what a value handed to it is
+/// (a resource, a collection to enumerate, or neither), so a property is handed over whenever its type could hold a resource:
+/// </para>
+/// <list type="bullet">
+/// <item>a resource or resource collection (<c>ILinkableResource</c>, <c>IApiResourceCollection</c>), <see cref="object"/>,
+/// an interface outside <c>System</c>, or a type parameter that may be a reference type, which is handed over as it is;</item>
+/// <item>a collection of those, which is handed over as it is and enumerated by the walker;</item>
+/// <item>a dictionary, or a collection of plain classes, that holds one, which is enumerated here;</item>
+/// <item>a plain class or struct outside <c>System</c> (an <c>Expandable&lt;T&gt;</c> included) that has such a property,
+/// whose properties are handed over in turn. A plain class already on the path (an <c>Address</c> with a <c>Previous</c>
+/// <c>Address</c>) is not entered again, so a recursive plain class is walked one level deep.</item>
+/// </list>
+/// <para>
+/// A property the serializer never writes (<c>[JsonIgnore]</c> with no condition, or <c>Always</c>) is skipped: it shows no
+/// links. A property that is a deferred sequence which may hold a resource (an <c>IEnumerable&lt;T&gt;</c>,
+/// <c>IQueryable&lt;T&gt;</c> or <c>IAsyncEnumerable&lt;T&gt;</c> that is not a collection) is not handed over but reported
+/// (BP015): it may be built again when the serializer enumerates it, so the resources linked here would not be the ones
+/// written. Each call passes the property's path, so the walker can name it when a value it cannot see into at compile time
+/// (through <see cref="object"/> or an interface) turns out to be such a sequence.
+/// </para>
+/// </remarks>
+internal sealed class ChildWalkPlanner
+{
+    private const string ApiResourceName = "Blueprint.Model.ApiResource";
+    private const string LinkableResourceName = "Blueprint.Model.ILinkableResource";
+    private const string ResourceCollectionName = "Blueprint.Model.IApiResourceCollection";
+    private const string JsonIgnoreAttributeName = "System.Text.Json.Serialization.JsonIgnoreAttribute";
+
+    // JsonIgnoreCondition.Always, the condition a [JsonIgnore] with none named has.
+    private const int JsonIgnoreAlways = 1;
+
+    private readonly Dictionary<ITypeSymbol, HoldKind> _kinds = new(SymbolEqualityComparer.Default);
+    private readonly HashSet<ITypeSymbol> _classifying = new(SymbolEqualityComparer.Default);
+    private readonly HashSet<ITypeSymbol> _emitting = new(SymbolEqualityComparer.Default);
+    private readonly List<DeferredSequence> _deferredSequences;
+    private Location? _location;
+    private int _variableIndex;
+
+    private ChildWalkPlanner(List<DeferredSequence> deferredSequences)
+    {
+        this._deferredSequences = deferredSequences;
+    }
+
+    private enum HoldKind
+    {
+        /// <summary>Cannot hold a resource.</summary>
+        None,
+
+        /// <summary>May be a resource, or a collection of them: handed to the walker as it is.</summary>
+        Walk,
+
+        /// <summary>A materialised collection whose items are entered here.</summary>
+        Enumerate,
+
+        /// <summary>A plain class or struct with a property that may hold a resource.</summary>
+        Enter,
+    }
+
+    /// <summary>
+    /// Renders the statements of <paramref name="resource"/>'s <c>WalkChildren</c> override, unindented, or returns
+    /// <see langword="null"/> when no property of it may hold a resource.
+    /// </summary>
+    /// <param name="resource">The concrete resource type.</param>
+    /// <param name="deferredSequences">Receives each property, at any depth, that is a deferred sequence which may hold a
+    /// resource: it is not handed over, and the generator reports it (BP015).</param>
+    /// <returns>The statements, or <see langword="null"/>.</returns>
+    public static string? Plan(INamedTypeSymbol resource, List<DeferredSequence> deferredSequences)
+    {
+        var planner = new ChildWalkPlanner(deferredSequences);
+        var writer = new SourceWriter(IndentStyle.Spaces);
+
+        planner._emitting.Add(resource);
+
+        var walked = false;
+
+        foreach (var property in GetWrittenProperties(resource))
+        {
+            planner._location = property.Locations.FirstOrDefault(static l => l.IsInSource);
+            walked |= planner.Emit(writer, property.Type, "this." + Escape(property.Name), property.Name);
+        }
+
+        return walked ? writer.Render() : null;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="resource"/> declares its own <c>WalkChildren</c> override, which the generator then
+    /// leaves as it is.
+    /// </summary>
+    /// <param name="resource">The resource type.</param>
+    /// <returns><see langword="true"/> when the resource overrides it itself.</returns>
+    public static bool OverridesWalk(INamedTypeSymbol resource)
+    {
+        return resource.GetMembers("WalkChildren").OfType<IMethodSymbol>().Any(static m => m.IsOverride);
+    }
+
+    /// <summary>
+    /// Writes <paramref name="rendered"/>, statements a <see cref="SourceWriter"/> rendered unindented, at the indentation of
+    /// <paramref name="writer"/>.
+    /// </summary>
+    /// <param name="writer">The writer to append to.</param>
+    /// <param name="rendered">The rendered statements.</param>
+    public static void AppendRendered(ICodeWriter writer, string rendered)
+    {
+        foreach (var line in rendered.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries))
+        {
+            writer.AppendLine(line);
+        }
+    }
+
+    private bool Emit(ICodeWriter writer, ITypeSymbol type, string expression, string path)
+    {
+        type = Unwrap(type);
+
+        if (this.IsDeferredSequenceOfResources(type))
+        {
+            this._deferredSequences.Add(new DeferredSequence(path, type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat), this._location));
+            return false;
+        }
+
+        switch (this.Classify(type))
+        {
+            case HoldKind.Walk:
+                writer.AppendLine($"walker.WalkProperty({expression}, \"{path}\");");
+                return true;
+
+            case HoldKind.Enumerate:
+                return this.EmitEnumeration(writer, type, expression, path);
+
+            case HoldKind.Enter:
+                return this.EmitEntry(writer, type, expression, path);
+
+            default:
+                return false;
+        }
+    }
+
+    private bool EmitEnumeration(ICodeWriter writer, ITypeSymbol type, string expression, string path)
+    {
+        var elementType = GetElementType(type)!;
+        var (itemType, valueSuffix) = GetItemType(elementType);
+        var index = this._variableIndex++;
+        var items = $"items{index}";
+        var item = $"item{index}";
+
+        // Rendered on its own first, so a collection whose items turn out to hold nothing on this path writes no loop.
+        var body = new SourceWriter(IndentStyle.Spaces);
+
+        if (!this.Emit(body, itemType, item + valueSuffix, path))
+        {
+            return false;
+        }
+
+        var rendered = body.Render();
+
+        // Only a materialised collection reaches here (a deferred one is BP015), so enumerating it is safe.
+        writer.If(
+            $"{expression} is {{ }} {items}",
+            ifWriter => ifWriter.Block($"foreach (var {item} in {items})", loopWriter => AppendRendered(loopWriter, rendered)));
+
+        return true;
+    }
+
+    private bool EmitEntry(ICodeWriter writer, ITypeSymbol type, string expression, string path)
+    {
+        // A plain class already being entered on this path is not entered again, which ends a recursive one.
+        if (!this._emitting.Add(type))
+        {
+            return false;
+        }
+
+        try
+        {
+            var holder = $"holder{this._variableIndex++}";
+            var body = new SourceWriter(IndentStyle.Spaces);
+            var any = false;
+
+            foreach (var property in GetWrittenProperties(type))
+            {
+                any |= this.Emit(body, property.Type, $"{holder}.{Escape(property.Name)}", $"{path}.{property.Name}");
+            }
+
+            if (any)
+            {
+                var rendered = body.Render();
+
+                writer.If($"{expression} is {{ }} {holder}", entryWriter => AppendRendered(entryWriter, rendered));
+            }
+
+            return any;
+        }
+        finally
+        {
+            this._emitting.Remove(type);
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="type"/> is a sequence that may hold a resource but is not known to be materialised: an
+    /// <c>IEnumerable&lt;T&gt;</c>, <c>IQueryable&lt;T&gt;</c> or <c>IAsyncEnumerable&lt;T&gt;</c> that is neither an array
+    /// nor a collection. Such a sequence may be built again each time it is enumerated, so the resources a link step found
+    /// in it would not be the ones the serializer writes.
+    /// </summary>
+    private bool IsDeferredSequenceOfResources(ITypeSymbol type)
+    {
+        if (type is IArrayTypeSymbol)
+        {
+            return false;
+        }
+
+        var elementType = GetAsyncElementType(type) ?? (IsMaterialised(type) ? null : GetElementType(type));
+
+        return elementType is not null && this.Classify(GetItemType(elementType).ItemType) != HoldKind.None;
+    }
+
+    private static bool IsMaterialised(ITypeSymbol type)
+    {
+        static bool IsCollection(ITypeSymbol candidate)
+        {
+            return candidate.OriginalDefinition.SpecialType is SpecialType.System_Collections_Generic_ICollection_T
+                    or SpecialType.System_Collections_Generic_IReadOnlyCollection_T
+                || candidate.ToDisplayString() == "System.Collections.ICollection";
+        }
+
+        return IsCollection(type) || type.AllInterfaces.Any(IsCollection);
+    }
+
+    private static ITypeSymbol? GetAsyncElementType(ITypeSymbol type)
+    {
+        static bool IsAsyncEnumerable(ITypeSymbol candidate)
+        {
+            return candidate is INamedTypeSymbol { IsGenericType: true } named
+                && named.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.IAsyncEnumerable<T>";
+        }
+
+        if (IsAsyncEnumerable(type))
+        {
+            return ((INamedTypeSymbol)type).TypeArguments[0];
+        }
+
+        return type.AllInterfaces.FirstOrDefault(IsAsyncEnumerable)?.TypeArguments[0];
+    }
+
+    private HoldKind Classify(ITypeSymbol type)
+    {
+        type = Unwrap(type);
+
+        if (this._kinds.TryGetValue(type, out var known))
+        {
+            return known;
+        }
+
+        // A type being classified further up is taken to hold nothing through this path; its own classification decides.
+        if (!this._classifying.Add(type))
+        {
+            return HoldKind.None;
+        }
+
+        var kind = this.ClassifyCore(type);
+
+        this._classifying.Remove(type);
+        this._kinds[type] = kind;
+
+        return kind;
+    }
+
+    private HoldKind ClassifyCore(ITypeSymbol type)
+    {
+        if (type is ITypeParameterSymbol typeParameter)
+        {
+            return typeParameter.HasValueTypeConstraint || typeParameter.HasUnmanagedTypeConstraint ? HoldKind.None : HoldKind.Walk;
+        }
+
+        if (type.SpecialType == SpecialType.System_Object)
+        {
+            return HoldKind.Walk;
+        }
+
+        if (type.SpecialType != SpecialType.None || type.TypeKind is TypeKind.Enum or TypeKind.Delegate or TypeKind.Pointer or TypeKind.FunctionPointer)
+        {
+            return HoldKind.None;
+        }
+
+        if (IsResource(type))
+        {
+            return HoldKind.Walk;
+        }
+
+        if (GetElementType(type) is { } elementType)
+        {
+            var (itemType, valueSuffix) = GetItemType(elementType);
+
+            return this.Classify(itemType) switch
+            {
+                HoldKind.None => HoldKind.None,
+
+                // A collection of resources (or of collections of them) is handed over whole: the walker enumerates it.
+                HoldKind.Walk when valueSuffix.Length == 0 => HoldKind.Walk,
+                _ => HoldKind.Enumerate,
+            };
+        }
+
+        if (type.ContainingNamespace.IsSystemNamespace())
+        {
+            return HoldKind.None;
+        }
+
+        if (type.TypeKind == TypeKind.Interface)
+        {
+            // A resource may implement an interface of the consumer's own.
+            return HoldKind.Walk;
+        }
+
+        if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct))
+        {
+            return HoldKind.None;
+        }
+
+        foreach (var property in GetWrittenProperties(type))
+        {
+            if (this.Classify(property.Type) != HoldKind.None)
+            {
+                return HoldKind.Enter;
+            }
+        }
+
+        return HoldKind.None;
+    }
+
+    private static bool IsResource(ITypeSymbol type)
+    {
+        if (type is not INamedTypeSymbol named)
+        {
+            return false;
+        }
+
+        var display = named.ToDisplayString();
+
+        return display is LinkableResourceName or ResourceCollectionName
+            || named.ImplementsInterface(LinkableResourceName)
+            || named.ImplementsInterface(ResourceCollectionName);
+    }
+
+    /// <summary>
+    /// The <c>T</c> of the <c>IEnumerable&lt;T&gt;</c> <paramref name="type"/> is, or <see langword="null"/> when it is no
+    /// generic sequence.
+    /// </summary>
+    private static ITypeSymbol? GetElementType(ITypeSymbol type)
+    {
+        if (type is IArrayTypeSymbol array)
+        {
+            return array.ElementType;
+        }
+
+        if (IsGenericEnumerable(type))
+        {
+            return ((INamedTypeSymbol)type).TypeArguments[0];
+        }
+
+        foreach (var candidate in type.AllInterfaces)
+        {
+            if (IsGenericEnumerable(candidate))
+            {
+                return candidate.TypeArguments[0];
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsGenericEnumerable(ITypeSymbol type)
+    {
+        return type is INamedTypeSymbol { IsGenericType: true } named
+            && named.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T;
+    }
+
+    /// <summary>
+    /// The type an item of a sequence holds its resource in: a dictionary's value, which is read from <c>.Value</c>, or the
+    /// item itself.
+    /// </summary>
+    private static (ITypeSymbol ItemType, string ValueSuffix) GetItemType(ITypeSymbol elementType)
+    {
+        return elementType is INamedTypeSymbol { IsGenericType: true, Name: "KeyValuePair" } pair
+            && pair.ContainingNamespace.ToDisplayString() == "System.Collections.Generic"
+                ? (pair.TypeArguments[1], ".Value")
+                : (elementType, string.Empty);
+    }
+
+    private static ITypeSymbol Unwrap(ITypeSymbol type)
+    {
+        return type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+            ? nullable.TypeArguments[0]
+            : type;
+    }
+
+    /// <summary>
+    /// The public instance properties of <paramref name="type"/> the serializer writes, most derived first and each name
+    /// once, stopping at <c>ApiResource</c>, whose own members (<c>$links</c> among them) hold no resource.
+    /// </summary>
+    private static IEnumerable<IPropertySymbol> GetWrittenProperties(ITypeSymbol type)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (IsBlueprintResource(current))
+            {
+                yield break;
+            }
+
+            foreach (var member in current.GetMembers())
+            {
+                if (member is not IPropertySymbol property || !names.Add(property.Name))
+                {
+                    continue;
+                }
+
+                if (property.DeclaredAccessibility == Accessibility.Public
+                    && !property.IsStatic
+                    && !property.IsIndexer
+                    && property.GetMethod is { DeclaredAccessibility: Accessibility.Public }
+                    && !IsNeverWritten(property))
+                {
+                    yield return property;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="type"/> is <c>ApiResource</c> or one of Blueprint's own resources built on it
+    /// (<c>ListApiResource&lt;T&gt;</c>, <c>PagedApiResource&lt;T&gt;</c>), whose members a resource deriving from it does not
+    /// hand over: <c>ApiResource</c>'s hold no resource, and a collection's items are enumerated by the walker itself.
+    /// </summary>
+    private static bool IsBlueprintResource(ITypeSymbol type)
+    {
+        if (type.ContainingNamespace?.ToDisplayString() != "Blueprint.Model")
+        {
+            return false;
+        }
+
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.ToDisplayString() == ApiResourceName)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsNeverWritten(IPropertySymbol property)
+    {
+        foreach (var attribute in property.GetAttributes())
+        {
+            if (attribute.AttributeClass?.ToDisplayString() != JsonIgnoreAttributeName)
+            {
+                continue;
+            }
+
+            foreach (var argument in attribute.NamedArguments)
+            {
+                if (argument.Key == "Condition" && argument.Value.Value is int condition)
+                {
+                    return condition == JsonIgnoreAlways;
+                }
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// A property, at any depth below a resource, that is a deferred sequence which may hold a resource.
+    /// </summary>
+    /// <param name="Path">The property's path from the resource, its names joined with dots (<c>Address.Lines</c>).</param>
+    /// <param name="TypeName">The property's declared type, as the consumer would write it.</param>
+    /// <param name="Location">Where the resource's own property on the path is declared, or <see langword="null"/> when it
+    /// is not in source.</param>
+    internal sealed record DeferredSequence(string Path, string TypeName, Location? Location);
+
+    private static string Escape(string name)
+    {
+        return SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : "@" + name;
+    }
+}

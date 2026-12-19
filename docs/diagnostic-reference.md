@@ -22,6 +22,31 @@ For detailed explanations, see [compile-time-validation.md](compile-time-validat
 | BP011 | Error | Duplicate or empty descriptor name after the app's `[BlueprintAppOperationNames]` removal |
 | BP012 | Error | Response body member is open-typed |
 | BP013 | Error | Declared runtime type is not registered with the serializer context |
+| BP014 | Error | Class holding resources must be partial for them to be linked: without `partial` the generator cannot write its `WalkChildren` override, so the resources its properties hold would be written with no links. The **Add 'partial' modifier** code fix applies |
+| BP015 | Error | Property that may hold resources must be a materialised collection: an `IEnumerable<T>`, `IQueryable<T>` or `IAsyncEnumerable<T>` property (at any depth below a resource) whose items may be resources is not linked, because it may be built again when it is written. Declare it `IReadOnlyList<T>` and assign `.ToList()` |
+
+### BP015 — deferred sequence that may hold resources
+
+The host links every resource reached through a resource's properties. A property declared as a deferred sequence may be
+built again when the serializer enumerates it, so linking its items would link resources that are never written and run
+its work twice. The build rejects it rather than write its resources with no links. A sequence of a type that cannot be a
+resource (`IEnumerable<string>`) is fine, and so is any materialised collection: a list, array, `ICollection<T>`,
+`IReadOnlyCollection<T>`, dictionary or `ImmutableArray<T>`.
+
+```csharp
+// ❌ BP015
+public IEnumerable<OrderLineApiResource> Lines { get; set; }
+
+// ✅ materialised where it is built
+public IReadOnlyList<OrderLineApiResource> Lines { get; set; }
+
+order.Lines = lines.Select(l => new OrderLineApiResource(l)).ToList();
+```
+
+There is no code fix: changing the declared type alone breaks every assignment that is still a deferred sequence, and
+those assignments can be anywhere in the solution. A deferred sequence the compiler cannot see, held through `object`, an
+interface or a type parameter, fails the response at run time with an `InvalidOperationException` naming the resource and
+property.
 
 ### BP012 — open-typed member reachable from a declared response root
 

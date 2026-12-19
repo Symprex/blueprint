@@ -227,6 +227,72 @@
         }
       }
     },
+    "/template-list": {
+      "get": {
+        "operationId": "GetTemplateList",
+        "summary": "List all available templates in one resource.",
+        "tags": [
+          "Templates"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateListApiResource"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/templates": {
       "get": {
         "operationId": "GetTemplates",
@@ -4034,6 +4100,39 @@
             "method": "PUT"
           }
         ]
+      },
+      "TemplateListApiResource": {
+        "title": "TemplateListApiResource",
+        "description": "Represents a list of templates.",
+        "type": "object",
+        "properties": {
+          "$links": {
+            "type": "object",
+            "description": "The links for this resource, other endpoints that apply to this resource\nin it\u0027s current state.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Link"
+            },
+            "readOnly": true
+          },
+          "$object": {
+            "type": "string",
+            "description": "The object type of this resource, used to indicate to clients what they\nare dealing with (i.e. \u0027user\u0027, \u0027account\u0027, \u0027group\u0027).",
+            "readOnly": true
+          },
+          "$partial": {
+            "type": "boolean",
+            "description": "Gets or sets a value indicating whether or not this resource is \u0027partial\u0027, an indication that not all properties have been\npopulated for performance reasons and a client should reload from the \u0027self\u0027 link to retrieve all values."
+          },
+          "Templates": {
+            "type": "array",
+            "description": "The templates.",
+            "items": {
+              "$ref": "#/components/schemas/TemplateApiResource"
+            },
+            "readOnly": true
+          }
+        },
+        "additionalProperties": false
       },
       "TemplateNotificationRuleApiResource": {
         "title": "TemplateNotificationRuleApiResource",

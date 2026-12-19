@@ -1,0 +1,82 @@
+﻿Blueprint.SourceGenerator\Blueprint.SourceGenerator.Generators.ApiResources.ApiResourceSourceGenerator\TestNamespace.ActorResource_ObjectProperty.g.cs:
+
+#nullable enable
+
+namespace TestNamespace
+{
+    /// <remarks>
+    /// The object type of this resource is "actor".
+    /// </remarks>
+    public partial class ActorResource
+    {
+        /// <inheritdoc />
+        [global::System.Text.Json.Serialization.JsonPropertyName("$object")]
+        public override string Object => "actor";
+    }
+}
+
+Blueprint.SourceGenerator\Blueprint.SourceGenerator.Generators.ApiResources.ApiResourceSourceGenerator\TestNamespace.OrderResource_ObjectProperty.g.cs:
+
+#nullable enable
+
+namespace TestNamespace
+{
+    /// <remarks>
+    /// The object type of this resource is "order".
+    /// </remarks>
+    public partial class OrderResource
+    {
+        /// <inheritdoc />
+        [global::System.Text.Json.Serialization.JsonPropertyName("$object")]
+        public override string Object => "order";
+    }
+}
+
+Blueprint.SourceGenerator\Blueprint.SourceGenerator.Generators.ApiResources.ApiResourceSourceGenerator\TestNamespace.OrderResource_NestedResources.g.cs:
+
+#nullable enable
+
+namespace TestNamespace
+{
+    partial class OrderResource
+    {
+        /// <inheritdoc />
+        public override void WalkChildren(global::Blueprint.Model.ResourceWalker walker)
+        {
+            walker.WalkProperty(this.Customer, "Customer");
+            walker.WalkProperty(this.Approvers, "Approvers");
+            walker.WalkProperty(this.Watchers, "Watchers");
+            if (this.Contacts is { } items0)
+            {
+                foreach (var item0 in items0)
+                {
+                    walker.WalkProperty(item0.Value, "Contacts");
+                }
+            }
+            if (this.Addresses is { } items1)
+            {
+                foreach (var item1 in items1)
+                {
+                    if (item1 is { } holder2)
+                    {
+                        walker.WalkProperty(holder2.Resident, "Addresses.Resident");
+                    }
+                }
+            }
+            if (this.Shipping is { } holder3)
+            {
+                walker.WalkProperty(holder3.Resident, "Shipping.Resident");
+            }
+            if (this.Owner is { } holder4)
+            {
+                walker.WalkProperty(holder4.Value, "Owner.Value");
+            }
+            walker.WalkProperty(this.Reviewers, "Reviewers");
+            walker.WalkProperty(this.Extra, "Extra");
+            walker.WalkProperty(this.Optional, "Optional");
+            walker.WalkProperty(this.CreatedBy, "CreatedBy");
+        }
+    }
+}
+
+
