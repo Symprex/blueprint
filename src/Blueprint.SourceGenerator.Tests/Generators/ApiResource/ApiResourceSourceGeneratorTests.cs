@@ -381,6 +381,39 @@ namespace Blueprint.SourceGenerator.Tests.Generators.ApiResource
             result.Output.Count(static tree => tree.ToString().Contains("WalkChildren", StringComparison.Ordinal)).Should().Be(2);
         }
 
+        [Theory]
+        [InlineData("public override string Object => \"parent\";")]
+        [InlineData("")]
+        public void When_split_across_partial_declarations_with_base_lists_then_generates_once(string objectOverride)
+        {
+            // Each declaration with a base list was transformed, so both added the same sources and generation failed.
+            var source = $$"""
+                           public interface IMarker
+                           {
+                           }
+
+                           public partial class ChildResource : ApiResource
+                           {
+                           }
+
+                           public partial class ParentResource : ApiResource
+                           {
+                               {{objectOverride}}
+
+                               public ChildResource Child { get; set; }
+                           }
+
+                           public partial class ParentResource : IMarker
+                           {
+                           }
+                           """;
+
+            var result = Compile(source);
+
+            result.Diagnostics.Where(static d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Should().BeEmpty();
+            result.Output.Count(static tree => tree.ToString().Contains("WalkChildren", StringComparison.Ordinal)).Should().Be(1);
+        }
+
         [Fact]
         public void When_a_holder_is_reached_through_a_recursive_holder_first_then_its_resources_are_still_walked()
         {

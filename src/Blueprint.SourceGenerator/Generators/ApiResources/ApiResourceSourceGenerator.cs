@@ -99,7 +99,7 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
         var classNode = (ClassDeclarationSyntax)ctx.Node;
         var model = ctx.SemanticModel.GetDeclaredSymbol(classNode);
 
-        if (model is null || !model.InheritsFrom(apiResourceSymbol) || model.IsAbstract)
+        if (model is null || !model.InheritsFrom(apiResourceSymbol) || model.IsAbstract || !IsFirstDeclarationWithBaseList(model, classNode))
         {
             return null;
         }
@@ -166,6 +166,20 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
                 walkChildrenBody,
                 string.Join("\n", GetContainingTypeDeclarations(model)),
                 GetWalkChildrenHintStem(model)));
+    }
+
+    /// <summary>
+    /// Whether <paramref name="classNode"/> is the first of <paramref name="model"/>'s declarations that discovery takes
+    /// (one with a base list), so a resource split across several such <c>partial</c> declarations is generated once.
+    /// </summary>
+    private static bool IsFirstDeclarationWithBaseList(INamedTypeSymbol model, ClassDeclarationSyntax classNode)
+    {
+        var first = model.DeclaringSyntaxReferences
+            .Select(static r => r.GetSyntax())
+            .OfType<ClassDeclarationSyntax>()
+            .FirstOrDefault(static d => d.BaseList is not null);
+
+        return first is null || first == classNode;
     }
 
     /// <summary>
