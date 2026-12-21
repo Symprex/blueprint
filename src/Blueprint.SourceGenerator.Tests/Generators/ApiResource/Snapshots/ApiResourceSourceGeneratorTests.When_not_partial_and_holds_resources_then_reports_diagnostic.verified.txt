@@ -8,7 +8,7 @@ public partial class ChildResource : ApiResource
 }
 
 public class ParentResource : ApiResource
-             ^^^^^^^^^^^^^^ [Error:BP014] The class 'ParentResource' must be partial so that the resources its properties hold are linked; without partial they would be written with no links
+             ^^^^^^^^^^^^^^ [Error:BP014] The class 'ParentResource' must be partial so that the resources held in the properties of 'ParentResource' are linked; without partial they would be written with no links
 {
     public override string Object => "parent";
 

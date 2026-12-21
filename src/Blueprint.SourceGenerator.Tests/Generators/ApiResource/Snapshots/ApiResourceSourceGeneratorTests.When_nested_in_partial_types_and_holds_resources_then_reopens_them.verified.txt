@@ -1,0 +1,40 @@
+﻿Blueprint.SourceGenerator\Blueprint.SourceGenerator.Generators.ApiResources.ApiResourceSourceGenerator\TestNamespace.ChildResource_ObjectProperty.g.cs:
+
+#nullable enable
+
+namespace TestNamespace
+{
+    /// <remarks>
+    /// The object type of this resource is "child".
+    /// </remarks>
+    public partial class ChildResource
+    {
+        /// <inheritdoc />
+        [global::System.Text.Json.Serialization.JsonPropertyName("$object")]
+        public override string Object => "child";
+    }
+}
+
+Blueprint.SourceGenerator\Blueprint.SourceGenerator.Generators.ApiResources.ApiResourceSourceGenerator\TestNamespace.Outer.Middle.ParentResource_NestedResources.g.cs:
+
+#nullable enable
+
+namespace TestNamespace
+{
+    partial class Outer<TKey>
+    {
+        partial record struct Middle
+        {
+            partial class ParentResource
+            {
+                /// <inheritdoc />
+                public override void WalkChildren(global::Blueprint.Model.ResourceWalker walker)
+                {
+                    walker.WalkProperty(this.Child, "Child");
+                }
+            }
+        }
+    }
+}
+
+

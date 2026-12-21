@@ -20,8 +20,10 @@ namespace Blueprint.Model;
 /// <see cref="IReadOnlyCollection{T}"/>): a deferred sequence is built again when it is enumerated a second time, so the
 /// resources visited would not be the ones written, and its work would run twice. The build rejects a property declared as
 /// one (BP015); one reached through a property the compiler cannot see into (<see cref="object"/>, an interface, a type
-/// parameter) fails the walk here, unenumerated. A collection's items are taken to be alike: its enumeration stops at the
-/// first item that is neither a resource nor a resource collection.
+/// parameter) fails the walk here, unenumerated. A dictionary's values are walked. A collection's items need not be alike:
+/// nulls and items that are not resources are passed over, and an item that is itself a materialised collection is walked
+/// into. A root that is a deferred sequence is the exception: its enumeration stops at the first item that is not a resource,
+/// so a query of other values is not run to its end before the serializer runs it again.
 /// </para>
 /// </remarks>
 public sealed class ResourceWalker
@@ -83,6 +85,11 @@ public sealed class ResourceWalker
         {
             this.Enqueue(value);
         }
+        else if (value is IDictionary dictionary)
+        {
+            // A dictionary's entries are value types, so it is no IEnumerable<object>: its values are what may be resources.
+            this.Enqueue(dictionary.Values);
+        }
         else if (value is IEnumerable<object> or IAsyncEnumerable<object>)
         {
             throw new InvalidOperationException(
@@ -128,24 +135,45 @@ public sealed class ResourceWalker
             ? collection.GetEnumerable()
             : value as IEnumerable<object>;
 
-        // Every collection queued from a property is materialised (WalkProperty rejects any other), so only the root may be
-        // a deferred sequence.
         if (items is null)
         {
             return;
         }
 
+        // Every collection queued from a property is materialised (WalkProperty rejects any other), so only the root may be
+        // a deferred sequence. That one is not read to its end when what it yields is not resources, because the serializer
+        // will enumerate it again.
+        var deferred = value is not IApiResourceCollection && !IsMaterialisedCollection(value);
+
         foreach (var item in items)
         {
-            if (item is not (ILinkableResource or IApiResourceCollection))
+            switch (item)
             {
-                // If the first item is not linkable, assume all items are the same type
-                break;
-            }
+                case null:
+                    continue;
 
-            // An item may itself be a resource collection (a ListApiResource inside another collection), whose own items
-            // are walked in turn.
-            this.Enqueue(item);
+                // An item may itself be a resource collection (a ListApiResource inside another collection), whose own
+                // items are walked in turn.
+                case ILinkableResource or IApiResourceCollection:
+                    this.Enqueue(item);
+                    break;
+
+                case IDictionary dictionary:
+                    this.Enqueue(dictionary.Values);
+                    break;
+
+                case { } innerCollection when IsMaterialisedCollection(innerCollection):
+                    this.Enqueue(innerCollection);
+                    break;
+
+                default:
+                    if (deferred)
+                    {
+                        return;
+                    }
+
+                    break;
+            }
         }
     }
 }

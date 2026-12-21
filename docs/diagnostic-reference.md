@@ -22,7 +22,7 @@ For detailed explanations, see [compile-time-validation.md](compile-time-validat
 | BP011 | Error | Duplicate or empty descriptor name after the app's `[BlueprintAppOperationNames]` removal |
 | BP012 | Error | Response body member is open-typed |
 | BP013 | Error | Declared runtime type is not registered with the serializer context |
-| BP014 | Error | Class holding resources must be partial for them to be linked: without `partial` the generator cannot write its `WalkChildren` override, so the resources its properties hold would be written with no links. The **Add 'partial' modifier** code fix applies |
+| BP014 | Error | Class holding resources must be partial for them to be linked: without `partial` the generator cannot write its `WalkChildren` override, so the resources its properties hold would be written with no links. A resource nested in another type needs each type containing it to be `partial` too, and the diagnostic then names the one that is not. The **Add 'partial' modifier** code fix applies |
 | BP015 | Error | Property that may hold resources must be a materialised collection: an `IEnumerable<T>`, `IQueryable<T>` or `IAsyncEnumerable<T>` property (at any depth below a resource) whose items may be resources is not linked, because it may be built again when it is written. Declare it `IReadOnlyList<T>` and assign `.ToList()` |
 
 ### BP015 — deferred sequence that may hold resources

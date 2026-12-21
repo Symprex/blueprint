@@ -297,6 +297,96 @@ namespace Blueprint.SourceGenerator.Tests.Generators.ApiResource
         }
 
         [Fact]
+        public async Task When_nested_in_partial_types_and_holds_resources_then_reopens_them()
+        {
+            // The override used to be written at namespace scope, where it declared a new class that overrode nothing.
+            var source = """
+                         public partial class ChildResource : ApiResource
+                         {
+                         }
+
+                         public static partial class Outer<TKey>
+                         {
+                             public partial record struct Middle
+                             {
+                                 public partial class ParentResource : ApiResource
+                                 {
+                                     public override string Object => "parent";
+
+                                     public ChildResource Child { get; set; }
+                                 }
+                             }
+                         }
+                         """;
+
+            await Compile(source)
+                .VerifySuccessAsync(SnapshotsFolder);
+        }
+
+        [Fact]
+        public void When_nested_in_a_type_that_is_not_partial_and_holds_resources_then_reports_diagnostic_on_that_type()
+        {
+            var source = """
+                         public partial class ChildResource : ApiResource
+                         {
+                         }
+
+                         public class Outer
+                         {
+                             public partial class ParentResource : ApiResource
+                             {
+                                 public override string Object => "parent";
+
+                                 public ChildResource Child { get; set; }
+                             }
+                         }
+                         """;
+
+            var result = Compile(source);
+
+            var diagnostic = result.Diagnostics.Should().ContainSingle(static d => d.Id == "BP014").Which;
+
+            diagnostic.GetMessage().Should().Contain("'Outer' must be partial").And.Contain("properties of 'ParentResource'");
+            diagnostic.Location.SourceTree!.ToString().Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length)
+                .Should().Be("Outer", "the code fix makes the type the diagnostic points at partial");
+        }
+
+        [Fact]
+        public void When_a_holder_is_reached_through_a_recursive_holder_first_then_its_resources_are_still_walked()
+        {
+            // Classifying Next while Holder was still being classified took Holder to hold nothing, and that was remembered:
+            // Second's walk then left out the child Second.Holder.Child holds.
+            var source = """
+                         public partial class ChildResource : ApiResource
+                         {
+                         }
+
+                         public class Holder
+                         {
+                             public Linked Next { get; set; }
+
+                             public ChildResource Child { get; set; }
+                         }
+
+                         public class Linked
+                         {
+                             public Holder Holder { get; set; }
+                         }
+
+                         public partial class ParentResource : ApiResource
+                         {
+                             public Holder First { get; set; }
+
+                             public Linked Second { get; set; }
+                         }
+                         """;
+
+            var generated = Compile(source).Output.Select(static tree => tree.ToString()).Single(static text => text.Contains("WalkChildren", StringComparison.Ordinal));
+
+            generated.Should().Contain("\"Second.Holder.Child\"");
+        }
+
+        [Fact]
         public void When_overrides_WalkChildren_then_does_not_generate_it()
         {
             var source = """
@@ -379,6 +469,8 @@ namespace Blueprint.SourceGenerator.Tests.Generators.ApiResource
             { "System.Collections.Generic.IEnumerable<Holder>", "Items" },
             { "LazyHolder", "Items.Lines" },
             { "System.Collections.Generic.List<LazyHolder>", "Items.Lines" },
+            { "AsyncHolder", "Items.Lines" },
+            { "System.Collections.Generic.List<System.Collections.Generic.IEnumerable<ChildResource>>", "Items" },
         };
 
         [Theory]
@@ -444,6 +536,11 @@ namespace Blueprint.SourceGenerator.Tests.Generators.ApiResource
                      public class LazyHolder
                      {
                          public System.Collections.Generic.IEnumerable<ChildResource> Lines { get; set; }
+                     }
+
+                     public class AsyncHolder
+                     {
+                         public System.Collections.Generic.IAsyncEnumerable<ChildResource> Lines { get; set; }
                      }
 
                      public partial class ParentResource<TItem> : ApiResource

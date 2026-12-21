@@ -18,7 +18,9 @@ namespace Blueprint.SourceGenerator.Generators.ApiResources;
 /// <list type="bullet">
 /// <item>a resource or resource collection (<c>ILinkableResource</c>, <c>IApiResourceCollection</c>), <see cref="object"/>,
 /// an interface outside <c>System</c>, or a type parameter that may be a reference type, which is handed over as it is;</item>
-/// <item>a collection of those, which is handed over as it is and enumerated by the walker;</item>
+/// <item>a collection of those, which is handed over as it is and enumerated by the walker, unless the walker could not take
+/// it as materialised (an <c>ICollection&lt;T&gt;</c> alone) or its items are collections, whose items are then handed over
+/// one by one;</item>
 /// <item>a dictionary, or a collection of plain classes, that holds one, which is enumerated here;</item>
 /// <item>a plain class or struct outside <c>System</c> (an <c>Expandable&lt;T&gt;</c> included) that has such a property,
 /// whose properties are handed over in turn. A plain class already on the path (an <c>Address</c> with a <c>Previous</c>
@@ -44,9 +46,14 @@ internal sealed class ChildWalkPlanner
     private const int JsonIgnoreAlways = 1;
 
     private readonly Dictionary<ITypeSymbol, HoldKind> _kinds = new(SymbolEqualityComparer.Default);
-    private readonly HashSet<ITypeSymbol> _classifying = new(SymbolEqualityComparer.Default);
     private readonly HashSet<ITypeSymbol> _emitting = new(SymbolEqualityComparer.Default);
     private readonly List<DeferredSequence> _deferredSequences;
+
+    // Each type being classified, with its depth in the classification under way.
+    private readonly Dictionary<ITypeSymbol, int> _classifying = new(SymbolEqualityComparer.Default);
+
+    // The depth of the shallowest type still being classified that a classification under way took to hold nothing.
+    private int _shallowestAssumed = int.MaxValue;
     private Location? _location;
     private int _variableIndex;
 
@@ -238,6 +245,30 @@ internal sealed class ChildWalkPlanner
         return IsCollection(type) || type.AllInterfaces.Any(IsCollection);
     }
 
+    /// <summary>
+    /// Whether the runtime walker takes a value of <paramref name="type"/> as materialised without reflecting over it: an array,
+    /// a non-generic <c>ICollection</c>, or an <c>IReadOnlyCollection&lt;T&gt;</c> of a reference type, which converts to
+    /// <c>IReadOnlyCollection&lt;object&gt;</c>. An <c>ICollection&lt;T&gt;</c> alone does not convert, so its items are
+    /// handed over one by one instead.
+    /// </summary>
+    private static bool WalkerTakesAsMaterialised(ITypeSymbol type, ITypeSymbol itemType)
+    {
+        static bool IsNonGenericCollection(ITypeSymbol candidate)
+        {
+            return candidate.ToDisplayString() == "System.Collections.ICollection";
+        }
+
+        static bool IsReadOnlyCollection(ITypeSymbol candidate)
+        {
+            return candidate.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IReadOnlyCollection_T;
+        }
+
+        return type is IArrayTypeSymbol
+            || IsNonGenericCollection(type)
+            || type.AllInterfaces.Any(IsNonGenericCollection)
+            || (itemType.IsReferenceType && (IsReadOnlyCollection(type) || type.AllInterfaces.Any(IsReadOnlyCollection)));
+    }
+
     private static ITypeSymbol? GetAsyncElementType(ITypeSymbol type)
     {
         static bool IsAsyncEnumerable(ITypeSymbol candidate)
@@ -264,15 +295,32 @@ internal sealed class ChildWalkPlanner
         }
 
         // A type being classified further up is taken to hold nothing through this path; its own classification decides.
-        if (!this._classifying.Add(type))
+        if (this._classifying.TryGetValue(type, out var ancestorDepth))
         {
+            this._shallowestAssumed = Math.Min(this._shallowestAssumed, ancestorDepth);
             return HoldKind.None;
         }
+
+        var depth = this._classifying.Count;
+
+        this._classifying.Add(type, depth);
 
         var kind = this.ClassifyCore(type);
 
         this._classifying.Remove(type);
-        this._kinds[type] = kind;
+
+        // "Holds nothing" may rest on an ancestor taken to hold nothing while it was still being classified, which its own
+        // classification can overturn, so that answer is not remembered. Any other answer stands whatever the ancestor turns
+        // out to hold, as does one that rested only on this type or a type below it.
+        if (kind != HoldKind.None || this._shallowestAssumed >= depth)
+        {
+            this._kinds[type] = kind;
+        }
+
+        if (this._shallowestAssumed >= depth)
+        {
+            this._shallowestAssumed = int.MaxValue;
+        }
 
         return kind;
     }
@@ -307,10 +355,21 @@ internal sealed class ChildWalkPlanner
             {
                 HoldKind.None => HoldKind.None,
 
-                // A collection of resources (or of collections of them) is handed over whole: the walker enumerates it.
-                HoldKind.Walk when valueSuffix.Length == 0 => HoldKind.Walk,
+                // A collection of resources is handed over whole when the walker will take it as materialised: the walker
+                // enumerates it. Otherwise its items are handed over one by one, as are items that are collections, so that a
+                // deferred one is reported.
+                HoldKind.Walk when valueSuffix.Length == 0
+                    && GetElementType(itemType) is null
+                    && GetAsyncElementType(itemType) is null
+                    && WalkerTakesAsMaterialised(type, itemType) => HoldKind.Walk,
                 _ => HoldKind.Enumerate,
             };
+        }
+
+        // An async sequence is never materialised, but a holder with one is entered so that it is reported (BP015).
+        if (GetAsyncElementType(type) is { } asyncElementType)
+        {
+            return this.Classify(GetItemType(asyncElementType).ItemType) == HoldKind.None ? HoldKind.None : HoldKind.Walk;
         }
 
         if (type.ContainingNamespace.IsSystemNamespace())

@@ -33,7 +33,7 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
     private static readonly DiagnosticDescriptor _missingPartialForNestedResourcesRule = new(
         id: "BP014",
         title: "Class holding resources must be partial for them to be linked",
-        messageFormat: "The class '{0}' must be partial so that the resources its properties hold are linked; without partial they would be written with no links",
+        messageFormat: "The class '{0}' must be partial so that the resources held in the properties of '{1}' are linked; without partial they would be written with no links",
         category: "ApiResourceSourceGenerator",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -83,7 +83,7 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
                 if (classToGenerate.WalkChildrenBody is { } walkChildrenBody)
                 {
                     spc.AddSource(
-                        GeneratedNamespace.Qualify(classToGenerate.Namespace, $"{classToGenerate.ClassName}_NestedResources.g.cs"),
+                        WalkChildrenHintName(classToGenerate),
                         SourceText.From(GenerateWalkChildren(classToGenerate, walkChildrenBody), Encoding.UTF8));
                 }
             });
@@ -134,10 +134,22 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
 
             if (!isPartial && walkChildrenBody is not null)
             {
-                diagnostics.Add(new DiagnosticInfo(_missingPartialForNestedResourcesRule, classNode.Identifier.GetLocation(), [model.Name]));
+                diagnostics.Add(new DiagnosticInfo(_missingPartialForNestedResourcesRule, classNode.Identifier.GetLocation(), [model.Name, model.Name]));
             }
 
             return Result<ClassToGenerate>.Failure(diagnostics.ToArray());
+        }
+
+        // A nested resource's override is written inside its containing types, so each must be partial to be reopened.
+        if (walkChildrenBody is not null && FindContainingTypeNotPartial(model) is { } notPartial)
+        {
+            var location = notPartial.DeclaringSyntaxReferences
+                .Select(static r => r.GetSyntax())
+                .OfType<TypeDeclarationSyntax>()
+                .Select(static d => d.Identifier.GetLocation())
+                .FirstOrDefault() ?? classNode.Identifier.GetLocation();
+
+            return Result<ClassToGenerate>.Failure(new[] { new DiagnosticInfo(_missingPartialForNestedResourcesRule, location, [notPartial.Name, model.Name]) });
         }
 
         // Check for explicit [ResourceObjectName("name")] or [JsonSchema("Name")] overrides
@@ -151,7 +163,77 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
                 model.ImplementsInterface(apiResourceCollectionSymbol),
                 explicitName,
                 needsObject,
-                walkChildrenBody));
+                walkChildrenBody,
+                string.Join("\n", GetContainingTypeDeclarations(model)),
+                string.Join(".", GetContainingTypeNames(model))));
+    }
+
+    /// <summary>
+    /// The outermost type containing <paramref name="type"/> that is not declared <c>partial</c>, or <see langword="null"/>
+    /// when every containing type is.
+    /// </summary>
+    private static INamedTypeSymbol? FindContainingTypeNotPartial(INamedTypeSymbol type)
+    {
+        INamedTypeSymbol? notPartial = null;
+
+        for (var containing = type.ContainingType; containing is not null; containing = containing.ContainingType)
+        {
+            var isPartial = containing.DeclaringSyntaxReferences
+                .Select(static r => r.GetSyntax())
+                .OfType<TypeDeclarationSyntax>()
+                .Any(static d => d.Modifiers.Any(SyntaxKind.PartialKeyword));
+
+            if (!isPartial)
+            {
+                notPartial = containing;
+            }
+        }
+
+        return notPartial;
+    }
+
+    /// <summary>
+    /// The names of the types containing <paramref name="type"/>, outermost first.
+    /// </summary>
+    private static IEnumerable<string> GetContainingTypeNames(INamedTypeSymbol type)
+    {
+        var names = new List<string>();
+
+        for (var containing = type.ContainingType; containing is not null; containing = containing.ContainingType)
+        {
+            names.Insert(0, containing.Name);
+        }
+
+        return names;
+    }
+
+    /// <summary>
+    /// The partial declarations that reopen the types containing <paramref name="type"/>, outermost first, such as
+    /// <c>partial class Outer&lt;TKey&gt;</c>.
+    /// </summary>
+    private static IEnumerable<string> GetContainingTypeDeclarations(INamedTypeSymbol type)
+    {
+        var declarations = new List<string>();
+
+        for (var containing = type.ContainingType; containing is not null; containing = containing.ContainingType)
+        {
+            var keyword = containing switch
+            {
+                { IsRecord: true, TypeKind: TypeKind.Struct } => "record struct",
+                { IsRecord: true } => "record",
+                { TypeKind: TypeKind.Struct } => "struct",
+                { TypeKind: TypeKind.Interface } => "interface",
+                _ => "class",
+            };
+
+            var typeParameters = containing.TypeParameters.Length == 0
+                ? string.Empty
+                : "<" + string.Join(", ", containing.TypeParameters.Select(static p => p.Name)) + ">";
+
+            declarations.Insert(0, $"partial {keyword} {containing.Name}{typeParameters}");
+        }
+
+        return declarations;
     }
 
     /// <summary>
@@ -252,16 +334,43 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
             });
         }
 
+        // A nested resource is reached by reopening each type that contains it, outermost first.
+        var containingTypes = classToGenerate.ContainingTypeDeclarations.Length == 0
+            ? []
+            : classToGenerate.ContainingTypeDeclarations.Split('\n');
+
+        void WriteContained(ICodeWriter containedWriter, int index)
+        {
+            if (index == containingTypes.Length)
+            {
+                WriteClass(containedWriter);
+                return;
+            }
+
+            containedWriter.Block(containingTypes[index], innerWriter => WriteContained(innerWriter, index + 1));
+        }
+
         if (classToGenerate.Namespace.Length == 0)
         {
-            WriteClass(writer);
+            WriteContained(writer, 0);
         }
         else
         {
-            writer.Block($"namespace {classToGenerate.Namespace}", WriteClass);
+            writer.Block($"namespace {classToGenerate.Namespace}", namespaceWriter => WriteContained(namespaceWriter, 0));
         }
 
         return writer.Render();
+    }
+
+    /// <summary>
+    /// The name a resource's generated walk file is added under: its containing types' names before its own, so that two
+    /// nested resources of one name in one namespace do not collide.
+    /// </summary>
+    private static string WalkChildrenHintName(ClassToGenerate classToGenerate)
+    {
+        var prefix = classToGenerate.ContainingTypeNames.Length == 0 ? string.Empty : classToGenerate.ContainingTypeNames + ".";
+
+        return GeneratedNamespace.Qualify(classToGenerate.Namespace, $"{prefix}{classToGenerate.ClassName}_NestedResources.g.cs");
     }
 
     /// <summary>
@@ -275,7 +384,19 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
     /// <param name="ExplicitName">An explicit object name from <c>[ResourceObjectName]</c> or <c>[JsonSchema]</c>, or null for type-name derivation.</param>
     /// <param name="NeedsObject">Whether the resource has no <c>Object</c> of its own, so one is generated.</param>
     /// <param name="WalkChildrenBody">The rendered statements of the <c>WalkChildren</c> override, or null when none is generated.</param>
-    private record ClassToGenerate(string FullClassName, string Namespace, string ClassName, bool IsEnumerable, string? ExplicitName, bool NeedsObject, string? WalkChildrenBody);
+    /// <param name="ContainingTypeDeclarations">The partial declarations reopening the types that contain a nested resource,
+    /// outermost first and one to a line, or empty for a resource that is not nested.</param>
+    /// <param name="ContainingTypeNames">The names of those types joined with dots, or empty.</param>
+    private record ClassToGenerate(
+        string FullClassName,
+        string Namespace,
+        string ClassName,
+        bool IsEnumerable,
+        string? ExplicitName,
+        bool NeedsObject,
+        string? WalkChildrenBody,
+        string ContainingTypeDeclarations,
+        string ContainingTypeNames);
 
     /// <summary>
     /// The names of the <see cref="ApiResourceSourceGenerator"/> stages, used in particular to test for the

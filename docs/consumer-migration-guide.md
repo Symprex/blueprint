@@ -1572,7 +1572,8 @@ What you should check:
   data per resource does that load for every nested one too; cache it per request.
 - **BP014 (error):** the walk step is a `WalkChildren` override the generator writes into a `partial` resource. A
   resource that holds resources but is not `partial` would get none, so the build fails. Make it `partial` (the **Add
-  'partial' modifier** code fix does).
+  'partial' modifier** code fix does). A resource nested in another type is written inside it, so each containing type
+  must be `partial` too; the diagnostic names the one that is not.
 - **BP015 (error):** a property declared `IEnumerable<T>`, `IQueryable<T>` or `IAsyncEnumerable<T>` whose items may be
   resources (through `object`, an interface or a type parameter too, and inside a plain class held by the resource) fails
   the build: the serializer would build the sequence again, so its resources could not be linked. Declare it
