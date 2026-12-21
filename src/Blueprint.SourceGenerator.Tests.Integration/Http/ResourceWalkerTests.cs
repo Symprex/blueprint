@@ -95,6 +95,52 @@ public class ResourceWalkerTests
         visitor.Visited.Should().Equal(holder, product);
     }
 
+    [Fact]
+    public void A_deferred_sequence_inside_a_collection_held_through_object_fails_the_walk_unenumerated()
+    {
+        // The deferred item used to be passed over, so its resources were written with no links checked.
+        var enumerated = false;
+
+        IEnumerable<NestedProductApiResource> Related()
+        {
+            enumerated = true;
+            yield return new NestedProductApiResource { Id = "p1" };
+        }
+
+        var holder = new WalkedShapesApiResource { Anything = new List<object> { Related() } };
+
+        var walk = () => ResourceWalker.Walk(holder, new RecordingVisitor());
+
+        walk.Should().Throw<InvalidOperationException>()
+            .WithMessage("*'Anything'*'WalkedShapesApiResource'*deferred sequence*");
+        enumerated.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_plain_class_held_in_a_resource_collection_is_walked_into()
+    {
+        var product = new NestedProductApiResource { Id = "p1" };
+        var holders = new ListApiResource<WalkedHolder>([new WalkedHolder { Product = product }]);
+        var holder = new WalkedShapesApiResource { Holders = holders };
+        var visitor = new RecordingVisitor();
+
+        ResourceWalker.Walk(holder, visitor);
+
+        visitor.Visited.Should().Equal(holder, holders, product);
+    }
+
+    [Fact]
+    public void A_plain_class_held_through_an_interface_that_exposes_a_resource_is_walked_into()
+    {
+        var product = new NestedProductApiResource { Id = "p1" };
+        var holder = new WalkedShapesApiResource { Shaped = new WalkedHolder { Product = product } };
+        var visitor = new RecordingVisitor();
+
+        ResourceWalker.Walk(holder, visitor);
+
+        visitor.Visited.Should().Equal(holder, product);
+    }
+
     private sealed class RecordingVisitor : IResourceVisitor
     {
         public List<ILinkableResource> Visited { get; } = [];
@@ -125,6 +171,30 @@ public partial class WalkedShapesApiResource : ApiResource
 
     /// <summary>Gets or sets a value the compiler cannot see into.</summary>
     public object? Anything { get; set; }
+
+    /// <summary>Gets or sets a resource collection of plain classes that hold resources.</summary>
+    public ListApiResource<WalkedHolder>? Holders { get; set; }
+
+    /// <summary>Gets or sets a value seen only through an interface that exposes a resource.</summary>
+    public IWalkedHolder? Shaped { get; set; }
+}
+
+/// <summary>
+/// An interface that exposes a resource, which a plain class implements.
+/// </summary>
+public interface IWalkedHolder
+{
+    /// <summary>Gets the product held.</summary>
+    NestedProductApiResource? Product { get; }
+}
+
+/// <summary>
+/// A plain class, not a resource, that holds one.
+/// </summary>
+public sealed class WalkedHolder : IWalkedHolder
+{
+    /// <inheritdoc />
+    public NestedProductApiResource? Product { get; set; }
 }
 
 /// <summary>

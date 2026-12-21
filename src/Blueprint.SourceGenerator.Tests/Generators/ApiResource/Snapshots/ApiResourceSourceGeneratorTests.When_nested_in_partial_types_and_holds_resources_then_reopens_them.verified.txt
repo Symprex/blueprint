@@ -15,7 +15,7 @@ namespace TestNamespace
     }
 }
 
-Blueprint.SourceGenerator\Blueprint.SourceGenerator.Generators.ApiResources.ApiResourceSourceGenerator\TestNamespace.Outer.Middle.ParentResource_NestedResources.g.cs:
+Blueprint.SourceGenerator\Blueprint.SourceGenerator.Generators.ApiResources.ApiResourceSourceGenerator\TestNamespace.Outer`1.Middle.ParentResource_NestedResources.g.cs:
 
 #nullable enable
 

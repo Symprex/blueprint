@@ -352,6 +352,36 @@ namespace Blueprint.SourceGenerator.Tests.Generators.ApiResource
         }
 
         [Fact]
+        public void When_two_resources_differ_only_in_arity_then_each_gets_its_own_walk()
+        {
+            // Both walks used to be added under one hint name, which failed generation.
+            var source = """
+                         public partial class ChildResource : ApiResource
+                         {
+                         }
+
+                         public partial class Envelope<T> : ApiResource
+                         {
+                             public override string Object => "envelope";
+
+                             public ChildResource Child { get; set; }
+                         }
+
+                         public partial class Envelope<T, U> : ApiResource
+                         {
+                             public override string Object => "envelope2";
+
+                             public ChildResource Child { get; set; }
+                         }
+                         """;
+
+            var result = Compile(source);
+
+            result.Diagnostics.Where(static d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Should().BeEmpty();
+            result.Output.Count(static tree => tree.ToString().Contains("WalkChildren", StringComparison.Ordinal)).Should().Be(2);
+        }
+
+        [Fact]
         public void When_a_holder_is_reached_through_a_recursive_holder_first_then_its_resources_are_still_walked()
         {
             // Classifying Next while Holder was still being classified took Holder to hold nothing, and that was remembered:

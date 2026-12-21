@@ -29,7 +29,7 @@ namespace Blueprint.Model;
 public sealed class ResourceWalker
 {
     private readonly HashSet<object> _queued = new(ReferenceEqualityComparer.Instance);
-    private readonly Queue<object> _pending = new();
+    private readonly Queue<Pending> _pending = new();
     private readonly IResourceVisitor _visitor;
 
     // The resource whose children are being walked, which an error names.
@@ -56,7 +56,7 @@ public sealed class ResourceWalker
         var walker = new ResourceWalker(visitor);
 
         walker._queued.Add(root);
-        walker.Step(root);
+        walker.Step(new Pending(root, null, null));
 
         while (walker._pending.TryDequeue(out var next))
         {
@@ -77,26 +77,11 @@ public sealed class ResourceWalker
     {
         if (value is null or ILinkableResource or IApiResourceCollection)
         {
-            this.Enqueue(value);
+            this.Enqueue(value, null, null);
             return;
         }
 
-        if (IsMaterialisedCollection(value))
-        {
-            this.Enqueue(value);
-        }
-        else if (value is IDictionary dictionary)
-        {
-            // A dictionary's entries are value types, so it is no IEnumerable<object>: its values are what may be resources.
-            this.Enqueue(dictionary.Values);
-        }
-        else if (value is IEnumerable<object> or IAsyncEnumerable<object>)
-        {
-            throw new InvalidOperationException(
-                $"The '{property}' property of '{this._holder?.GetType().Name}' holds a deferred sequence ('{value.GetType().Name}'), "
-                + "whose resources cannot be reached without enumerating it a second time. Materialise it before returning the "
-                + "resource, for example with .ToList().");
-        }
+        this.EnqueueHeld(value, property, this._holder?.GetType().Name);
     }
 
     private static bool IsMaterialisedCollection(object value)
@@ -104,7 +89,32 @@ public sealed class ResourceWalker
         return value is IEnumerable<object> and (ICollection or IReadOnlyCollection<object>);
     }
 
-    private void Enqueue(object? value)
+    /// <summary>
+    /// Queues a value held, directly or inside a collection, by <paramref name="property"/> of the resource named
+    /// <paramref name="holder"/>: a materialised collection, or a dictionary's values, is queued with that property so a
+    /// deferred sequence found inside it can be named, and a deferred sequence fails the walk unenumerated.
+    /// </summary>
+    private void EnqueueHeld(object value, string property, string? holder)
+    {
+        if (IsMaterialisedCollection(value))
+        {
+            this.Enqueue(value, property, holder);
+        }
+        else if (value is IDictionary dictionary)
+        {
+            // A dictionary's entries are value types, so it is no IEnumerable<object>: its values are what may be resources.
+            this.Enqueue(dictionary.Values, property, holder);
+        }
+        else if (value is IEnumerable<object> or IAsyncEnumerable<object>)
+        {
+            throw new InvalidOperationException(
+                $"The '{property}' property of '{holder}' holds a deferred sequence ('{value.GetType().Name}'), "
+                + "whose resources cannot be reached without enumerating it a second time. Materialise it before returning the "
+                + "resource, for example with .ToList().");
+        }
+    }
+
+    private void Enqueue(object? value, string? property, string? holder)
     {
         if (value is null)
         {
@@ -113,12 +123,14 @@ public sealed class ResourceWalker
 
         if (this._queued.Add(value))
         {
-            this._pending.Enqueue(value);
+            this._pending.Enqueue(new Pending(value, property, holder));
         }
     }
 
-    private void Step(object value)
+    private void Step(Pending pending)
     {
+        var value = pending.Value;
+
         if (value is ILinkableResource linkable)
         {
             this._visitor.Visit(linkable);
@@ -155,15 +167,21 @@ public sealed class ResourceWalker
                 // An item may itself be a resource collection (a ListApiResource inside another collection), whose own
                 // items are walked in turn.
                 case ILinkableResource or IApiResourceCollection:
-                    this.Enqueue(item);
+                    this.Enqueue(item, null, null);
+                    break;
+
+                // Inside a collection a property holds, an item is held by that property, so a deferred one fails the walk
+                // as the property itself would.
+                case { } held when pending.Property is { } property:
+                    this.EnqueueHeld(held, property, pending.Holder);
                     break;
 
                 case IDictionary dictionary:
-                    this.Enqueue(dictionary.Values);
+                    this.Enqueue(dictionary.Values, null, null);
                     break;
 
                 case { } innerCollection when IsMaterialisedCollection(innerCollection):
-                    this.Enqueue(innerCollection);
+                    this.Enqueue(innerCollection, null, null);
                     break;
 
                 default:
@@ -176,4 +194,13 @@ public sealed class ResourceWalker
             }
         }
     }
+
+    /// <summary>
+    /// A value waiting to be walked.
+    /// </summary>
+    /// <param name="Value">The value.</param>
+    /// <param name="Property">The property that holds it, directly or inside a collection, when it is a collection reached
+    /// through one; otherwise <see langword="null"/>.</param>
+    /// <param name="Holder">The name of the resource type that property belongs to.</param>
+    private readonly record struct Pending(object Value, string? Property, string? Holder);
 }

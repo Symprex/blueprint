@@ -165,7 +165,7 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
                 needsObject,
                 walkChildrenBody,
                 string.Join("\n", GetContainingTypeDeclarations(model)),
-                string.Join(".", GetContainingTypeNames(model))));
+                GetWalkChildrenHintStem(model)));
     }
 
     /// <summary>
@@ -193,18 +193,20 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
     }
 
     /// <summary>
-    /// The names of the types containing <paramref name="type"/>, outermost first.
+    /// The name, below its namespace, that <paramref name="type"/>'s walk is added under: the names of its containing types
+    /// and its own, outermost first and joined with dots, each with its generic arity (<c>Outer`1.Envelope`2</c>), so that no
+    /// two resources in one namespace share one.
     /// </summary>
-    private static IEnumerable<string> GetContainingTypeNames(INamedTypeSymbol type)
+    private static string GetWalkChildrenHintStem(INamedTypeSymbol type)
     {
         var names = new List<string>();
 
-        for (var containing = type.ContainingType; containing is not null; containing = containing.ContainingType)
+        for (var current = type; current is not null; current = current.ContainingType)
         {
-            names.Insert(0, containing.Name);
+            names.Insert(0, current.Arity == 0 ? current.Name : $"{current.Name}`{current.Arity}");
         }
 
-        return names;
+        return string.Join(".", names);
     }
 
     /// <summary>
@@ -363,14 +365,12 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
     }
 
     /// <summary>
-    /// The name a resource's generated walk file is added under: its containing types' names before its own, so that two
-    /// nested resources of one name in one namespace do not collide.
+    /// The name a resource's generated walk file is added under: its containing types' names before its own, each with its
+    /// generic arity, so that two resources of one name in one namespace do not collide.
     /// </summary>
     private static string WalkChildrenHintName(ClassToGenerate classToGenerate)
     {
-        var prefix = classToGenerate.ContainingTypeNames.Length == 0 ? string.Empty : classToGenerate.ContainingTypeNames + ".";
-
-        return GeneratedNamespace.Qualify(classToGenerate.Namespace, $"{prefix}{classToGenerate.ClassName}_NestedResources.g.cs");
+        return GeneratedNamespace.Qualify(classToGenerate.Namespace, $"{classToGenerate.WalkChildrenHintStem}_NestedResources.g.cs");
     }
 
     /// <summary>
@@ -386,7 +386,7 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
     /// <param name="WalkChildrenBody">The rendered statements of the <c>WalkChildren</c> override, or null when none is generated.</param>
     /// <param name="ContainingTypeDeclarations">The partial declarations reopening the types that contain a nested resource,
     /// outermost first and one to a line, or empty for a resource that is not nested.</param>
-    /// <param name="ContainingTypeNames">The names of those types joined with dots, or empty.</param>
+    /// <param name="WalkChildrenHintStem">The name, below its namespace, the walk is added under.</param>
     private record ClassToGenerate(
         string FullClassName,
         string Namespace,
@@ -396,7 +396,7 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
         bool NeedsObject,
         string? WalkChildrenBody,
         string ContainingTypeDeclarations,
-        string ContainingTypeNames);
+        string WalkChildrenHintStem);
 
     /// <summary>
     /// The names of the <see cref="ApiResourceSourceGenerator"/> stages, used in particular to test for the

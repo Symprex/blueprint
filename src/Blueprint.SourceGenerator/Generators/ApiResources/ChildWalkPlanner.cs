@@ -17,7 +17,9 @@ namespace Blueprint.SourceGenerator.Generators.ApiResources;
 /// </para>
 /// <list type="bullet">
 /// <item>a resource or resource collection (<c>ILinkableResource</c>, <c>IApiResourceCollection</c>), <see cref="object"/>,
-/// an interface outside <c>System</c>, or a type parameter that may be a reference type, which is handed over as it is;</item>
+/// an interface outside <c>System</c>, or a type parameter that may be a reference type, which is handed over as it is. An
+/// interface whose own members may hold a resource is also entered through them, and a resource collection whose items are
+/// plain classes that hold one has each item entered, since the walker passes over a value that is not a resource;</item>
 /// <item>a collection of those, which is handed over as it is and enumerated by the walker, unless the walker could not take
 /// it as materialised (an <c>ICollection&lt;T&gt;</c> alone) or its items are collections, whose items are then handed over
 /// one by one;</item>
@@ -142,6 +144,7 @@ internal sealed class ChildWalkPlanner
         {
             case HoldKind.Walk:
                 writer.AppendLine($"walker.WalkProperty({expression}, \"{path}\");");
+                this.EmitWalkBeyond(writer, type, expression, path);
                 return true;
 
             case HoldKind.Enumerate:
@@ -153,6 +156,72 @@ internal sealed class ChildWalkPlanner
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// Writes what the walker cannot reach on its own from a value it is handed: the members of an interface that expose a
+    /// resource (the value may be a plain class, which the walker passes over), and the plain classes a resource collection
+    /// holds (whose items the walker enumerates but does not enter).
+    /// </summary>
+    private void EmitWalkBeyond(ICodeWriter writer, ITypeSymbol type, string expression, string path)
+    {
+        if (type.TypeKind == TypeKind.Interface && !IsResource(type))
+        {
+            this.EmitEntry(writer, type, expression, path);
+            return;
+        }
+
+        if (GetResourceCollectionItemType(type) is not { } itemType
+            || this.Classify(itemType) is not (HoldKind.Enter or HoldKind.Enumerate))
+        {
+            return;
+        }
+
+        var index = this._variableIndex++;
+        var collection = $"collection{index}";
+        var item = $"item{index}";
+        var typedItem = $"typedItem{index}";
+        var body = new SourceWriter(IndentStyle.Spaces);
+
+        if (!this.Emit(body, itemType, typedItem, path))
+        {
+            return;
+        }
+
+        var rendered = body.Render();
+        var itemTypeName = itemType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+        writer.If(
+            $"{expression} is global::{ResourceCollectionName} {collection}",
+            ifWriter => ifWriter.Block(
+                $"foreach (var {item} in {collection}.GetEnumerable())",
+                loopWriter => loopWriter.If($"{item} is {itemTypeName} {typedItem}", itemWriter => AppendRendered(itemWriter, rendered))));
+    }
+
+    /// <summary>
+    /// The item type of a resource collection (<c>ListApiResource&lt;T&gt;</c>, <c>PagedApiResource&lt;T&gt;</c> or one of the
+    /// consumer's own), read from the element type of its public <c>Values</c>, or <see langword="null"/> when
+    /// <paramref name="type"/> is no resource collection or declares no such property.
+    /// </summary>
+    private static ITypeSymbol? GetResourceCollectionItemType(ITypeSymbol type)
+    {
+        if (!type.AllInterfaces.Any(static i => i.ToDisplayString() == ResourceCollectionName))
+        {
+            return null;
+        }
+
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            var values = current.GetMembers("Values").OfType<IPropertySymbol>()
+                .FirstOrDefault(static p => p.DeclaredAccessibility == Accessibility.Public && !p.IsStatic);
+
+            if (values is not null)
+            {
+                return GetElementType(values.Type) is { } elementType ? Unwrap(elementType) : null;
+            }
+        }
+
+        return null;
     }
 
     private bool EmitEnumeration(ICodeWriter writer, ITypeSymbol type, string expression, string path)
@@ -473,7 +542,12 @@ internal sealed class ChildWalkPlanner
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
 
-        for (var current = type; current is not null; current = current.BaseType)
+        // An interface has no base type: the interfaces it extends declare the rest of what it exposes.
+        var declaringTypes = type.TypeKind == TypeKind.Interface
+            ? new[] { type }.Concat(type.AllInterfaces)
+            : BaseTypesAndSelf(type);
+
+        foreach (var current in declaringTypes)
         {
             if (IsBlueprintResource(current))
             {
@@ -496,6 +570,14 @@ internal sealed class ChildWalkPlanner
                     yield return property;
                 }
             }
+        }
+    }
+
+    private static IEnumerable<ITypeSymbol> BaseTypesAndSelf(ITypeSymbol type)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            yield return current;
         }
     }
 

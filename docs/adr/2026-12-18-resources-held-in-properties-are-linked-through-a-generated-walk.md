@@ -48,7 +48,9 @@ allowed: a property declared as a deferred sequence that may hold a resource fai
 cannot see, held through `object`, an interface or a type parameter, fails the link step at run time. Each call passes the
 property's path so that error can name it. A plain class already on the path is not entered again, so a recursive plain
 class is walked one level deep. A collection's items need not be alike: nulls and other values are passed over, and an
-item that is itself a materialised collection or a dictionary is walked into. A resource that is not `partial`, or is
+item that is itself a materialised collection or a dictionary is walked into; a deferred sequence inside a collection a
+property holds fails as the property would. A property typed as an interface is also entered through the interface's own
+members, and a resource collection of plain classes has each item entered. A resource that is not `partial`, or is
 nested in a type that is not, cannot be given the override, and fails the build (BP014).
 
 ## Consequences
