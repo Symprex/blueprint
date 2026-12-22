@@ -44,6 +44,7 @@ internal sealed class ChildWalkPlanner
     private const string ResourceCollectionName = "Blueprint.Model.IApiResourceCollection";
     private const string JsonIgnoreAttributeName = "System.Text.Json.Serialization.JsonIgnoreAttribute";
     private const string JsonIncludeAttributeName = "System.Text.Json.Serialization.JsonIncludeAttribute";
+    private const string JsonPropertyNameAttributeName = "System.Text.Json.Serialization.JsonPropertyNameAttribute";
 
     // JsonIgnoreCondition.Always, the condition a [JsonIgnore] with none named has.
     private const int JsonIgnoreAlways = 1;
@@ -103,7 +104,7 @@ internal sealed class ChildWalkPlanner
         foreach (var property in planner.GetWrittenProperties(resource))
         {
             planner._location = property.Locations.FirstOrDefault(static l => l.IsInSource);
-            walked |= planner.Emit(writer, property.Type, "this." + Escape(property.Name), property.Name);
+            walked |= planner.Emit(writer, property.Type, Read("this", resource, property), property.Name);
         }
 
         // A resource that is itself a collection of plain classes holding resources (one returned as the content) enters
@@ -326,7 +327,7 @@ internal sealed class ChildWalkPlanner
 
             foreach (var property in this.GetWrittenProperties(type))
             {
-                any |= this.Emit(body, property.Type, $"{holder}.{Escape(property.Name)}", $"{path}.{property.Name}");
+                any |= this.Emit(body, property.Type, Read(holder, type, property), $"{path}.{property.Name}");
             }
 
             if (any)
@@ -478,7 +479,8 @@ internal sealed class ChildWalkPlanner
         foreach (var entry in this._classifying)
         {
             if (entry.Key is INamedTypeSymbol { IsGenericType: true } ancestor
-                && SymbolEqualityComparer.Default.Equals(ancestor.OriginalDefinition, named.OriginalDefinition))
+                && SymbolEqualityComparer.Default.Equals(ancestor.OriginalDefinition, named.OriginalDefinition)
+                && GetNestingDepth(named) > GetNestingDepth(ancestor))
             {
                 depth = Math.Min(depth, entry.Value);
             }
@@ -491,8 +493,25 @@ internal sealed class ChildWalkPlanner
     {
         return type is INamedTypeSymbol { IsGenericType: true } named
             && path.Any(entry => entry is INamedTypeSymbol { IsGenericType: true } onPath
-                && !SymbolEqualityComparer.Default.Equals(onPath, named)
-                && SymbolEqualityComparer.Default.Equals(onPath.OriginalDefinition, named.OriginalDefinition));
+                && SymbolEqualityComparer.Default.Equals(onPath.OriginalDefinition, named.OriginalDefinition)
+                && GetNestingDepth(named) > GetNestingDepth(onPath));
+    }
+
+    /// <summary>
+    /// How deeply <paramref name="type"/>'s type arguments nest (<c>Holder&lt;List&lt;int&gt;&gt;</c> is 2). A construction of
+    /// a generic type on the path that nests more deeply is one recursion makes larger without end (a
+    /// <c>Holder&lt;List&lt;T&gt;&gt;</c> inside a <c>Holder&lt;T&gt;</c>), while one that nests no more deeply is finite (the
+    /// <c>Holder&lt;ChildResource&gt;</c> inside a <c>Holder&lt;Holder&lt;ChildResource&gt;&gt;</c>), so only the first is cut
+    /// short.
+    /// </summary>
+    private static int GetNestingDepth(ITypeSymbol type)
+    {
+        return type switch
+        {
+            INamedTypeSymbol { IsGenericType: true } named => 1 + named.TypeArguments.Max(GetNestingDepth),
+            IArrayTypeSymbol array => 1 + GetNestingDepth(array.ElementType),
+            _ => 0,
+        };
     }
 
     private HoldKind ClassifyCore(ITypeSymbol type)
@@ -645,12 +664,19 @@ internal sealed class ChildWalkPlanner
     }
 
     /// <summary>
-    /// The public instance properties of <paramref name="type"/> the serializer writes, most derived first and each name
+    /// The instance properties of <paramref name="type"/> the serializer writes, most derived first and each JSON name
     /// once, stopping at <c>ApiResource</c>, whose own members (<c>$links</c> among them) hold no resource.
     /// </summary>
+    /// <remarks>
+    /// Chosen as System.Text.Json chooses them (and as the app's serializer contract does): a property hides a base one only
+    /// when it is one the serializer considers (public, or <c>[JsonInclude]</c>) and has the same JSON name, so a private
+    /// property hiding a public one leaves the public one written, and a hiding property renamed with
+    /// <c>[JsonPropertyName]</c> leaves both written. An overridden property is written once, as its override.
+    /// </remarks>
     private IEnumerable<IPropertySymbol> GetWrittenProperties(ITypeSymbol type)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
+        var overridden = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
 
         // An interface has no base type: the interfaces it extends declare the rest of what it exposes.
         var declaringTypes = type.TypeKind == TypeKind.Interface
@@ -666,16 +692,26 @@ internal sealed class ChildWalkPlanner
 
             foreach (var member in current.GetMembers())
             {
-                if (member is not IPropertySymbol property || !names.Add(property.Name))
+                if (member is not IPropertySymbol { IsStatic: false, IsIndexer: false, GetMethod: { } getter } property
+                    || overridden.Contains(property))
                 {
                     continue;
                 }
 
-                if (!property.IsStatic
-                    && !property.IsIndexer
-                    && property.GetMethod is { } getter
-                    && (IsPublic(property, getter) || (HasJsonInclude(property) && this.CanReach(type, getter)))
-                    && !IsNeverWritten(property))
+                for (var overriddenProperty = property.OverriddenProperty; overriddenProperty is not null; overriddenProperty = overriddenProperty.OverriddenProperty)
+                {
+                    overridden.Add(overriddenProperty);
+                }
+
+                var included = HasJsonInclude(property);
+
+                // A property the serializer does not consider takes no name, so it hides nothing.
+                if (!(IsPublic(property, getter) || included) || !names.Add(GetJsonName(property)))
+                {
+                    continue;
+                }
+
+                if (!IsNeverWritten(property) && (IsPublic(property, getter) || this.CanReach(type, getter)))
                 {
                     yield return property;
                 }
@@ -717,6 +753,44 @@ internal sealed class ChildWalkPlanner
     private static bool IsPublic(IPropertySymbol property, IMethodSymbol getter)
     {
         return property.DeclaredAccessibility == Accessibility.Public && getter.DeclaredAccessibility == Accessibility.Public;
+    }
+
+    private static string GetJsonName(IPropertySymbol property)
+    {
+        foreach (var attribute in property.GetAttributes())
+        {
+            if (attribute.AttributeClass?.ToDisplayString() == JsonPropertyNameAttributeName
+                && attribute.ConstructorArguments.Length == 1
+                && attribute.ConstructorArguments[0].Value is string name)
+            {
+                return name;
+            }
+        }
+
+        return property.Name;
+    }
+
+    /// <summary>
+    /// Renders a read of <paramref name="property"/> from <paramref name="target"/>, a value of <paramref name="type"/>:
+    /// through a cast to the type that declares it when a more derived member of the same name hides it, as one the
+    /// serializer still writes may be.
+    /// </summary>
+    private static string Read(string target, ITypeSymbol type, IPropertySymbol property)
+    {
+        var hidden = false;
+
+        for (var current = type; current is not null && !SymbolEqualityComparer.Default.Equals(current, property.ContainingType); current = current.BaseType)
+        {
+            if (current.GetMembers(property.Name).Any(m => !SymbolEqualityComparer.Default.Equals(m, property)))
+            {
+                hidden = true;
+                break;
+            }
+        }
+
+        return hidden
+            ? $"(({property.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}){target}).{Escape(property.Name)}"
+            : $"{target}.{Escape(property.Name)}";
     }
 
     private static bool HasJsonInclude(IPropertySymbol property)

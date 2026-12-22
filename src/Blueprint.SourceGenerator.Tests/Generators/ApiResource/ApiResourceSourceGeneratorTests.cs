@@ -436,6 +436,75 @@ namespace Blueprint.SourceGenerator.Tests.Generators.ApiResource
                 .Should().Contain("\"Holder.Child\"");
         }
 
+        [Fact]
+        public void When_a_generic_holder_is_nested_in_itself_finitely_then_each_level_is_walked()
+        {
+            // The guard against ever larger constructions used to stop at any second construction of Holder<T>, so the
+            // finite Holder<Holder<ChildResource>> was taken to hold nothing.
+            var source = """
+                         public partial class ChildResource : ApiResource
+                         {
+                         }
+
+                         public class Holder<T>
+                         {
+                             public T Value { get; set; }
+                         }
+
+                         public partial class ParentResource : ApiResource
+                         {
+                             public Holder<Holder<ChildResource>> Wrapped { get; set; }
+                         }
+                         """;
+
+            var generated = Compile(source).Output.Select(static tree => tree.ToString()).Single(static text => text.Contains("WalkChildren", StringComparison.Ordinal));
+
+            generated.Should().Contain("\"Wrapped.Value.Value\"");
+        }
+
+        [Fact]
+        public void When_a_property_is_hidden_then_each_one_the_serializer_writes_is_walked()
+        {
+            // Properties were told apart by CLR name, so a base property renamed apart from the one hiding it went unwalked,
+            // and a private property hiding a public one took the public one's place.
+            var source = """
+                         public partial class ChildResource : ApiResource
+                         {
+                         }
+
+                         public class Holder
+                         {
+                             [System.Text.Json.Serialization.JsonPropertyName("first")]
+                             public ChildResource Child { get; set; }
+                         }
+
+                         public class RenamedHolder : Holder
+                         {
+                             [System.Text.Json.Serialization.JsonPropertyName("second")]
+                             public new ChildResource Child { get; set; }
+                         }
+
+                         public class PrivatelyHidingHolder : Holder
+                         {
+                             private new string Child { get; set; }
+                         }
+
+                         public partial class ParentResource : ApiResource
+                         {
+                             public RenamedHolder Renamed { get; set; }
+
+                             public PrivatelyHidingHolder Hiding { get; set; }
+                         }
+                         """;
+
+            var result = Compile(source);
+            var generated = result.Output.Select(static tree => tree.ToString()).Single(static text => text.Contains("WalkChildren", StringComparison.Ordinal));
+
+            result.Diagnostics.Where(static d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Should().BeEmpty();
+            generated.Split("\"Renamed.Child\"").Length.Should().Be(3, "both the derived and the base Child are written");
+            generated.Should().Contain("((global::TestNamespace.Holder)").And.Contain("\"Hiding.Child\"");
+        }
+
         [Theory]
         [InlineData("public override string Object => \"parent\";")]
         [InlineData("")]
