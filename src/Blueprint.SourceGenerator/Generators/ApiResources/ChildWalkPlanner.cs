@@ -121,13 +121,27 @@ internal sealed class ChildWalkPlanner
 
     /// <summary>
     /// Whether <paramref name="resource"/> declares its own <c>WalkChildren</c> override, which the generator then
-    /// leaves as it is.
+    /// leaves as it is, or inherits one sealed against overriding, which no generated override could replace: that walk
+    /// is the one its author chose for the whole hierarchy below it.
     /// </summary>
     /// <param name="resource">The resource type.</param>
-    /// <returns><see langword="true"/> when the resource overrides it itself.</returns>
+    /// <returns><see langword="true"/> when the resource overrides it itself, or a base seals it.</returns>
     public static bool OverridesWalk(INamedTypeSymbol resource)
     {
-        return resource.GetMembers("WalkChildren").OfType<IMethodSymbol>().Any(static m => m.IsOverride);
+        if (resource.GetMembers("WalkChildren").OfType<IMethodSymbol>().Any(static m => m.IsOverride))
+        {
+            return true;
+        }
+
+        for (var current = resource.BaseType; current is not null; current = current.BaseType)
+        {
+            if (current.GetMembers("WalkChildren").OfType<IMethodSymbol>().Any(static m => m.IsSealed))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

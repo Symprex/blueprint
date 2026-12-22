@@ -589,6 +589,37 @@ namespace Blueprint.SourceGenerator.Tests.Generators.ApiResource
         }
 
         [Fact]
+        public void When_a_base_resource_seals_its_walk_then_a_derived_resource_keeps_it()
+        {
+            // Only the resource's own WalkChildren was looked for, so a derived resource had an override generated over its
+            // base's sealed one, which did not compile (CS0239).
+            var source = """
+                         public partial class ChildResource : ApiResource
+                         {
+                         }
+
+                         public partial class BaseResource : ApiResource
+                         {
+                             public ChildResource Child { get; set; }
+
+                             public sealed override void WalkChildren(ResourceWalker walker)
+                             {
+                                 walker.WalkProperty(this.Child, "Child");
+                             }
+                         }
+
+                         public partial class ParentResource : BaseResource
+                         {
+                         }
+                         """;
+
+            var result = Compile(source);
+
+            result.Diagnostics.Where(static d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Should().BeEmpty();
+            result.Output.Select(static tree => tree.ToString()).Should().NotContain(static text => text.Contains("WalkChildren", StringComparison.Ordinal));
+        }
+
+        [Fact]
         public void When_an_included_protected_property_is_hidden_then_it_is_read_through_base()
         {
             // The hidden getter was read through a cast to the base, which C# rejects for a protected member (CS1540).
