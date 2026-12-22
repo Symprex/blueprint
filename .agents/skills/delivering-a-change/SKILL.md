@@ -11,9 +11,9 @@ Nothing here replaces `test-driven-development` or `verifying-work`. Those gover
 
 ## Read the repository first
 
-`AGENTS.md` at the repository root, and any `.github/instructions/*.instructions.md` whose `applyTo` matches the files being changed. **Where they conflict with anything here, the repository wins** — this describes how Symprex generally works; the repository describes how the thing being shipped actually works.
+`AGENTS.md` at the repository root, and any `.github/instructions/*.instructions.md` whose `applyTo` matches the files being changed. **Where they conflict with anything here, the repository wins**, commit and title format aside — this describes how Symprex generally works; the repository describes how the thing being shipped actually works.
 
-Commit format, branch naming, the pull-request template and the issue-linking rule are repository facts. Take them from there, not from habit.
+Branch naming, the pull-request template and the issue-linking rule are repository facts. Take them from there, not from habit. Commit and pull request title format is the one exception: it is Conventional Commits in every Symprex repository, below, and a repository's own instructions do not change it.
 
 ## Before opening anything
 
@@ -27,6 +27,7 @@ Commit format, branch naming, the pull-request template and the issue-linking ru
 
 Written for someone who was not there and will not ask.
 
+- **The title, and every commit subject, is Conventional Commits: `type(scope): description`.** This is the only format in Symprex, in every repository. No setting changes it, and a repository instruction naming another format is out of date, not an exception: follow this, and say so in the pull request. `type` is one of `feat`, `fix`, `perf`, `docs`, `refactor`, `test`, `build`, `ci`, `chore`, `revert`. `scope` is the area touched and is optional. Put `!` before the colon when a consumer must change something to take the change: `feat(api)!: remove the v1 export endpoint`. The description is imperative and lower case, and says what a release-note reader needs: `fix(validation): accept trailing-dot hostnames`, not `fix: bug`. The type is what sorts the change into release notes and decides the version bump, so pick it for the effect on the people consuming the change, not for the files touched. A commit's subject line comes first, then a blank line, then the body.
 - **What changed and why**, in that order, in the first paragraph.
 - **What was verified, and how.** Name the commands and what they returned. "Tests pass" is not evidence; the failing-then-passing test is.
 - **What was deliberately not done**, and why. Scope you declined, a follow-up you spun off, a case you could not reproduce.
@@ -70,7 +71,7 @@ Then record against that script:
 `gh` uploads one with `--attach`, from gh 2.99.0 onwards, on `issue create`, `issue edit`, `issue comment`, `pr create`, `pr edit` and `pr comment`. The flag is repeatable and needs push access to the repository.
 
 ```powershell
-gh pr create --title 'Add CSV export to reports' --body-file ./pr-body.md `
+gh pr create --title 'feat(reports): add CSV export' --body-file ./pr-body.md `
     --attach './shots/before.png#Reports page with no export control' `
     --attach './shots/after.png#Reports page with the Export CSV button'
 ```
