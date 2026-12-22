@@ -463,6 +463,81 @@ namespace Blueprint.SourceGenerator.Tests.Generators.ApiResource
         }
 
         [Fact]
+        public void When_a_class_nested_in_a_generic_type_holds_a_larger_construction_of_itself_then_the_walk_ends()
+        {
+            // Outer<T>.Holder is generic only through Outer<T>, so it has no type arguments of its own, and measuring its
+            // nesting from them threw.
+            var source = """
+                         public partial class ChildResource : ApiResource
+                         {
+                         }
+
+                         public class Outer<T>
+                         {
+                             public class Holder
+                             {
+                                 public ChildResource Child { get; set; }
+
+                                 public Outer<System.Collections.Generic.List<T>>.Holder Next { get; set; }
+                             }
+                         }
+
+                         public partial class ParentResource : ApiResource
+                         {
+                             public Outer<int>.Holder Held { get; set; }
+                         }
+                         """;
+
+            var result = Compile(source);
+
+            result.Diagnostics.Should().NotContain(static d => d.Severity >= Microsoft.CodeAnalysis.DiagnosticSeverity.Warning);
+            result.Output.Select(static tree => tree.ToString()).Single(static text => text.Contains("WalkChildren", StringComparison.Ordinal))
+                .Should().Contain("\"Held.Child\"");
+        }
+
+        [Theory]
+        [InlineData("internal")]
+        [InlineData("private protected")]
+        public void When_an_inherited_included_property_cannot_be_read_from_another_assembly_then_it_is_not_walked(string accessibility)
+        {
+            // Whether the walk could read an inherited getter through this was decided as if the resource declared it, so a
+            // getter only the base's assembly can reach was read, and the generated code did not compile.
+            var contract = TestHelpers.CreateReferenceFromSource(
+                $$"""
+                  using Blueprint.Model;
+
+                  namespace Contract;
+
+                  public class ContractChildResource : ApiResource
+                  {
+                  }
+
+                  public class ContractBaseResource : ApiResource
+                  {
+                      [System.Text.Json.Serialization.JsonInclude]
+                      {{accessibility}} ContractChildResource Inherited { get; set; }
+                  }
+                  """,
+                "Contract");
+            var source = """
+                         using Blueprint.Model;
+
+                         namespace TestNamespace;
+
+                         public partial class ParentResource : Contract.ContractBaseResource
+                         {
+                             public Contract.ContractChildResource Own { get; set; }
+                         }
+                         """;
+
+            var result = TestHelpers.Compile<ApiResourceSourceGenerator>(source, [contract]);
+
+            result.Diagnostics.Where(static d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Should().BeEmpty();
+            var generated = result.Output.Select(static tree => tree.ToString()).Single(static text => text.Contains("WalkChildren", StringComparison.Ordinal));
+            generated.Should().Contain("\"Own\"").And.NotContain("Inherited");
+        }
+
+        [Fact]
         public void When_a_property_is_hidden_then_each_one_the_serializer_writes_is_walked()
         {
             // Properties were told apart by CLR name, so a base property renamed apart from the one hiding it went unwalked,

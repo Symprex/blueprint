@@ -508,7 +508,11 @@ internal sealed class ChildWalkPlanner
     {
         return type switch
         {
-            INamedTypeSymbol { IsGenericType: true } named => 1 + named.TypeArguments.Max(GetNestingDepth),
+            // A class nested in a generic type is generic through its container alone, with no type arguments of its own,
+            // so the container's are counted too: Outer<List<T>>.Holder nests more deeply than Outer<T>.Holder.
+            INamedTypeSymbol { IsGenericType: true } named => Math.Max(
+                named.TypeArguments.Length == 0 ? 0 : 1 + named.TypeArguments.Max(GetNestingDepth),
+                named.ContainingType is { } container ? GetNestingDepth(container) : 0),
             IArrayTypeSymbol array => 1 + GetNestingDepth(array.ElementType),
             _ => 0,
         };
@@ -801,19 +805,28 @@ internal sealed class ChildWalkPlanner
     /// <summary>
     /// Whether the generated walk, written into the resource being planned, can read a property through
     /// <paramref name="getter"/> of a value of <paramref name="declaringType"/>: an internal one in the resource's own
-    /// assembly, or any one of the resource itself, which the walk reads through <c>this</c>. The serializer writes a
-    /// non-public property marked <c>[JsonInclude]</c>, so it is walked wherever the walk can read it.
+    /// assembly, or any one of the resource itself, which the walk reads through <c>this</c>: its own of any kind, and an
+    /// inherited protected one, or one that also needs the resource's assembly (internal, private protected) when the
+    /// base declaring it is in that assembly. The serializer writes a non-public property marked <c>[JsonInclude]</c>, so
+    /// it is walked wherever the walk can read it.
     /// </summary>
     private bool CanReach(ITypeSymbol declaringType, IMethodSymbol getter)
     {
+        var inResourceAssembly = SymbolEqualityComparer.Default.Equals(getter.ContainingAssembly, this._resource.ContainingAssembly);
+
         if (SymbolEqualityComparer.Default.Equals(declaringType, this._resource))
         {
-            return getter.DeclaredAccessibility != Accessibility.Private
-                || SymbolEqualityComparer.Default.Equals(getter.ContainingType, this._resource);
+            return SymbolEqualityComparer.Default.Equals(getter.ContainingType, this._resource)
+                || getter.DeclaredAccessibility switch
+                {
+                    Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal => true,
+                    Accessibility.Internal or Accessibility.ProtectedAndInternal => inResourceAssembly,
+                    _ => false,
+                };
         }
 
         return getter.DeclaredAccessibility is Accessibility.Internal or Accessibility.ProtectedOrInternal or Accessibility.Public
-            && SymbolEqualityComparer.Default.Equals(getter.ContainingAssembly, this._resource.ContainingAssembly);
+            && inResourceAssembly;
     }
 
     private static bool IsNeverWritten(IPropertySymbol property)
