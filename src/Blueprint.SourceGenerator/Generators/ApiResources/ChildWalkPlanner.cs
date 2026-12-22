@@ -334,6 +334,16 @@ internal sealed class ChildWalkPlanner
         return elementType is not null && this.Classify(GetItemType(elementType).ItemType) != HoldKind.None;
     }
 
+    private static bool IsNonGenericCollection(ITypeSymbol type)
+    {
+        static bool IsCollection(ITypeSymbol candidate)
+        {
+            return candidate.ToDisplayString() == "System.Collections.ICollection";
+        }
+
+        return type is not IArrayTypeSymbol && (IsCollection(type) || type.AllInterfaces.Any(IsCollection));
+    }
+
     private static bool IsMaterialised(ITypeSymbol type)
     {
         static bool IsCollection(ITypeSymbol candidate)
@@ -503,6 +513,13 @@ internal sealed class ChildWalkPlanner
         if (GetAsyncElementType(type) is { } asyncElementType)
         {
             return this.Classify(GetItemType(asyncElementType).ItemType) == HoldKind.None ? HoldKind.None : HoldKind.Walk;
+        }
+
+        // A non-generic collection (an ArrayList, a Hashtable) has no element type to plan from: it is handed over whole,
+        // and the walker enumerates it, or a dictionary's values.
+        if (IsNonGenericCollection(type))
+        {
+            return HoldKind.Walk;
         }
 
         if (type.ContainingNamespace.IsSystemNamespace())

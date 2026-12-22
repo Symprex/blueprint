@@ -185,6 +185,40 @@ public class ResourceWalkerTests
     }
 
     [Fact]
+    public async Task A_dictionary_that_holds_itself_ends_the_walk_Async()
+    {
+        // The dictionary's values were queued rather than the dictionary, and a view made afresh on each read was a new
+        // reference each time, so the walk went round the dictionary without end.
+        var product = new NestedProductApiResource { Id = "p1" };
+        var dictionary = new FreshValuesDictionary { ["product"] = product };
+        dictionary["self"] = dictionary;
+        var holder = new WalkedShapesApiResource { Anything = dictionary };
+        var visitor = new RecordingVisitor();
+
+        var walk = Task.Run(() => ResourceWalker.Walk(holder, visitor));
+
+        (await Task.WhenAny(walk, Task.Delay(TimeSpan.FromSeconds(5)))).Should().BeSameAs(walk, "the walk ends");
+        visitor.Visited.Should().BeEquivalentTo(new ILinkableResource[] { holder, product });
+    }
+
+    [Fact]
+    public void Non_generic_collections_declared_as_such_are_walked()
+    {
+        var first = new NestedProductApiResource { Id = "p1" };
+        var second = new NestedProductApiResource { Id = "p2" };
+        var holder = new WalkedShapesApiResource
+        {
+            Legacy = new System.Collections.ArrayList { first },
+            LegacyMap = new System.Collections.Hashtable { ["second"] = second },
+        };
+        var visitor = new RecordingVisitor();
+
+        ResourceWalker.Walk(holder, visitor);
+
+        visitor.Visited.Should().Equal(holder, first, second);
+    }
+
+    [Fact]
     public void A_partial_resource_collection_of_plain_classes_returned_as_the_root_has_each_item_walked_into()
     {
         var product = new NestedProductApiResource { Id = "p1" };
@@ -268,9 +302,24 @@ public partial class WalkedShapesApiResource : ApiResource
     /// <summary>Gets or sets a resource collection of values seen only through such an interface.</summary>
     public ListApiResource<IWalkedHolder>? ShapedResources { get; set; }
 
+    /// <summary>Gets or sets a non-generic list.</summary>
+    public System.Collections.ArrayList? Legacy { get; set; }
+
+    /// <summary>Gets or sets a non-generic dictionary.</summary>
+    public System.Collections.Hashtable? LegacyMap { get; set; }
+
     /// <summary>Gets or sets a resource the serializer writes although the property is not public.</summary>
     [System.Text.Json.Serialization.JsonInclude]
     internal NestedProductApiResource? Hidden { get; set; }
+}
+
+/// <summary>
+/// A dictionary whose <see cref="Values"/> is a new view each time it is read.
+/// </summary>
+public sealed class FreshValuesDictionary : System.Collections.Hashtable
+{
+    /// <inheritdoc />
+    public override System.Collections.ICollection Values => new System.Collections.ArrayList(base.Values);
 }
 
 /// <summary>

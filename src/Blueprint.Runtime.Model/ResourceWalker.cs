@@ -148,10 +148,11 @@ public sealed class ResourceWalker
     /// </summary>
     private void EnqueueHeld(object value, string property, string? holder)
     {
-        if (value is IDictionary dictionary)
+        if (value is IDictionary)
         {
-            // A dictionary's entries are value types, so they hold no resource: its values are what may be resources.
-            this.Enqueue(dictionary.Values, property, holder);
+            // Queued as itself, not as its values (a view that may be made afresh on each read, which would never be
+            // recognised as reached), and walked through its values (see GetItems).
+            this.Enqueue(value, property, holder);
         }
         else if (IsMaterialisedCollection(value))
         {
@@ -230,8 +231,8 @@ public sealed class ResourceWalker
                     this.EnqueueHeld(held, property, pending.Holder);
                     break;
 
-                case IDictionary dictionary:
-                    this.Enqueue(dictionary.Values, null, null);
+                case IDictionary:
+                    this.Enqueue(item, null, null);
                     break;
 
                 case { } innerCollection when IsMaterialisedCollection(innerCollection):
