@@ -32,6 +32,17 @@ public class ResourceWalkerTests
     }
 
     [Fact]
+    public void Collect_returns_every_resource_reached_once_in_the_order_reached()
+    {
+        var customer = new NestedCustomerApiResource { Id = "c1" };
+        var product = new NestedProductApiResource { Id = "p1" };
+        var order = new NestedOrderApiResource { Id = "o1", Customer = customer };
+        var list = new List<object> { order, product, customer };
+
+        ResourceWalker.Collect(list).Should().Equal(order, product, customer);
+    }
+
+    [Fact]
     public void A_collection_root_is_walked_but_only_its_resources_are_visited()
     {
         var first = new NestedProductApiResource { Id = "p1" };

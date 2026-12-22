@@ -65,6 +65,24 @@ public sealed class ResourceWalker
     }
 
     /// <summary>
+    /// Walks from <paramref name="root"/> as <see cref="Walk"/> does and returns each resource reached, in the order
+    /// reached, for a caller that acts on them once the walk is complete (the link step, whose linking is asynchronous,
+    /// which a visit is not).
+    /// </summary>
+    /// <param name="root">The value to walk from, such as a response's content.</param>
+    /// <returns>The resources reached, each once.</returns>
+    /// <exception cref="InvalidOperationException">A property holds a deferred sequence, whose resources could not be
+    /// visited without enumerating it a second time.</exception>
+    public static IReadOnlyList<ILinkableResource> Collect(object root)
+    {
+        var collector = new ResourceCollector();
+
+        Walk(root, collector);
+
+        return collector.Resources;
+    }
+
+    /// <summary>
     /// Queues the value of one of the current resource's properties to be walked, if it is a resource or a materialised
     /// collection that has not been reached before. Called by a generated <see cref="ApiResource.WalkChildren"/> override.
     /// </summary>
@@ -203,4 +221,17 @@ public sealed class ResourceWalker
     /// through one; otherwise <see langword="null"/>.</param>
     /// <param name="Holder">The name of the resource type that property belongs to.</param>
     private readonly record struct Pending(object Value, string? Property, string? Holder);
+
+    /// <summary>
+    /// The visitor behind <see cref="Collect"/>: keeps each resource it is handed, in order.
+    /// </summary>
+    private sealed class ResourceCollector : IResourceVisitor
+    {
+        public List<ILinkableResource> Resources { get; } = [];
+
+        public void Visit(ILinkableResource resource)
+        {
+            this.Resources.Add(resource);
+        }
+    }
 }

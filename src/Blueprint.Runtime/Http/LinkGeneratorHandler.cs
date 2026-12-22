@@ -162,16 +162,15 @@ public static class LinkGeneratorHandler
 
         if (enumerable is IQueryable<object>)
         {
-            // Materialise deferred queries so link mutations are preserved on the actual return
+            // A query returned as the whole response is allowed (BP015 rejects one only in a property), so it is
+            // materialised here, once, and the list returned in its place: the links are added to the instances the
+            // serializer then writes, not to ones a second run of the query would replace.
             resource = enumerable.ToList();
         }
 
-        var toLink = new ResourcesToLink();
-        ResourceWalker.Walk(resource, toLink);
-
         // Linked one at a time, in the order the walk reached them: content first, then what it holds. The walk is
         // complete before the first link is added, so a link generator never sees a graph that is still being walked.
-        foreach (var linkableResource in toLink.Resources)
+        foreach (var linkableResource in ResourceWalker.Collect(resource))
         {
             await AddLinksAsync(apiLinkGenerator, generators, context, linkableResource).ConfigureAwait(false);
         }
@@ -190,20 +189,6 @@ public static class LinkGeneratorHandler
         foreach (var resourceLinkGenerator in generators)
         {
             await resourceLinkGenerator.AddLinksAsync(apiLinkGenerator, context, result).ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>
-    /// The link step's visitor: collects every resource the walk reaches, so they are linked once the walk is complete.
-    /// Linking is asynchronous, which a visit is not.
-    /// </summary>
-    private sealed class ResourcesToLink : IResourceVisitor
-    {
-        public List<ILinkableResource> Resources { get; } = [];
-
-        public void Visit(ILinkableResource resource)
-        {
-            this.Resources.Add(resource);
         }
     }
 }
