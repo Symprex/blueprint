@@ -152,6 +152,79 @@ public class ResourceWalkerTests
         visitor.Visited.Should().Equal(holder, product);
     }
 
+    [Fact]
+    public void A_deferred_sequence_inside_a_resource_collection_held_through_object_fails_the_walk_unenumerated()
+    {
+        // The resource collection was queued without the property that held it, so its deferred item was passed over.
+        var enumerated = false;
+
+        IEnumerable<NestedProductApiResource> Related()
+        {
+            enumerated = true;
+            yield return new NestedProductApiResource { Id = "p1" };
+        }
+
+        var holder = new WalkedShapesApiResource { Anything = new ListApiResource<object>([Related()]) };
+
+        var walk = () => ResourceWalker.Walk(holder, new RecordingVisitor());
+
+        walk.Should().Throw<InvalidOperationException>().WithMessage("*'Anything'*deferred sequence*");
+        enumerated.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_non_generic_collection_held_through_object_is_walked()
+    {
+        var product = new NestedProductApiResource { Id = "p1" };
+        var holder = new WalkedShapesApiResource { Anything = new System.Collections.ArrayList { product } };
+        var visitor = new RecordingVisitor();
+
+        ResourceWalker.Walk(holder, visitor);
+
+        visitor.Visited.Should().Equal(holder, product);
+    }
+
+    [Fact]
+    public void A_partial_resource_collection_of_plain_classes_returned_as_the_root_has_each_item_walked_into()
+    {
+        var product = new NestedProductApiResource { Id = "p1" };
+        var holders = new WalkedHolderList([new WalkedHolder { Product = product }]);
+        var visitor = new RecordingVisitor();
+
+        ResourceWalker.Walk(holders, visitor);
+
+        visitor.Visited.Should().Equal(holders, product);
+    }
+
+    [Fact]
+    public void Plain_classes_held_through_an_interface_in_a_collection_are_walked_into()
+    {
+        var first = new NestedProductApiResource { Id = "p1" };
+        var second = new NestedProductApiResource { Id = "p2" };
+        var holder = new WalkedShapesApiResource
+        {
+            ShapedList = [new WalkedHolder { Product = first }],
+            ShapedResources = new ListApiResource<IWalkedHolder>([new WalkedHolder { Product = second }]),
+        };
+        var visitor = new RecordingVisitor();
+
+        ResourceWalker.Walk(holder, visitor);
+
+        visitor.Visited.Should().Equal(holder, first, holder.ShapedResources, second);
+    }
+
+    [Fact]
+    public void A_non_public_property_the_serializer_includes_is_walked()
+    {
+        var product = new NestedProductApiResource { Id = "p1" };
+        var holder = new WalkedShapesApiResource { Hidden = product };
+        var visitor = new RecordingVisitor();
+
+        ResourceWalker.Walk(holder, visitor);
+
+        visitor.Visited.Should().Equal(holder, product);
+    }
+
     private sealed class RecordingVisitor : IResourceVisitor
     {
         public List<ILinkableResource> Visited { get; } = [];
@@ -188,6 +261,31 @@ public partial class WalkedShapesApiResource : ApiResource
 
     /// <summary>Gets or sets a value seen only through an interface that exposes a resource.</summary>
     public IWalkedHolder? Shaped { get; set; }
+
+    /// <summary>Gets or sets values seen only through an interface that exposes a resource.</summary>
+    public List<IWalkedHolder> ShapedList { get; set; } = [];
+
+    /// <summary>Gets or sets a resource collection of values seen only through such an interface.</summary>
+    public ListApiResource<IWalkedHolder>? ShapedResources { get; set; }
+
+    /// <summary>Gets or sets a resource the serializer writes although the property is not public.</summary>
+    [System.Text.Json.Serialization.JsonInclude]
+    internal NestedProductApiResource? Hidden { get; set; }
+}
+
+/// <summary>
+/// A resource collection of plain classes that hold resources, returned as a response's root.
+/// </summary>
+public partial class WalkedHolderList : ListApiResource<WalkedHolder>
+{
+    /// <summary>
+    /// Initializes a new instance of the <see cref="WalkedHolderList"/> class.
+    /// </summary>
+    /// <param name="values">The holders.</param>
+    public WalkedHolderList(IEnumerable<WalkedHolder> values)
+        : base(values)
+    {
+    }
 }
 
 /// <summary>

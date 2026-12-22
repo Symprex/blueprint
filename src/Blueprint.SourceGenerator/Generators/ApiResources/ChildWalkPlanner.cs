@@ -43,6 +43,7 @@ internal sealed class ChildWalkPlanner
     private const string LinkableResourceName = "Blueprint.Model.ILinkableResource";
     private const string ResourceCollectionName = "Blueprint.Model.IApiResourceCollection";
     private const string JsonIgnoreAttributeName = "System.Text.Json.Serialization.JsonIgnoreAttribute";
+    private const string JsonIncludeAttributeName = "System.Text.Json.Serialization.JsonIncludeAttribute";
 
     // JsonIgnoreCondition.Always, the condition a [JsonIgnore] with none named has.
     private const int JsonIgnoreAlways = 1;
@@ -50,6 +51,7 @@ internal sealed class ChildWalkPlanner
     private readonly Dictionary<ITypeSymbol, HoldKind> _kinds = new(SymbolEqualityComparer.Default);
     private readonly HashSet<ITypeSymbol> _emitting = new(SymbolEqualityComparer.Default);
     private readonly List<DeferredSequence> _deferredSequences;
+    private readonly INamedTypeSymbol _resource;
 
     // Each type being classified, with its depth in the classification under way.
     private readonly Dictionary<ITypeSymbol, int> _classifying = new(SymbolEqualityComparer.Default);
@@ -59,8 +61,9 @@ internal sealed class ChildWalkPlanner
     private Location? _location;
     private int _variableIndex;
 
-    private ChildWalkPlanner(List<DeferredSequence> deferredSequences)
+    private ChildWalkPlanner(INamedTypeSymbol resource, List<DeferredSequence> deferredSequences)
     {
+        this._resource = resource;
         this._deferredSequences = deferredSequences;
     }
 
@@ -89,18 +92,23 @@ internal sealed class ChildWalkPlanner
     /// <returns>The statements, or <see langword="null"/>.</returns>
     public static string? Plan(INamedTypeSymbol resource, List<DeferredSequence> deferredSequences)
     {
-        var planner = new ChildWalkPlanner(deferredSequences);
+        var planner = new ChildWalkPlanner(resource, deferredSequences);
         var writer = new SourceWriter(IndentStyle.Spaces);
 
         planner._emitting.Add(resource);
 
         var walked = false;
 
-        foreach (var property in GetWrittenProperties(resource))
+        foreach (var property in planner.GetWrittenProperties(resource))
         {
             planner._location = property.Locations.FirstOrDefault(static l => l.IsInSource);
             walked |= planner.Emit(writer, property.Type, "this." + Escape(property.Name), property.Name);
         }
+
+        // A resource that is itself a collection of plain classes holding resources (one returned as the content) enters
+        // each item: the walker enumerates its items but passes over any that is not a resource.
+        planner._location = resource.Locations.FirstOrDefault(static l => l.IsInSource);
+        walked |= planner.EmitResourceCollectionItems(writer, resource, "this", "Values");
 
         return walked ? writer.Render() : null;
     }
@@ -171,10 +179,30 @@ internal sealed class ChildWalkPlanner
             return;
         }
 
+        this.EmitResourceCollectionItems(writer, type, expression, path);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="type"/> is an interface, not a resource's, through whose own members a resource may be
+    /// reached: the value behind it may be a plain class, which the walker passes over, so it is entered here.
+    /// </summary>
+    private bool EntersThroughInterface(ITypeSymbol type)
+    {
+        return type.TypeKind == TypeKind.Interface
+            && !IsResource(type)
+            && this.GetWrittenProperties(type).Any(p => this.Classify(p.Type) != HoldKind.None);
+    }
+
+    /// <summary>
+    /// Writes the entry of each item of a resource collection whose items are plain classes (or interfaces of them) that
+    /// hold resources, which the walker enumerates but does not enter. Returns whether anything was written.
+    /// </summary>
+    private bool EmitResourceCollectionItems(ICodeWriter writer, ITypeSymbol type, string expression, string path)
+    {
         if (GetResourceCollectionItemType(type) is not { } itemType
-            || this.Classify(itemType) is not (HoldKind.Enter or HoldKind.Enumerate))
+            || !(this.Classify(itemType) is HoldKind.Enter or HoldKind.Enumerate || this.EntersThroughInterface(itemType)))
         {
-            return;
+            return false;
         }
 
         var index = this._variableIndex++;
@@ -185,7 +213,7 @@ internal sealed class ChildWalkPlanner
 
         if (!this.Emit(body, itemType, typedItem, path))
         {
-            return;
+            return false;
         }
 
         var rendered = body.Render();
@@ -196,6 +224,8 @@ internal sealed class ChildWalkPlanner
             ifWriter => ifWriter.Block(
                 $"foreach (var {item} in {collection}.GetEnumerable())",
                 loopWriter => loopWriter.If($"{item} is {itemTypeName} {typedItem}", itemWriter => AppendRendered(itemWriter, rendered))));
+
+        return true;
     }
 
     /// <summary>
@@ -252,8 +282,10 @@ internal sealed class ChildWalkPlanner
 
     private bool EmitEntry(ICodeWriter writer, ITypeSymbol type, string expression, string path)
     {
-        // A plain class already being entered on this path is not entered again, which ends a recursive one.
-        if (!this._emitting.Add(type))
+        // A plain class already being entered on this path is not entered again, which ends a recursive one. So is another
+        // construction of a generic one on the path (a Holder<List<T>> inside a Holder<T>), which would otherwise grow
+        // without end.
+        if (IsOnPath(this._emitting, type) || !this._emitting.Add(type))
         {
             return false;
         }
@@ -264,7 +296,7 @@ internal sealed class ChildWalkPlanner
             var body = new SourceWriter(IndentStyle.Spaces);
             var any = false;
 
-            foreach (var property in GetWrittenProperties(type))
+            foreach (var property in this.GetWrittenProperties(type))
             {
                 any |= this.Emit(body, property.Type, $"{holder}.{Escape(property.Name)}", $"{path}.{property.Name}");
             }
@@ -364,7 +396,9 @@ internal sealed class ChildWalkPlanner
         }
 
         // A type being classified further up is taken to hold nothing through this path; its own classification decides.
-        if (this._classifying.TryGetValue(type, out var ancestorDepth))
+        // Another construction of a generic type being classified counts as that type, or a recursion through ever larger
+        // constructions (a Holder<List<T>> inside a Holder<T>) would never end.
+        if (this._classifying.TryGetValue(type, out var ancestorDepth) || this.TryGetGenericAncestorDepth(type, out ancestorDepth))
         {
             this._shallowestAssumed = Math.Min(this._shallowestAssumed, ancestorDepth);
             return HoldKind.None;
@@ -392,6 +426,35 @@ internal sealed class ChildWalkPlanner
         }
 
         return kind;
+    }
+
+    private bool TryGetGenericAncestorDepth(ITypeSymbol type, out int depth)
+    {
+        depth = int.MaxValue;
+
+        if (type is not INamedTypeSymbol { IsGenericType: true } named)
+        {
+            return false;
+        }
+
+        foreach (var entry in this._classifying)
+        {
+            if (entry.Key is INamedTypeSymbol { IsGenericType: true } ancestor
+                && SymbolEqualityComparer.Default.Equals(ancestor.OriginalDefinition, named.OriginalDefinition))
+            {
+                depth = Math.Min(depth, entry.Value);
+            }
+        }
+
+        return depth != int.MaxValue;
+    }
+
+    private static bool IsOnPath(HashSet<ITypeSymbol> path, ITypeSymbol type)
+    {
+        return type is INamedTypeSymbol { IsGenericType: true } named
+            && path.Any(entry => entry is INamedTypeSymbol { IsGenericType: true } onPath
+                && !SymbolEqualityComparer.Default.Equals(onPath, named)
+                && SymbolEqualityComparer.Default.Equals(onPath.OriginalDefinition, named.OriginalDefinition));
     }
 
     private HoldKind ClassifyCore(ITypeSymbol type)
@@ -429,6 +492,7 @@ internal sealed class ChildWalkPlanner
                 // deferred one is reported.
                 HoldKind.Walk when valueSuffix.Length == 0
                     && GetElementType(itemType) is null
+                    && !this.EntersThroughInterface(itemType)
                     && GetAsyncElementType(itemType) is null
                     && WalkerTakesAsMaterialised(type, itemType) => HoldKind.Walk,
                 _ => HoldKind.Enumerate,
@@ -457,7 +521,7 @@ internal sealed class ChildWalkPlanner
             return HoldKind.None;
         }
 
-        foreach (var property in GetWrittenProperties(type))
+        foreach (var property in this.GetWrittenProperties(type))
         {
             if (this.Classify(property.Type) != HoldKind.None)
             {
@@ -538,7 +602,7 @@ internal sealed class ChildWalkPlanner
     /// The public instance properties of <paramref name="type"/> the serializer writes, most derived first and each name
     /// once, stopping at <c>ApiResource</c>, whose own members (<c>$links</c> among them) hold no resource.
     /// </summary>
-    private static IEnumerable<IPropertySymbol> GetWrittenProperties(ITypeSymbol type)
+    private IEnumerable<IPropertySymbol> GetWrittenProperties(ITypeSymbol type)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
 
@@ -561,10 +625,10 @@ internal sealed class ChildWalkPlanner
                     continue;
                 }
 
-                if (property.DeclaredAccessibility == Accessibility.Public
-                    && !property.IsStatic
+                if (!property.IsStatic
                     && !property.IsIndexer
-                    && property.GetMethod is { DeclaredAccessibility: Accessibility.Public }
+                    && property.GetMethod is { } getter
+                    && (IsPublic(property, getter) || (HasJsonInclude(property) && this.CanReach(type, getter)))
                     && !IsNeverWritten(property))
                 {
                     yield return property;
@@ -604,6 +668,34 @@ internal sealed class ChildWalkPlanner
         return false;
     }
 
+    private static bool IsPublic(IPropertySymbol property, IMethodSymbol getter)
+    {
+        return property.DeclaredAccessibility == Accessibility.Public && getter.DeclaredAccessibility == Accessibility.Public;
+    }
+
+    private static bool HasJsonInclude(IPropertySymbol property)
+    {
+        return property.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() == JsonIncludeAttributeName);
+    }
+
+    /// <summary>
+    /// Whether the generated walk, written into the resource being planned, can read a property through
+    /// <paramref name="getter"/> of a value of <paramref name="declaringType"/>: an internal one in the resource's own
+    /// assembly, or any one of the resource itself, which the walk reads through <c>this</c>. The serializer writes a
+    /// non-public property marked <c>[JsonInclude]</c>, so it is walked wherever the walk can read it.
+    /// </summary>
+    private bool CanReach(ITypeSymbol declaringType, IMethodSymbol getter)
+    {
+        if (SymbolEqualityComparer.Default.Equals(declaringType, this._resource))
+        {
+            return getter.DeclaredAccessibility != Accessibility.Private
+                || SymbolEqualityComparer.Default.Equals(getter.ContainingType, this._resource);
+        }
+
+        return getter.DeclaredAccessibility is Accessibility.Internal or Accessibility.ProtectedOrInternal or Accessibility.Public
+            && SymbolEqualityComparer.Default.Equals(getter.ContainingAssembly, this._resource.ContainingAssembly);
+    }
+
     private static bool IsNeverWritten(IPropertySymbol property)
     {
         foreach (var attribute in property.GetAttributes())
@@ -636,7 +728,13 @@ internal sealed class ChildWalkPlanner
     /// is not in source.</param>
     internal sealed record DeferredSequence(string Path, string TypeName, Location? Location);
 
-    private static string Escape(string name)
+    /// <summary>
+    /// Writes <paramref name="name"/> as an identifier: with an <c>@</c> when it is a keyword (<c>@event</c>), which a
+    /// symbol's name leaves out.
+    /// </summary>
+    /// <param name="name">A symbol's name.</param>
+    /// <returns>The identifier.</returns>
+    internal static string Escape(string name)
     {
         return SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : "@" + name;
     }

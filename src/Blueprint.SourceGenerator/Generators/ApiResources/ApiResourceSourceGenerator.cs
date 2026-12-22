@@ -244,9 +244,9 @@ public sealed class ApiResourceSourceGenerator : IIncrementalGenerator, ITracked
 
             var typeParameters = containing.TypeParameters.Length == 0
                 ? string.Empty
-                : "<" + string.Join(", ", containing.TypeParameters.Select(static p => p.Name)) + ">";
+                : "<" + string.Join(", ", containing.TypeParameters.Select(static p => ChildWalkPlanner.Escape(p.Name))) + ">";
 
-            declarations.Insert(0, $"partial {keyword} {containing.Name}{typeParameters}");
+            declarations.Insert(0, $"partial {keyword} {ChildWalkPlanner.Escape(containing.Name)}{typeParameters}");
         }
 
         return declarations;

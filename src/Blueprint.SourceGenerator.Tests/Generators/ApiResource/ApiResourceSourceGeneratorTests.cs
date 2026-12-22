@@ -381,6 +381,61 @@ namespace Blueprint.SourceGenerator.Tests.Generators.ApiResource
             result.Output.Count(static tree => tree.ToString().Contains("WalkChildren", StringComparison.Ordinal)).Should().Be(2);
         }
 
+        [Fact]
+        public void When_nested_in_a_type_whose_names_are_escaped_keywords_then_reopens_it_compilably()
+        {
+            // Symbol names drop the @, so the containing type used to be reopened as "partial class event<class>".
+            var source = """
+                         public partial class ChildResource : ApiResource
+                         {
+                         }
+
+                         public static partial class @event<@class>
+                         {
+                             public partial class ParentResource : ApiResource
+                             {
+                                 public override string Object => "parent";
+
+                                 public ChildResource Child { get; set; }
+                             }
+                         }
+                         """;
+
+            var result = Compile(source);
+
+            result.Diagnostics.Where(static d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Should().BeEmpty();
+        }
+
+        [Fact]
+        public void When_a_holder_recurses_through_an_ever_larger_generic_type_then_planning_ends()
+        {
+            // Holder<int> held a Holder<List<int>>, which held a Holder<List<List<int>>>: each a new type, so the guard
+            // against a type already on the path never fired and planning overflowed the stack.
+            var source = """
+                         public partial class ChildResource : ApiResource
+                         {
+                         }
+
+                         public class Holder<T>
+                         {
+                             public Holder<System.Collections.Generic.List<T>> Next { get; set; }
+
+                             public ChildResource Child { get; set; }
+                         }
+
+                         public partial class ParentResource : ApiResource
+                         {
+                             public Holder<int> Holder { get; set; }
+                         }
+                         """;
+
+            var result = Compile(source);
+
+            result.Diagnostics.Where(static d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Should().BeEmpty();
+            result.Output.Select(static tree => tree.ToString()).Single(static text => text.Contains("WalkChildren", StringComparison.Ordinal))
+                .Should().Contain("\"Holder.Child\"");
+        }
+
         [Theory]
         [InlineData("public override string Object => \"parent\";")]
         [InlineData("")]

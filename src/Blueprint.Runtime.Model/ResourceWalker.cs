@@ -93,18 +93,52 @@ public sealed class ResourceWalker
     /// without enumerating it a second time.</exception>
     public void WalkProperty(object? value, string property)
     {
-        if (value is null or ILinkableResource or IApiResourceCollection)
-        {
-            this.Enqueue(value, null, null);
-            return;
-        }
+        var holder = this._holder?.GetType().Name;
 
-        this.EnqueueHeld(value, property, this._holder?.GetType().Name);
+        switch (value)
+        {
+            case null:
+                return;
+
+            // A resource collection's items are held by this property too, so a deferred one among them is named by it.
+            case IApiResourceCollection:
+                this.Enqueue(value, property, holder);
+                return;
+
+            case ILinkableResource:
+                this.Enqueue(value, null, null);
+                return;
+
+            default:
+                this.EnqueueHeld(value, property, holder);
+                return;
+        }
     }
 
+    /// <summary>
+    /// Whether <paramref name="value"/> is a collection whose items are already in memory: an
+    /// <see cref="IReadOnlyCollection{T}"/> of a reference type, or a non-generic <see cref="ICollection"/> (an
+    /// <c>ArrayList</c>, a <c>Hashtable</c>'s values) other than an array of a value type, which holds no resource.
+    /// </summary>
     private static bool IsMaterialisedCollection(object value)
     {
-        return value is IEnumerable<object> and (ICollection or IReadOnlyCollection<object>);
+        return value is IReadOnlyCollection<object>
+            || (value is ICollection && (value is not Array || value is IEnumerable<object>));
+    }
+
+    /// <summary>
+    /// The items of a collection queued to be walked: a resource collection's, or a sequence's, each as an object.
+    /// </summary>
+    private static IEnumerable<object?>? GetItems(object value)
+    {
+        return value switch
+        {
+            IApiResourceCollection collection => collection.GetEnumerable(),
+            IDictionary dictionary => dictionary.Values.Cast<object?>(),
+            IEnumerable<object> sequence => sequence,
+            ICollection collection when IsMaterialisedCollection(collection) => collection.Cast<object?>(),
+            _ => null,
+        };
     }
 
     /// <summary>
@@ -114,14 +148,14 @@ public sealed class ResourceWalker
     /// </summary>
     private void EnqueueHeld(object value, string property, string? holder)
     {
-        if (IsMaterialisedCollection(value))
+        if (value is IDictionary dictionary)
+        {
+            // A dictionary's entries are value types, so they hold no resource: its values are what may be resources.
+            this.Enqueue(dictionary.Values, property, holder);
+        }
+        else if (IsMaterialisedCollection(value))
         {
             this.Enqueue(value, property, holder);
-        }
-        else if (value is IDictionary dictionary)
-        {
-            // A dictionary's entries are value types, so it is no IEnumerable<object>: its values are what may be resources.
-            this.Enqueue(dictionary.Values, property, holder);
         }
         else if (value is IEnumerable<object> or IAsyncEnumerable<object>)
         {
@@ -161,9 +195,7 @@ public sealed class ResourceWalker
         }
 
         // IApiResourceCollection (paged/list) takes priority, otherwise a raw collection.
-        var items = value is IApiResourceCollection collection
-            ? collection.GetEnumerable()
-            : value as IEnumerable<object>;
+        var items = GetItems(value);
 
         if (items is null)
         {
@@ -184,7 +216,11 @@ public sealed class ResourceWalker
 
                 // An item may itself be a resource collection (a ListApiResource inside another collection), whose own
                 // items are walked in turn.
-                case ILinkableResource or IApiResourceCollection:
+                case IApiResourceCollection:
+                    this.Enqueue(item, pending.Property, pending.Holder);
+                    break;
+
+                case ILinkableResource:
                     this.Enqueue(item, null, null);
                     break;
 

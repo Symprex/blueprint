@@ -50,7 +50,12 @@ property's path so that error can name it. A plain class already on the path is 
 class is walked one level deep. A collection's items need not be alike: nulls and other values are passed over, and an
 item that is itself a materialised collection or a dictionary is walked into; a deferred sequence inside a collection a
 property holds fails as the property would. A property typed as an interface is also entered through the interface's own
-members, and a resource collection of plain classes has each item entered. A resource that is not `partial`, or is
+members (in a collection too), and a resource collection of plain classes has each item entered, a `partial` one returned
+as the content included; `ListApiResource<T>` of plain classes returned as the content itself is not, as the generator
+cannot write into Blueprint's own type. A non-public property marked `[JsonInclude]` is walked wherever the generated
+walk can read it, and a non-generic collection (`ArrayList`) is walked like a generic one. A generic plain class that
+holds a larger construction of itself (`Holder<List<T>>` inside `Holder<T>`) is treated as recursive and walked one
+level deep. A resource that is not `partial`, or is
 nested in a type that is not, cannot be given the override, and fails the build (BP014).
 
 ## Consequences
