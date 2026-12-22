@@ -50,6 +50,7 @@ internal sealed class ChildWalkPlanner
 
     private readonly Dictionary<ITypeSymbol, HoldKind> _kinds = new(SymbolEqualityComparer.Default);
     private readonly HashSet<ITypeSymbol> _emitting = new(SymbolEqualityComparer.Default);
+    private readonly HashSet<ITypeSymbol> _checkingItems = new(SymbolEqualityComparer.Default);
     private readonly List<DeferredSequence> _deferredSequences;
     private readonly INamedTypeSymbol _resource;
 
@@ -194,13 +195,40 @@ internal sealed class ChildWalkPlanner
     }
 
     /// <summary>
+    /// Whether a value of <paramref name="itemType"/>, as an item, needs what the walker cannot do on its own planned here:
+    /// a plain class (or a collection of them) to enter, an interface to enter through its members, or a resource
+    /// collection, at any depth, whose items need one of those.
+    /// </summary>
+    private bool NeedsItemsPlanned(ITypeSymbol itemType)
+    {
+        if (this.Classify(itemType) is HoldKind.Enter or HoldKind.Enumerate || this.EntersThroughInterface(itemType))
+        {
+            return true;
+        }
+
+        // A resource collection of resource collections of itself would otherwise recurse without end.
+        if (GetResourceCollectionItemType(itemType) is not { } nestedItemType || !this._checkingItems.Add(itemType))
+        {
+            return false;
+        }
+
+        try
+        {
+            return this.NeedsItemsPlanned(nestedItemType);
+        }
+        finally
+        {
+            this._checkingItems.Remove(itemType);
+        }
+    }
+
+    /// <summary>
     /// Writes the entry of each item of a resource collection whose items are plain classes (or interfaces of them) that
     /// hold resources, which the walker enumerates but does not enter. Returns whether anything was written.
     /// </summary>
     private bool EmitResourceCollectionItems(ICodeWriter writer, ITypeSymbol type, string expression, string path)
     {
-        if (GetResourceCollectionItemType(type) is not { } itemType
-            || !(this.Classify(itemType) is HoldKind.Enter or HoldKind.Enumerate || this.EntersThroughInterface(itemType)))
+        if (GetResourceCollectionItemType(type) is not { } itemType || !this.NeedsItemsPlanned(itemType))
         {
             return false;
         }
@@ -503,6 +531,7 @@ internal sealed class ChildWalkPlanner
                 HoldKind.Walk when valueSuffix.Length == 0
                     && GetElementType(itemType) is null
                     && !this.EntersThroughInterface(itemType)
+                    && !(GetResourceCollectionItemType(itemType) is not null && this.NeedsItemsPlanned(itemType))
                     && GetAsyncElementType(itemType) is null
                     && WalkerTakesAsMaterialised(type, itemType) => HoldKind.Walk,
                 _ => HoldKind.Enumerate,

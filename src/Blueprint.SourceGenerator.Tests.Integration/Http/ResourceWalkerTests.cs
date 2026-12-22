@@ -202,6 +202,24 @@ public class ResourceWalkerTests
     }
 
     [Fact]
+    public void Plain_classes_in_resource_collections_nested_in_collections_are_walked_into()
+    {
+        // The step into a resource collection's plain classes was planned for a property's own resource collection only,
+        // so one inside a list, or inside another resource collection, left them unwalked.
+        var first = new NestedProductApiResource { Id = "p1" };
+        var second = new NestedProductApiResource { Id = "p2" };
+        var inList = new ListApiResource<WalkedHolder>([new WalkedHolder { Product = first }]);
+        var inCollection = new ListApiResource<WalkedHolder>([new WalkedHolder { Product = second }]);
+        var outer = new ListApiResource<ListApiResource<WalkedHolder>>([inCollection]);
+        var holder = new WalkedShapesApiResource { NestedHolders = [inList], NestedResourceHolders = outer };
+        var visitor = new RecordingVisitor();
+
+        ResourceWalker.Walk(holder, visitor);
+
+        visitor.Visited.Should().Contain([first, second]);
+    }
+
+    [Fact]
     public void Non_generic_collections_declared_as_such_are_walked()
     {
         var first = new NestedProductApiResource { Id = "p1" };
@@ -301,6 +319,12 @@ public partial class WalkedShapesApiResource : ApiResource
 
     /// <summary>Gets or sets a resource collection of values seen only through such an interface.</summary>
     public ListApiResource<IWalkedHolder>? ShapedResources { get; set; }
+
+    /// <summary>Gets or sets resource collections of plain classes, in a list.</summary>
+    public List<ListApiResource<WalkedHolder>> NestedHolders { get; set; } = [];
+
+    /// <summary>Gets or sets resource collections of plain classes, in a resource collection.</summary>
+    public ListApiResource<ListApiResource<WalkedHolder>>? NestedResourceHolders { get; set; }
 
     /// <summary>Gets or sets a non-generic list.</summary>
     public System.Collections.ArrayList? Legacy { get; set; }
