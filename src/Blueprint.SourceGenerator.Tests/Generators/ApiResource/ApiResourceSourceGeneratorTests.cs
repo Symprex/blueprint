@@ -537,6 +537,85 @@ namespace Blueprint.SourceGenerator.Tests.Generators.ApiResource
             generated.Should().Contain("\"Own\"").And.NotContain("Inherited");
         }
 
+        [Theory]
+        [InlineData("public partial class Recursive : ListApiResource<System.Collections.Generic.List<Recursive>> { public Recursive() : base([]) { } }")]
+        [InlineData("public partial class Growing<T> : ListApiResource<Growing<System.Collections.Generic.List<T>>> { public Growing() : base([]) { } }")]
+        public void When_a_resource_collection_holds_itself_then_planning_ends(string resource)
+        {
+            // Planning a resource collection's items entered the same resource collection again (through a list of itself,
+            // or a larger construction of itself each time), and the generator overflowed its stack.
+            // Nothing need be generated for these empty collections, so there is no output whose caching to check.
+            var result = Compile(resource, assertCacheability: false);
+
+            result.Diagnostics.Should().NotContain(static d => d.Severity >= Microsoft.CodeAnalysis.DiagnosticSeverity.Warning);
+        }
+
+        [Fact]
+        public void When_an_interface_inherits_two_properties_of_one_name_then_each_is_read_through_its_own_interface()
+        {
+            // Both were read as holder.Child, which is ambiguous between the two interfaces, and the walk did not compile.
+            var source = """
+                         public partial class ChildResource : ApiResource
+                         {
+                         }
+
+                         public interface IFirst
+                         {
+                             [System.Text.Json.Serialization.JsonPropertyName("first")]
+                             ChildResource Child { get; }
+                         }
+
+                         public interface ISecond
+                         {
+                             [System.Text.Json.Serialization.JsonPropertyName("second")]
+                             ChildResource Child { get; }
+                         }
+
+                         public interface ICombined : IFirst, ISecond
+                         {
+                         }
+
+                         public partial class ParentResource : ApiResource
+                         {
+                             public ICombined Combined { get; set; }
+                         }
+                         """;
+
+            var result = Compile(source);
+            var generated = result.Output.Select(static tree => tree.ToString()).Single(static text => text.Contains("WalkChildren", StringComparison.Ordinal));
+
+            result.Diagnostics.Where(static d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Should().BeEmpty();
+            generated.Should().Contain("((global::TestNamespace.IFirst)").And.Contain("((global::TestNamespace.ISecond)");
+        }
+
+        [Fact]
+        public void When_an_included_protected_property_is_hidden_then_it_is_read_through_base()
+        {
+            // The hidden getter was read through a cast to the base, which C# rejects for a protected member (CS1540).
+            var source = """
+                         public partial class ChildResource : ApiResource
+                         {
+                         }
+
+                         public partial class BaseResource : ApiResource
+                         {
+                             [System.Text.Json.Serialization.JsonInclude]
+                             protected ChildResource Child { get; set; }
+                         }
+
+                         public partial class ParentResource : BaseResource
+                         {
+                             private new string Child { get; set; }
+                         }
+                         """;
+
+            var result = Compile(source);
+
+            result.Diagnostics.Where(static d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Should().BeEmpty();
+            result.Output.Select(static tree => tree.ToString())
+                .Should().Contain(static text => text.Contains("ParentResource", StringComparison.Ordinal) && text.Contains("base.Child", StringComparison.Ordinal));
+        }
+
         [Fact]
         public void When_a_property_is_hidden_then_each_one_the_serializer_writes_is_walked()
         {

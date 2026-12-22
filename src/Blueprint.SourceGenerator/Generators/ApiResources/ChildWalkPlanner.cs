@@ -52,6 +52,7 @@ internal sealed class ChildWalkPlanner
     private readonly Dictionary<ITypeSymbol, HoldKind> _kinds = new(SymbolEqualityComparer.Default);
     private readonly HashSet<ITypeSymbol> _emitting = new(SymbolEqualityComparer.Default);
     private readonly HashSet<ITypeSymbol> _checkingItems = new(SymbolEqualityComparer.Default);
+    private readonly HashSet<ITypeSymbol> _emittingCollections = new(SymbolEqualityComparer.Default);
     private readonly List<DeferredSequence> _deferredSequences;
     private readonly INamedTypeSymbol _resource;
 
@@ -104,7 +105,10 @@ internal sealed class ChildWalkPlanner
         foreach (var property in planner.GetWrittenProperties(resource))
         {
             planner._location = property.Locations.FirstOrDefault(static l => l.IsInSource);
-            walked |= planner.Emit(writer, property.Type, Read("this", resource, property), property.Name);
+            if (Read("this", resource, property) is { } read)
+            {
+                walked |= planner.Emit(writer, property.Type, read, property.Name);
+            }
         }
 
         // A resource that is itself a collection of plain classes holding resources (one returned as the content) enters
@@ -207,8 +211,11 @@ internal sealed class ChildWalkPlanner
             return true;
         }
 
-        // A resource collection of resource collections of itself would otherwise recurse without end.
-        if (GetResourceCollectionItemType(itemType) is not { } nestedItemType || !this._checkingItems.Add(itemType))
+        // A resource collection of resource collections of itself, or of ever larger constructions of itself, would
+        // otherwise recurse without end.
+        if (GetResourceCollectionItemType(itemType) is not { } nestedItemType
+            || IsOnPath(this._checkingItems, itemType)
+            || !this._checkingItems.Add(itemType))
         {
             return false;
         }
@@ -229,7 +236,29 @@ internal sealed class ChildWalkPlanner
     /// </summary>
     private bool EmitResourceCollectionItems(ICodeWriter writer, ITypeSymbol type, string expression, string path)
     {
-        if (GetResourceCollectionItemType(type) is not { } itemType || !this.NeedsItemsPlanned(itemType))
+        // A resource collection reached again within its own items (a ListApiResource<List<R>> that is R), or as a larger
+        // construction of itself, is handed to the walker there and walks its own items through its WalkChildren, so its
+        // items are planned once, at the first.
+        if (GetResourceCollectionItemType(type) is not { } itemType
+            || IsOnPath(this._emittingCollections, type)
+            || !this._emittingCollections.Add(type))
+        {
+            return false;
+        }
+
+        try
+        {
+            return this.EmitResourceCollectionItems(writer, itemType, expression, path, this.NeedsItemsPlanned(itemType));
+        }
+        finally
+        {
+            this._emittingCollections.Remove(type);
+        }
+    }
+
+    private bool EmitResourceCollectionItems(ICodeWriter writer, ITypeSymbol itemType, string expression, string path, bool needsItemsPlanned)
+    {
+        if (!needsItemsPlanned)
         {
             return false;
         }
@@ -327,7 +356,10 @@ internal sealed class ChildWalkPlanner
 
             foreach (var property in this.GetWrittenProperties(type))
             {
-                any |= this.Emit(body, property.Type, Read(holder, type, property), $"{path}.{property.Name}");
+                if (Read(holder, type, property) is { } read)
+                {
+                    any |= this.Emit(body, property.Type, read, $"{path}.{property.Name}");
+                }
             }
 
             if (any)
@@ -775,26 +807,67 @@ internal sealed class ChildWalkPlanner
     }
 
     /// <summary>
-    /// Renders a read of <paramref name="property"/> from <paramref name="target"/>, a value of <paramref name="type"/>:
-    /// through a cast to the type that declares it when a more derived member of the same name hides it, as one the
-    /// serializer still writes may be.
+    /// Renders a read of <paramref name="property"/> from <paramref name="target"/>, a value of <paramref name="type"/>, or
+    /// <see langword="null"/> when no read of it compiles. A property the plain name would not resolve to (one a more
+    /// derived member of the same name hides, as one the serializer still writes may be, or one of two an interface
+    /// inherits under the same name) is read through a cast to the type that declares it; a protected one, which C# lets
+    /// the resource read only through itself, is read through <c>base</c> instead, when that resolves to it.
     /// </summary>
-    private static string Read(string target, ITypeSymbol type, IPropertySymbol property)
+    private static string? Read(string target, ITypeSymbol type, IPropertySymbol property)
     {
-        var hidden = false;
+        var name = Escape(property.Name);
+
+        if (!IsHiddenOrAmbiguous(type, property))
+        {
+            return $"{target}.{name}";
+        }
+
+        if (property.GetMethod?.DeclaredAccessibility is Accessibility.Protected or Accessibility.ProtectedAndInternal or Accessibility.ProtectedOrInternal)
+        {
+            return target == "this" && SymbolEqualityComparer.Default.Equals(FindFromBase(type, property.Name), property) ? $"base.{name}" : null;
+        }
+
+        return $"(({property.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}){target}).{name}";
+    }
+
+    private static bool IsHiddenOrAmbiguous(ITypeSymbol type, IPropertySymbol property)
+    {
+        bool DeclaresAnother(ITypeSymbol declaring)
+        {
+            return declaring.GetMembers(property.Name).Any(m => !SymbolEqualityComparer.Default.Equals(m, property));
+        }
+
+        if (type.TypeKind == TypeKind.Interface)
+        {
+            return new[] { type }.Concat(type.AllInterfaces).Any(DeclaresAnother);
+        }
 
         for (var current = type; current is not null && !SymbolEqualityComparer.Default.Equals(current, property.ContainingType); current = current.BaseType)
         {
-            if (current.GetMembers(property.Name).Any(m => !SymbolEqualityComparer.Default.Equals(m, property)))
+            if (DeclaresAnother(current))
             {
-                hidden = true;
-                break;
+                return true;
             }
         }
 
-        return hidden
-            ? $"(({property.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}){target}).{Escape(property.Name)}"
-            : $"{target}.{Escape(property.Name)}";
+        return false;
+    }
+
+    /// <summary>
+    /// The member <c>base.<paramref name="name"/></c> resolves to from <paramref name="type"/>: the first of that name in
+    /// its base types.
+    /// </summary>
+    private static ISymbol? FindFromBase(ITypeSymbol type, string name)
+    {
+        for (var current = type.BaseType; current is not null; current = current.BaseType)
+        {
+            if (current.GetMembers(name).FirstOrDefault() is { } member)
+            {
+                return member;
+            }
+        }
+
+        return null;
     }
 
     private static bool HasJsonInclude(IPropertySymbol property)
