@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Blueprint.Idempotency;
 using Blueprint.Model;
@@ -62,6 +63,8 @@ public static partial class PipelineHelpers
 
     // What a request is hashed with, per operation: the metadata is built once.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ApiOperationDescriptor, JsonTypeInfo> _idempotencyHashTypeInfos = new();
+
+    private static readonly VerbatimLinksConverter _verbatimLinksConverter = new();
 
     // What a record's content is written and read with, per options an app writes its responses with.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<JsonSerializerOptions, JsonSerializerOptions> _idempotencyContentOptions = new();
@@ -782,6 +785,7 @@ public static partial class PipelineHelpers
             readLinks.IsGetNullable = true;
             readLinks.Get = static resource => ((ApiResource)resource).ReadLinks;
             readLinks.ShouldSerialize = static (_, links) => links is not null;
+            readLinks.CustomConverter = _verbatimLinksConverter;
 
             // Made as generated metadata makes a property, which needs no reflection, so a trimmed app can.
             var ownLinks = JsonMetadataServices.CreatePropertyInfo(info.Options, new JsonPropertyInfoValues<IDictionary<string, Link>>
@@ -802,7 +806,50 @@ public static partial class PipelineHelpers
                 },
             });
             ownLinks.ShouldSerialize = static (_, links) => links is IDictionary<string, Link> { Count: > 0 };
+            ownLinks.CustomConverter = _verbatimLinksConverter;
+
+            // Populate would fill what the getter returns, a copy once $links has been read, and never call the setter.
+            ownLinks.ObjectCreationHandling = JsonObjectCreationHandling.Replace;
             info.Properties.Add(ownLinks);
+        }
+    }
+
+    /// <summary>
+    /// Writes a record's links by their rels as they are. The options' <see cref="JsonSerializerOptions.DictionaryKeyPolicy"/>
+    /// names the keys of a response, and is not undone when one is read, so a rel it renamed would match no link on replay.
+    /// </summary>
+    private sealed class VerbatimLinksConverter : JsonConverter<IDictionary<string, Link>>
+    {
+        /// <inheritdoc />
+        public override IDictionary<string, Link> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var linkInfo = (JsonTypeInfo<Link>)options.GetTypeInfo(typeof(Link));
+            var links = new Dictionary<string, Link>(StringComparer.Ordinal);
+
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+            {
+                var rel = reader.GetString()!;
+                reader.Read();
+                links[rel] = JsonSerializer.Deserialize(ref reader, linkInfo)!;
+            }
+
+            return links;
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8JsonWriter writer, IDictionary<string, Link> value, JsonSerializerOptions options)
+        {
+            var linkInfo = (JsonTypeInfo<Link>)options.GetTypeInfo(typeof(Link));
+
+            writer.WriteStartObject();
+
+            foreach (var (rel, link) in value)
+            {
+                writer.WritePropertyName(rel);
+                JsonSerializer.Serialize(writer, link, linkInfo);
+            }
+
+            writer.WriteEndObject();
         }
     }
 

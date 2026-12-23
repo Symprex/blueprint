@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using AwesomeAssertions;
 using Blueprint.Authorization;
 using Blueprint.Idempotency;
@@ -85,6 +86,45 @@ public partial class IdempotencyKeyIntegrationTests
                 // The upstream wrote no archive link where it wrote any, and adding a link changes nothing about that.
                 resource.SerializedLinks.ContainsKey("archive").Should().Be(upstreamJson is null);
             }
+        }
+    }
+
+    [Theory]
+    [InlineData(true, JsonObjectCreationHandling.Replace)]
+    [InlineData(false, JsonObjectCreationHandling.Populate)]
+    [InlineData(true, JsonObjectCreationHandling.Populate)]
+    public async Task A_replay_keeps_both_kinds_of_link_whatever_the_apps_serializer_options(bool prefixKeys, JsonObjectCreationHandling creationHandling)
+    {
+        // A key policy used to rename the rels in the record, hiding a gated link and renaming a handler's twice. Populate
+        // used to fill a copy of the handler's links, which was thrown away.
+        const string Upstream = """{"$links":{"archive":{"href":"http://upstream.internal/1/archive"},"preview":{"href":"http://upstream.internal/1/preview"}}}""";
+        await using var provider = BuildProvider(static services => services.AddSingleton<ILinkVisibilityAuthoriser, UpstreamLinkVisibilityAuthoriser>());
+        var app = new IntegrationTestBlueprintApp();
+        app.ApplySerializerOptions(new JsonSerializerOptions
+        {
+            DictionaryKeyPolicy = prefixKeys ? new PrefixingPolicy() : null,
+            PreferredObjectCreationHandling = creationHandling,
+        });
+        var command = new CreateIdempotentGatedCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), UpstreamJson = Upstream, AddDownload = true };
+
+        var first = await SendAsync(provider, app, command);
+        var replay = await SendAsync(provider, app, command);
+
+        replay.Context.HttpContext!.Response.Headers["Idempotent-Replayed"].ToString().Should().Be("true");
+
+        foreach (var result in new[] { first, replay })
+        {
+            var holder = result.Result.Unwrap<IdempotentGatedApiResource>();
+            holder.SerializedLinks.Keys.Should().BeEquivalentTo("archive", "download");
+            holder.Child!.SerializedLinks.Keys.Should().BeEquivalentTo("archive", "download");
+        }
+    }
+
+    private sealed class PrefixingPolicy : JsonNamingPolicy
+    {
+        public override string ConvertName(string name)
+        {
+            return "x_" + name;
         }
     }
 }
