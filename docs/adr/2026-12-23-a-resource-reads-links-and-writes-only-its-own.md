@@ -39,7 +39,8 @@ an internal property would have dropped `$links` from their responses.
 - A resource does not say which service wrote it. Where two clients' services link one resource type, the gate can hide a link
   it should not, which BPGW040 warns of at build time.
 - An idempotency record keeps the links each resource was read with, and leaves `$links` out for one read with none, so a
-  replay judges its gated links as the first answer did. The hrefs kept are never answered with.
+  replay judges its gated links as the first answer did. The hrefs kept are never answered with. The links the handler
+  added are kept apart from them, as `$ownLinks`, and a replay answers with those again as they were.
 - Anywhere else a resource is stored or queued, it is written with this process's own links, so a gateway that reads it back
   and answers with it judges its gated links on those: `"$links": {}` hides them. Accepted; build the response's resource
   anew, or opt out with `[IgnoreUpstreamLinks]`.

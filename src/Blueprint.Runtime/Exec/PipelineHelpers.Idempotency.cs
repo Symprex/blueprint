@@ -23,6 +23,12 @@ public static partial class PipelineHelpers
     private const string IdempotentReplayedHeader = "Idempotent-Replayed";
 
     /// <summary>
+    /// The property of each resource in a record's content that holds the links its handler added, before the link step. In no
+    /// response.
+    /// </summary>
+    private const string IdempotencyOwnLinksProperty = "$ownLinks";
+
+    /// <summary>
     /// The header a request sends its idempotency key in, draft-ietf-httpapi-idempotency-key-header's.
     /// </summary>
     internal const string IdempotencyKeyHeader = "Idempotency-Key";
@@ -57,7 +63,7 @@ public static partial class PipelineHelpers
     // What a request is hashed with, per operation: the metadata is built once.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ApiOperationDescriptor, JsonTypeInfo> _idempotencyHashTypeInfos = new();
 
-    // What a record's content is written with, per options an app writes its responses with.
+    // What a record's content is written and read with, per options an app writes its responses with.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<JsonSerializerOptions, JsonSerializerOptions> _idempotencyContentOptions = new();
 
     private static readonly Action<ILogger, string, string, Exception?> _logIdempotentReplay =
@@ -540,7 +546,7 @@ public static partial class PipelineHelpers
                 {
                     var content = record.Content is null
                         ? throw MissingIdempotentContent(record)
-                        : (TContent)JsonSerializer.Deserialize(record.Content, GetIdempotencyTypeInfo(context, typeof(TContent)))!;
+                        : (TContent)JsonSerializer.Deserialize(record.Content, GetIdempotencyContentTypeInfo(context, typeof(TContent)))!;
                     var result = string.IsNullOrEmpty(recorded.ResourceId)
                         ? new ResourceEventResult<TContent>(recorded.ChangeType, recorded.EventId, content)
                         : new ResourceEventResult<TContent>(recorded.ChangeType, recorded.EventId, recorded.ResourceId, content);
@@ -613,7 +619,7 @@ public static partial class PipelineHelpers
             };
         }
 
-        var content = (TContent)JsonSerializer.Deserialize(record.Content, GetIdempotencyTypeInfo(context, typeof(TContent)))!;
+        var content = (TContent)JsonSerializer.Deserialize(record.Content, GetIdempotencyContentTypeInfo(context, typeof(TContent)))!;
 
         switch (record.StatusCode)
         {
@@ -738,13 +744,15 @@ public static partial class PipelineHelpers
     }
 
     /// <summary>
-    /// The metadata a record's content is written with: <see cref="GetIdempotencyTypeInfo"/>'s, but with each resource's
-    /// <c>$links</c> holding the links it was read with, or left out when it was read with none.
+    /// The metadata a record's content is written and read back with: <see cref="GetIdempotencyTypeInfo"/>'s, but with each
+    /// resource's <c>$links</c> holding the links it was read with, or left out when it was read with none, and the links
+    /// its handler added beside them, in <see cref="IdempotencyOwnLinksProperty"/>.
     /// </summary>
     /// <remarks>
-    /// A replay makes the answer's own links again, and its gated links are judged on the ones a resource was read with
-    /// (<see cref="ApiResource.ReadRels"/>). Those a response writes are the host's own, none before the link step, which read
-    /// back would say an upstream service had hidden every link. The hrefs kept are never answered with, as no read link is.
+    /// The two are kept apart because a replay does different things with them. Its gated links are judged on the ones a
+    /// resource was read with (<see cref="ApiResource.ReadRels"/>), whose hrefs are never answered with. The ones the handler
+    /// added, a read link it passed on included, are answered with again as they were, as the handler does not run to add
+    /// them. The rest, which the link step makes, are not in the record: it makes them again.
     /// </remarks>
     private static JsonTypeInfo GetIdempotencyContentTypeInfo(ApiOperationContext context, Type type)
     {
@@ -754,26 +762,47 @@ public static partial class PipelineHelpers
         {
             TypeInfoResolver = (options.TypeInfoResolver
                 ?? throw new InvalidOperationException("The app's serializer options have no type info resolver to write an idempotency record's content with."))
-                .WithAddedModifier(WriteReadLinks),
+                .WithAddedModifier(KeepReadAndOwnLinks),
         }).GetTypeInfo(type);
 
-        static void WriteReadLinks(JsonTypeInfo info)
+        static void KeepReadAndOwnLinks(JsonTypeInfo info)
         {
             if (!typeof(ApiResource).IsAssignableFrom(info.Type))
             {
                 return;
             }
 
-            foreach (var property in info.Properties)
+            // None for a resource a converter writes, which has no properties to add to either.
+            if (info.Properties.FirstOrDefault(static p => p.Name == "$links") is not { } readLinks)
             {
-                if (property.Name == "$links")
-                {
-                    // Null is left out below; an app that respects nullable annotations would otherwise refuse the getter's.
-                    property.IsGetNullable = true;
-                    property.Get = static resource => ((ApiResource)resource).ReadLinks;
-                    property.ShouldSerialize = static (_, links) => links is not null;
-                }
+                return;
             }
+
+            // Null is left out below; an app that respects nullable annotations would otherwise refuse the getter's.
+            readLinks.IsGetNullable = true;
+            readLinks.Get = static resource => ((ApiResource)resource).ReadLinks;
+            readLinks.ShouldSerialize = static (_, links) => links is not null;
+
+            // Made as generated metadata makes a property, which needs no reflection, so a trimmed app can.
+            var ownLinks = JsonMetadataServices.CreatePropertyInfo(info.Options, new JsonPropertyInfoValues<IDictionary<string, Link>>
+            {
+                IsProperty = true,
+                IsPublic = true,
+                DeclaringType = typeof(ApiResource),
+                PropertyName = IdempotencyOwnLinksProperty,
+                JsonPropertyName = IdempotencyOwnLinksProperty,
+                Getter = static resource => ((ApiResource)resource).SerializedLinks,
+                Setter = static (resource, links) =>
+                {
+                    // Set, not added, as the resource's constructor may have added one of the rel, which AddLink would refuse.
+                    foreach (var (rel, link) in links!)
+                    {
+                        ((ApiResource)resource).Links[rel] = link;
+                    }
+                },
+            });
+            ownLinks.ShouldSerialize = static (_, links) => links is IDictionary<string, Link> { Count: > 0 };
+            info.Properties.Add(ownLinks);
         }
     }
 

@@ -57,6 +57,36 @@ public partial class IdempotencyKeyIntegrationTests
             }
         }
     }
+
+    [Theory]
+    [InlineData(null, "https://files.example/t-1")]
+    [InlineData("""{"$links":{"download":{"href":"http://upstream.internal/t-1/download"},"preview":{"href":"http://upstream.internal/t-1/preview"}}}""", "http://upstream.internal/t-1/download")]
+    public async Task A_replay_carries_the_links_the_handler_added_and_no_other_it_read(string? upstreamJson, string download)
+    {
+        // The handler does not run for a replay, so a link only it adds, its own or one it passes on, used to be lost.
+        await using var provider = BuildProvider(static services => services.AddSingleton<ILinkVisibilityAuthoriser, UpstreamLinkVisibilityAuthoriser>());
+        var app = new IntegrationTestBlueprintApp();
+        var command = new CreateIdempotentGatedCommand { IdempotencyKey = Blueprint.Idempotency.IdempotencyKey.Parse("key-1"), UpstreamJson = upstreamJson, AddDownload = true };
+
+        var first = await SendAsync(provider, app, command);
+        var replay = await SendAsync(provider, app, command);
+
+        replay.Context.HttpContext!.Response.Headers["Idempotent-Replayed"].ToString().Should().Be("true");
+        AssertLinks(first.Result.Unwrap<IdempotentGatedApiResource>());
+        AssertLinks(replay.Result.Unwrap<IdempotentGatedApiResource>());
+
+        void AssertLinks(IdempotentGatedApiResource holder)
+        {
+            foreach (var resource in new[] { holder, holder.Child! })
+            {
+                resource.SerializedLinks.Should().ContainKey("download").WhoseValue.Href.Should().Be(download);
+                resource.SerializedLinks.Should().NotContainKey("preview");
+
+                // The upstream wrote no archive link where it wrote any, and adding a link changes nothing about that.
+                resource.SerializedLinks.ContainsKey("archive").Should().Be(upstreamJson is null);
+            }
+        }
+    }
 }
 
 /// <summary>A resource holding another, each with a link gated on an upstream service's.</summary>
@@ -81,6 +111,9 @@ public partial class CreateIdempotentGatedCommand : ICommand<CreatedResult<Idemp
     /// <summary>Gets or sets what the upstream answered, or null to build the resources here.</summary>
     public string? UpstreamJson { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether the handler adds a download link: the one it read, or else its own.</summary>
+    public bool AddDownload { get; set; }
+
     /// <summary>Handles the command.</summary>
     /// <param name="command">The command.</param>
     /// <returns>The holder.</returns>
@@ -90,6 +123,14 @@ public partial class CreateIdempotentGatedCommand : ICommand<CreatedResult<Idemp
         holder.Id = "holder";
         holder.Child = Read(command.UpstreamJson);
         holder.Child.Id = "child";
+
+        if (command.AddDownload)
+        {
+            foreach (var resource in new[] { holder, holder.Child })
+            {
+                resource.AddLink("download", resource.Links.TryGetValue("download", out var read) ? read : new Link { Href = "https://files.example/t-1" });
+            }
+        }
 
         return new CreatedResult<IdempotentGatedApiResource>(holder);
     }

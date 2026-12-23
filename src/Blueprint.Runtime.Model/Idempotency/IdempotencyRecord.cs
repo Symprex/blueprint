@@ -44,8 +44,8 @@ public sealed class IdempotencyRecord
     /// <summary>
     /// Gets or sets the result's content as JSON, written with the app's serializer and read back as the operation's
     /// declared result type, or <see langword="null"/> when the result had none, which for a message says only that it was
-    /// processed. A resource's <c>$links</c> in it are those the resource was read with from another service, if any, not
-    /// those it was answered with, which a replay makes again.
+    /// processed. A resource's <c>$links</c> in it are those the resource was read with from another service, if any, and its
+    /// <c>$ownLinks</c> those the handler added, if any; a replay makes the rest again.
     /// </summary>
     public string? Content { get; set; }
 

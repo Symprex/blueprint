@@ -1604,7 +1604,8 @@ do not leave through a gateway. What you should check:
 - **A property typed `ILinkableResource`** (or an interface that extends it) now writes its links as `$links`, as a resource
   does, and no longer as `links`.
 - **Idempotency records** written before the upgrade hold `"$links": {}`, so a replay of one hides its gated gateway links until the
-  record expires. New records keep the links a resource was read with.
+  record expires. New records keep the links a resource was read with, and those its handler added, which a replay
+  used to leave out.
 - **`Location` on a 201** is the resource's own `self` link only. One it was read with is not sent.
 
 **Behaviour change for a deprecated property that references a component (v1.0.3).** A deprecated property written as a
