@@ -62,6 +62,7 @@ public class AppModelOpenApiSchemaProjectionContextTests
             "HrefUnlinkedApiResource",
             "HrefWidgetApiResource",
             "HrefWidgetSecretPartialApiResource",
+            "IdempotentGatedApiResource",
             "IdempotentWidgetApiResource",
             "LegacyEventWidgetApiResource",
             "LegacyShapeAddress",

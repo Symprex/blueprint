@@ -57,6 +57,9 @@ public static partial class PipelineHelpers
     // What a request is hashed with, per operation: the metadata is built once.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ApiOperationDescriptor, JsonTypeInfo> _idempotencyHashTypeInfos = new();
 
+    // What a record's content is written with, per options an app writes its responses with.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<JsonSerializerOptions, JsonSerializerOptions> _idempotencyContentOptions = new();
+
     private static readonly Action<ILogger, string, string, Exception?> _logIdempotentReplay =
         LoggerMessage.Define<string, string>(
             LogLevel.Information,
@@ -476,7 +479,7 @@ public static partial class PipelineHelpers
             RequestHash = request.RequestHash,
             StatusCode = statusCode,
             Headers = headers ?? new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase),
-            Content = content is null ? null : JsonSerializer.Serialize(content, GetIdempotencyTypeInfo(context, content.GetType())),
+            Content = content is null ? null : JsonSerializer.Serialize(content, GetIdempotencyContentTypeInfo(context, content.GetType())),
             ResourceEvent = resourceEvent,
             CreatedAt = now,
             ExpiresAt = now + request.Retention,
@@ -732,6 +735,46 @@ public static partial class PipelineHelpers
             ?? (SerializerContextTypeInfoCache.GetUncoveredRootOptions(app, context.ServiceProvider)
                 ?? SerializerContextTypeInfoCache.GetFallbackOptions(app.AppOwnedSerializerContext?.Options ?? _idempotencyFallbackOptions))
                 .GetTypeInfo(type);
+    }
+
+    /// <summary>
+    /// The metadata a record's content is written with: <see cref="GetIdempotencyTypeInfo"/>'s, but with each resource's
+    /// <c>$links</c> holding the links it was read with, or left out when it was read with none.
+    /// </summary>
+    /// <remarks>
+    /// A replay makes the answer's own links again, and its gated links are judged on the ones a resource was read with
+    /// (<see cref="ApiResource.ReadRels"/>). Those a response writes are the host's own, none before the link step, which read
+    /// back would say an upstream service had hidden every link. The hrefs kept are never answered with, as no read link is.
+    /// </remarks>
+    private static JsonTypeInfo GetIdempotencyContentTypeInfo(ApiOperationContext context, Type type)
+    {
+        var appInfo = GetIdempotencyTypeInfo(context, type);
+
+        return _idempotencyContentOptions.GetValue(appInfo.Options, static options => new JsonSerializerOptions(options)
+        {
+            TypeInfoResolver = (options.TypeInfoResolver
+                ?? throw new InvalidOperationException("The app's serializer options have no type info resolver to write an idempotency record's content with."))
+                .WithAddedModifier(WriteReadLinks),
+        }).GetTypeInfo(type);
+
+        static void WriteReadLinks(JsonTypeInfo info)
+        {
+            if (!typeof(ApiResource).IsAssignableFrom(info.Type))
+            {
+                return;
+            }
+
+            foreach (var property in info.Properties)
+            {
+                if (property.Name == "$links")
+                {
+                    // Null is left out below; an app that respects nullable annotations would otherwise refuse the getter's.
+                    property.IsGetNullable = true;
+                    property.Get = static resource => ((ApiResource)resource).ReadLinks;
+                    property.ShouldSerialize = static (_, links) => links is not null;
+                }
+            }
+        }
     }
 
     /// <summary>

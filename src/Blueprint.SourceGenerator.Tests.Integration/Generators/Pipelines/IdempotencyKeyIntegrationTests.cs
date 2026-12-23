@@ -183,7 +183,7 @@ public partial class IdempotencyKeyIntegrationTests
         // Written before the link step: links made from this request's base URI would be stale for another's.
         using var content = JsonDocument.Parse(record.Content!);
         content.RootElement.GetProperty("Name").GetString().Should().Be("first");
-        content.RootElement.GetProperty("$links").EnumerateObject().Should().BeEmpty();
+        content.RootElement.TryGetProperty("$links", out _).Should().BeFalse("an empty one would read back as an upstream service that hid every link");
 
         // The operation as the app serialises it, without its key or the property its caller's auth context fills.
         record.RequestHash.Should().Be(Sha256Hex("""{"Name":"first"}"""));

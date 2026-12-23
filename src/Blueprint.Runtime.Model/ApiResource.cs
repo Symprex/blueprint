@@ -103,6 +103,12 @@ public abstract class ApiResource : ILinkableResource, IHaveResourceKey
     internal IReadOnlyCollection<string>? ReadRels => this._readLinks?.Keys;
 
     /// <summary>
+    /// Gets the links this resource was read with, or <see langword="null"/> as <see cref="ReadRels"/> is: what an
+    /// idempotency record keeps as its <c>$links</c>, for a replay to read back.
+    /// </summary>
+    internal IDictionary<string, Link>? ReadLinks => this._readLinks;
+
+    /// <summary>
     /// Gets the stable key used when link generation needs to identify this resource instance in URLs.
     /// </summary>
     [JsonIgnore]

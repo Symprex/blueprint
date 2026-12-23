@@ -507,7 +507,7 @@ After authorisation and validation, before the unit of work begins, the generate
 | Finds | Answer |
 | --- | --- |
 | No live record | Runs the handler. A result with a status below 400 is added to the store before the save, so the record and the change commit together. Any other result records nothing, so a retry runs the handler again |
-| A record with the same request hash | A **replay**: the result is rebuilt from the record, its links are regenerated against the current request's base URI, its status code is restored (and, for a 200, the headers the result set), and `Idempotent-Replayed: true` is added. The handler does not run and no unit of work begins |
+| A record with the same request hash | A **replay**: the result is rebuilt from the record, its links are regenerated against the current request's base URI (a gated gateway link shows where it did in the first answer, as the record keeps the links each resource was read with), its status code is restored (and, for a 200, the headers the result set), and `Idempotent-Replayed: true` is added. The handler does not run and no unit of work begins |
 | A record with a different request hash | **422**: the key was used for a different request |
 | An expired record | Treated as absent |
 
