@@ -272,8 +272,8 @@ services.AddBlueprintApi<MyApp, MyAppExecutor>(b => b.UseIdempotencyKeys());
   255 characters; amended 2026-12-07, #250: a header of 1 to 512 characters matching `IdempotencyKey.Pattern`, as a key of 255 may be sent quoted, under every naming, Legacy included, as a declared key's header is (#253 review)) and the 400 and 422, as it does a declared key's. A command the app did not cover gets neither.
 - **Resource events** are recorded and replayed as for a declared key (#213). A command that returns a legacy
   `ResourceEvent` is skipped, as BPP012 refuses a declared key on it: it is never recorded.
-- **The Rebus inbox** (#239) is unaffected: it keys a delivered message by its message id under its own scope
-  (`rebus-inbox`). Blueprint.Rebus marks a subscribed command anonymous, and an anonymous operation never takes the app-wide
+- **The Rebus inbox** (#239) is unaffected: it keeps a delivered message's id in a store of its own, `IMessageInbox`
+  ([An inbox drops a redelivered Rebus message](2026-12-02-an-inbox-drops-a-redelivered-rebus-message.md)), not in this one. Blueprint.Rebus marks a subscribed command anonymous, and an anonymous operation never takes the app-wide
   key, so a delivery runs as before even where `RequireIdempotencyKeys()` forces keys.
 
 This answers the two objections that first rejected reading the raw header (see Alternatives): a gateway no longer drops

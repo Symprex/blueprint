@@ -19,7 +19,7 @@ namespace Blueprint.Runtime.Tasks;
 /// BackgroundTaskFlush stage calls <see cref="IBackgroundTaskScheduler.RunNowAsync"/> automatically.
 /// </para>
 /// </remarks>
-public sealed class BackgroundTaskScheduler : IBackgroundTaskScheduler
+public sealed class BackgroundTaskScheduler : IBackgroundTaskScheduler, IBackgroundTaskBuffer
 {
     private readonly IBackgroundTaskScheduleProvider _provider;
     private readonly IEnumerable<IBackgroundTaskPreprocessor> _preprocessors;
@@ -68,6 +68,9 @@ public sealed class BackgroundTaskScheduler : IBackgroundTaskScheduler
 
         return scheduled;
     }
+
+    /// <inheritdoc />
+    public bool HasPendingTasks => this._tasks is { Count: > 0 };
 
     /// <inheritdoc />
     public ValueTask RunNowAsync()
