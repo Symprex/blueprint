@@ -840,7 +840,7 @@ public class UpstreamLinkGateGeneratorTests
     }
 
     [Fact]
-    public void A_rel_an_operation_only_another_services_client_includes_writes_is_not_reported_by_BPGW039()
+    public void A_rel_an_operation_only_another_client_of_the_same_contract_includes_writes_is_reported_by_BPGW039()
     {
         const string OtherClient = """
             namespace Gateway
@@ -858,7 +858,10 @@ public class UpstreamLinkGateGeneratorTests
             LinkedExposedOperation,
             OtherClient);
 
-        run.GeneratorDiagnostics.Should().NotContain(static d => d.Id == "BPGW039");
+        // One contract assembly is one service, whichever client includes the operation, so it may be the one whose link was
+        // written. BPGW040 tells services apart the same way, and says nothing here.
+        run.GeneratorDiagnostics.Should().ContainSingle(static d => d.Id == "BPGW039")
+            .Which.GetMessage().Should().Contain("PurgeWidgetCommand");
     }
 
     [Fact]

@@ -385,13 +385,12 @@ internal sealed class UpstreamLinkGate
     /// <summary>
     /// Finds the operations that write each rel on each resource type in the service a client reads: those of the assemblies
     /// that declare the operations it includes, whether it includes them or not, as the service writes their links either
-    /// way. Left out are one only other clients include, which is another service's; a gateway operation, where its
-    /// assembly is an inner contract's too; and an <c>[UnexposedOperation]</c>, which has no link written to it.
+    /// way, and so whichever clients include them: one contract assembly is taken to be one service's. Left out are a
+    /// gateway operation, where its assembly is an inner contract's too, and an <c>[UnexposedOperation]</c>, which has no
+    /// link written to it.
     /// </summary>
     private static ILookup<(string ResourceType, string Rel), INamedTypeSymbol> FindServiceLinks(string client, Compilation compilation)
     {
-        var clientIndex = GatewayForward.GetClientIndex(compilation);
-
         return GetServiceAssemblies(client, compilation)
             .SelectMany(static a => GatewayForward.GetTypes(a.GlobalNamespace))
             .SelectMany(static type => type.GetAttributes()
@@ -400,8 +399,7 @@ internal sealed class UpstreamLinkGate
                     : default)
                 .Where(static l => l.Type is not null))
             .Where(l => !IsUnexposed(l.Type)
-                        && FindGatedInnerType(l.Type, out _) is null
-                        && (!clientIndex.TryGetValue(l.Type.ToFullMetadataName(), out var clients) || clients.Contains(client)))
+                        && FindGatedInnerType(l.Type, out _) is null)
             .OrderBy(static l => l.Type.ToFullMetadataName(), StringComparer.Ordinal)
             .ToLookup(static l => (l.Resource, l.Rel), static l => l.Type);
     }

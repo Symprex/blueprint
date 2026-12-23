@@ -1601,6 +1601,9 @@ do not leave through a gateway. What you should check:
 - **Malformed links:** a link with no `href` now fails the read. Blueprint never writes one.
 - **`SerializedLinks`** is the property the serializer reads and writes as `$links`. It is public only so that a
   source-generated `JsonSerializerContext` in your assembly can see it. Use `Links` and `AddLink`.
+- **A property typed `ILinkableResource`** (or an interface that extends it) now writes its links as `$links`, as a resource
+  does, and no longer as `links`.
+- **`Location` on a 201** is the resource's own `self` link only. One it was read with is not sent.
 
 **Behaviour change for a deprecated property that references a component (v1.0.3).** A deprecated property written as a
 reference to a component (an enum, or an object that is nullable or described) now carries `deprecated: true` and its

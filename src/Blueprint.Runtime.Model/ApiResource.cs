@@ -213,12 +213,17 @@ public abstract class ApiResource : ILinkableResource, IHaveResourceKey
     /// <exception cref="InvalidOperationException">If a link with the same relation type has already been added.</exception>
     public void AddLink(string rel, Link link)
     {
+        // A link that was read is told apart from an added one by its instance, so adding one that was read adds a copy.
+        if (this.IsReadLink(new KeyValuePair<string, Link>(rel, link)))
+        {
+            link = link with { };
+        }
+
         if (this._links.TryGetValue(rel, out var existing))
         {
             if (this.IsReadLink(new KeyValuePair<string, Link>(rel, existing)))
             {
-                // Copied when it is the link that was read, which is told apart from an added one by its instance.
-                this._links[rel] = ReferenceEquals(existing, link) ? link with { } : link;
+                this._links[rel] = link;
 
                 return;
             }

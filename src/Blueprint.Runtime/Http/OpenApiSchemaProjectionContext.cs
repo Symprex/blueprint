@@ -882,7 +882,7 @@ public sealed record OpenApiSchemaProjectionContext(
             AllowsAdditionalProperties = valuesAreAnyValue,
 
             // A resource's $links are read, for a gateway to see what its inner service wrote, but never asked of a request.
-            IsDeserialized = !(property.Name == "$links" && typeof(ApiResource).IsAssignableFrom(bodyType))
+            IsDeserialized = !IsResourceLinks(property, bodyType)
                 && IsDeserialized(property, serializerContext.GetTypeInfo(bodyType), propertyTypeInfo),
             AdditionalPropertiesAreNullable = valuesAreNullable,
             AdditionalPropertiesItemsAreNullable = additionalPropertiesKind == OpenApiSchemaKind.Array
@@ -1228,12 +1228,26 @@ public sealed record OpenApiSchemaProjectionContext(
     }
 
     /// <summary>
+    /// Determines whether a property is the <c>$links</c> of a resource (<see cref="ApiResource.SerializedLinks"/>).
+    /// </summary>
+    private static bool IsResourceLinks(JsonPropertyInfo property, Type bodyType)
+    {
+        return property.Name == "$links" && typeof(ApiResource).IsAssignableFrom(bodyType);
+    }
+
+    /// <summary>
     /// Determines whether a property is read-only — either because the CLR property has no public setter or
     /// because it carries <c>[ReadOnly(true)]</c>. Read-only properties are surfaced as <c>"readOnly": true</c>
     /// in the OpenAPI schema so client generators produce immutable DTOs.
     /// </summary>
     private static bool IsReadOnlyProperty(JsonPropertyInfo property, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type bodyType)
     {
+        // Named by no CLR property, so the lookup below would miss its [ReadOnly(true)] where the metadata gives no member.
+        if (IsResourceLinks(property, bodyType))
+        {
+            return true;
+        }
+
         // Prefer the explicit CLR property info from the AttributeProvider; fall back to
         // looking up by name from the declaring type (necessary for source-generated
         // serializer contexts where AttributeProvider may be null).

@@ -76,6 +76,29 @@ public sealed class ApiResourceReadLinksTests
         WrittenLinks(resource, generated: false).Should().BeEquivalentTo(new Dictionary<string, string> { ["archive"] = "http://inner/1/archive" });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Adding_a_read_link_back_after_it_was_removed_passes_it_through(bool clear)
+    {
+        // Used to be dropped without a word: only a link still in the dictionary was copied, and this one was not.
+        var resource = Read(LinkedJson, generated: false);
+        var archive = resource.Links["archive"];
+
+        if (clear)
+        {
+            resource.Links.Clear();
+        }
+        else
+        {
+            resource.Links.Remove("archive");
+        }
+
+        resource.AddLink("archive", archive);
+
+        WrittenLinks(resource, generated: false).Should().BeEquivalentTo(new Dictionary<string, string> { ["archive"] = "http://inner/1/archive" });
+    }
+
     [Fact]
     public void A_link_set_on_the_dictionary_itself_is_the_processs_own()
     {
@@ -131,6 +154,22 @@ public sealed class ApiResourceReadLinksTests
 
         resource.Child!.Links["self"].Href.Should().Be("http://inner/2");
         Write(resource, generated).Should().NotContain("inner");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_resource_held_as_the_interface_writes_its_own_links_and_never_the_read_ones(bool generated)
+    {
+        // Written by the interface's members, not the resource's, which used to write every link it had.
+        var child = Read(LinkedJson, generated);
+        child.AddLink("self", new Link { Href = "/own/1" });
+
+        var json = Write(new ReadLinksTestApiResource { Id = "holder", Linkable = child }, generated);
+
+        json.Should().NotContain("inner");
+        using var document = JsonDocument.Parse(json);
+        document.RootElement.GetProperty("linkable").GetProperty("$links").GetProperty("self").GetProperty("href").GetString().Should().Be("/own/1");
     }
 
     [Fact]
@@ -203,6 +242,8 @@ internal sealed partial class ReadLinksTestApiResource : ApiResource
     public string? Id { get; set; }
 
     public ReadLinksTestApiResource? Child { get; set; }
+
+    public ILinkableResource? Linkable { get; set; }
 }
 
 [JsonSerializable(typeof(ReadLinksTestApiResource))]

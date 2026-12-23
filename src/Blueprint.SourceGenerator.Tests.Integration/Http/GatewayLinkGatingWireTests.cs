@@ -26,6 +26,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 public sealed class GatewayLinkGatingWireTests
 {
     private const string Upstream = "http://upstream.internal/";
+    private const string UpstreamSelf = "\"self\":{\"href\":\"http://upstream.internal/templates/t-1\"}";
 
     [Theory]
     [InlineData("\"archive\":{\"href\":\"http://upstream.internal/templates/t-1\"}", true)]
@@ -64,13 +65,30 @@ public sealed class GatewayLinkGatingWireTests
     }
 
     [Fact]
+    public async Task A_created_resources_location_is_never_the_upstreams()
+    {
+        // The gateway links no self here, so the one the resource was read with used to become the Location.
+        await SendAsync(HttpMethod.Post, "gateway-gating/duplicates", HttpStatusCode.Created, Template(UpstreamSelf));
+    }
+
+    [Fact]
+    public async Task A_created_events_location_is_never_the_upstreams()
+    {
+        await SendAsync(
+            HttpMethod.Put,
+            "gateway-openapi/templates/t-1",
+            HttpStatusCode.Created,
+            $$"""{"$object":"event","eventId":"template.created","changeType":"Created","resourceObject":"template","data":{{Template(UpstreamSelf)}}}""");
+    }
+
+    [Fact]
     public async Task A_not_found_results_content_never_carries_an_upstream_href()
     {
         await SendAsync(
             HttpMethod.Get,
             "gateway-gating/templates/t-1",
             HttpStatusCode.NotFound,
-            Template("\"self\":{\"href\":\"http://upstream.internal/templates/t-1\"}"));
+            Template(UpstreamSelf));
     }
 
     [Fact]
@@ -131,6 +149,7 @@ public sealed class GatewayLinkGatingWireTests
         var text = await response.Content.ReadAsStringAsync();
         response.StatusCode.Should().Be(status, text);
         text.Should().NotContain(Upstream, "no href the upstream wrote leaves the gateway");
+        response.Headers.ToString().Should().NotContain(Upstream, "nor does it in a header");
 
         using var document = JsonDocument.Parse(text);
 
