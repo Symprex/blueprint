@@ -76,6 +76,7 @@ public class AppModelOpenApiDocumentBuilderContextTests
             "Blueprint.SourceGenerator.Tests.Integration.Http.LinkWireWidgetApiResource",
             "Blueprint.Model.ListApiResource<Blueprint.SourceGenerator.Tests.Integration.Http.LinkWireWidgetApiResource>",
             "Blueprint.SourceGenerator.Tests.Integration.Http.RelLessLinkWireWidgetApiResource",
+            "Blueprint.SourceGenerator.Tests.Integration.Http.LinkWireOrderApiResource",
             "Blueprint.Model.ListApiResource<Blueprint.SourceGenerator.Tests.Integration.Http.LinkAuthTenantApiResource>",
             "Blueprint.SourceGenerator.Tests.Integration.Http.LinkAuthUserApiResource",
             "Blueprint.SourceGenerator.Tests.Integration.Http.LinkAuthTenantRef",

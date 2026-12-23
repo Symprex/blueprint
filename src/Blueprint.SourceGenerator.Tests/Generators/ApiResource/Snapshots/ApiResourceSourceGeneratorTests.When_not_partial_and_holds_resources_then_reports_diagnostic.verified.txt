@@ -1,0 +1,16 @@
+﻿File: Input0.cs
+using Blueprint.Model;
+
+namespace TestNamespace;
+
+public partial class ChildResource : ApiResource
+{
+}
+
+public class ParentResource : ApiResource
+             ^^^^^^^^^^^^^^ [Error:BP014] The class 'ParentResource' must be partial so that the resources held in the properties of 'ParentResource' are linked; without partial they would be written with no links
+{
+    public override string Object => "parent";
+
+    public ChildResource Child { get; set; }
+}
