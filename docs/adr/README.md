@@ -23,3 +23,4 @@ title. Add the new ADR to the index below.
 | [Replaying a repeated request from an idempotency store](2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md) | 2026-12-01 |
 | [Resource events carry their own data; self queries and nested execution are removed](2026-12-15-resource-events-carry-their-own-data.md) | 2026-12-15 |
 | [Resources held in properties are linked through a generated walk](2026-12-18-resources-held-in-properties-are-linked-through-a-generated-walk.md) | 2026-12-18 |
+| [A resource reads `$links`, and writes only its own](2026-12-23-a-resource-reads-links-and-writes-only-its-own.md) | 2026-12-23 |

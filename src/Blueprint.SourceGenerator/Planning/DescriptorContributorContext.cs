@@ -107,6 +107,15 @@ public sealed class DescriptorContributorContext
     }
 
     /// <summary>
+    /// Gets the compilation operations are looked up in.
+    /// </summary>
+    /// <returns>The compilation, or <see langword="null"/> when the lookup gives none (<see cref="ICompilationLookup"/>).</returns>
+    internal Compilation? GetCompilation()
+    {
+        return (this._operationLookup as ICompilationLookup)?.Compilation;
+    }
+
+    /// <summary>
     /// Gets the resolved exception-translation policy for the active generator configuration when one is available.
     /// </summary>
     /// <returns>The current exception-translation policy, or <see langword="null"/> when the generator could not build one.</returns>

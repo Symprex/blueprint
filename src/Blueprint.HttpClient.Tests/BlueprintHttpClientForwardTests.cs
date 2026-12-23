@@ -137,9 +137,10 @@ public class BlueprintHttpClientForwardTests
     }
 
     [Fact]
-    public async Task When_the_inner_resource_carries_links_then_the_forwarded_resource_arrives_without_them()
+    public async Task When_the_inner_resource_carries_links_then_the_forwarded_resource_has_them_to_read_and_never_writes_them()
     {
         // D6: a gateway regenerates links from its own routes, so the inner service's, which name the inner host, never pass.
+        // They used to be dropped as they were read; handler code can read them now (Symprex/blueprint#288).
         var client = CreateClient(static _ => Json(
             HttpStatusCode.OK,
             """{"$object":"template","$links":{"self":{"href":"https://inner.internal/api/templates/t-1","type":"template"}},"id":"t-1","name":"Linked","htmlSource":"","plainTextSource":""}"""));
@@ -148,13 +149,14 @@ public class BlueprintHttpClientForwardTests
             new GetTemplateQuery { Id = "t-1" });
 
         result.AsT1.Content.Name.Should().Be("Linked");
-        result.AsT1.Content.Links.Should().BeEmpty();
+        result.AsT1.Content.Links["self"].Href.Should().Be("https://inner.internal/api/templates/t-1");
+        JsonSerializer.Serialize(result.AsT1.Content, client.JsonOptions).Should().NotContain("inner.internal");
     }
 
     [Fact]
-    public async Task When_the_options_populate_read_only_members_then_a_forwarded_resource_still_arrives_without_inner_links()
+    public async Task When_the_options_populate_read_only_members_then_a_forwarded_resource_still_never_writes_inner_links()
     {
-        // Populate fills a get-only collection in place, which once kept the inner $links that D6 drops.
+        // Populate fills a collection in place, which would make the inner links look like ones this process added.
         var client = CreateClient(
             static _ => Json(HttpStatusCode.OK, LinkedTemplateJson("t-1", "Linked")),
             new JsonSerializerOptions(JsonSerializerDefaults.Web) { PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate });
@@ -163,11 +165,12 @@ public class BlueprintHttpClientForwardTests
             new GetTemplateQuery { Id = "t-1" });
 
         result.AsT1.Content.Name.Should().Be("Linked");
-        result.AsT1.Content.Links.Should().BeEmpty();
+        result.AsT1.Content.Links["self"].Href.Should().Be("https://inner.internal/api/templates/t-1");
+        JsonSerializer.Serialize(result.AsT1.Content, client.JsonOptions).Should().NotContain("inner.internal");
     }
 
     [Fact]
-    public async Task When_the_options_populate_read_only_members_then_a_not_found_resource_still_arrives_without_inner_links()
+    public async Task When_the_options_populate_read_only_members_then_a_not_found_resource_still_never_writes_inner_links()
     {
         var client = CreateClient(
             static _ => Json(HttpStatusCode.NotFound, LinkedTemplateJson("missing", string.Empty)),
@@ -177,7 +180,8 @@ public class BlueprintHttpClientForwardTests
             new GetTemplateQuery { Id = "missing" });
 
         result.AsT2.Content.Id.Should().Be("missing");
-        result.AsT2.Content.Links.Should().BeEmpty();
+        result.AsT2.Content.Links.Should().ContainKey("self");
+        JsonSerializer.Serialize(result.AsT2.Content, client.JsonOptions).Should().NotContain("inner.internal");
     }
 
     [Fact]

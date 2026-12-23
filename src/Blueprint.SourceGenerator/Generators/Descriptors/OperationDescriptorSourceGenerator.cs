@@ -255,8 +255,39 @@ public class OperationDescriptorSourceGenerator : IIncrementalGenerator, ITracke
                 ErrorFacts = type is null ? EquatableList<string>.Empty : GetErrorFacts(type, innerType, compilation, cancellationToken),
                 ExposedHttpMethods = innerType is null ? EquatableList<string>.Empty : EquatableList<string>.TakeOwnership([.. OperationHttpMethodResolver.Resolve(type!).Methods]),
                 ForwardPolicyDiagnostics = forwardPolicyDiagnostics,
+                UpstreamLinkGate = type is null ? string.Empty : GetUpstreamLinkGateKey(type, compilation),
             },
         };
+    }
+
+    /// <summary>
+    /// What the descriptor's upstream link gate and BPGW036 to BPGW040 read of the inner contract and the clients, which may be
+    /// in another file or assembly: the gate itself, the links of the operation it cannot vouch for, with whether the inner
+    /// operation is unexposed, why an <c>[UpstreamLinks&lt;TInner&gt;]</c> cannot gate it, the rels another inner
+    /// operation shares, and the types another client's service links.
+    /// </summary>
+    /// <param name="type">The operation.</param>
+    /// <param name="compilation">The compilation the clients are found in.</param>
+    /// <returns>The key.</returns>
+    internal static string GetUpstreamLinkGateKey(INamedTypeSymbol type, Compilation compilation)
+    {
+        IReadOnlyDictionary<string, List<string>> ClientIndex() => GatewayForward.GetClientIndex(compilation);
+
+        var gate = UpstreamLinkGate.Resolve(type, ClientIndex)?.Fingerprint() ?? string.Empty;
+        var unvouched = UpstreamLinkGate.FindUnvouchedLinks(type, ClientIndex);
+        var misuse = UpstreamLinkGate.FindMisuse(type, ClientIndex)?.Cause;
+        var unreachable = UpstreamLinkGate.FindUnreachableClient(type, ClientIndex)?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+        var shared = UpstreamLinkGate.FindSharedRels(type, compilation);
+        var elsewhere = UpstreamLinkGate.FindTypesOtherServicesLink(type, compilation);
+
+        return Fingerprint.Join(
+            gate,
+            Fingerprint.Join([.. shared.Select(static s => Fingerprint.Join(s.Resource, s.Rel, s.Other))]),
+            Fingerprint.Join([.. unvouched.Select(static u => Fingerprint.Join(u.Resource.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), u.InnerUnexposed ? "!" : "?"))]),
+            misuse,
+            unreachable,
+            Fingerprint.Join([.. elsewhere.Select(static e => Fingerprint.Join(e.Resource, e.OtherClient, e.Other))]));
     }
 
     /// <summary>
@@ -543,6 +574,13 @@ public class OperationDescriptorSourceGenerator : IIncrementalGenerator, ITracke
         /// strategy or a translation factory it names, in another file, re-plans the descriptor that reports it.
         /// </summary>
         public EquatableList<DiagnosticInfo> ForwardPolicyDiagnostics { get; init; } = EquatableList<DiagnosticInfo>.Empty;
+
+        /// <summary>
+        /// Gets the upstream link gate the descriptor sets (<see cref="UpstreamLinkGate"/>), which reads the client that
+        /// includes the inner operation and the inner operation's links, so an edit to either, in a file or assembly that
+        /// is not the operation's, re-plans the descriptor.
+        /// </summary>
+        public string UpstreamLinkGate { get; init; } = string.Empty;
     }
 
     /// <summary>

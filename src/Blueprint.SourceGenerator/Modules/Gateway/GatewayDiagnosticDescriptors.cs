@@ -375,4 +375,72 @@ internal static class GatewayDiagnosticDescriptors
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    /// <summary>
+    /// BPGW036: a <c>[Link]</c> or <c>[SelfLink]</c> of a gateway operation that the inner operation cannot vouch for (D5): it
+    /// is <c>[UnexposedOperation]</c>, which Blueprint writes no link to, or it writes no link to the resource type. The link
+    /// is shown whenever the gateway's own checks allow it, with nothing of the inner service's gating behind it.
+    /// </summary>
+    public static readonly DiagnosticDescriptor UpstreamCannotVouchForLink = new(
+        id: "BPGW036",
+        title: "The inner operation cannot vouch for a gateway link",
+        messageFormat: "Gateway operation '{0}' links to '{1}', but '{2}' {3}, so the inner service's decision on that link is not applied and it is shown on the gateway's own checks alone. Declare a [Link] or [SelfLink] to '{1}' on '{2}' in the inner contract (and remove [UnexposedOperation] from it, if present), or opt out with [IgnoreUpstreamLinks].",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    /// <summary>
+    /// BPGW037: an <c>[UpstreamLinks&lt;TInner&gt;]</c> that cannot gate its operation's links (D6): the operation forwards to
+    /// another inner operation (<c>[Expose&lt;TInner&gt;]</c> or <c>[ForwardsTo&lt;TInner&gt;]</c>), whose links gate it,
+    /// where the attribute may only name that operation to set the rel; its <c>Rel</c> is blank, which no upstream writes a
+    /// link under; or, on an operation with a hand-written handler, no single <c>[BlueprintClient]</c> includes
+    /// <c>TInner</c>, so no resource is read as its service's.
+    /// </summary>
+    public static readonly DiagnosticDescriptor UpstreamLinksCannotGate = new(
+        id: "BPGW037",
+        title: "[UpstreamLinks<TInner>] cannot gate the operation's links",
+        messageFormat: "Operation '{0}' has [UpstreamLinks<{1}>], which cannot gate its links: {2}. {3}.",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    /// <summary>
+    /// BPGW038: a forwarding operation (<c>[Expose&lt;TInner&gt;]</c> or <c>[ForwardsTo&lt;TInner&gt;]</c>) with links, declared
+    /// in an assembly no <c>[BlueprintClient]</c> that includes <c>TInner</c> is visible to, such as a contract assembly the
+    /// host's client is in. Its links cannot be gated on the inner service's checks, so they are shown on the gateway's own
+    /// checks alone.
+    /// </summary>
+    public static readonly DiagnosticDescriptor UpstreamLinksCannotBeGated = new(
+        id: "BPGW038",
+        title: "No client is visible to gate a gateway operation's links",
+        messageFormat: "Gateway operation '{0}' has links, but no [BlueprintClient] that includes '{1}' is visible to this assembly, so links to it cannot be gated on the inner service's link checks and are shown on the gateway's own checks alone. Reference the project of the client from this assembly (or declare the operation where the client is visible), or opt out with [IgnoreUpstreamLinks].",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    /// <summary>
+    /// BPGW039: the inner operation whose rel gates a gateway link shares that rel, on the same resource type, with another
+    /// operation of its service. An app registers one link per rel and resource type, the first, so the rel on a resource
+    /// may be there because the other operation's link checks passed. The gate still applies, as it can only hide a link.
+    /// </summary>
+    public static readonly DiagnosticDescriptor UpstreamRelIsShared = new(
+        id: "BPGW039",
+        title: "The rel that gates a gateway link is shared by another inner operation",
+        messageFormat: "Links to gateway operation '{0}' are gated on the '{2}' rel of '{1}' on '{3}', but '{4}' writes the same rel on that type, and the inner service registers only one of them, so the link may be shown on the checks of '{4}'. Give the two links different rels in the inner contract, or opt out with [IgnoreUpstreamLinks].",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    /// <summary>
+    /// BPGW040: a gated link is on a resource type that the service of another <c>[BlueprintClient]</c> links too. A resource
+    /// carries the links it was read with, not which service wrote them, so one that the other service answered is judged on
+    /// that service's rels, and the link is hidden on it. The gate still applies, as with BPGW039.
+    /// </summary>
+    public static readonly DiagnosticDescriptor UpstreamTypeIsShared = new(
+        id: "BPGW040",
+        title: "The resource type of a gated gateway link is linked by another client's service too",
+        messageFormat: "Links to gateway operation '{0}' on '{1}' are gated on the links the service of '{2}' writes, but '{4}' of the service of '{3}' links that type too, so on a '{1}' read from that service the link is hidden. Answer the two services' resources as different types, silence this link if the gateway never answers with a '{1}' of '{3}', or opt out with [IgnoreUpstreamLinks].",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
 }

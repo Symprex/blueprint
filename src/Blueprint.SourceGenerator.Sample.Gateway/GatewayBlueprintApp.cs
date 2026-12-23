@@ -24,6 +24,7 @@ public partial class GatewayBlueprintApp : BlueprintApp;
 [JsonSerializable(typeof(GatewayTemplateResource[]))]
 [JsonSerializable(typeof(TemplateApiResource))]
 [JsonSerializable(typeof(TemplateApiResource[]))]
+[JsonSerializable(typeof(TemplateListApiResource))]
 [JsonSerializable(typeof(TemplatePreviewApiResource))]
 [JsonSerializable(typeof(TemplateUploadApiResource))]
 [JsonSerializable(typeof(TenantNoteApiResource))]

@@ -151,6 +151,26 @@ public sealed class OperationInputSchemaTests
         address.GetProperty("required").EnumerateArray().Select(static e => e.GetString()).Should().Contain("postCode").And.NotContain("total");
     }
 
+    [Theory]
+    [InlineData(OpenApiSchemaNaming.Default)]
+    [InlineData(OpenApiSchemaNaming.Legacy)]
+    public void The_links_of_a_resource_a_body_holds_are_read_only_and_not_required_of_an_input(OpenApiSchemaNaming naming)
+    {
+        // The serializer sets a resource's $links, so that a gateway can read the ones its inner service wrote, but no
+        // request is asked to send them.
+        var schema = CreateProvider(o =>
+        {
+            o.RequiredProperties = OpenApiRequiredProperties.NonNullable;
+            o.SchemaNaming = naming;
+        }).GetSchema(NoteOperationName)!.Schema;
+        var definitions = schema.GetProperty("$defs");
+        var address = definitions.GetProperty(FindReference(schema.GetProperty("properties").GetProperty("address"))["#/$defs/".Length..]);
+        var owner = definitions.GetProperty(FindReference(address.GetProperty("properties").GetProperty("owner"))["#/$defs/".Length..]);
+
+        owner.GetProperty("properties").GetProperty("$links").GetProperty("readOnly").GetBoolean().Should().BeTrue();
+        owner.GetProperty("required").EnumerateArray().Select(static e => e.GetString()).Should().Contain("name").And.NotContain("$links");
+    }
+
     [Fact]
     public void An_operation_two_of_whose_properties_take_one_name_fails_naming_both_sources()
     {
@@ -586,6 +606,15 @@ public sealed class OperationInputSchemaAddress
     /// <summary>Gets the district the server finds for a post code, which a request cannot carry.</summary>
     [RequiredIf(nameof(PostCode), "SW1A 1AA")]
     public string? District => this.PostCode is null ? null : "Westminster";
+
+    /// <summary>Gets or sets who lives at the address, a resource a request sends as a value.</summary>
+    public OperationInputSchemaOwnerApiResource? Owner { get; set; }
+}
+
+/// <summary>A resource an address holds.</summary>
+public sealed partial class OperationInputSchemaOwnerApiResource : ApiResource
+{
+    public string Name { get; set; } = string.Empty;
 }
 
 /// <summary>A command taking a property from every source the caller sends, and two it does not.</summary>

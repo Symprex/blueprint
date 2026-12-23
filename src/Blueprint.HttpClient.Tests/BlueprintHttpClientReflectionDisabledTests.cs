@@ -31,6 +31,12 @@ public sealed class BlueprintHttpClientReflectionDisabledTests
         return RunProbeAsync("validation");
     }
 
+    [Fact]
+    public Task A_forwards_transport_reads_each_resources_links_and_writes_only_added_ones_through_a_source_generated_context_when_reflection_is_disabled()
+    {
+        return RunProbeAsync("links");
+    }
+
     private static async Task RunProbeAsync(string? mode = null)
     {
         // Built beside this project's own output, whatever the configuration and target framework folders are called.

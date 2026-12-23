@@ -540,8 +540,9 @@ public class BlueprintHttpClient
     /// still mapped before anything is streamed.
     /// </para>
     /// <para>
-    /// A forwarded resource arrives without the inner service's <c>$links</c>: <see cref="ApiResource.Links"/> is get-only and
-    /// never read from JSON, and a gateway generates its own from its own routes.
+    /// A forwarded resource arrives with the inner service's links readable in <see cref="ApiResource.Links"/>, and the gateway
+    /// never writes them: it generates its own from its own routes, and shows a link to an operation it forwards only where the
+    /// inner service wrote the inner operation's.
     /// </para>
     /// </remarks>
     /// <typeparam name="TInner">The inner operation's type, exactly: a forward sends a fresh instance of it and nothing else.</typeparam>

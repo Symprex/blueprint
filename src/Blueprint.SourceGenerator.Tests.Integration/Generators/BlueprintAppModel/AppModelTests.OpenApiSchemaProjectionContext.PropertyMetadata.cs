@@ -134,6 +134,56 @@ public class AppModelOpenApiSchemaProjectionContextPropertyMetadataTests
         attributeReadOnly.IsReadOnly.Should().BeTrue("[ReadOnly(true)] properties should be marked read-only");
     }
 
+    [Fact]
+    public void When_the_serializer_metadata_names_no_member_then_a_resources_links_are_still_projected_read_only()
+    {
+        // Metadata may leave a property's member out, and "$links" names none to look it up by.
+        var app = new MemberlessMetadataBlueprintApp();
+
+        var schemaContext = OpenApiSchemaProjectionContext.Create(OpenApiDocumentBuilderContext.Create(app));
+
+        schemaContext.Schemas.Single(static schema => schema.BodyTypeName == nameof(MemberlessLinksApiResource))
+            .Properties.Single(static property => property.Name == "$links")
+            .IsReadOnly.Should().BeTrue();
+    }
+
+    private sealed class MemberlessMetadataBlueprintApp : BlueprintApp
+    {
+        public MemberlessMetadataBlueprintApp()
+        {
+            var descriptor = new ApiOperationDescriptor(typeof(ReadOnlyOperationShell), "MemberlessPropertyMetadata", "test-fixture");
+            descriptor.SetFeatureData(new OperationHostExposureFeatureData(["http"]));
+            descriptor.SetFeatureData(new OperationSerializerContextCoverageFeatureData([typeof(MemberlessLinksApiResource).FullName!]));
+
+            this.AppOwnedSerializerContext = new MemberlessContext();
+            this.AppOwnedSerializerContextType = typeof(MemberlessContext);
+            this.AppOwnedSerializerContextBodyTypes = [typeof(MemberlessLinksApiResource)];
+            this.AppOwnedSerializerContextBodyTypeNames = [typeof(MemberlessLinksApiResource).FullName!];
+
+            this.Register(descriptor);
+        }
+    }
+
+    /// <summary>The generated metadata, with no property saying which member it is.</summary>
+    private sealed class MemberlessContext() : JsonSerializerContext(null)
+    {
+        private readonly JsonSerializerOptions _options = new() { TypeInfoResolver = MemberlessLinksJsonContext.Default };
+
+        protected override JsonSerializerOptions? GeneratedSerializerOptions => null;
+
+        public override System.Text.Json.Serialization.Metadata.JsonTypeInfo? GetTypeInfo(Type type)
+        {
+            var typeInfo = ((System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver)MemberlessLinksJsonContext.Default).GetTypeInfo(type, this._options);
+
+            foreach (var property in typeInfo?.Properties ?? [])
+            {
+                property.AttributeProvider = null;
+            }
+
+            return typeInfo;
+        }
+    }
+
     private sealed class ReadOnlyMetadataBlueprintApp : BlueprintApp
     {
         public ReadOnlyMetadataBlueprintApp()
@@ -192,3 +242,8 @@ public sealed class ReadOnlyPropertyResponse
 
 [JsonSerializable(typeof(ReadOnlyPropertyResponse))]
 public partial class ReadOnlyPropertyJsonContext : JsonSerializerContext;
+
+public sealed partial class MemberlessLinksApiResource : Blueprint.Model.ApiResource;
+
+[JsonSerializable(typeof(MemberlessLinksApiResource))]
+public partial class MemberlessLinksJsonContext : JsonSerializerContext;

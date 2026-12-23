@@ -236,7 +236,7 @@ public sealed class BlueprintClientStub<TClient>
         body.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
         var response = new HttpResponseMessage(status) { Content = body };
 
-        if (status == HttpStatusCode.Created && result.Content is ILinkableResource { Links: { } links } && links.TryGetValue("self", out var self))
+        if (status == HttpStatusCode.Created && result.Content is ILinkableResource { SerializedLinks: { } links } && links.TryGetValue("self", out var self))
         {
             response.Headers.TryAddWithoutValidation("Location", self.Href);
         }

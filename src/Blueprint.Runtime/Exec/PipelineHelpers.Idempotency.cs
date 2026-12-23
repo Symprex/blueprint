@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Blueprint.Idempotency;
 using Blueprint.Model;
@@ -21,6 +22,12 @@ public static partial class PipelineHelpers
     /// The header a replayed answer carries, so a client can tell it from the first.
     /// </summary>
     private const string IdempotentReplayedHeader = "Idempotent-Replayed";
+
+    /// <summary>
+    /// The property of each resource in a record's content that holds the links its handler added, before the link step. In no
+    /// response.
+    /// </summary>
+    private const string IdempotencyOwnLinksProperty = "$ownLinks";
 
     /// <summary>
     /// The header a request sends its idempotency key in, draft-ietf-httpapi-idempotency-key-header's.
@@ -56,6 +63,11 @@ public static partial class PipelineHelpers
 
     // What a request is hashed with, per operation: the metadata is built once.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ApiOperationDescriptor, JsonTypeInfo> _idempotencyHashTypeInfos = new();
+
+    private static readonly VerbatimLinksConverter _verbatimLinksConverter = new();
+
+    // What a record's content is written and read with, per options an app writes its responses with.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<JsonSerializerOptions, JsonSerializerOptions> _idempotencyContentOptions = new();
 
     private static readonly Action<ILogger, string, string, Exception?> _logIdempotentReplay =
         LoggerMessage.Define<string, string>(
@@ -476,7 +488,7 @@ public static partial class PipelineHelpers
             RequestHash = request.RequestHash,
             StatusCode = statusCode,
             Headers = headers ?? new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase),
-            Content = content is null ? null : JsonSerializer.Serialize(content, GetIdempotencyTypeInfo(context, content.GetType())),
+            Content = content is null ? null : JsonSerializer.Serialize(content, GetIdempotencyContentTypeInfo(context, content.GetType())),
             ResourceEvent = resourceEvent,
             CreatedAt = now,
             ExpiresAt = now + request.Retention,
@@ -537,7 +549,7 @@ public static partial class PipelineHelpers
                 {
                     var content = record.Content is null
                         ? throw MissingIdempotentContent(record)
-                        : (TContent)JsonSerializer.Deserialize(record.Content, GetIdempotencyTypeInfo(context, typeof(TContent)))!;
+                        : (TContent)JsonSerializer.Deserialize(record.Content, GetIdempotencyContentTypeInfo(context, typeof(TContent)))!;
                     var result = string.IsNullOrEmpty(recorded.ResourceId)
                         ? new ResourceEventResult<TContent>(recorded.ChangeType, recorded.EventId, content)
                         : new ResourceEventResult<TContent>(recorded.ChangeType, recorded.EventId, recorded.ResourceId, content);
@@ -610,7 +622,7 @@ public static partial class PipelineHelpers
             };
         }
 
-        var content = (TContent)JsonSerializer.Deserialize(record.Content, GetIdempotencyTypeInfo(context, typeof(TContent)))!;
+        var content = (TContent)JsonSerializer.Deserialize(record.Content, GetIdempotencyContentTypeInfo(context, typeof(TContent)))!;
 
         switch (record.StatusCode)
         {
@@ -732,6 +744,113 @@ public static partial class PipelineHelpers
             ?? (SerializerContextTypeInfoCache.GetUncoveredRootOptions(app, context.ServiceProvider)
                 ?? SerializerContextTypeInfoCache.GetFallbackOptions(app.AppOwnedSerializerContext?.Options ?? _idempotencyFallbackOptions))
                 .GetTypeInfo(type);
+    }
+
+    /// <summary>
+    /// The metadata a record's content is written and read back with: <see cref="GetIdempotencyTypeInfo"/>'s, but with each
+    /// resource's <c>$links</c> holding the links it was read with, or left out when it was read with none, and the links
+    /// its handler added beside them, in <see cref="IdempotencyOwnLinksProperty"/>.
+    /// </summary>
+    /// <remarks>
+    /// The two are kept apart because a replay does different things with them. Its gated links are judged on the ones a
+    /// resource was read with (<see cref="ApiResource.ReadRels"/>), whose hrefs are never answered with. The ones the handler
+    /// added, a read link it passed on included, are answered with again as they were, as the handler does not run to add
+    /// them. The rest, which the link step makes, are not in the record: it makes them again.
+    /// </remarks>
+    private static JsonTypeInfo GetIdempotencyContentTypeInfo(ApiOperationContext context, Type type)
+    {
+        var appInfo = GetIdempotencyTypeInfo(context, type);
+
+        return _idempotencyContentOptions.GetValue(appInfo.Options, static options => new JsonSerializerOptions(options)
+        {
+            TypeInfoResolver = (options.TypeInfoResolver
+                ?? throw new InvalidOperationException("The app's serializer options have no type info resolver to write an idempotency record's content with."))
+                .WithAddedModifier(KeepReadAndOwnLinks),
+        }).GetTypeInfo(type);
+
+        static void KeepReadAndOwnLinks(JsonTypeInfo info)
+        {
+            if (!typeof(ApiResource).IsAssignableFrom(info.Type))
+            {
+                return;
+            }
+
+            // None for a resource a converter writes, which has no properties to add to either.
+            if (info.Properties.FirstOrDefault(static p => p.Name == "$links") is not { } readLinks)
+            {
+                return;
+            }
+
+            // Null is left out below; an app that respects nullable annotations would otherwise refuse the getter's.
+            readLinks.IsGetNullable = true;
+            readLinks.Get = static resource => ((ApiResource)resource).ReadLinks;
+            readLinks.ShouldSerialize = static (_, links) => links is not null;
+            readLinks.CustomConverter = _verbatimLinksConverter;
+
+            // Made as generated metadata makes a property, which needs no reflection, so a trimmed app can.
+            var ownLinks = JsonMetadataServices.CreatePropertyInfo(info.Options, new JsonPropertyInfoValues<IDictionary<string, Link>>
+            {
+                IsProperty = true,
+                IsPublic = true,
+                DeclaringType = typeof(ApiResource),
+                PropertyName = IdempotencyOwnLinksProperty,
+                JsonPropertyName = IdempotencyOwnLinksProperty,
+                Getter = static resource => ((ApiResource)resource).SerializedLinks,
+                Setter = static (resource, links) =>
+                {
+                    // Set, not added, as the resource's constructor may have added one of the rel, which AddLink would refuse.
+                    foreach (var (rel, link) in links!)
+                    {
+                        ((ApiResource)resource).Links[rel] = link;
+                    }
+                },
+            });
+            ownLinks.ShouldSerialize = static (_, links) => links is IDictionary<string, Link> { Count: > 0 };
+            ownLinks.CustomConverter = _verbatimLinksConverter;
+
+            // Populate would fill what the getter returns, a copy once $links has been read, and never call the setter.
+            ownLinks.ObjectCreationHandling = JsonObjectCreationHandling.Replace;
+            info.Properties.Add(ownLinks);
+        }
+    }
+
+    /// <summary>
+    /// Writes a record's links by their rels as they are. The options' <see cref="JsonSerializerOptions.DictionaryKeyPolicy"/>
+    /// names the keys of a response, and is not undone when one is read, so a rel it renamed would match no link on replay.
+    /// </summary>
+    private sealed class VerbatimLinksConverter : JsonConverter<IDictionary<string, Link>>
+    {
+        /// <inheritdoc />
+        public override IDictionary<string, Link> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var linkInfo = (JsonTypeInfo<Link>)options.GetTypeInfo(typeof(Link));
+            var links = new Dictionary<string, Link>(StringComparer.Ordinal);
+
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+            {
+                var rel = reader.GetString()!;
+                reader.Read();
+                links[rel] = JsonSerializer.Deserialize(ref reader, linkInfo)!;
+            }
+
+            return links;
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8JsonWriter writer, IDictionary<string, Link> value, JsonSerializerOptions options)
+        {
+            var linkInfo = (JsonTypeInfo<Link>)options.GetTypeInfo(typeof(Link));
+
+            writer.WriteStartObject();
+
+            foreach (var (rel, link) in value)
+            {
+                writer.WritePropertyName(rel);
+                JsonSerializer.Serialize(writer, link, linkInfo);
+            }
+
+            writer.WriteEndObject();
+        }
     }
 
     /// <summary>

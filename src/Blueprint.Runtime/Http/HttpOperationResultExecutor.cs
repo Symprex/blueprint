@@ -1203,7 +1203,8 @@ public class HttpOperationResultExecutor
     /// </summary>
     private static void TrySetLocationHeader(HttpContext httpContext, object content)
     {
-        if (content is ILinkableResource { Links: { } links } && links.TryGetValue("self", out var selfLink))
+        // Only a link the response's body would carry: one the resource was read with names the service it was read from.
+        if (content is ILinkableResource { SerializedLinks: { } links } && links.TryGetValue("self", out var selfLink))
         {
             httpContext.Response.Headers.Location = selfLink.Href;
         }
