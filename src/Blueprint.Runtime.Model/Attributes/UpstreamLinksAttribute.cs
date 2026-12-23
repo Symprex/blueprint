@@ -16,11 +16,12 @@ namespace Blueprint.Model.Attributes;
 /// none of stays gateway-only, which BPGW036 reports.
 /// </para>
 /// <para>
-/// A resource vouches only when the transport of the <c>[BlueprintClient]</c> that includes <typeparamref name="TInner"/>
-/// read it, so the handler reads through that client, which must be the only one that includes it (BPGW037). A handler that
-/// maps what it read to a resource of another type carries the evidence onto that resource with
-/// <see cref="UpstreamLinkEvidence.CopyTo"/>, and sets <see cref="Rel"/>, as <typeparamref name="TInner"/> links only its own
-/// types. A resource with no evidence is decided by the gateway's own link checks alone, as before gating.
+/// A resource vouches for any link on the <c>$links</c> it was read with. The <c>[BlueprintClient]</c> that includes
+/// <typeparamref name="TInner"/> says which service that is, so exactly one must (BPGW037), and BPGW040 warns when another
+/// client's service links the same type. A handler that maps what it read to a resource of another type carries the links
+/// onto that resource with <see cref="ApiResource.CopyReadLinksFrom"/>, and sets <see cref="Rel"/>, as
+/// <typeparamref name="TInner"/> links only its own types. A resource read with no <c>$links</c>, or built by the gateway, is
+/// decided by the gateway's own link checks alone.
 /// </para>
 /// <para>
 /// <see cref="IgnoreUpstreamLinksAttribute"/> on the same operation turns gating off.

@@ -32,9 +32,9 @@ public sealed class BlueprintHttpClientReflectionDisabledTests
     }
 
     [Fact]
-    public Task A_forwards_transport_records_each_resources_own_rels_and_its_client_through_a_source_generated_context_when_reflection_is_disabled()
+    public Task A_forwards_transport_reads_each_resources_links_and_writes_only_added_ones_through_a_source_generated_context_when_reflection_is_disabled()
     {
-        return RunProbeAsync("evidence");
+        return RunProbeAsync("links");
     }
 
     private static async Task RunProbeAsync(string? mode = null)

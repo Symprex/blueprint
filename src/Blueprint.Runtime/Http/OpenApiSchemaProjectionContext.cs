@@ -8,6 +8,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using Blueprint.Model;
 using Blueprint.Validation;
 
 namespace Blueprint.Runtime.Http;
@@ -879,7 +880,10 @@ public sealed record OpenApiSchemaProjectionContext(
             SchemaName: referencedSchemaName)
         {
             AllowsAdditionalProperties = valuesAreAnyValue,
-            IsDeserialized = IsDeserialized(property, serializerContext.GetTypeInfo(bodyType), propertyTypeInfo),
+
+            // A resource's $links are read, for a gateway to see what its inner service wrote, but never asked of a request.
+            IsDeserialized = !(property.Name == "$links" && typeof(ApiResource).IsAssignableFrom(bodyType))
+                && IsDeserialized(property, serializerContext.GetTypeInfo(bodyType), propertyTypeInfo),
             AdditionalPropertiesAreNullable = valuesAreNullable,
             AdditionalPropertiesItemsAreNullable = additionalPropertiesKind == OpenApiSchemaKind.Array
                 && OpenApiNullability.AreValueItemsNullable(dictValueType),

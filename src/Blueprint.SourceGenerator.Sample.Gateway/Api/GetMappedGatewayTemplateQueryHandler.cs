@@ -1,11 +1,9 @@
 namespace Blueprint.SourceGenerator.Sample.Gateway.Api;
 
 /// <summary>
-/// Reads a template from the template service and maps it to the gateway's own resource type. It forwards through the
-/// transport of <see cref="TemplateServiceApi"/>, as an <c>[Expose&lt;TInner&gt;]</c> operation's generated forward does,
-/// which records on the template it reads the links the service wrote on it with the caller's credential;
-/// <see cref="UpstreamLinkEvidence.CopyTo"/> carries that onto the mapped resource. Without it, the mapped resource would
-/// be one the gateway built itself, whose links its own checks alone decide.
+/// Reads a template from the template service and maps it to the gateway's own resource type. The template arrives with the
+/// links the service wrote on it for the caller, which <see cref="ApiResource.CopyReadLinksFrom"/> carries onto the mapped
+/// resource. Without it, the mapped resource would be one the gateway built itself, whose links its own checks alone decide.
 /// </summary>
 public class GetMappedGatewayTemplateQueryHandler
 {
@@ -40,7 +38,7 @@ public class GetMappedGatewayTemplateQueryHandler
             IsArchived = template.IsArchived,
         };
 
-        UpstreamLinkEvidence.CopyTo(template, mapped);
+        mapped.CopyReadLinksFrom(template);
 
         return new OkResult<GatewayTemplateResource>(mapped);
     }

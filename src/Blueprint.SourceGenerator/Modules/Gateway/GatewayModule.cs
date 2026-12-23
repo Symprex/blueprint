@@ -122,6 +122,16 @@ public sealed class GatewayModule : IBlueprintSourceGeneratorModule, IDescriptor
             context.AddDiagnostic(new DiagnosticInfo(GatewayDiagnosticDescriptors.UpstreamRelIsShared, sharedLocation, [operationType.Name, inner.Name, rel, resource, other]));
         }
 
+        // Nor does a resource say which service wrote its links, so another service's resource of a gated type is misjudged.
+        foreach (var (link, resource, client, otherClient, other) in UpstreamLinkGate.FindTypesOtherServicesLink(operationType, compilation))
+        {
+            var typeLocation = link.ApplicationSyntaxReference is { } typeReference
+                ? LocationInfo.CreateFrom(typeReference.GetSyntax())
+                : LocationInfo.CreateFrom(operationType.Locations.First());
+
+            context.AddDiagnostic(new DiagnosticInfo(GatewayDiagnosticDescriptors.UpstreamTypeIsShared, typeLocation, [operationType.Name, resource, client, otherClient, other]));
+        }
+
         // A forward is gated on its client, which a build that cannot see one gates nothing with, unsaid; where this
         // compilation also generates the forward, BPGW003 reports the same absence as an error beside this.
         if (UpstreamLinkGate.FindUnreachableClient(operationType, ClientIndex) is { } unreachableInner)

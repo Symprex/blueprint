@@ -262,7 +262,7 @@ internal sealed class UpstreamLinkGate
             return [];
         }
 
-        var serviceLinks = _serviceLinks.GetOrCreateValue(compilation).GetOrAdd(gate.Client, client => FindServiceLinks(client, compilation));
+        var serviceLinks = GetServiceLinks(gate.Client, compilation);
         var shared = new List<(AttributeData, string, string, INamedTypeSymbol, string)>();
 
         foreach (var innerLink in innerType.GetAttributes())
@@ -292,6 +292,66 @@ internal sealed class UpstreamLinkGate
     }
 
     /// <summary>
+    /// Finds the operation's links to a gated resource type that the service of another client links too. A resource says
+    /// which links it was read with, not which service wrote them, so one the other service answered is judged on whether that
+    /// service wrote the inner operation's rel, which it never does. Services are told apart by the assemblies their contracts
+    /// are in: two clients of one contract assembly read one service.
+    /// </summary>
+    /// <param name="operationType">The operation.</param>
+    /// <param name="compilation">The compilation the clients and inner contracts are found in.</param>
+    /// <returns>Each such link: the attribute, the resource type, the gate's client, the other client and its operation that links the type.</returns>
+    public static IReadOnlyList<(AttributeData Link, string Resource, string Client, string OtherClient, string Other)> FindTypesOtherServicesLink(
+        INamedTypeSymbol operationType,
+        Compilation compilation)
+    {
+        if (Resolve(operationType, () => GatewayForward.GetClientIndex(compilation)) is not { } gate)
+        {
+            return [];
+        }
+
+        var ownAssemblies = GetServiceAssemblies(gate.Client, compilation);
+        var otherClients = GatewayForward.GetClientIndex(compilation).Values
+            .SelectMany(static clients => clients)
+            .Where(client => client != gate.Client)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(static client => client, StringComparer.Ordinal)
+            .ToList();
+        var found = new List<(AttributeData, string, string, string, string)>();
+
+        foreach (var attribute in operationType.GetAttributes())
+        {
+            if (!TryGetLinkedResource(attribute, out _, out var resource))
+            {
+                continue;
+            }
+
+            var resourceName = resource.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+            if (!gate.Rels.Any(r => r.ResourceType == resourceName))
+            {
+                continue;
+            }
+
+            foreach (var otherClient in otherClients)
+            {
+                var other = GetServiceLinks(otherClient, compilation)
+                    .Where(links => links.Key.ResourceType == resourceName)
+                    .SelectMany(static links => links)
+                    .FirstOrDefault(o => !ownAssemblies.Contains(o.ContainingAssembly));
+
+                if (other is not null)
+                {
+                    found.Add((attribute, resource.Name, gate.Client.Replace("global::", string.Empty), otherClient.Replace("global::", string.Empty), other.Name));
+
+                    break;
+                }
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
     /// Renders the statement that sets the gate on the descriptor.
     /// </summary>
     /// <returns>The statement.</returns>
@@ -305,6 +365,23 @@ internal sealed class UpstreamLinkGate
             + $"global::System.Collections.Immutable.ImmutableDictionary.CreateRange(new global::System.Collections.Generic.Dictionary<global::System.Type, global::System.Collections.Immutable.ImmutableArray<string>> {{ {string.Join(", ", entries)} }})));";
     }
 
+    private static ILookup<(string ResourceType, string Rel), INamedTypeSymbol> GetServiceLinks(string client, Compilation compilation)
+    {
+        return _serviceLinks.GetOrCreateValue(compilation).GetOrAdd(client, c => FindServiceLinks(c, compilation));
+    }
+
+    /// <summary>
+    /// The assemblies that declare the operations a client includes: the contract of the service it reads.
+    /// </summary>
+    private static ImmutableHashSet<IAssemblySymbol> GetServiceAssemblies(string client, Compilation compilation)
+    {
+        return GatewayForward.GetClientIndex(compilation)
+            .Where(p => p.Value.Contains(client))
+            .Select(p => compilation.GetTypeByMetadataName(p.Key)?.ContainingAssembly)
+            .OfType<IAssemblySymbol>()
+            .ToImmutableHashSet<IAssemblySymbol>(SymbolEqualityComparer.Default);
+    }
+
     /// <summary>
     /// Finds the operations that write each rel on each resource type in the service a client reads: those of the assemblies
     /// that declare the operations it includes, whether it includes them or not, as the service writes their links either
@@ -314,13 +391,8 @@ internal sealed class UpstreamLinkGate
     private static ILookup<(string ResourceType, string Rel), INamedTypeSymbol> FindServiceLinks(string client, Compilation compilation)
     {
         var clientIndex = GatewayForward.GetClientIndex(compilation);
-        var assemblies = clientIndex
-            .Where(p => p.Value.Contains(client))
-            .Select(p => compilation.GetTypeByMetadataName(p.Key)?.ContainingAssembly)
-            .OfType<IAssemblySymbol>()
-            .ToImmutableHashSet<IAssemblySymbol>(SymbolEqualityComparer.Default);
 
-        return assemblies
+        return GetServiceAssemblies(client, compilation)
             .SelectMany(static a => GatewayForward.GetTypes(a.GlobalNamespace))
             .SelectMany(static type => type.GetAttributes()
                 .Select(a => TryGetLink(a, type, out var resource, out var rel)

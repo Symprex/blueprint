@@ -862,6 +862,70 @@ public class UpstreamLinkGateGeneratorTests
     }
 
     [Fact]
+    public void A_gated_type_another_clients_service_links_too_is_reported_by_BPGW040_and_still_gates()
+    {
+        // A resource says which links it was read with, not which service wrote them: a widget the other service answered
+        // would be judged on whether that service wrote "archive".
+        var run = RunAgainst(
+            WithInnerLinks("""[Link(typeof(WidgetResult), "/widgets/{Id}/a", Rel = "archive")]"""),
+            LinkedExposedOperation,
+            OtherService("""[Link(typeof(Inner.WidgetResult), "/elsewhere/{Id}", Rel = "find")]"""));
+
+        var diagnostic = run.GeneratorDiagnostics.Should().ContainSingle(static d => d.Id == "BPGW040").Which;
+        diagnostic.Severity.Should().Be(DiagnosticSeverity.Warning);
+        diagnostic.GetMessage().Should().Contain("ArchiveGatewayWidgetCommand").And.Contain("WidgetResult").And.Contain("WidgetApi").And.Contain("OtherApi").And.Contain("FindWidgetCommand");
+        diagnostic.Location.SourceTree!.ToString().Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length)
+            .Should().StartWith("Link(typeof(Inner.WidgetResult)", "one link can be silenced with a #pragma");
+        Gate(run, "ArchiveGatewayWidgetCommand").Should().Contain("\"archive\"");
+    }
+
+    [Theory]
+    [InlineData("""[Link(typeof(Inner.OtherResult), "/elsewhere/{Id}", Rel = "find")]""", "")]
+    [InlineData("""[UnexposedOperation, Link(typeof(Inner.WidgetResult), "/elsewhere/{Id}", Rel = "find")]""", "")]
+    [InlineData("""[Link(typeof(Inner.WidgetResult), "/elsewhere/{Id}", Rel = "find")]""", "[IgnoreUpstreamLinks]\n")]
+    public void A_type_the_other_service_does_not_link_or_that_gates_nothing_is_not_reported_by_BPGW040(string otherLink, string optOut)
+    {
+        var run = RunAgainst(
+            WithInnerLinks("""[Link(typeof(WidgetResult), "/widgets/{Id}/a", Rel = "archive")]"""),
+            optOut + LinkedExposedOperation,
+            OtherService(otherLink));
+
+        run.GeneratorDiagnostics.Should().NotContain(static d => d.Id == "BPGW040");
+    }
+
+    [Fact]
+    public void A_type_linked_through_two_clients_of_one_contract_assembly_is_not_reported_by_BPGW040()
+    {
+        // One service's operations, split between two clients: whichever read the widget, the same service wrote its links.
+        const string SecondClient = """
+            namespace Gateway
+            {
+                using Blueprint.HttpClient;
+
+                [BlueprintClient]
+                [BlueprintClientInclude(typeof(Inner.PurgeWidgetCommand))]
+                public partial class OtherApi;
+            }
+            """;
+
+        var run = RunAgainst(
+            WithInnerLinks("""[Link(typeof(WidgetResult), "/widgets/{Id}/a", Rel = "archive")]""", PurgeWidget("""[Link(typeof(WidgetResult), "/widgets/{Id}/purge", Rel = "purge")]""")),
+            LinkedExposedOperation,
+            SecondClient);
+
+        run.GeneratorDiagnostics.Should().NotContain(static d => d.Id == "BPGW040");
+    }
+
+    [Fact]
+    public void The_cache_key_changes_when_another_clients_service_links_the_gated_type()
+    {
+        const string Links = """[Link(typeof(WidgetResult), "/widgets/{Id}/a", Rel = "archive")]""";
+
+        GateKey(WithInnerLinks(Links), OtherService("""[Link(typeof(Inner.WidgetResult), "/elsewhere/{Id}", Rel = "find")]"""))
+            .Should().NotBe(GateKey(WithInnerLinks(Links), OtherService(string.Empty)));
+    }
+
+    [Fact]
     public void The_cache_key_changes_when_another_inner_operation_takes_the_rel()
     {
         const string Links = """[Link(typeof(WidgetResult), "/widgets/{Id}/a", Rel = "archive")]""";
@@ -909,6 +973,34 @@ public class UpstreamLinkGateGeneratorTests
         var contract = TestHelpers.CreateReferenceFromSource<OperationDescriptorSourceGenerator>(innerSource, "InnerContract");
 
         return ExposeGeneratorTests.RunAllGenerators([ArchiveClient, gateway, AppSource, .. extraSources], contract);
+    }
+
+    /// <summary>
+    /// An operation of another service than the inner one, declared in another assembly than the inner contract, with the
+    /// links given, and the client that includes it.
+    /// </summary>
+    private static string OtherService(string links)
+    {
+        return $$"""
+            namespace Elsewhere
+            {
+                using Blueprint;
+                using Blueprint.HttpClient;
+                using Blueprint.Model;
+                using Blueprint.Model.Attributes;
+
+                {{links}}
+                [HttpPost]
+                public partial class FindWidgetCommand : ICommand<Inner.WidgetResult>
+                {
+                    public string Id { get; set; } = "";
+                }
+
+                [BlueprintClient]
+                [BlueprintClientInclude(typeof(FindWidgetCommand))]
+                public partial class OtherApi;
+            }
+            """;
     }
 
     /// <summary>
@@ -960,7 +1052,7 @@ public class UpstreamLinkGateGeneratorTests
     /// <summary>
     /// The incremental key of the gateway operation's gate, against an inner contract as given.
     /// </summary>
-    private static string GateKey(string innerSource)
+    private static string GateKey(string innerSource, params string[] extraSources)
     {
         const string Gateway = """
             namespace Gateway
@@ -989,7 +1081,7 @@ public class UpstreamLinkGateGeneratorTests
             """;
 
         var contract = TestHelpers.CreateReferenceFromSource<OperationDescriptorSourceGenerator>(innerSource, "InnerContract");
-        var run = ExposeGeneratorTests.RunAllGenerators([KeyClient, Gateway, AppSource], contract);
+        var run = ExposeGeneratorTests.RunAllGenerators([KeyClient, Gateway, AppSource, .. extraSources], contract);
 
         return OperationDescriptorSourceGenerator.GetUpstreamLinkGateKey(run.Output.GetTypeByMetadataName("Gateway.ArchiveGatewayWidgetCommand")!, run.Output);
     }

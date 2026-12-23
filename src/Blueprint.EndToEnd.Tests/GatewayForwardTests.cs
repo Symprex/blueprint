@@ -71,23 +71,19 @@ public sealed class GatewayForwardTests(SampleSystemFixture system)
     }
 
     [Fact]
-    public async Task A_forwarded_resource_arrives_without_the_inner_links()
+    public async Task A_forwarded_resource_has_the_inner_links_to_read_and_never_writes_them()
     {
         var id = await this.SeedTemplateAsync("Forwarded Links Template");
         using var httpClient = this.CreateInnerHttpClient();
+        var client = new BlueprintHttpClient(httpClient);
 
-        // The inner service does write links, so their absence below is the forward dropping them.
-        using (var raw = JsonDocument.Parse(await httpClient.GetStringAsync($"templates/{id}")))
-        {
-            raw.RootElement.GetProperty("$links").EnumerateObject().Should().NotBeEmpty();
-        }
-
-        var result = await new BlueprintHttpClient(httpClient)
+        var result = await client
             .ForwardAsync<GetTemplateQuery, Results<OkResult<TemplateApiResource>, NotFoundResult<TemplateApiResource>>>(new GetTemplateQuery { Id = id });
 
         result.IsT1.Should().BeTrue();
         result.AsT1.Content.Name.Should().Be("Forwarded Links Template");
-        result.AsT1.Content.Links.Should().BeEmpty();
+        result.AsT1.Content.Links["self"].Href.Should().Be(new Uri(system.Inner.BaseAddress, $"api/templates/{id}").ToString());
+        JsonSerializer.Serialize(result.AsT1.Content, client.JsonOptions).Should().NotContain(system.Inner.BaseAddress.ToString());
     }
 
     [Fact]

@@ -430,4 +430,17 @@ internal static class GatewayDiagnosticDescriptors
         category: Category,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
+
+    /// <summary>
+    /// BPGW040: a gated link is on a resource type that the service of another <c>[BlueprintClient]</c> links too. A resource
+    /// carries the links it was read with, not which service wrote them, so one that the other service answered is judged on
+    /// that service's rels, and the link is hidden on it. The gate still applies, as with BPGW039.
+    /// </summary>
+    public static readonly DiagnosticDescriptor UpstreamTypeIsShared = new(
+        id: "BPGW040",
+        title: "The resource type of a gated gateway link is linked by another client's service too",
+        messageFormat: "Links to gateway operation '{0}' on '{1}' are gated on the links the service of '{2}' writes, but '{4}' of the service of '{3}' links that type too, so on a '{1}' read from that service the link is hidden. Answer the two services' resources as different types, silence this link if the gateway never answers with a '{1}' of '{3}', or opt out with [IgnoreUpstreamLinks].",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
 }

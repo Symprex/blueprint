@@ -98,6 +98,7 @@ public class AppModelOpenApiSchemaProjectionContextTests
             "NodaTimeEchoResponse",
             "OperationIdMixedLinkApiResource",
             "OperationInputSchemaAddress",
+            "OperationInputSchemaOwnerApiResource",
             "OwnerApiResource",
             "PagedApiResourceOfLegacyShapeTenant",
             "ParameterTitlesApiResource",

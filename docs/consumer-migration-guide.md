@@ -1587,6 +1587,21 @@ What you should check:
 - **Shared instances:** links are added to the instance. A handler that returns resources it keeps between requests (an
   in-memory cache) shows each caller the links an earlier response added; return a new instance per response.
 
+**Behaviour change for `$links` read from JSON (v4.0.0).** Reading an `ApiResource` from JSON now fills `Links` with the
+links in its `$links`. Before, they were dropped. They are never written back: a resource's `$links` in a response, a
+message or a stored document holds only the links added in that process with `AddLink`, so another service's hrefs still
+do not leave through a gateway. What you should check:
+
+- **Gateways:** a link to an `[Expose<TInner>]` or `[ForwardsTo<TInner>]` operation now shows only where the inner service
+  wrote its own link. Upgrade the inner services with the gateway: an older one writes `"$links": {}` on nested resources
+  without checking them, which hides those links. See
+  [Inner link checks reach the gateway](integration-packages.md#inner-link-checks-reach-the-gateway).
+- **Code that writes a resource it read:** a test or a client that serialises a resource it deserialised sees its links in
+  `Links`, but not in the JSON it writes. Add a link to pass it on.
+- **Malformed links:** a link with no `href` now fails the read. Blueprint never writes one.
+- **`SerializedLinks`** is the property the serializer reads and writes as `$links`. It is public only so that a
+  source-generated `JsonSerializerContext` in your assembly can see it. Use `Links` and `AddLink`.
+
 **Behaviour change for a deprecated property that references a component (v1.0.3).** A deprecated property written as a
 reference to a component (an enum, or an object that is nullable or described) now carries `deprecated: true` and its
 message (`x-deprecated-reason`, or `x-deprecatedMessage` under `Legacy` naming), beside the `oneOf` around the `$ref`.

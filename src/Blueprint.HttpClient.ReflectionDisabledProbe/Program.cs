@@ -3,14 +3,12 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Blueprint.Http;
 using Blueprint.HttpClient;
 using Blueprint.HttpClient.Readers;
 using Blueprint.Model;
 using Blueprint.Model.Attributes;
 using Blueprint.Validation;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using Probe;
 
 // Exit code 0 when a transport given source-generated metadata is made, derives from a context and resolves a type with
@@ -18,10 +16,9 @@ using Probe;
 // argument "registration", it is instead a generated client declaring a context, registered with AddBlueprintClient over
 // default DI options, which must resolve twice and share one set of derived options. Given "validation", it is instead a
 // transport whose options and context cover none of the transport's own types, sent a 422 with errors, which must fail as a
-// ValidationException carrying them, keys as sent. Given "evidence", it is instead the transport a gateway's forward makes for
-// that client, reading a list of resources each holding another in a property through the context, which must record on each
-// item the rels of its own $links and the client, nothing on a resource in a property, populate no Links, and write a
-// resource as the options it was made from do.
+// ValidationException carrying them, keys as sent. Given "links", it is instead the transport a gateway's forward makes for
+// that client, reading a list of resources each holding another in a property through the context, which must read each one's
+// own $links, and write none it read and every one that was added.
 if (JsonSerializer.IsReflectionEnabledByDefault)
 {
     Console.Error.WriteLine("System.Text.Json reflection is enabled, so this proves nothing.");
@@ -83,7 +80,7 @@ try
         return 1;
     }
 
-    if (args is ["evidence"])
+    if (args is ["links"])
     {
         var services = new ServiceCollection();
         services.AddBlueprintClient<IProbeApi, ProbeApi>(static (_, client) => client.BaseAddress = new Uri("https://localhost/"))
@@ -103,29 +100,18 @@ try
         var (resource, other) = (resources[0], resources[1]);
         var child = resource.Children!.Single();
 
-        var (rootClient, rootRels) = EvidenceOf(resource);
-        var (otherClient, otherRels) = EvidenceOf(other);
-        var (childClient, childRels) = EvidenceOf(child);
+        var read = resource.Links["archive"].Href == "https://inner/probe/1/archive"
+            && resource.Links.Count == 2 && other.Links.Keys.SequenceEqual(["self"]) && child.Links["self"].Href == "https://inner/probe/3";
 
-        // What the client's options write is what the options they were made from write, $links included.
-        var linked = new ProbeResource { Name = "written" };
-        linked.AddLink("self", new Link { Href = "/probe/written" });
-        var given = new BlueprintHttpClient(new HttpClient(), provider.GetRequiredService<IOptions<BlueprintJsonOptions>>().Value.SerializerOptions)
-            .WithSerializerContext(ProbeContext.Default);
-        var written = JsonSerializer.Serialize(linked, transport.ResolveTypeInfo<ProbeResource>());
-        var writtenByGiven = JsonSerializer.Serialize(linked, given.ResolveTypeInfo<ProbeResource>());
+        resource.AddLink("self", new Link { Href = "https://own/probe/1" });
+        var written = JsonSerializer.Serialize(resource, transport.ResolveTypeInfo<ProbeResource>());
 
-        if (resource.Links.Count == 0 && other.Links.Count == 0 && child.Links.Count == 0
-            && rootClient == typeof(ProbeApi) && rootRels.SequenceEqual(["self", "archive"])
-            && otherClient == typeof(ProbeApi) && otherRels.SequenceEqual(["self"])
-            && childClient is null
-            && written == writtenByGiven && written.Contains("/probe/written", StringComparison.Ordinal))
+        if (read && written.Contains("https://own/probe/1", StringComparison.Ordinal) && !written.Contains("https://inner", StringComparison.Ordinal))
         {
             return 0;
         }
 
-        Console.Error.WriteLine(
-            $"Item: {rootClient} [{string.Join(", ", rootRels)}]; other item: {otherClient} [{string.Join(", ", otherRels)}]; in a property: {childClient} [{string.Join(", ", childRels)}]; links {resource.Links.Count}/{other.Links.Count}/{child.Links.Count}; written {written}, by the given options {writtenByGiven}.");
+        Console.Error.WriteLine($"Links {resource.Links.Count}/{other.Links.Count}/{child.Links.Count}; written {written}.");
 
         return 1;
     }
@@ -145,19 +131,6 @@ catch (Exception e)
 static BlueprintHttpClient TransportOf(object client)
 {
     return (BlueprintHttpClient)client.GetType().GetField("_client", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(client)!;
-}
-
-// The evidence's rels are internal to Blueprint; reflection, which only System.Text.Json has turned off here, reads them.
-static (Type? Client, string[] Rels) EvidenceOf(ApiResource resource)
-{
-    if (!UpstreamLinkEvidence.TryGet(resource, out var evidence))
-    {
-        return (null, []);
-    }
-
-    var rels = (IReadOnlyList<string>)typeof(UpstreamLinkEvidence).GetProperty("Rels", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(evidence)!;
-
-    return (evidence.Client, [.. rels]);
 }
 
 internal sealed class UnprocessableHandler : HttpMessageHandler
@@ -195,7 +168,7 @@ public sealed class ProbeBody
     public string? Name { get; set; }
 }
 
-public sealed class ProbeResource : ApiResource
+public sealed partial class ProbeResource : ApiResource
 {
     public string? Name { get; set; }
 

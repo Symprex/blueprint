@@ -107,8 +107,13 @@ public sealed class EntityOperationResourceLinkGenerator : IResourceLinkGenerato
                 this._logger.LogTrace("All checks passed. Adding link. operation_type={OperationType}", entityOperationName);
             }
 
-            // Skip if this rel was already populated — by the handler, or by another generator.
-            if (linkableResource.Links.ContainsKey(link.Rel))
+            // Skip if this rel was already populated — by the handler, or by another generator. One that was only read, from
+            // the service a gateway forwarded to, is replaced: its href is that service's, and is never written.
+            var isPopulated = linkableResource is ApiResource apiResource
+                ? apiResource.HasOwnLink(link.Rel)
+                : linkableResource.Links.ContainsKey(link.Rel);
+
+            if (isPopulated)
             {
                 if (traceLogEnabled)
                 {

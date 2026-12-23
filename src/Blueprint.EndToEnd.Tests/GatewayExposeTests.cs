@@ -122,6 +122,36 @@ public sealed class GatewayExposeTests(SampleSystemFixture system)
     }
 
     [Fact]
+    public async Task A_template_held_in_a_forwarded_resources_property_shows_the_link_where_the_inner_service_showed_it()
+    {
+        var unarchived = this.SeedTemplateInStore("Nested Unarchived Template");
+        var archived = this.SeedTemplateInStore("Nested Archived Template", isArchived: true);
+
+        // The control: the inner service checks the links of a template it reaches through the list's property.
+        TemplateLinks(await this.GetInnerJsonAsync("api/template-list"))[unarchived].Should().ContainKey("archive");
+        TemplateLinks(await this.GetInnerJsonAsync("api/template-list"))[archived].Should().NotContainKey("archive");
+
+        using var caller = system.Gateway.CreateClient(system.CreateCallerToken());
+
+        var text = await GetJsonAsync(caller, "gateway/template-list");
+
+        var links = TemplateLinks(text);
+        links[unarchived].Should().ContainKey("archive")
+            .WhoseValue.Should().Be(new Uri(system.Gateway.BaseAddress, $"gateway/templates/{unarchived}/archive").ToString());
+        links[archived].Should().NotContainKey("archive");
+        links[archived].Should().ContainKey("self");
+        text.Should().NotContain(system.Inner.BaseAddress.ToString(), "no link the inner service wrote leaves the gateway");
+
+        static Dictionary<string, Dictionary<string, string>> TemplateLinks(string json)
+        {
+            using var body = JsonDocument.Parse(json);
+
+            return body.RootElement.GetProperty("templates").EnumerateArray()
+                .ToDictionary(static t => t.GetProperty("id").GetString()!, static t => LinksOf(t.GetRawText()));
+        }
+    }
+
+    [Fact]
     public async Task The_gateways_archive_link_archives_the_template_through_the_inner_service()
     {
         var id = this.SeedTemplateInStore("Archived Through The Gateway");
@@ -150,18 +180,31 @@ public sealed class GatewayExposeTests(SampleSystemFixture system)
         (await this.CanShowLinkAsync(archive, resource: null)).Should().BeTrue();
     }
 
-    [Fact]
-    public async Task A_resource_another_client_read_is_decided_by_the_gateways_checks_alone()
+    [Theory]
+    [InlineData("""{"$links":{},"id":"t-1"}""", false)]
+    [InlineData("""{"$links":{"archive":{"href":"http://inner.example/api/templates/t-1/archive"}},"id":"t-1"}""", true)]
+    [InlineData("""{"id":"t-1"}""", true)]
+    [InlineData("""{"$links":null,"id":"t-1"}""", true)]
+    public async Task Links_the_inner_service_wrote_none_of_hide_the_link_and_no_links_at_all_leave_it_to_the_gateway(string json, bool shown)
     {
+        // Every Blueprint service checks the links of every resource it writes, so an empty $links says each was hidden,
+        // whatever the response's status. One left out says nothing.
         var archive = this.GatewayOperation<ArchiveGatewayTemplateCommand>();
 
-        // The same template, without the archive link, from the archive command's own service and from another, which never
-        // writes that service's rels.
-        var readByItsClient = await ForwardAsync<TemplateServiceApi, TemplateApiResource>(ArchivedTemplateJson);
-        var readByAnotherClient = await ForwardAsync<AnotherServiceApi, TemplateApiResource>(ArchivedTemplateJson);
+        (await this.CanShowLinkAsync(archive, await ForwardAsync<TemplateServiceApi, TemplateApiResource>(json))).Should().Be(shown);
+    }
 
-        (await this.CanShowLinkAsync(archive, readByItsClient)).Should().BeFalse();
-        (await this.CanShowLinkAsync(archive, readByAnotherClient)).Should().BeTrue();
+    [Fact]
+    public async Task A_resource_is_judged_on_the_links_it_was_read_with_whichever_client_read_it_and_whatever_was_added_since()
+    {
+        var archive = this.GatewayOperation<ArchiveGatewayTemplateCommand>();
+        var template = await ForwardAsync<AnotherServiceApi, TemplateApiResource>(ArchivedTemplateJson);
+
+        (await this.CanShowLinkAsync(archive, template)).Should().BeFalse("nothing says which service wrote it, which BPGW040 warns of");
+
+        template.AddLink("archive", new Link { Href = "/gateway/templates/t-archived/archive" });
+
+        (await this.CanShowLinkAsync(archive, template)).Should().BeFalse("the gateway's own link is no evidence of the inner service's");
     }
 
     [Fact]
@@ -171,8 +214,8 @@ public sealed class GatewayExposeTests(SampleSystemFixture system)
         // TemplateApiResource: the inner service cannot vouch for the one, however it was read, and can for the other.
         var get = this.GatewayOperation<GetGatewayTemplateQuery>();
 
-        (await this.CanShowLinkAsync(get, await ForwardAsync<TemplateServiceApi, TemplateApiResource>("""{"id":"t-unlinked"}"""))).Should().BeFalse();
-        (await this.CanShowLinkAsync(get, await ForwardAsync<TemplateServiceApi, GatewayTemplateResource>("""{"id":"t-unlinked","name":"Unlinked"}"""))).Should().BeTrue();
+        (await this.CanShowLinkAsync(get, await ForwardAsync<TemplateServiceApi, TemplateApiResource>("""{"$links":{},"id":"t-unlinked"}"""))).Should().BeFalse();
+        (await this.CanShowLinkAsync(get, await ForwardAsync<TemplateServiceApi, GatewayTemplateResource>("""{"$links":{},"id":"t-unlinked","name":"Unlinked"}"""))).Should().BeTrue();
     }
 
     [Fact]
@@ -445,8 +488,7 @@ public sealed class GatewayExposeTests(SampleSystemFixture system)
 
     /// <summary>
     /// Forwards a <see cref="GetTemplateQuery"/> through the transport of <typeparamref name="TClient"/>, made as a gateway's
-    /// forward makes it, to an upstream that answers <paramref name="json"/>, and returns the resource it read: with the
-    /// evidence that client's read records, as only a read through a client's transport does.
+    /// forward makes it, to an upstream that answers <paramref name="json"/>, and returns the resource it read.
     /// </summary>
     /// <typeparam name="TClient">The client whose transport reads the resource.</typeparam>
     /// <typeparam name="T">The type the resource is read as.</typeparam>
