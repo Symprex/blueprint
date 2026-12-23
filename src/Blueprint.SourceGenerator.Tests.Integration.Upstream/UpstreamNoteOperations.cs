@@ -5,7 +5,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Upstream;
 
 /// <summary>
 /// Renames a note upstream. Its properties are documented only by their XML summaries, with no <c>[Description]</c>, as
-/// Signature365's inner operations are (Symprex/blueprint#174).
+/// a real consuming app's inner operations are (Symprex/blueprint#174).
 /// </summary>
 [RootLink("/notes/{NoteId}")]
 [HttpPut]

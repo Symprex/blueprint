@@ -16,7 +16,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// <summary>
 /// Proves that NodaTime types (Instant, LocalDate, etc.) round-trip correctly through
 /// Blueprint's JSON pipeline when <c>ConfigureForNodaTime</c> is wired via
-/// <see cref="BlueprintJsonOptions"/>. ALL Signature 365 services depend on NodaTime,
+/// <see cref="BlueprintJsonOptions"/>. Every service of a large consuming estate depends on NodaTime,
 /// making this a critical migration compatibility test.
 /// </summary>
 public class NodaTimeJsonIntegrationTests
@@ -132,7 +132,7 @@ public class NodaTimeJsonIntegrationTests
             .AddSingleton<IntegrationTestBlueprintAppExecutor>()
             .AddSingleton<Blueprint.Authorization.IResourceAuthorizationProvider, PermitAllResourceAuthorizationProvider>();
 
-        // Wire NodaTime converters into Blueprint's JSON options — exactly as S365 services do
+        // Wire NodaTime converters into Blueprint's JSON options — exactly as legacy consumers' services do
         services.Configure<BlueprintJsonOptions>(json =>
         {
             json.SerializerOptions.ConfigureForNodaTime(DateTimeZoneProviders.Tzdb);

@@ -10,7 +10,7 @@ namespace Blueprint.Marten.Tests.Postgres;
 /// </summary>
 /// <remarks>
 /// The <c>test_outbox</c> table stands in for a consumer's outbox table: a listener writes a row to it with
-/// <see cref="IDocumentOperations.QueueSqlCommand"/>, as Signature365's outbox storage does. A schema per store keeps
+/// <see cref="IDocumentOperations.QueueSqlCommand"/>, as a consuming app's outbox storage does. A schema per store keeps
 /// tests independent of each other and of whatever else the database holds.
 /// </remarks>
 public sealed class PostgresTestStore : IAsyncDisposable

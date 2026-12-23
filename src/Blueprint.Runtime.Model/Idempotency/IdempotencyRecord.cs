@@ -4,7 +4,7 @@ namespace Blueprint.Idempotency;
 
 /// <summary>
 /// What an operation with an <see cref="IdempotencyKeyAttribute"/> property answered a key with, kept by an
-/// <see cref="IIdempotencyStore"/> so a repeat of the request is answered again from it (ADR 0003).
+/// <see cref="IIdempotencyStore"/> so a repeat of the request is answered again from it (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md).
 /// </summary>
 /// <remarks>
 /// <para>

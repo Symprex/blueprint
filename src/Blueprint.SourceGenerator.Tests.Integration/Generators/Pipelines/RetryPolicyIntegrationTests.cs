@@ -248,7 +248,7 @@ public class RetryPolicyIntegrationTests
     public async Task A_save_refused_after_an_earlier_save_of_the_same_attempt_is_still_rerun()
     {
         // db-concurrency-conflict's refusal is the save's own failure, so it reruns as it always has, though the attempt
-        // saved part-way first (ADR 0001: the rerun must tolerate what was saved part-way).
+        // saved part-way first (docs/adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md: the rerun must tolerate what was saved part-way).
         var saves = new Queue<bool>([true, false, true, true]);
         await using var provider = BuildProvider(static _ => { }, services => services.AddScoped<IUnitOfWork>(_ => new ScriptedUnitOfWork(saves)));
         var runs = 0;

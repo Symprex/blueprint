@@ -10,10 +10,10 @@ namespace Blueprint.SourceGenerator.Helpers;
 /// <remarks>
 /// <para>
 /// A placeholder is <c>{Name}</c>, <c>{*Name}</c> or <c>{**Name}</c>, optionally followed by legacy Blueprint's alternate
-/// resource property, <c>{Name:ResourceProperty}</c>, or format, <c>{Name(format)}</c>, or both (Signature365
-/// <c>8b40ecc961</c>, <c>Blueprint/ApiOperationLink.cs:29</c>). Legacy routed every such placeholder as <c>{Name}</c>
-/// (<c>:53-78</c>) and bound <c>Name</c> from that route value (<c>Blueprint.Http/MessagePopulation/
-/// HttpRouteMessagePopulationSource.cs:36-41</c>, <c>:99-107</c>); the suffix only told link generation which resource
+/// resource property, <c>{Name:ResourceProperty}</c>, or format, <c>{Name(format)}</c>, or both (legacy
+/// Blueprint's <c>ApiOperationLink</c>). Legacy routed every such placeholder as <c>{Name}</c>
+/// and bound <c>Name</c> from that route value (its <c>HttpRouteMessagePopulationSource</c>); the suffix only told link
+/// generation which resource
 /// property to read, and how to format it. So the bound name is the one before any <c>:</c> or <c>(</c>. That is also the
 /// parameter name of an ASP.NET inline constraint, such as <c>{**path:required}</c>.
 /// </para>
@@ -30,7 +30,7 @@ namespace Blueprint.SourceGenerator.Helpers;
 /// <para>
 /// A placeholder finds its property ignoring case, and the route is registered under the property's own name: legacy read
 /// the operation's property with <c>BindingFlags.IgnoreCase</c> and routed <c>"{" + property.Name + "}"</c>
-/// (<c>ApiOperationLink.cs:59-61</c>, <c>:76</c>; Signature365 Analytics' <c>[RootLink("/track/{type}")]</c> on
+/// (in <c>ApiOperationLink</c>; a consuming analytics app's <c>[RootLink("/track/{type}")]</c> on
 /// <c>Type</c> was mapped as <c>api/track/{Type}</c>). <see cref="ResolveMemberName"/> and <see cref="Canonicalise"/> do
 /// that once, where a module reads a template, so everything after compares ordinally, as it always has.
 /// </para>

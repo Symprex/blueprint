@@ -138,8 +138,8 @@ public sealed class HttpClientRequestBuilderModule : IBlueprintSourceGeneratorMo
         }
 
         // Determine if this operation uses query string parameters: a GET carries its non-URL properties as a query string,
-        // every other method (a DELETE included) as its body, as legacy's client sent them (Signature365 8b40ecc961,
-        // Common.Core/Api/BlueprintHttpClient.cs:79, :88-91).
+        // every other method (a DELETE included) as its body, as legacy's client sent them (legacy
+        // Blueprint's BlueprintHttpClient).
         var isQueryMethod = context.GetMetadata<OperationHttpMethodMetadataRegistration>()
             .Any(static m => m.HttpMethod.Equals("GET", StringComparison.OrdinalIgnoreCase));
 
@@ -979,7 +979,7 @@ public sealed class HttpClientRequestBuilderModule : IBlueprintSourceGeneratorMo
                 }
                 else
                 {
-                    // A struct's ToString() may be null or empty when default (e.g. Signature365's ApiId): skip the key.
+                    // A struct's ToString() may be null or empty when default (e.g. a legacy strong-id ApiId): skip the key.
                     parts.Add($"{{ var s = global::System.Convert.ToString({propAccess}, global::System.Globalization.CultureInfo.InvariantCulture); if (!string.IsNullOrEmpty(s)) {{ qs = qs + sep + \"{escapedName}=\" + global::System.Uri.EscapeDataString(s); sep = '&'; }} }}");
                 }
             }

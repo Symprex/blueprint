@@ -10,10 +10,10 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 
 /// <summary>
-/// Proves the <c>{basePath}openapi</c> route legacy Blueprint served from <c>OpenApiQuery</c> (Signature365
-/// <c>backend/src/Blueprint/Blueprint.OpenApi/OpenApiQuery.cs</c>, <c>[RootLink("/openapi")]</c>, anonymous): the OpenAPI
+/// Proves the <c>{basePath}openapi</c> route legacy Blueprint served from <c>OpenApiQuery</c> (legacy
+/// <c>Blueprint.OpenApi/OpenApiQuery.cs</c>, <c>[RootLink("/openapi")]</c>, anonymous): the OpenAPI
 /// document as JSON, or, for a browser, a Scalar API reference page that loads that document relative to itself.
-/// Consumers still call this address: Signature365's gateway availability monitors request <c>/api/openapi</c> and expect
+/// Consumers still call this address: a consuming estate's gateway availability monitors request <c>/api/openapi</c> and expect
 /// a 200, and its documentation pages are reached there.
 /// </summary>
 public class OpenApiDocumentationRouteTests

@@ -1,11 +1,11 @@
-# Decision 001: No General Nested Operation Execution
+# No General Nested Operation Execution
 
 **Status:** Closed  
 **Date:** 2025-07-18  
 **Gate:** Phase 1 re-query decision gate (`migration/plan.md:253`)  
-**Scope:** Signature365 consumer-contract compatibility — not arbitrary legacy extensibility
+**Scope:** consumer-contract compatibility for legacy Blueprint apps — not arbitrary legacy extensibility
 
-> **Update (2026-12-15):** This decision was not carried out in code until 4.0. `ApiOperationContext.CreateNested`, `Parent`, `IsNested` and resource-event self queries stayed until then, and 4.0 removes them ([ADR 0004](../../docs/adr/0004-resource-events-carry-their-own-data.md)). A deleted event with no data takes its href from `ResourceDeleted<T>.ForHref(GetXQuery.Http.BuildUrl(query))`, so read the "Key-only / deleted events" row below with that in mind.
+> **Update (2026-12-15):** This decision was not carried out in code until 4.0. `ApiOperationContext.CreateNested`, `Parent`, `IsNested` and resource-event self queries stayed until then, and 4.0 removes them ([Resource events carry their own data; self queries and nested execution are removed](2026-12-15-resource-events-carry-their-own-data.md)). A deleted event with no data takes its href from `ResourceDeleted<T>.ForHref(GetXQuery.Http.BuildUrl(query))`, so read the "Key-only / deleted events" row below with that in mind.
 
 ## Decision
 
@@ -20,7 +20,7 @@ No internal re-query facility is needed.
 
 ## Context
 
-Legacy Blueprint's `IApiOperationExecutor.ExecuteAsync` supported nested invocations from within a handler. The only authored-code usage in Signature365 was the resource-event self-query path (`Data == null && SelfQuery != null`) inside `ResourceEventHandler.cs`.
+Legacy Blueprint's `IApiOperationExecutor.ExecuteAsync` supported nested invocations from within a handler. The only authored-code usage in the large consuming app audited was the resource-event self-query path (`Data == null && SelfQuery != null`) inside `ResourceEventHandler.cs`.
 
 That path served two purposes:
 
@@ -29,7 +29,7 @@ That path served two purposes:
 
 ## Negative audit evidence
 
-The Signature365 authored-code audit found **no** `CreateNested(...)`, `ExecuteNestedAsync(...)`, or `SelfQuery =` assignments in `src\Apps` or `src\Core` outside generated/framework infrastructure code. The 154 `[FromResource]` and 140 `{Auth:...}` usages are authorisation-layer bindings, not nested execution.
+The consuming app's authored-code audit found **no** `CreateNested(...)`, `ExecuteNestedAsync(...)`, or `SelfQuery =` assignments in `src\Apps` or `src\Core` outside generated/framework infrastructure code. The 154 `[FromResource]` and 140 `{Auth:...}` usages are authorisation-layer bindings, not nested execution.
 
 ## Replacement contracts
 

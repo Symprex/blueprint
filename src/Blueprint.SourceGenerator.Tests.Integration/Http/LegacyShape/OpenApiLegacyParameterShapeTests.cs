@@ -16,7 +16,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// included.
 /// </summary>
 /// <remarks>
-/// Signature365's 734 legacy parameters carry no <c>nullable</c> and no <c>required: false</c> (550 are <c>required:
+/// A consuming estate's 734 legacy parameters carry no <c>nullable</c> and no <c>required: false</c> (550 are <c>required:
 /// true</c>, 184 have no <c>required</c>), and the only schema keywords are <c>type</c>, <c>format</c>, <c>title</c>,
 /// <c>enum</c> (with <c>x-enumNames</c>) and, for an enum, its summary as <c>description</c> (Scope, SearchType, SurveyType
 /// and ImportItemType), which the generated client reads. Microsoft365.Gateway's <c>[FromQuery("validationToken")]</c>

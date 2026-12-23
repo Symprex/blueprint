@@ -18,10 +18,9 @@ namespace Blueprint.Hangfire.Tests;
 /// <remarks>
 /// <para>
 /// Legacy's <c>RecurringTaskManager</c> built each id from the declaring scheduler's <c>Type.Name</c> — not its full
-/// name — and the schedule's name, joined by a colon (Signature365 <c>8b40ecc961</c>,
-/// <c>Blueprint.Tasks/RecurringTaskManager.cs:18</c>, <c>:70-73</c>, <c>:123-130</c>), and its Hangfire provider registered
-/// the schedule under that id (<c>Blueprint.Tasks.Hangfire/HangfireRecurringTaskProvider.cs:85-86</c>). A nested scheduler,
-/// such as Signature365's <c>DeleteUiTestTenantsBackgroundTask.Scheduler</c>, is therefore <c>Scheduler:{Name}</c>.
+/// name — and the schedule's name, joined by a colon, and its Hangfire provider
+/// registered the schedule under that id. A nested scheduler,
+/// such as a consuming app's <c>DeleteUiTestTenantsBackgroundTask.Scheduler</c>, is therefore <c>Scheduler:{Name}</c>.
 /// </para>
 /// <para>
 /// Hangfire keeps a recurring job in the hash <c>recurring-job:{id}</c>, and <c>AddOrUpdate</c> rewrites its <c>Job</c>
@@ -132,7 +131,7 @@ public class HangfireRecurringTaskIdTests
         }
     }
 
-    /// <summary>Stands in for a task that declares its own scheduler as a nested type, as Signature365's do.</summary>
+    /// <summary>Stands in for a task that declares its own scheduler as legacy Blueprint apps' tasks do.</summary>
     private static class DeleteUiTestTenantsTask
     {
         public sealed class Scheduler(string name) : IRecurringTaskScheduler

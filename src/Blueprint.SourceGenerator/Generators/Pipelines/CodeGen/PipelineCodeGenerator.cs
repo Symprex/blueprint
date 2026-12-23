@@ -170,7 +170,7 @@ internal static class PipelineCodeGenerator
             .AddParameter("Blueprint.Runtime.Exec.ApiOperationContext", "context");
 
         // [RetryOn]: the body is one attempt, which the runtime reruns in a fresh scope after a failure one of the operation's
-        // retry policies covers (ADR 0001). The wrapper is not async: it hands back the helper's task. #242: a request that sent
+        // retry policies covers (docs/adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md). The wrapper is not async: it hands back the helper's task. #242: a request that sent
         // an app-wide idempotency key to an app that opted in is run with the policies the key brings as well; any other runs
         // as it would without them.
         if (plan.RetryPolicies.Count > 0 || plan.AppWideIdempotencyKeyRetryPolicies.Count > 0)

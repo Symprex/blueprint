@@ -52,7 +52,7 @@ where a rule only reaches whoever loaded it.
 -->
 
 ---
-*The independence rule and tautology litmus are adapted from [mattpocock/skills](https://github.com/mattpocock/skills) `engineering/tdd` (MIT). The loop and carry-forward rules come from the Signature365 `test-driven-development` skill.*
+*The independence rule and tautology litmus are adapted from [mattpocock/skills](https://github.com/mattpocock/skills) `engineering/tdd` (MIT). The loop and carry-forward rules come from an internal Symprex product's `test-driven-development` skill.*
 
 ---
 *The reasoning, the loop and the worked examples are in the `test-driven-development` skill at `.claude/skills/test-driven-development/SKILL.md`. This file is the part that must hold.*

@@ -266,8 +266,8 @@ public partial class ThrowingHandlerOperation : ICommand<string>
 }
 
 /// <summary>
-/// Proves the S365 pattern where a command handler returns <c>StatusCodeResult.Accepted</c> —
-/// the most common return type in S365 with 85 usages.
+/// Proves the legacy consumer pattern where a command handler returns <c>StatusCodeResult.Accepted</c> —
+/// the most common return type in a large consuming app, with 85 usages.
 /// </summary>
 [AllowAnonymous]
 public partial class AcceptedStatusCodeOperation : ICommand<StatusCodeResult.Accepted>
@@ -287,7 +287,7 @@ public partial class AcceptedStatusCodeOperation : ICommand<StatusCodeResult.Acc
 }
 
 /// <summary>
-/// Proves the S365 pattern for <c>StatusCodeResult.NoContent</c> returns (10 usages in S365).
+/// Proves the legacy consumer pattern for <c>StatusCodeResult.NoContent</c> returns (10 usages in a large consuming app).
 /// </summary>
 [AllowAnonymous]
 public partial class NoContentStatusCodeOperation : ICommand<StatusCodeResult.NoContent>
@@ -307,8 +307,8 @@ public partial class NoContentStatusCodeOperation : ICommand<StatusCodeResult.No
 }
 
 /// <summary>
-/// Proves the S365 pattern where a query returns <c>List&lt;T&gt;</c> directly — Blueprint wraps
-/// it in <c>OkResult&lt;List&lt;T&gt;&gt;</c>. Used by ~20 operations in S365 (e.g. AdminPortal).
+/// Proves the legacy consumer pattern where a query returns <c>List&lt;T&gt;</c> directly — Blueprint wraps
+/// it in <c>OkResult&lt;List&lt;T&gt;&gt;</c>. Used by ~20 operations in a large consuming app (e.g. its admin app).
 /// </summary>
 [AllowAnonymous]
 public partial class ListReturnQuery : IQuery<List<string>>
@@ -328,8 +328,8 @@ public partial class ListReturnQuery : IQuery<List<string>>
 }
 
 /// <summary>
-/// Proves the S365 pattern where a query returns <c>T[]</c> directly — Blueprint wraps
-/// it in <c>OkResult&lt;T[]&gt;</c>. Used by Templates service in S365.
+/// Proves the legacy consumer pattern where a query returns <c>T[]</c> directly — Blueprint wraps
+/// it in <c>OkResult&lt;T[]&gt;</c>. Used by a consuming app's templates service.
 /// </summary>
 [AllowAnonymous]
 public partial class ArrayReturnQuery : IQuery<string[]>

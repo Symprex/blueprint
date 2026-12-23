@@ -17,7 +17,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// Every expected description of the documented fixtures (<c>OpenApiXmlDocTests.Fixtures.cs</c>) is legacy's: NJsonSchema
 /// 11.1 run with legacy's settings on the same types, for a schema and a property, and legacy's
 /// <c>Blueprint.Utilities.XmlDocsExtensions</c> run on the same properties, for a parameter. Every expected description of
-/// the framework's resources and envelope is Signature365's committed Partners document's.
+/// the framework's resources and envelope is a consuming partners app's committed document's.
 /// </para>
 /// <para>
 /// Legacy read only XML documentation, and so a response component had none of its own before: only operations and their

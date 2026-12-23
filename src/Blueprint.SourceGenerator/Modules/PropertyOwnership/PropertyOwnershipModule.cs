@@ -245,8 +245,7 @@ public sealed class PropertyOwnershipModule : IBlueprintSourceGeneratorModule, I
 
     /// <summary>
     /// Returns the placeholder names present in every one of the operation's route templates — legacy's "every link"
-    /// ownership rule (Signature365 <c>8b40ecc961</c>,
-    /// <c>Blueprint.Http/MessagePopulation/HttpRouteMessagePopulationSource.cs:33-40</c>): only a property the route
+    /// ownership rule (legacy Blueprint's <c>HttpRouteMessagePopulationSource</c>): only a property the route
     /// source owns in every link is excluded from the other sources. A property in only some links is bound from the
     /// route when present (as any placeholder is) and falls back to the query string or body otherwise.
     /// </summary>
@@ -433,9 +432,9 @@ public sealed class PropertyOwnershipModule : IBlueprintSourceGeneratorModule, I
     /// a request sent with one of those methods.
     /// </summary>
     /// <remarks>
-    /// Legacy Blueprint read the body of every request but a GET (Signature365 <c>8b40ecc961</c>,
-    /// <c>Blueprint.Http/MessagePopulation/HttpBodyMessagePopulationSource.cs:145-147</c>), a DELETE's included, and the
-    /// query string of a GET alone (<c>BlueprintApiBuilderExtensions.cs:68-73</c>). That rule is per request, so an
+    /// Legacy Blueprint read the body of every request but a GET (its
+    /// <c>HttpBodyMessagePopulationSource</c>), a DELETE's included, and the
+    /// query string of a GET alone (its <c>BlueprintApiBuilderExtensions</c>). That rule is per request, so an
     /// operation answering GET as well as another method also reads such a property from the query string of a GET
     /// (<see cref="PropertyOwnershipEntry.QueryOnGet"/>).
     /// </remarks>
@@ -1877,8 +1876,8 @@ public sealed class PropertyOwnershipModule : IBlueprintSourceGeneratorModule, I
             var parsedVar = $"_parsed_{entry.PropertyName}";
 
             // As for a string: when the route value is absent (an operation executed in process, with no routing pass)
-            // the operation keeps the value it has, as legacy Blueprint kept it (Signature365 8b40ecc961,
-            // Blueprint.Http/MessagePopulation/HttpRouteMessagePopulationSource.cs:89-107).
+            // the operation keeps the value it has, as legacy Blueprint kept it (its
+            // HttpRouteMessagePopulationSource).
             context.If($"httpContext.Request.RouteValues.ContainsKey(\"{entry.BindingName}\")", ifCtx =>
             {
                 ifCtx.WriteStatement(

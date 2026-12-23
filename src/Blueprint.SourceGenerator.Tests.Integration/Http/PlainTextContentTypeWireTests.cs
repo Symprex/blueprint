@@ -15,9 +15,9 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// <c>charset</c> appended, as legacy Blueprint wrote it.
 /// </summary>
 /// <remarks>
-/// Legacy (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Http/PlainTextResult.cs:57</c>) wrote
+/// Legacy (<c>Blueprint.Http/PlainTextResult.cs:57</c>) wrote
 /// <c>response.ContentType = this.ContentType</c> verbatim — the property, defaulted to <c>text/plain</c> with no charset
-/// (<c>:44</c>), and never rewritten. Signature365's vCard, CSV and script downloads set a non-default
+/// (<c>:44</c>), and never rewritten. A consuming app's vCard, CSV and script downloads set a non-default
 /// <see cref="PlainTextResult.ContentType"/> and rely on it being written unchanged.
 /// </remarks>
 public sealed class PlainTextContentTypeWireTests

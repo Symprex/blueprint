@@ -51,7 +51,7 @@ the proof of the approach:
 -->
 
 ---
-*Adapted from the Signature365 `AGENTS.md` "Core Agent Principles" and "Output Style" sections and its `Signature365` output style, generalised to any repository.*
+*Adapted from an internal Symprex product's `AGENTS.md` "Core Agent Principles" and "Output Style" sections and its own output style, generalised to any repository.*
 
 ---
 *The reasoning, the loop and the worked examples are in the `agent-conduct` skill at `.agents/skills/agent-conduct/SKILL.md`. This file is the part that must hold.*

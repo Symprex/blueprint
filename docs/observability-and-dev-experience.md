@@ -199,7 +199,7 @@ An operation marked `[RetryOn("<policy>")]` records each rerun as a `blueprint.o
 before any cooldown, with `blueprint.retry.policy` (the policy that matched), `blueprint.operation.rerun` (1 for the first
 rerun), `blueprint.retry.times` (the most that policy may make) and `blueprint.retry.cooldown_ms` (the wait before the
 rerun) tags. Each rerun is also logged at `Information` as event 35, `OperationRetry`, naming the policy and the
-cooldown. See [ADR 0001](adr/0001-rerunning-an-operation-after-a-refused-save.md).
+cooldown. See [Rerunning an operation after a refused save](adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md).
 
 Trace correlation is inherent: events are emitted on the enclosing `Activity`, so they carry the parent trace ID and span ID automatically. `IAuditSink` implementations can read `context.Activity?.TraceId` and `context.Activity?.SpanId` to persist alongside the audit record for cross-system correlation.
 
@@ -335,4 +335,4 @@ Registration scales linearly with operation count.
 | 250 | ~1.5 ms | ~1.2 MB |
 | 500 | ~3.4 ms | ~2.4 MB |
 
-Endpoint mapping scales linearly. For a typical Signature365-sized API (~100 operations), startup mapping completes in under 1 ms.
+Endpoint mapping scales linearly. For a typical large consuming API (~100 operations), startup mapping completes in under 1 ms.

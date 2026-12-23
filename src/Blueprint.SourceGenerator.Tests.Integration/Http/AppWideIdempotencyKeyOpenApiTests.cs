@@ -9,7 +9,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 
 /// <summary>
 /// Issue #242: the OpenAPI document describes a command an app's <c>UseIdempotencyKeys()</c> covers as the pipeline answers
-/// it, though the command declares no key property (ADR 0003, App-wide keys). Its <c>Idempotency-Key</c> header is optional
+/// it, though the command declares no key property (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md, App-wide keys). Its <c>Idempotency-Key</c> header is optional
 /// unless the app requires keys, a non-empty string of at most 255 characters, and the 400 and 422 the pipeline answers a bad
 /// or reused key with are documented. A command the app does not cover, and every command of an app that does not opt in,
 /// is described as before.

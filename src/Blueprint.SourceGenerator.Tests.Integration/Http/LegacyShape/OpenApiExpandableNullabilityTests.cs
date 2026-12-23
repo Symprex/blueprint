@@ -9,7 +9,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 
 /// <summary>
 /// Pins <see cref="Blueprint.Model.Expandable{T}"/>'s <c>value</c> property against legacy Blueprint's rendering of
-/// the same shape (Signature365 8b40ecc961 committed Portal document, <c>ExpandableOfAzureAdGroup.value</c>): a
+/// the same shape (a consuming portal's committed document, <c>ExpandableOfAzureAdGroup.value</c>): a
 /// <c>oneOf</c> reference carrying a description, without <c>"nullable": true</c>, even though <c>T?</c> is nullable.
 /// </summary>
 /// <remarks>
@@ -47,7 +47,7 @@ public class OpenApiExpandableNullabilityTests
     [Fact]
     public void Legacy_naming_renders_Expandable_value_as_non_nullable_when_the_app_serialises_camelCase()
     {
-        // Signature365 serialises camelCase, so the serialised name (value) is not the CLR name (Value) the open generic
+        // A consuming app serialises camelCase, so the serialised name (value) is not the CLR name (Value) the open generic
         // definition is looked up by; the integration app above serialises PascalCase, where the two coincide.
         var documentContext = OpenApiDocumentBuilderContext.Create(new CamelCaseExpandableBlueprintApp());
 
@@ -95,7 +95,7 @@ public sealed class CamelCaseExpandableDepartment : ApiResource
     public string Name { get; set; } = string.Empty;
 }
 
-public sealed class CamelCaseExpandableEmployee : ApiResource
+public sealed partial class CamelCaseExpandableEmployee : ApiResource
 {
     public override string Object => "CamelCaseExpandableEmployee";
 

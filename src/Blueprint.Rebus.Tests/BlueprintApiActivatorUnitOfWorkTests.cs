@@ -17,7 +17,7 @@ namespace Blueprint.Rebus.Tests;
 /// </summary>
 /// <remarks>
 /// Legacy Blueprint ran every subscribed message as an operation whose pipeline saved the Marten session after the
-/// handler, so Signature365's plain handlers write through an injected session and never save it themselves. Without
+/// handler, so legacy Blueprint apps' plain handlers write through an injected session and never save it themselves. Without
 /// this save their writes are silently discarded.
 /// </remarks>
 public class BlueprintApiActivatorUnitOfWorkTests

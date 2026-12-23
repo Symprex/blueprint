@@ -94,8 +94,7 @@ public class BlueprintHttpClientUnionResultTests : IClassFixture<SampleAppFixtur
     {
         // A 204 neither member claims is a contract mismatch like any other response none claims (below): a default union
         // holds no member at all, so every IsT* is false and every AsT* throws, far from the call that went wrong. Legacy's
-        // client, which had no unions, threw for any response it could not understand (Signature365 8b40ecc961,
-        // Common.Core/Api/BlueprintHttpClient.cs:228).
+        // client, which had no unions, threw for any response it could not understand.
         var client = this._fixture.CreateClient(new FakeHttpHandler(static _ => new HttpResponseMessage(HttpStatusCode.NoContent)));
 
         var act = () => client.SendAsync<Results<StatusCodeResult.Accepted, PlainTextResult>>(new ArchiveTemplateCommand { Id = "t-1" });
@@ -121,8 +120,7 @@ public class BlueprintHttpClientUnionResultTests : IClassFixture<SampleAppFixtur
     public async Task When_the_host_wrote_a_resource_event_member_then_deserialises_it()
     {
         // The host writes a legacy resource event as a 200 JSON envelope (HttpOperationResultExecutor). Here it is an
-        // OperationResult; legacy's was a plain object its client read from any JSON body (Signature365 8b40ecc961,
-        // Common.Core/Api/BlueprintHttpClient.cs:199-211).
+        // OperationResult; legacy's was a plain object its client read from any JSON body.
         var client = this._fixture.CreateClient(new FakeHttpHandler(static _ => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(
@@ -141,8 +139,7 @@ public class BlueprintHttpClientUnionResultTests : IClassFixture<SampleAppFixtur
     public async Task When_the_host_wrote_a_status_only_response_for_the_base_status_code_member_then_returns_that_status()
     {
         // Legacy's client made a StatusCodeResult of the response's status for a response that was neither JSON nor text
-        // (Signature365 8b40ecc961, Common.Core/Api/BlueprintHttpClient.cs:223-226). The base type is abstract here, so it is
-        // the status's own result.
+        // (legacy's BlueprintHttpClient). The base type is abstract here, so it is the status's own result.
         var client = this._fixture.CreateClient(new FakeHttpHandler(static _ => new HttpResponseMessage(HttpStatusCode.Accepted)));
 
         var result = await client.SendAsync<Results<StatusCodeResult, PlainTextResult>>(new ArchiveTemplateCommand { Id = "t-1" });
@@ -207,7 +204,7 @@ public class BlueprintHttpClientUnionResultTests : IClassFixture<SampleAppFixtur
         result.AsT1.Should().BeSameAs(NoResultOperationResult.Instance);
     }
 
-    // KeyOnlyResourceEventResult and HttpAcceptedResult are new-only (Signature365 declares neither), so these rest on what
+    // KeyOnlyResourceEventResult and HttpAcceptedResult are new-only (legacy Blueprint declared neither), so these rest on what
     // this host writes, not on legacy: each response below is the one HttpOperationResultExecutor writes for the member.
     [Fact]
     public async Task When_the_host_wrote_an_accepted_member_without_a_body_then_returns_it()
@@ -240,7 +237,7 @@ public class BlueprintHttpClientUnionResultTests : IClassFixture<SampleAppFixtur
     // The host writes a legacy resource event as a 200 whatever its change type (OperationResultContractHelper, "Legacy
     // Blueprint.Http.ResourceEvent<T> ... the host sends a 200"; BlueprintHttpClientResourceEventTests pins it), and a plain
     // value as an OkResult's 200. So a legacy event or a plain type is the JSON body of a 200 only. These are new-only
-    // unions (Signature365 declares no Results<,>), so the expected members come from the host's own writes.
+    // unions (legacy Blueprint declared no Results<,>), so the expected members come from the host's own writes.
     [Fact]
     public async Task When_the_host_wrote_the_created_result_beside_a_legacy_created_event_then_the_201_is_the_created_result()
     {
@@ -279,7 +276,7 @@ public class BlueprintHttpClientUnionResultTests : IClassFixture<SampleAppFixtur
     // Two legacy events of distinct resources, a union the generator accepts (their [ResourceEvent] ids differ), are both a
     // 200 JSON body. The host writes each with its eventId as "{resource}.{sub-id}", chosen by the handler at run time, and
     // its resourceObject as its resource's type name (HttpOperationResultExecutor, ApiResource.GetTypeName), so the
-    // resourceObject is what tells them apart. New-only: Signature365 declares no Results<,>.
+    // resourceObject is what tells them apart. New-only: legacy Blueprint declared no Results<,>.
     [Fact]
     public async Task When_the_host_wrote_one_of_two_legacy_events_of_distinct_resources_then_its_resource_object_says_which()
     {
@@ -315,7 +312,7 @@ public class BlueprintHttpClientUnionResultTests : IClassFixture<SampleAppFixtur
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*could be more than one*");
     }
 
-    // ResourceEventResult<T> is new-only (Signature365 declares none), so these rest on what this host writes: the event as
+    // ResourceEventResult<T> is new-only (legacy Blueprint declared none), so these rest on what this host writes: the event as
     // its envelope ($object, eventId, changeType, created, resourceObject, href, data, and the dictionaries and correlation
     // id when set) with a 201 when created and a 200 when updated, and a deleted one as an empty 204
     // (HttpOperationResultExecutor.WriteResourceEventEnvelopeAsync, MapChangeTypeToStatusCode). The envelope carries no

@@ -7,7 +7,7 @@ using JetBrains.Annotations;
 namespace Blueprint.Idempotency;
 
 /// <summary>
-/// A client's idempotency key (ADR 0003): 1 to <see cref="MaxLength"/> characters of visible ASCII and space, not only
+/// A client's idempotency key (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md): 1 to <see cref="MaxLength"/> characters of visible ASCII and space, not only
 /// spaces. It is made only by <see cref="Parse(string)"/> and <see cref="TryParse(string?, out IdempotencyKey)"/>, which
 /// check those rules, so a key that breaks them cannot exist as an <see cref="IdempotencyKey"/>.
 /// </summary>

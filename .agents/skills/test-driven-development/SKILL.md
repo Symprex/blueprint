@@ -69,4 +69,4 @@ Stop and correct course if you catch yourself thinking:
 The last one is the most dangerous, because it is usually true and always ends with the test being written to match whatever the code turned out to do.
 
 ---
-*The independence rule and tautology litmus are adapted from [mattpocock/skills](https://github.com/mattpocock/skills) `engineering/tdd` (MIT). The loop comes from the Signature365 `test-driven-development` skill.*
+*The independence rule and tautology litmus are adapted from [mattpocock/skills](https://github.com/mattpocock/skills) `engineering/tdd` (MIT). The loop comes from an internal Symprex product's `test-driven-development` skill.*

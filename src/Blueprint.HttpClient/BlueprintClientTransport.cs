@@ -56,7 +56,7 @@ public static class BlueprintClientTransport
     internal static JsonSerializerOptions GetJsonOptions(IServiceProvider services)
     {
         // The app's configured options (NodaTime's converters, say), or Blueprint's defaults when it configures none, as
-        // legacy's client took them from DI (Signature365 origin/master, Common.Core/Api/BlueprintHttpClient.cs:40-44).
+        // legacy's client took them from DI.
         // IOptions gives the one instance each time, and the transport shares it, so what is cached by options (a typed
         // client's plan) is made once, not for each resolve.
         var jsonOptions = services.GetRequiredService<IOptions<BlueprintJsonOptions>>().Value.SerializerOptions;

@@ -21,9 +21,8 @@ public class HttpOperationResultExecutor
     private const string JsonContentType = "application/json; charset=utf-8";
     private const string ProblemJsonContentType = "application/problem+json; charset=utf-8";
 
-    // The problem types and anonymous title legacy Blueprint's authorisation denials were written with (Signature365
-    // 8b40ecc961: Errors/UnauthorizedException.cs:16, Errors/ForbiddenException.cs:15,
-    // Authorisation/AuthorisationMiddlewareBuilder.cs:16).
+    // The problem types and anonymous title legacy Blueprint's authorisation denials were written with (its
+    // UnauthorizedException, ForbiddenException and AuthorisationMiddlewareBuilder).
     private const string SecurityFailureProblemType = "security_failure";
     private const string AuthorisationFailureProblemType = "unauthorized";
     private const string AnonymousAccessDeniedTitle = "Access denied. Anonymous access is not allowed.";
@@ -209,8 +208,8 @@ public class HttpOperationResultExecutor
     /// Writes an authorisation denial as legacy Blueprint wrote the <c>UnauthorizedException</c> or
     /// <c>ForbiddenException</c> its <c>AuthorisationMiddlewareBuilder</c> threw for one: the exception's type, title and
     /// status, in that order, a null title left out, and a <c>traceId</c> extension when the operation has an activity
-    /// (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Http/UnhandledExceptionOperationResultExecutor.cs:35-58</c>,
-    /// <c>ProblemDetailsJsonConverter.cs:107-139</c>). Legacy's exception carried no detail on this path, so a denial's
+    /// (legacy Blueprint's <c>UnhandledExceptionOperationResultExecutor</c> and
+    /// <c>ProblemDetailsJsonConverter</c>). Legacy's exception carried no detail on this path, so a denial's
     /// reason is never written.
     /// </summary>
     /// <param name="httpContext">The HTTP context.</param>
@@ -335,8 +334,8 @@ public class HttpOperationResultExecutor
                 await WriteResourceEventEnvelopeAsync(httpContext, operationContext, resourceEventResult).ConfigureAwait(false);
                 return true;
             case PlainTextResult plainTextResult:
-                // Written exactly, with no charset appended, as legacy did (Signature365 8b40ecc961,
-                // Blueprint.Http/PlainTextResult.cs:57: response.ContentType = this.ContentType, verbatim, including its
+                // Written exactly, with no charset appended, as legacy did (legacy Blueprint's
+                // PlainTextResult: response.ContentType = this.ContentType, verbatim, including its
                 // text/plain default).
                 httpContext.Response.StatusCode = HttpStatusMapping.GetStatusCode(result)!.Value;
                 httpContext.Response.ContentType = plainTextResult.ContentType;
@@ -1010,7 +1009,7 @@ public class HttpOperationResultExecutor
 
         if (!hasAny)
         {
-            // Legacy keyed a result naming no member "form" (Signature365 8b40ecc961, Validation/ValidationFailures.cs:44-47).
+            // Legacy keyed a result naming no member "form" (legacy Blueprint's ValidationFailures).
             return [(Blueprint.Validation.ValidationFailures.FormLevelPropertyName, errorMessage)];
         }
 
@@ -1036,7 +1035,7 @@ public class HttpOperationResultExecutor
 
     /// <summary>
     /// Writes an exception an operation threw as legacy Blueprint's <c>UnhandledExceptionOperationResultExecutor</c> wrote
-    /// it (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Http/UnhandledExceptionOperationResultExecutor.cs:30-68</c>):
+    /// it:
     /// an <see cref="ApiException"/> as its own status, title, type, detail and extensions, whatever its status and the
     /// exposure setting; any other exception as a 500 of type <c>unknown_error</c>, titled "Something has gone wrong, please
     /// try again" with no detail, or, with details exposed, titled with its message and detailed with its stack trace; and

@@ -291,7 +291,7 @@ public static partial class PipelineHelpers
     /// <remarks>
     /// Audit tags (<c>blueprint.operation.type</c>) are cached in a shared <see cref="ConcurrentDictionary{TKey,TValue}"/>
     /// keyed by operation name. This eliminates the need for per-pipeline <c>static readonly ActivityTagsCollection</c>
-    /// fields, reducing generated code by ~2 lines per pipeline (~1,264 lines for 632 S365 operations).
+    /// fields, reducing generated code by ~2 lines per pipeline (~1,264 lines for 632 operations in a large consuming app).
     /// </remarks>
     /// <param name="auditSink">The audit sink to invoke, or <c>null</c> if none is registered.</param>
     /// <param name="context">The operation context for the current pipeline execution.</param>
@@ -454,10 +454,10 @@ public static partial class PipelineHelpers
 
         // Content-type guard: a non-JSON content type is a body no IBodyParser could read. Legacy read the body of every
         // non-GET method through whichever IBodyParser.CanRead matched the content type, and silently left the operation
-        // unpopulated (no error, no 415 anywhere in that path) when none did, for every method alike (Signature365
-        // 8b40ecc961, HttpBodyMessagePopulationSource.cs:80-86). R116 matched that for every non-JSON content type. But
+        // unpopulated (no error, no 415 anywhere in that path) when none did, for every method alike (legacy Blueprint's
+        // HttpBodyMessagePopulationSource). R116 matched that for every non-JSON content type. But
         // legacy registered a FormBodyParser by default for exactly application/x-www-form-urlencoded and
-        // multipart/form-data (BlueprintHttpOptionsSetup.cs:25, Formatters/FormBodyParser.cs:29-30) and bound form
+        // multipart/form-data (BlueprintHttpOptionsSetup, FormBodyParser) and bound form
         // fields/IFormFile from a request carrying one of those. This framework has no form binding, so it cannot
         // reproduce that: silently ignoring the body here would let the handler run with those properties unset. Refuse
         // exactly those two media types with a 415 instead, but only when a body is present (R128): legacy read a
@@ -531,8 +531,7 @@ public static partial class PipelineHelpers
     /// <summary>
     /// Returns whether <paramref name="contentType"/> is <c>application/x-www-form-urlencoded</c> or
     /// <c>multipart/form-data</c> (parameters such as <c>boundary</c> or <c>charset</c> ignored), the exact two media
-    /// types legacy's default <c>FormBodyParser</c> matched (Signature365 8b40ecc961,
-    /// <c>Blueprint.Http/Formatters/FormBodyParser.cs:29-30</c>).
+    /// types legacy's default <c>FormBodyParser</c> matched.
     /// </summary>
     private static bool IsLegacyFormContentType(string contentType)
     {
@@ -552,7 +551,7 @@ public static partial class PipelineHelpers
     /// <summary>
     /// Refuses a form request with an <see cref="UnsupportedMediaTypeResult"/> when it carries a body, and lets one with
     /// no body through, as legacy's <c>FormBodyParser</c> read a body-less form as an empty one and bound nothing
-    /// (Signature365 8b40ecc961, <c>Blueprint.Http/Formatters/FormBodyParser.cs:35-45</c>).
+    /// (legacy Blueprint's <c>FormBodyParser</c>).
     /// </summary>
     /// <remarks>
     /// A body is present as the JSON path decides it: a known <c>Content-Length</c> says so itself (0 is no body); with
@@ -928,8 +927,8 @@ public static partial class PipelineHelpers
     /// An operation with no <c>[RootLink]</c>, <c>[SelfLink]</c> or <c>[Link]</c> is executed in process only — as a
     /// background task, a Rebus message or through <c>ExecuteWithNewScopeAsync</c> — with no HTTP context to take its user
     /// from, so its user is the principal its executor gave the context. Legacy loaded the user of every operation it
-    /// executed from the context's <c>ClaimsIdentity</c> in the same way (Signature365 <c>8b40ecc961</c>,
-    /// <c>Blueprint/Authorisation/UserContextLoaderMiddlewareBuilder.cs:13-36</c>). As in the HTTP overload, a context that
+    /// executed from the context's <c>ClaimsIdentity</c> in the same way (legacy Blueprint's
+    /// <c>UserContextLoaderMiddlewareBuilder</c>). As in the HTTP overload, a context that
     /// already has a user's context keeps it.
     /// </remarks>
     /// <param name="context">The operation execution context, whose principal is the user's.</param>
@@ -1123,7 +1122,7 @@ public static partial class PipelineHelpers
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A scope of its own is what makes each attempt safe to throw away (ADR 0001). A failed attempt's scope is disposed
+    /// A scope of its own is what makes each attempt safe to throw away (docs/adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md). A failed attempt's scope is disposed
     /// before the rerun begins, so its unit of work's transaction is rolled back (a unit of work over a relational session
     /// opens one in <c>BeginAsync</c> and leaves the rollback to disposal) rather than held open, with its locks, while the
     /// rerun runs; and its <c>IMessageOutbox</c>, background task scheduler and anything else scoped are left behind
@@ -1148,7 +1147,7 @@ public static partial class PipelineHelpers
     /// and send again what the attempt then commits to its outbox. A generated attempt saves before it
     /// commits its outbox, audits its resource event and flushes its background tasks, so a failure of any of those goes
     /// through. A save's own failure, refused or transient, is still rerun, even after an earlier save succeeded, as a
-    /// refused save always was: what was saved part-way is the rerun's to tolerate (ADR 0001). Only that exception is, thrown or handed on: a refusal
+    /// refused save always was: what was saved part-way is the rerun's to tolerate (docs/adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md). Only that exception is, thrown or handed on: a refusal
     /// the handler catches frees no later failure to rerun what was committed. A handler's own save, through the unit of work or its
     /// session, is not seen. Nor is anything rerun once the attempt has begun to publish, whatever it saved and whatever
     /// fails, a save's own failure included: as <see cref="CommitMessageOutboxAsync(IServiceProvider, CancellationToken)"/>
@@ -1465,7 +1464,7 @@ public static partial class PipelineHelpers
     /// </summary>
     /// <remarks>
     /// Extracted from per-pipeline inline code to reduce IL size — the 5-line tenant block appeared
-    /// in every pipeline (~3,160 lines for S365's 632 operations).
+    /// in every pipeline (~3,160 lines for a large consuming app's 632 operations).
     /// </remarks>
     /// <param name="tenantResolver">The tenant resolver (must not be null).</param>
     /// <param name="tenantAccessor">The tenant accessor (must not be null).</param>
@@ -1483,7 +1482,7 @@ public static partial class PipelineHelpers
         tenantAccessor.Current = tenantId;
 
         // Enrich the current activity with the tenant ID for distributed tracing.
-        // This replaces S365's Serilog IDiagnosticContext.Set("TenantId", ...) pattern
+        // This replaces the legacy Serilog IDiagnosticContext.Set("TenantId", ...) pattern
         // with the OpenTelemetry-native equivalent.
         if (tenantId is not null)
         {
@@ -1635,7 +1634,7 @@ public static partial class PipelineHelpers
 
     /// <summary>
     /// Extracted from per-pipeline inline code to reduce IL size across all HTTP-exposed
-    /// operations that require authentication (~400+ in a typical S365-scale app).
+    /// operations that require authentication (~400+ in a typical large app).
     /// </summary>
     /// <param name="httpContext">The HTTP context for the current request.</param>
     /// <returns><c>null</c> when the user is authenticated; <see cref="UnauthenticatedResult.Instance"/> otherwise.</returns>
@@ -1745,8 +1744,7 @@ public static partial class PipelineHelpers
 
     /// <summary>
     /// The result an authoriser's denial is, carrying the denial, as legacy Blueprint's
-    /// <c>AuthorisationMiddlewareBuilder.EnforceAsync</c> made it (Signature365 <c>8b40ecc961</c>,
-    /// <c>Blueprint/Authorisation/AuthorisationMiddlewareBuilder.cs:24-50</c>): a <see cref="ForbiddenResult"/> for an
+    /// <c>AuthorisationMiddlewareBuilder.EnforceAsync</c> made it: a <see cref="ForbiddenResult"/> for an
     /// <see cref="Authorization.ExecutionAllowedFailureType.Authorisation"/> failure, and an
     /// <see cref="UnauthenticatedResult"/> for any other, a default result's included. It is logged first, as legacy
     /// logged it: the only place the denial's reason goes.
@@ -1855,10 +1853,10 @@ public static partial class PipelineHelpers
     /// <remarks>
     /// <para>
     /// Legacy matched every operation it executed whose descriptor did not allow anonymous access, linked or not
-    /// (Signature365 <c>8b40ecc961</c>, <c>Blueprint/Authorisation/AuthorisationMiddlewareBuilder.cs:52-55</c>), and inside
-    /// <c>if (context.SkipAuthorisation == false)</c> (<c>:99-103</c>) threw <c>UnauthorizedException("Access denied.
-    /// Anonymous access is not allowed.")</c> when there was no user (<c>:75-79</c>) before running each applicable
-    /// authoriser (<c>:81-95</c>). An
+    /// (legacy Blueprint's <c>AuthorisationMiddlewareBuilder</c>), and inside
+    /// <c>if (context.SkipAuthorisation == false)</c> threw <c>UnauthorizedException("Access denied.
+    /// Anonymous access is not allowed.")</c> when there was no user before running each applicable
+    /// authoriser. An
     /// operation with no <c>[RootLink]</c>, <c>[SelfLink]</c> or <c>[Link]</c> is executed in process only, with no HTTP
     /// identity check ahead of it, so this is that check and those authorisers.
     /// </para>
@@ -2176,7 +2174,7 @@ public static partial class PipelineHelpers
     /// handed to the <see cref="IResourceEventAuditRepository"/> resolved from the operation's own services, when one is
     /// registered and the operation's type does not carry
     /// <see cref="DoNotAuditAttribute"/>, as legacy Blueprint's <c>ResourceEventHandler</c> handed it
-    /// (<c>ResourceEventHandler.cs:72-77</c> at Signature365 <c>8b40ecc961</c>): stamped and with its href. The repository
+    /// (legacy Blueprint's <c>ResourceEventHandler</c>): stamped and with its href. The repository
     /// is called beside the sink, not through it, so registering either never displaces the other. Like the sink, it is
     /// best-effort: a repository that throws is recorded as a <c>blueprint.resource_event_audit.failed</c> activity event
     /// rather than failing an operation whose changes are already saved, and, through the overload given the pipeline's
@@ -2207,8 +2205,8 @@ public static partial class PipelineHelpers
     /// A repository that cannot be resolved, or whose <see cref="IResourceEventAuditRepository.AddAsync"/> throws, is also
     /// logged at <see cref="LogLevel.Error"/> through <paramref name="logger"/>, the operation's pipeline logger, as legacy's
     /// generated pipeline logged it: the exception escaped <c>ResourceEventHandler.HandleAsync</c> into the pipeline's catch,
-    /// which logged it as <c>UnhandledException</c> (Signature365 <c>8b40ecc961</c>, for example
-    /// <c>AdminPortalCloseTenantCommandExecutorPipeline.cs:141</c>, <c>:163-177</c>). The operation is not failed, which legacy
+    /// which logged it as <c>UnhandledException</c> (as in any legacy generated
+    /// <c>CloseTenantCommandExecutorPipeline</c>). The operation is not failed, which legacy
     /// did.
     /// </remarks>
     /// <param name="auditSink">The resource-event audit sink, or <c>null</c> if none is registered.</param>
@@ -2338,8 +2336,7 @@ public static partial class PipelineHelpers
     /// exception with, so whatever watched legacy's logs for it still sees it: an <see cref="ApiException"/> whose
     /// <see cref="ApiException.HttpStatus"/> is below 500 at <see cref="LogLevel.Information"/> (<c>_NonException</c>,
     /// <c>EventId(4, "Non500Exception")</c>), any other at <see cref="LogLevel.Error"/> (<c>_UnhandledException</c>,
-    /// <c>EventId(5, "UnhandledException")</c>) (Signature365 <c>8b40ecc961</c>,
-    /// <c>AdminPortalCloseTenantCommandExecutorPipeline.cs:15-16</c>, <c>:163-176</c>).
+    /// <c>EventId(5, "UnhandledException")</c>), as legacy's generated pipelines logged it.
     /// </summary>
     private static void RecordResourceEventAuditRepositoryFailure(
         ApiOperationContext context,
@@ -2374,17 +2371,17 @@ public static partial class PipelineHelpers
     /// <summary>
     /// Stamps a legacy <see cref="ResourceEvent"/> with the request's correlation id and the operation that raised it, and
     /// fills its <see cref="ResourceEvent.Metadata"/>, as legacy Blueprint's <c>ResourceEventHandler</c> did for every event:
-    /// whatever its change type, and whether or not it has data or a self link, or is audited. Signature365's
+    /// whatever its change type, and whether or not it has data or a self link, or is audited. A legacy consumer's
     /// audit stores all three.
     /// </summary>
     /// <remarks>
     /// <para>
     /// The metadata is filled in legacy's order, each entry through the dictionary's indexer, so an entry the handler added
-    /// keeps its place and takes the later value (Signature365 <c>8b40ecc961</c>, <c>ResourceEventHandler.cs:34-46</c>): the
+    /// keeps its place and takes the later value (legacy Blueprint's <c>ResourceEventHandler</c>): the
     /// user's authorisation context's; then the request's, as legacy's <c>HttpContextMetadataProvider</c>, the provider its
-    /// <c>AddHttp</c> registered, gave them (<c>HttpContextMetadataProvider.cs:18-25</c>); then every registered
-    /// <see cref="IContextMetadataProvider"/>'s, in the order they were registered. Signature365 registers no provider of its
-    /// own, so its events carry the user's metadata, <c>IpAddress</c> and <c>UserAgent</c>.
+    /// <c>AddHttp</c> registered, gave them; then every registered
+    /// <see cref="IContextMetadataProvider"/>'s, in the order they were registered. An app that registers no provider of its
+    /// own has events that carry the user's metadata, <c>IpAddress</c> and <c>UserAgent</c>.
     /// </para>
     /// <para>
     /// Not legacy: outside a request the request's metadata is left out. Legacy's provider threw there, failing, after its
@@ -2450,7 +2447,7 @@ public static partial class PipelineHelpers
     /// <remarks>
     /// Neither the resource's own <c>$links</c> nor the operation's URL is consulted, as legacy consulted neither: a self
     /// link on the data can be hidden by link authorisation or relative, and the operation's URL is a different resource's
-    /// (a collection's, for a create). Signature365 stores the href with every audited event.
+    /// (a collection's, for a create). A legacy consumer's audit stores the href with every audited event.
     /// <para>
     /// An event with neither data nor a given URL is one read from another service: a forward's, or a handler's that
     /// returned its upstream's event. A deletion's carries no data on the wire, and the upstream's own href is on the
@@ -2638,16 +2635,14 @@ public static partial class PipelineHelpers
             "The resource event of type {ResourceType} was given a null URL, so its Href property will not be populated. A generated BuildUrl returns null when a route property of its operation has no value");
 
     // Legacy's generated pipeline's _UnhandledException, which logged an audit repository's failure when it escaped
-    // ResourceEventHandler.HandleAsync into the pipeline's catch (Signature365 8b40ecc961,
-    // AdminPortalCloseTenantCommandExecutorPipeline.cs:173).
+    // ResourceEventHandler.HandleAsync into the pipeline's catch.
     private static readonly Action<ILogger, string, Exception?> _logResourceEventAuditRepositoryFailed =
         LoggerMessage.Define<string>(
             LogLevel.Error,
             new EventId(5, "UnhandledException"),
             "An unhandled exception has occurred with message {ExceptionMessage}");
 
-    // Legacy logged every denial through ILogger<AuthorisationMiddlewareBuilder> before throwing (Signature365 8b40ecc961,
-    // Blueprint/Authorisation/AuthorisationMiddlewareBuilder.cs:26, :31-38), its reason's only outlet.
+    // Legacy logged every denial through ILogger<AuthorisationMiddlewareBuilder> before throwing, its reason's only outlet.
     private static readonly string _permissionCheckLoggerCategory = "Blueprint.Authorisation.AuthorisationMiddlewareBuilder";
 
     private static readonly Action<ILogger, string, string, Exception?> _logPermissionCheckFailed =
@@ -2656,8 +2651,7 @@ public static partial class PipelineHelpers
             default,
             "Permission check failed. reason={0} authoriser={1}");
 
-    // Legacy's pipeline logged an escaped non-5xx ApiException as _NonException instead (Signature365 8b40ecc961,
-    // AdminPortalCloseTenantCommandExecutorPipeline.cs:15, :165-169).
+    // Legacy's generated pipeline logged an escaped non-5xx ApiException as _NonException instead.
     private static readonly Action<ILogger, string, Exception?> _logResourceEventAuditRepositoryRefused =
         LoggerMessage.Define<string>(
             LogLevel.Information,
@@ -2682,7 +2676,7 @@ public static partial class PipelineHelpers
         OperationResult handlerResult)
     {
         // An app that disables links has no link step, as a legacy app without AddHateoasLinks() had none
-        // (Blueprint.Http/BlueprintApiBuilderExtensions.cs:101-111 at Signature365 8b40ecc961).
+        // (legacy Blueprint's BlueprintApiBuilderExtensions).
         if (handlerResult is INotModifiedResult || context.App.HateoasLinksDisabled)
         {
             return Task.CompletedTask;
@@ -3034,7 +3028,7 @@ public static partial class PipelineHelpers
     /// A stack-allocated <see cref="IReadOnlyList{T}"/> that holds exactly one element,
     /// avoiding the heap allocation of a single-element <c>T[]</c> array. Generated pipelines
     /// use this for the common case of operations with exactly one <c>[Resource]</c> attribute
-    /// (the vast majority of S365 operations).
+    /// (the vast majority of operations in a typical app).
     /// </summary>
     /// <typeparam name="T">The element type.</typeparam>
     public readonly struct SingleItemList<T> : IReadOnlyList<T>

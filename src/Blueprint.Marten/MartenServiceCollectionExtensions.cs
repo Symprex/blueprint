@@ -225,7 +225,7 @@ public static class MartenServiceCollectionExtensions
     /// <summary>
     /// Registers <see cref="Idempotency.MartenIdempotencyStore"/> as the <see cref="IIdempotencyStore"/> that
     /// answers a repeat of a request to an operation with an <see cref="IdempotencyKeyAttribute"/> property
-    /// from its record (ADR 0003), and configures the <see cref="IdempotencyRecord"/> document with
+    /// from its record (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md), and configures the <see cref="IdempotencyRecord"/> document with
     /// <see cref="AddBlueprintIdempotencyRecords"/>.
     /// </summary>
     /// <remarks>

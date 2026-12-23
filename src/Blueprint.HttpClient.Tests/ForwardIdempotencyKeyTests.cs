@@ -15,7 +15,7 @@ namespace Blueprint.HttpClient.Tests;
 /// <summary>
 /// Issue #242: a forward that passes its context sends the idempotency key its caller sent on as the upstream request's
 /// <c>Idempotency-Key</c>, with no key property on either operation to copy it through, so a gateway does not drop the key
-/// an inner app's app-wide idempotency (<c>UseIdempotencyKeys()</c>) reads (ADR 0003, App-wide keys).
+/// an inner app's app-wide idempotency (<c>UseIdempotencyKeys()</c>) reads (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md, App-wide keys).
 /// </summary>
 public sealed class ForwardIdempotencyKeyTests : IAsyncLifetime
 {

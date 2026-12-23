@@ -6,8 +6,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 
 /// <summary>
 /// Tests for <see cref="ApiLinkGenerator.CreateUrlTemplate"/>, proving that a link carrying
-/// placeholders can be rendered as a URL template — reproducing Signature365 commit
-/// <c>78de8b575e</c> ("Return URL templates for placeholder root links"), where a root link
+/// placeholders can be rendered as a URL template — reproducing a legacy Blueprint fix
+/// ("Return URL templates for placeholder root links"), where a root link
 /// (an operation link with no values available to fill its placeholders, such as the vCard
 /// gateway mounted at "/") previously produced a broken/null URL rather than a usable template.
 /// </summary>

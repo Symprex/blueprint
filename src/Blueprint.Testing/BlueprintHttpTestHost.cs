@@ -35,7 +35,7 @@ public sealed class BlueprintHttpTestHost<TApp, TExec> : IDisposable, IAsyncDisp
 
     /// <summary>
     /// Creates a new <see cref="System.Net.Http.HttpClient"/> that sends requests to the in-memory test server.
-    /// This is an alias for the <see cref="Client"/> property that matches the S365 <c>CreateClient()</c>
+    /// This is an alias for the <see cref="Client"/> property that matches the legacy <c>CreateClient()</c>
     /// convention. Each call returns the same underlying client instance.
     /// </summary>
     /// <returns>An HTTP client connected to the test server.</returns>

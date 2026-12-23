@@ -19,10 +19,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.Pipelines;
 /// <remarks>
 /// <para>
 /// Legacy's <c>SaveMartenChangesMiddleware</c> and <c>UseMartenAsOutboxMiddleware</c> matched any operation without
-/// <c>[DoNotSaveChanges]</c> (Signature365 <c>8b40ecc961</c>, <c>Common/Data/Marten/SaveMartenChangesMiddleware.cs:24-29</c>,
-/// <c>UseMartenAsOutboxMiddleware.cs:26-31</c>), and <c>StartRebusTransactionScopeMiddleware</c> any without
-/// <c>[NoRebusTransaction]</c> (<c>BlueprintRebus/StartRebusTransactionScopeMiddleware.cs:25-30</c>). Portal's
-/// <c>Microsoft365AddOnConnectQueryExecutorPipeline.cs:114-134</c> opens the scope, enlists the session, runs the handler,
+/// <c>[DoNotSaveChanges]</c>, and <c>StartRebusTransactionScopeMiddleware</c> any without
+/// <c>[NoRebusTransaction]</c>. A legacy generated query pipeline opens the scope, enlists the session, runs the handler,
 /// completes the scope and saves the session.
 /// </para>
 /// </remarks>

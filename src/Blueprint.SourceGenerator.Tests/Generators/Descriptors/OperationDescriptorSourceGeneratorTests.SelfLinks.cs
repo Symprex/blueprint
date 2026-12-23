@@ -128,7 +128,7 @@ public class OperationDescriptorSourceGeneratorTestsSelfLinkTests
     [Fact]
     public async Task When_mapped_self_link_placeholder_name_has_an_underscore_then_url_registered_without_mapping()
     {
-        // R120: legacy's placeholder parser (Signature365 8b40ecc961, Blueprint/ApiOperationLink.cs:29,
+        // R120: legacy's placeholder parser (legacy Blueprint's ApiOperationLink,
         // propName = ".*?") accepted any property name before ':' or '(', underscores included. The generator's own
         // mapped-placeholder pattern restricted the name to [A-Za-z0-9]+, so a placeholder whose property name had an
         // underscore was never matched at all and its mapping was left in the registered URL, unstripped.

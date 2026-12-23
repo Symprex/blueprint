@@ -16,7 +16,7 @@ namespace Blueprint.Marten.Tests;
 /// <c>:569-572</c> before <c>:591-594</c>, pinned by <see cref="MartenSaveListenerPostgresTests"/>). An operation that sends
 /// a message but writes nothing therefore saves a session with nothing to save, and a drain listener would never write
 /// its message. Legacy did not have this gap: its Rebus commit queued the outbox rows on the session before the save
-/// (Signature365 <c>8b40ecc961</c>, <c>AzureAdOauthReturnCommandExecutorPipeline.cs:133-137</c>), so the session had work.
+/// (in legacy Blueprint's generated pipelines), so the session had work.
 /// </para>
 /// <para>
 /// The Postgres facts are skipped where no database is configured, as in CI; the one without a database runs everywhere.
@@ -82,7 +82,7 @@ public class MartenUnitOfWorkOutboxDrainTests
     public async Task A_drain_that_says_it_has_no_messages_is_not_run_for_a_session_with_nothing_else_to_save()
     {
         // Legacy's session had work exactly when a message had been sent, because the Rebus commit queued its outbox rows
-        // on the session before the save (Signature365 8b40ecc961, AzureAdOauthReturnCommandExecutorPipeline.cs:133-137);
+        // on the session before the save (in legacy Blueprint's generated pipelines);
         // otherwise its save had nothing to do and Marten returned before running any listener (DocumentSessionBase
         // .SaveChangesAsync :569-572, pinned by MartenSaveListenerPostgresTests).
         await using var database = await PostgresTestStore.CreateAsync();

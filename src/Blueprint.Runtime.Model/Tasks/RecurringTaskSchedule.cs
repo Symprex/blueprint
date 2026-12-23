@@ -74,7 +74,7 @@ public sealed class RecurringTaskSchedule
     /// <remarks>
     /// The id is legacy Blueprint's: its <c>RecurringTaskManager</c> joined the declaring scheduler's type name
     /// (<c>Type.Name</c>, so a nested scheduler contributes only its own name) and the schedule's name with a colon
-    /// (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Tasks/RecurringTaskManager.cs:18</c>, <c>:70-73</c>, <c>:123-130</c>).
+    /// (legacy Blueprint's <c>RecurringTaskManager</c>).
     /// A provider that registers each schedule under it keeps the jobs legacy registered, and lets two schedulers declare
     /// the same name. <see cref="Name"/> stays as the scheduler declared it.
     /// </remarks>

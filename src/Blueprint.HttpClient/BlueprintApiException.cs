@@ -8,8 +8,8 @@ namespace Blueprint.HttpClient;
 /// </summary>
 /// <remarks>
 /// <para>
-/// It is an <see cref="ApiException"/> carrying the problem the failure describes, as the typed client of legacy
-/// Signature365 threw: the remote API's problem details (<see cref="ApiException.Title"/>, <see cref="ApiException.Type"/>,
+/// It is an <see cref="ApiException"/> carrying the problem the failure describes, as legacy Blueprint's typed
+/// client threw: the remote API's problem details (<see cref="ApiException.Title"/>, <see cref="ApiException.Type"/>,
 /// <see cref="ApiException.HttpStatus"/>, <see cref="ApiException.Detail"/> and <see cref="ApiException.Extensions"/>)
 /// when it returned them, or a fixed problem for each other kind of failure. So a caller can match it the way it matches
 /// an exception thrown in-process, and a Blueprint pipeline that lets it escape answers with that same problem.

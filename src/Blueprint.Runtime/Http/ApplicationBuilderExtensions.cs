@@ -687,7 +687,7 @@ public static class EndpointRouteBuilderExtensions
             var baseUriCache = this._baseUriCache;
 
             // The path base is compared by its characters: PathString's own equality ignores case, and legacy wrote each
-            // request's own path base into its base URI (Signature365 8b40ecc961, ApplicationBuilderExtensions.cs:232).
+            // request's own path base into its base URI (legacy Blueprint's ApplicationBuilderExtensions).
             if (baseUriCache is null
                 || !string.Equals(scheme, baseUriCache.Scheme, StringComparison.Ordinal)
                 || !string.Equals(host, baseUriCache.Host, StringComparison.Ordinal)
@@ -774,9 +774,9 @@ public static class EndpointRouteBuilderExtensions
         /// <remarks>
         /// Before this, the fast path returned <c>Task.CompletedTask</c> for a task that had already faulted, so its
         /// exception was dropped and the request completed as if it had succeeded. Legacy's router awaited the result's
-        /// execution with no catch of its own (Signature365 <c>8b40ecc961</c>,
-        /// <c>Blueprint.Http/ApplicationBuilderExtensions.cs:244-247</c>); the exception body comes from its result
-        /// executor's catch, filtered to a response that has not started (<c>OkResultOperationExecutor.cs:48-65</c>), which
+        /// execution with no catch of its own (legacy Blueprint's
+        /// <c>ApplicationBuilderExtensions</c>); the exception body comes from its result
+        /// executor's catch, filtered to a response that has not started (<c>OkResultOperationExecutor</c>), which
         /// this router already applies to every other result fault (R105, R118).
         /// </remarks>
         private async Task AwaitSelfExecutingResultAsync(HttpContext httpContext, Task executionTask, ApiOperationDescriptor operation)
@@ -798,7 +798,7 @@ public static class EndpointRouteBuilderExtensions
         /// <summary>
         /// Awaits a result write that did not complete synchronously, matching the exception handling
         /// <see cref="RouteOperationSlowPathAsync"/> gives a fault reached only after an <c>await</c>: legacy wrote the
-        /// exception a failed write threw (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Http/OkResultOperationExecutor.cs:48-65</c>).
+        /// exception a failed write threw (legacy Blueprint's <c>OkResultOperationExecutor</c>).
         /// Before this, a fault here had no <c>catch</c> on this path and escaped the request delegate unhandled, which
         /// ASP.NET Core's own top-level handling turns into a bare 500 with no body.
         /// </summary>
@@ -990,8 +990,8 @@ public static class EndpointRouteBuilderExtensions
                 ? LegacyErrorContentTypeNegotiation.Negotiate(httpContext.Request.Headers.Accept)
                 : "application/problem+json";
 
-            // As legacy's writer wrote an exception its result writing threw (Signature365 8b40ecc961,
-            // Blueprint.Http/OkResultOperationExecutor.cs:48-65, UnhandledExceptionOperationResultExecutor.cs:30-68).
+            // As legacy's writer wrote an exception its result writing threw (legacy Blueprint's
+            // OkResultOperationExecutor and UnhandledExceptionOperationResultExecutor).
             var problem = HttpOperationResultExecutor.CreateLegacyExceptionProblem(
                 ex,
                 this._httpOptions.ExposeExceptionDetailsInErrorResponses,

@@ -7,7 +7,7 @@ namespace Blueprint.SourceGenerator.Tests.Modules.Persistence;
 
 /// <summary>
 /// Issue #203: an operation with an <c>[IdempotencyKey]</c> property looks the key up before its unit of work begins,
-/// replaying a stored result with its links made again, and records its successful result before the save (ADR 0003). An
+/// replaying a stored result with its links made again, and records its successful result before the save (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md). An
 /// operation without one generates exactly what it did before.
 /// </summary>
 public class IdempotencyKeyTests
@@ -355,7 +355,7 @@ public class IdempotencyKeyTests
     [Fact]
     public void When_an_operation_with_an_idempotency_key_has_no_rebus_transaction_then_BPP009_says_it_cannot_be_rerun()
     {
-        // A send joins the host's transaction and would survive the refused attempt (ADR 0001), so the rerun is not safe.
+        // A send joins the host's transaction and would survive the refused attempt (docs/adr/2026-11-27-rerunning-an-operation-after-a-refused-save.md), so the rerun is not safe.
         var source = Command(
             resultType: "WidgetApiResource",
             body: "Task.FromResult(new WidgetApiResource())",
@@ -424,7 +424,7 @@ public class IdempotencyKeyTests
     [Fact]
     public void When_the_key_is_declared_on_a_base_class_then_the_operation_still_reruns_on_a_concurrency_conflict()
     {
-        // Signature365's commands derive from base types. [RetryOn] is not inherited (Inherited = false), so one on a base
+        // Legacy consumers' commands derive from base types. [RetryOn] is not inherited (Inherited = false), so one on a base
         // class used to rerun nothing and was BPP009; the key the operation inherits now brings the rerun itself.
         var result = Generate(DerivedCommand(baseAttributes: "[RetryOn(RetryOnAttribute.DbConcurrencyConflict)]", operationAttributes: string.Empty));
 
@@ -665,7 +665,7 @@ public class IdempotencyKeyTests
     [Fact]
     public void A_forwarded_key_is_neither_looked_up_nor_recorded_and_needs_no_store()
     {
-        // A hand-written forward binds the key and sends it on to the operation that stores it (Signature365 #8054). With no
+        // A hand-written forward binds the key and sends it on to the operation that stores it. With no
         // [RetryOn], none of BPP009 to BPP012 fire, and no IdempotencyStoreRequired means the startup check asks for no store.
         var result = Generate(Command(
             resultType: "WidgetApiResource",

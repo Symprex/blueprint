@@ -9,13 +9,13 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Blueprint.SourceGenerator.CodeFixes;
 
 /// <summary>
-/// Adds the <c>partial</c> modifier to class declarations that trigger BP001, BP002, BP004, or BP104
+/// Adds the <c>partial</c> modifier to class declarations that trigger BP001, BP002, BP005, BP014 or BP104
 /// diagnostics. These diagnostics fire when a Blueprint operation, API resource, app, or event family
 /// class is not partial — a requirement for source generation.
 /// </summary>
 /// <remarks>
 /// Supports "Fix All" via <see cref="WellKnownFixAllProviders.BatchFixer"/> so that an entire
-/// S365-scale solution (540+ operations) can be fixed in one pass from the IDE or via
+/// large solution (540+ operations) can be fixed in one pass from the IDE or via
 /// <c>dotnet format analyzers</c>.
 /// </remarks>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(AddPartialModifierCodeFixProvider))]
@@ -30,6 +30,7 @@ public sealed class AddPartialModifierCodeFixProvider : CodeFixProvider
             "BP001",  // ApiResource must be partial
             "BP002",  // App class must be partial
             "BP005",  // Operation/ResourceEvent must be partial (descriptor generation)
+            "BP014",  // ApiResource holding resources must be partial (nested resource links)
             "BP104"); // Operation must be partial (pipeline generation)
 
     /// <inheritdoc />

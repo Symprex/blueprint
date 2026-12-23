@@ -87,7 +87,7 @@ public class SourceGeneratorCompilationBenchmarks
     }
 
     /// <summary>
-    /// Measures initial generation cost for a 100-operation app — S365 medium service size.
+    /// Measures initial generation cost for a 100-operation app — a medium service in a large consuming estate.
     /// </summary>
     /// <returns>The generator driver after running all generators.</returns>
     [Benchmark]
@@ -97,8 +97,8 @@ public class SourceGeneratorCompilationBenchmarks
     }
 
     /// <summary>
-    /// Measures initial generation cost for a 250-operation app — S365 largest service size
-    /// (Portal has ~70 operations, so 250 provides headroom for future growth).
+    /// Measures initial generation cost for a 250-operation app — the largest service size in a large consuming estate
+    /// (its largest app has ~70 operations, so 250 provides headroom for future growth).
     /// </summary>
     /// <returns>The generator driver after running all generators.</returns>
     [Benchmark]
@@ -108,7 +108,7 @@ public class SourceGeneratorCompilationBenchmarks
     }
 
     /// <summary>
-    /// Measures initial generation cost for a 500-operation app — simulates S365's total
+    /// Measures initial generation cost for a 500-operation app — simulates a large consuming estate's total
     /// operation count across all services (~540 ops), validating generator performance at
     /// the largest realistic compilation unit.
     /// </summary>

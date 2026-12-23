@@ -12,7 +12,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// one, and that a route declared with and without the slash is one path.
 /// </summary>
 /// <remarks>
-/// Legacy keyed each path <c>"/" + route.RoutingUrl</c> (the URL format without its leading slash), so Signature365's
+/// Legacy keyed each path <c>"/" + route.RoutingUrl</c> (the URL format without its leading slash), so a consuming app's
 /// <c>[Link(..., "signatures/{SignatureId}/revisions/{Id}/publish")]</c> was <c>/signatures/...</c>. A path without the
 /// slash is not a valid OpenAPI path, and a client generator that joins it to a base URL loses the separator.
 /// </remarks>

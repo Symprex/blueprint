@@ -545,7 +545,7 @@ public sealed class TypedHttpClientExtensionsGenerator : IIncrementalGenerator, 
 
     /// <summary>
     /// Generates an overload that accepts the pre-built operation object directly,
-    /// rather than flattened parameters. This is the pattern S365 gateway handlers use
+    /// rather than flattened parameters. This is the pattern gateway handlers in legacy Blueprint apps use
     /// and reduces migration churn to just a client-type change.
     /// </summary>
     private static void GenerateOperationObjectOverload(StringBuilder sb, TypedClientModel model, TypedClientOperationModel op)
@@ -594,7 +594,7 @@ public sealed class TypedHttpClientExtensionsGenerator : IIncrementalGenerator, 
         sb.AppendLine("        }");
         sb.AppendLine();
 
-        // Overload 2: operation + CallOptions + cancellation token (S365 exact signature)
+        // Overload 2: operation + CallOptions + cancellation token (the exact signature legacy gateway handlers call)
         sb.AppendLine($"        /// <summary>Sends a pre-built <see cref=\"{op.OperationFqn.Replace("global::", string.Empty, StringComparison.Ordinal)}\"/> ({op.HttpMethod}) with optional per-request customisation.</summary>");
 
         sb.Append($"        public static {returnType} {op.MethodName}(");

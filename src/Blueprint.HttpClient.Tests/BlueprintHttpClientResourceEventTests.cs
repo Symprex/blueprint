@@ -19,8 +19,7 @@ namespace Blueprint.HttpClient.Tests;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Legacy's client read a response with the app's <c>BlueprintJsonOptions</c> (Signature365 <c>8b40ecc961</c>,
-/// <c>Common.Core/Api/BlueprintHttpClient.cs:40-44</c>, <c>:201-210</c>), whose
+/// Legacy's client read a response with the app's <c>BlueprintJsonOptions</c>, whose
 /// <c>JsonConverterFactoryForResourceEventOfT</c> (registered by <c>Blueprint.Http/BlueprintJsonOptions.cs</c>) read any
 /// generic type assignable to <c>ResourceEvent</c> (<c>JsonConverterFactoryForResourceEventOfT.cs:16-20</c>): an uninitialised
 /// instance of the requested type (<c>:61</c>), its resource type the generic argument (<c>:64</c>), and each wire property

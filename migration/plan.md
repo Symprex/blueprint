@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This is the master execution plan for moving the legacy Blueprint library and its Signature365 usage model onto the source-generated Blueprint stack in this repository.
+This is the master execution plan for moving the legacy Blueprint library and its consumers' usage model onto the source-generated Blueprint stack in this repository.
 
 Use this file as the **ordering, dependency, and delivery contract** for future implementation work. The detailed design intent still lives in the module plans under `migration\*\plan.md`, but this document decides:
 
@@ -250,7 +250,7 @@ This phase ends when the repository can prove a coherent source-generated HTTP e
 - [x] Operation discovery, pipeline composition, result model, error model, HTTP host, validation, auth, and observability all work together.
 - [x] The reference app is runnable with real handlers and deterministic seeded behavior.
 - [x] At least one end-to-end reference-app test exercises discovery -> pipeline -> result -> error -> HTTP host -> validation/auth/observability together.
-- [x] The re-query decision gate is explicitly closed (`migration/decisions/001-no-general-nested-execution.md`).
+- [x] The re-query decision gate is explicitly closed (`docs/adr/2025-07-18-no-general-nested-execution.md`).
 - [x] Generated inspection surfaces are good enough for humans and AI agents to inspect the app surface.
 - [x] The Phase 1 review artifact set exists: route/host manifest, auth/result manifest, generated diff review, and end-to-end test evidence.
 
@@ -273,7 +273,7 @@ This phase proves that the architecture is general, not HTTP-only.
 
 - [x] At least one non-HTTP host works through the shared module/contributor model.
 - [x] At least one consumer-space integration seam is proven with a realistic package-style example.
-- [x] The migration tooling and extension seams are credible enough for Signature365-style migrations beyond the reference app.
+- [x] The migration tooling and extension seams are credible enough for legacy-consumer migrations beyond the reference app.
 - [x] The Phase 3 review artifact set exists: non-HTTP host manifest, a worked example that shows clear host/package separation in namespacing, and a realistic migration dry-run/report sample.
 
 ## Dependency summary
@@ -501,7 +501,7 @@ When delegating a workstream, include:
 - [x] Runtime hotspot measurements exist for known registration/lookup bottlenecks.
 - [x] A reviewable benchmark baseline exists for the known `BlueprintApp` hotspots before Phase 1 starts.
 - [x] The fixture generator feeds both compile-time and runtime harnesses.
-- [x] Tier 3 readiness has an explicit measurement plan before Signature365-scale migration starts.
+- [x] Tier 3 readiness has an explicit measurement plan before large-consumer-scale migration starts.
 
 ### Tests and benchmarks
 
@@ -537,7 +537,7 @@ When delegating a workstream, include:
 - completed first high-volume link-generation stress harness: `SyntheticBlueprintFixtureScaleHarnessTests.cs` now drives a 100-operation synthetic fixture with unique root links, proves descriptor output contains those links at scale, and requires a single root-link edit to change only `SyntheticOperation050_Descriptor.g.cs`; the same slice also fixes stale link-only descriptor output by removing the model-only combined-provider comparer from descriptor/app generators and by making `DescriptorPlan` equality include diagnostics plus metadata
 - the breaking-changes/tooling workstream has now completed that analyzer/codemod/report branch, including the preserved sample-app migration review package for the `SimpleBlueprintApp` fixture.
 - the reviewable performance-publication slice is now also complete: the scheduled/manual performance lane now has a preserved package that ties together the current BenchmarkDotNet markdown/HTML summaries, a fresh synthetic telemetry-runner capture, and representative `build-telemetry` / `scale-invalidation` snapshot evidence without inventing a new artifact family.
-- the explicit Tier 3 readiness measurement-plan slice is now also complete: `migration\performance-and-scale\plan.md` now names the required Signature365-scale scenarios, scheduled/manual artifacts, comparison points, and review expectations so later broad migration claims have a durable published target.
+- the explicit Tier 3 readiness measurement-plan slice is now also complete: `migration\performance-and-scale\plan.md` now names the required large-consumer-scale scenarios, scheduled/manual artifacts, comparison points, and review expectations so later broad migration claims have a durable published target.
 - the first runtime benchmark-harness unification slice is now also complete: `Blueprint.SourceGenerator.Tests` and `Blueprint.SourceGenerator.Benchmarks` now share `SyntheticBlueprintFixtureGenerator`, and `BlueprintAppBenchmarkScenarioFactory` derives benchmark descriptor identities from the shared synthetic operation files instead of a benchmark-only naming scheme.
 - the first concurrent executor-dispatch shared-fixture follow-on is now also complete: `ConcurrentExecutorDispatchStressHarness` now keeps the existing generated integration proof intact while also driving the benchmark executor path through a result-projection seam, so the repeated 64-dispatch runtime proof and `ExecutorDispatchBenchmarks` now share synthetic descriptor identities.
 - the first repeated endpoint-mapping shared-fixture follow-on is now also complete: `ManifestInspectionEndpointStressTests.cs` now seeds a test-local `SharedSyntheticManifestInspectionBlueprintApp` from `BlueprintAppBenchmarkScenarioFactory.CreateDescriptors(10)`, so the repeated 40-iteration startup stress proof and `BlueprintEndpointMappingBenchmarks` now share synthetic descriptor identities without moving the hosted manifest resources out of the tests assembly that owns them.
@@ -650,7 +650,7 @@ When delegating a workstream, include:
 
 ### Sub-agent guidance
 
-- Use `explore` to map current discovery paths in both this repo and Signature365.
+- Use `explore` to map current discovery paths in both this repo and legacy Blueprint consumers.
 - Use `general-purpose` for descriptor-model implementation.
 - Use `task` for snapshot and targeted test loops.
 
@@ -681,7 +681,7 @@ Run this as a paired design loop with workstream 7. Do not freeze pipeline, HTTP
 - [ ] Implement the shared executor shell for activity, logging, exception handling, and cleanup.
 - [ ] Support handler discovery for inline handlers, external handlers, and grouped handlers.
 - [ ] Define result normalization and post-execution contribution points.
-- [x] Close the re-query decision gate explicitly before resource work starts (`migration/decisions/001-no-general-nested-execution.md`).
+- [x] Close the re-query decision gate explicitly before resource work starts (`docs/adr/2025-07-18-no-general-nested-execution.md`).
 
 ### Acceptance criteria
 
@@ -1246,7 +1246,7 @@ Run this as a paired design loop with workstream 6. The result contract must be 
 
 ### Sub-agent guidance
 
-- Use `explore` to inventory legacy Signature365 auth/resource patterns before coding.
+- Use `explore` to inventory legacy consumer auth/resource patterns before coding.
 - Use `general-purpose` for the descriptor/check generation path.
 - Require `code-review` for any security-sensitive behavior or public attribute compatibility decision.
 
@@ -1457,7 +1457,7 @@ Run this as a paired design loop with workstream 6. The result contract must be 
 - [ ] Define generic save-changes/transaction/outbox seams.
 - [ ] Prove cross-module variable sharing for persistence scenarios.
 - [ ] Keep concrete store packages out of core Blueprint.
-- [ ] Provide at least one worked example based on a realistic Signature365-style scenario.
+- [ ] Provide at least one worked example based on a realistic legacy-consumer scenario.
 
 ### Acceptance criteria
 

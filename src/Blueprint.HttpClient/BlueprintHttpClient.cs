@@ -114,8 +114,8 @@ public class BlueprintHttpClient
     }
 
     /// <summary>
-    /// Gets the inner HTTP client the calls are sent with, as legacy's client exposed it (Signature365
-    /// <c>Common.Core/Api/BlueprintHttpClient.cs:47-50</c>), so a caller can read or set its default headers.
+    /// Gets the inner HTTP client the calls are sent with, as legacy's client exposed it, so a
+    /// caller can read or set its default headers.
     /// </summary>
     public System.Net.Http.HttpClient HttpClient => this._httpClient;
 
@@ -183,8 +183,8 @@ public class BlueprintHttpClient
     /// <remarks>
     /// <para>
     /// A GET carries the operation's other properties in its URL, so it has no body; every other method, a DELETE included,
-    /// sends the operation as its JSON body, as legacy's client sent them (Signature365 <c>8b40ecc961</c>,
-    /// <c>Common.Core/Api/BlueprintHttpClient.cs:79</c>, <c>:88-91</c>) and as the host reads them.
+    /// sends the operation as its JSON body, as legacy's client sent them and as
+    /// the host reads them.
     /// </para>
     /// <para>
     /// <paramref name="options"/>' <see cref="CallOptions.ModifyRequest"/> runs on the built request, then
@@ -1172,8 +1172,7 @@ public class BlueprintHttpClient
 
         if (problem.Extensions is not null)
         {
-            // Keyed case-insensitively, each value as legacy's ProblemDetailsJsonConverter read it (Signature365
-            // 8b40ecc961, Blueprint.Http/ProblemDetailsJsonConverter.cs:75-91).
+            // Keyed case-insensitively, each value as legacy Blueprint's ProblemDetailsJsonConverter read it.
             extensions = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var (key, value) in problem.Extensions)
@@ -1200,8 +1199,7 @@ public class BlueprintHttpClient
     }
 
     /// <summary>
-    /// Reads an error body as legacy's <c>ProblemDetailsJsonConverter</c> read one (Signature365 <c>8b40ecc961</c>,
-    /// <c>Blueprint.Http/ProblemDetailsJsonConverter.cs:45-92</c>): <c>type</c>, <c>title</c>, <c>detail</c>,
+    /// Reads an error body as legacy's <c>ProblemDetailsJsonConverter</c> read one: <c>type</c>, <c>title</c>, <c>detail</c>,
     /// <c>instance</c> and <c>status</c> by their exact names (<c>reader.ValueTextEquals</c>), and every other member, one of
     /// those five in another casing included, as an extension.
     /// </summary>
@@ -1329,11 +1327,10 @@ public class BlueprintHttpClient
     }
 
     /// <summary>
-    /// Reads a 422 as legacy's client read one, as a <c>ValidationProblemDetails</c> (Signature365 <c>8b40ecc961</c>,
-    /// <c>Common.Core/Api/BlueprintHttpClient.cs:125-135</c>): the errors are the member named exactly <c>errors</c>, the
-    /// name the host writes (<c>Blueprint.Http/ValidationProblemDetailsJsonConverter.cs:13</c>, <c>:30</c>), read into a
-    /// dictionary that is empty without one (<c>:20-21</c>), and the exception is thrown with that dictionary whatever it
-    /// holds (<c>:129-131</c>). A JSON <c>null</c> is a <c>response_empty</c> problem (<c>:134</c>).
+    /// Reads a 422 as legacy's client read one, as a <c>ValidationProblemDetails</c>: the errors are
+    /// the member named exactly <c>errors</c>, the name the host writes (legacy Blueprint's
+    /// <c>ValidationProblemDetailsJsonConverter</c>), read into a dictionary that is empty without one, and the exception
+    /// is thrown with that dictionary whatever it holds. A JSON <c>null</c> is a <c>response_empty</c> problem.
     /// </summary>
     /// <param name="response">The 422 response.</param>
     /// <param name="body">The response body.</param>

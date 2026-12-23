@@ -14,8 +14,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// </summary>
 /// <remarks>
 /// System.Text.Json writes extension data keys as they are, whatever the options' policies, so an exception made with
-/// <c>["Errors"]</c> answered <c>"Errors"</c> to a client that reads every other member camelCase: Signature365's
-/// template syntax errors never reached its Portal. The key policy is the options' <c>DictionaryKeyPolicy</c>, else their
+/// <c>["Errors"]</c> answered <c>"Errors"</c> to a client that reads every other member camelCase: a consuming app's
+/// template syntax errors never reached its portal. The key policy is the options' <c>DictionaryKeyPolicy</c>, else their
 /// <c>PropertyNamingPolicy</c>, as for a 422's keys. <c>traceId</c> is Blueprint's own member and keeps its name.
 /// </remarks>
 public sealed class ProblemExtensionKeyNamingWireTests

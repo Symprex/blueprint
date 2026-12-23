@@ -17,7 +17,7 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Generators.OperationDescri
 /// unless the rename is the point.
 /// <para>
 /// It has only a <see cref="BoundTenantId"/> or <c>BoundTenantId?</c> <c>TenantId</c> filled from the caller's tenant, as
-/// Signature365's apps have only an <c>ApiId</c> one, which <c>TenantIdBindingWireTests</c> proves through. A
+/// legacy Blueprint consumers' apps have only an <c>ApiId</c> one, which <c>TenantIdBindingWireTests</c> proves through. A
 /// <c>TenantId</c> of any other type is bound from the request but never filled.
 /// </para>
 /// </remarks>
@@ -91,6 +91,7 @@ public partial class IntegrationTestBlueprintApp : BlueprintApp;
 [JsonSerializable(typeof(Http.LinkWireWidgetApiResource))]
 [JsonSerializable(typeof(ListApiResource<Http.LinkWireWidgetApiResource>))]
 [JsonSerializable(typeof(Http.RelLessLinkWireWidgetApiResource))]
+[JsonSerializable(typeof(Http.LinkWireOrderApiResource))]
 [JsonSerializable(typeof(ListApiResource<Http.LinkAuthTenantApiResource>))]
 [JsonSerializable(typeof(Http.LinkAuthUserApiResource))]
 [JsonSerializable(typeof(Http.LinkAuthTenantRef))]

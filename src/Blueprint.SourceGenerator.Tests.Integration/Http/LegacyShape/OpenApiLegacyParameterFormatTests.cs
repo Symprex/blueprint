@@ -14,8 +14,8 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http.LegacyShape;
 /// Default naming keeps the validation-derived format.
 /// </summary>
 /// <remarks>
-/// Legacy generated a parameter's schema by reflection on its type alone, so none of the 811 parameters in Signature365's
-/// 8b40ecc961 committed documents has a format but <c>int32</c> (95), <c>int64</c> (5) or <c>date-time</c> (10); a string
+/// Legacy generated a parameter's schema by reflection on its type alone, so none of the 811 parameters in a consuming
+/// estate's committed legacy documents has a format but <c>int32</c> (95), <c>int64</c> (5) or <c>date-time</c> (10); a string
 /// parameter has none, whatever attribute it carries. The request-body property of the same attribute keeps its format.
 /// </remarks>
 public sealed class OpenApiLegacyParameterFormatTests

@@ -80,7 +80,7 @@ This replaces the runtime DI scan for `ILinkVisibilityAuthoriser` implementation
 
 ## Migration Strategy
 
-For S365, this was **purely additive** — no breaking changes were required:
+For existing consumers, this was **purely additive** — no breaking changes were required:
 
 1. ✅ `ApiResourceDescriptor` added to `Blueprint.Runtime.Model`
 2. ✅ `RegisterResource()` added to `BlueprintApp`
@@ -88,7 +88,7 @@ For S365, this was **purely additive** — no breaking changes were required:
 4. ✅ `PopulateResourceCheckers()` wires state-based checkers at compile time
 5. ✅ `RegisterLinkCheckers()` always generated (even if empty) so consumer call sites compile
 
-S365 didn't need a codemod — the generator automatically discovers resource relationships from existing `[SelfLink]` and `[Link]` attributes. State-based checkers are discovered by scanning scanned assemblies for `ILinkVisibilityAuthoriser` implementations.
+Consumers didn't need a codemod — the generator automatically discovers resource relationships from existing `[SelfLink]` and `[Link]` attributes. State-based checkers are discovered by scanning scanned assemblies for `ILinkVisibilityAuthoriser` implementations.
 
 ## Implementation Status
 

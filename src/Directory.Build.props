@@ -63,7 +63,7 @@
 
          The Marten case in particular is closed, not open: GHSA-vmw2-qwm8-x84c's first patched
          version is 8.37.0, with no 6.x backport, and D1 (approved) pins Marten down to 6.4.2
-         deliberately for Signature365 parity. Signature365's own epic (Symprex/Signature365#6601)
+         deliberately for legacy-consumer parity. The main consumer's own analysis of the upgrade
          analysed this exact advisory and found it unreachable there — Marten's full-text-search
          methods are never called, and the one full-text index configured passes no `regConfig` —
          so the SCA alert stays open for the duration of the 6.4.2 pin on that basis, not because
@@ -112,7 +112,7 @@
        0.0.0, and three of these package IDs (Blueprint.Testing, Blueprint.Http,
        Blueprint.Tasks.Hangfire) already exist on nuget.org at 0.8.4 from the upstream fork
        (barclayadam/blueprint) — a 0.0.0-alpha.* here would be a confusing, lower-than-upstream
-       floor even though Signature365 never resolves those from nuget.org (packageSourceMapping
+       floor even though the main consumer never resolves those from nuget.org (packageSourceMapping
        keeps it pinned to GitHub Packages; see D6). MinVerMinimumMajorMinor sets a 0.1 floor
        instead, so an untagged build here versions as 0.1.0-alpha.0.<height>+<sha>. The first
        real release is cut by pushing tag v0.1.0, deliberately, once this package has been

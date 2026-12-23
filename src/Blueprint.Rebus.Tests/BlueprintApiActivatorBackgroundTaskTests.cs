@@ -20,10 +20,8 @@ namespace Blueprint.Rebus.Tests;
 /// <remarks>
 /// Legacy ran every subscribed message as an operation whose pipeline called <c>IBackgroundTaskScheduler.RunNowAsync()</c>
 /// after it completed its Rebus scope and saved the Marten session, inside the same <c>try</c>, so a handler or a save
-/// that threw released nothing (legacy <c>AccessTokenRenewalFailedEventExecutorPipeline.cs:74-82</c>, catch <c>:101-115</c>,
-/// rethrown by <c>Symprex.Signature365.BlueprintRebus/BlueprintApiActivator.cs:104-107</c>, Signature365
-/// <c>8b40ecc961</c>). Its <c>BackgroundTaskRunnerMiddleware</c> matched every operation, Marten or not
-/// (<c>Blueprint.Tasks/BackgroundTaskRunnerMiddleware.cs:21-24</c>, registered by <c>TasksConfigurationExtensions.cs:50</c>).
+/// that threw released nothing (the exception rethrown by legacy Blueprint's <c>BlueprintApiActivator</c>). Its
+/// <c>BackgroundTaskRunnerMiddleware</c> matched every operation, Marten or not.
 /// </remarks>
 public class BlueprintApiActivatorBackgroundTaskTests
 {

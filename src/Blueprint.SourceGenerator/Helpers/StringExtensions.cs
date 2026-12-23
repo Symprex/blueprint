@@ -10,7 +10,7 @@ public static class StringExtensions
     private static readonly Regex _pascalizeUnderscores = new("(?:^|_)(.)", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>
-    /// Names a resource by legacy Blueprint's rule (Signature365 <c>origin/master</c>, <c>Blueprint.Http/ApiResource.cs:68-77</c>),
+    /// Names a resource by legacy Blueprint's rule (its <c>ApiResource</c>),
     /// which <c>ApiResource.GetTypeName</c> follows at run time: removes <c>ApiResource</c>, then <c>Resource</c>, then
     /// <c>DTO</c>, each wherever it occurs (ordinal, case-sensitive), and camelizes what is left with
     /// <see cref="LegacyCamelize"/>. A name that is nothing but markers is camelized as it is.

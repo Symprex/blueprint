@@ -25,8 +25,8 @@ namespace Blueprint.Hangfire;
 /// so a job legacy registered for a schedule that is still declared is the same Hangfire recurring job, updated in place.
 /// </para>
 /// <para>
-/// The storage must therefore list only this app's recurring jobs, as Signature365's
-/// <c>RecurringJobPartitionedSqlServerStorage</c> does by app: in a storage shared with other apps or other code, their
+/// The storage must therefore list only this app's recurring jobs, as a
+/// <c>RecurringJobPartitionedSqlServerStorage</c> partitioned by app does: in a storage shared with other apps or other code, their
 /// recurring jobs are removed too, as they were under legacy. That partitioning covers only the list of ids; Hangfire keeps
 /// each job itself in the hash <c>recurring-job:{id}</c>, which apps sharing a storage share. So two such apps must not
 /// register schedulers of the same type name declaring the same schedule name: they would overwrite one job, and either
@@ -172,7 +172,7 @@ public sealed class HangfireRecurringTaskProvider : IPeriodicRecurringTaskProvid
     /// <inheritdoc />
     /// <remarks>
     /// Installs <c>{DefaultQueue}:Scheduler</c> and nothing else, as legacy's <c>SetupRecurringManagerAsync</c> did
-    /// (Signature365 <c>8b40ecc961</c>, <c>Blueprint.Tasks.Hangfire/HangfireRecurringTaskProvider.cs:110-127</c>).
+    /// (legacy Blueprint's <c>HangfireRecurringTaskProvider</c>).
     /// </remarks>
     public Task SetupRecurringManagerAsync(CancellationToken cancellationToken = default)
     {
@@ -204,12 +204,12 @@ public sealed class HangfireRecurringTaskProvider : IPeriodicRecurringTaskProvid
 
     /// <summary>
     /// Removes each recurring job in the storage that is neither among <paramref name="declaredIds"/> nor the scheduler
-    /// job, as legacy Blueprint's provider did (Signature365 <c>8b40ecc961</c>,
-    /// <c>Blueprint.Tasks.Hangfire/HangfireRecurringTaskProvider.cs:52-66</c>).
+    /// job, as legacy Blueprint's
+    /// <c>HangfireRecurringTaskProvider</c> did.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The set of recurring jobs is read from the storage, which is what scopes removal to one app: Signature365 partitions
+    /// The set of recurring jobs is read from the storage, which is what scopes removal to one app: a partitioned storage splits
     /// that set by app. Every job it lists that is not declared is removed, whatever its id: a schedule deleted from code, a
     /// scheduler that declares nothing or no longer exists, a legacy job no schedule re-declares, and a job an earlier
     /// release of this provider created under a <c>blueprint:</c> id. The supplied schedules are therefore taken to be the

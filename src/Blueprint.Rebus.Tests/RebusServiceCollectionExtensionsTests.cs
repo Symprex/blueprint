@@ -34,7 +34,7 @@ public class RebusServiceCollectionExtensionsTests
     [Fact]
     public void AddBlueprintRebusConsumer_registers_a_convention_marking_only_subscribed_messages_as_anonymous_and_unexposed()
     {
-        // As legacy Signature365's RebusScannerConvention marked a subscribed message at start-up; AddBlueprintApi applies
+        // As legacy Blueprint's RebusScannerConvention marked a subscribed message at start-up; AddBlueprintApi applies
         // the convention as the app is made.
         var services = new ServiceCollection();
         services.AddBlueprintRebusConsumer(static config => config.Subscribe<TestMessage>());

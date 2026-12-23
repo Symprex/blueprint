@@ -12,7 +12,7 @@ namespace Blueprint.Marten.Tests;
 /// <summary>
 /// Issue #203, with no database: <see cref="ExpiredIdempotencyRecordCleanupService"/> is registered by
 /// <c>AddMartenIdempotencyStore()</c>, runs on its interval, survives a failed pass, can be turned off, and refuses to
-/// start on a store whose records are not kept apart by tenant (ADR 0003, D8). The pass that deletes is proved against
+/// start on a store whose records are not kept apart by tenant (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md, D8). The pass that deletes is proved against
 /// PostgreSQL by <see cref="IdempotencyCleanupPostgresTests"/>.
 /// </summary>
 public class IdempotencyCleanupTests
@@ -36,7 +36,7 @@ public class IdempotencyCleanupTests
     [Fact]
     public async Task A_host_whose_document_store_is_scoped_builds_with_scope_validation_and_starts_the_cleanup()
     {
-        // Issue #219: Signature365 registers IDocumentStore as a scoped decorator. The cleanup service used to take the store in
+        // Issue #219: a consuming app registers IDocumentStore as a scoped decorator. The cleanup service used to take the store in
         // its constructor, so a singleton consumed a scoped service and the host refused to build.
         var services = new ServiceCollection();
         services.AddLogging();

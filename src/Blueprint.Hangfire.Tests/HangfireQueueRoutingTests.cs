@@ -16,7 +16,7 @@ namespace Blueprint.Hangfire.Tests;
 /// legacy Blueprint's schedule provider routed them.
 /// </summary>
 /// <remarks>
-/// A server processes only the queues it listens to, and Signature365's listen to their own app's queue, so a job
+/// A server processes only the queues it listens to, and legacy Blueprint apps' servers listen to their own app's queue, so a job
 /// routed to Hangfire's <c>default</c> queue instead is never run. A scheduled or continuation job with no queue of its
 /// own lands on <c>default</c> when it becomes due.
 /// </remarks>
@@ -126,8 +126,8 @@ public class HangfireQueueRoutingTests
     public async Task Recurring_job_for_a_task_with_a_queue_attribute_still_goes_to_the_apps_default_queue()
     {
         // Legacy routed a recurring job by its schedule's queue, else the default queue, and never read the task's
-        // [Queue] (legacy Blueprint.Tasks.Hangfire/HangfireRecurringTaskProvider.cs:76 at Signature365 8b40ecc961); only
-        // its enqueue path did (HangfireBackgroundTaskScheduleProvider.cs:80-93).
+        // [Queue] (legacy Blueprint's HangfireRecurringTaskProvider); only its enqueue path did
+        // (HangfireBackgroundTaskScheduleProvider).
         var job = await RegisterRecurringAsync(new RecurringTaskSchedule("nightly", new RoutedTask(), "0 2 * * *"));
 
         job.Queue.Should().Be(AppQueue);

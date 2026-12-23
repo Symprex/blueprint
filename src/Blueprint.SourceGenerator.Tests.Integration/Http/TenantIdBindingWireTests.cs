@@ -28,20 +28,20 @@ namespace Blueprint.SourceGenerator.Tests.Integration.Http;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Legacy (Signature365 <c>8b40ecc961</c>) bound <c>TenantId</c> in its <c>MessagePopulationMiddlewareBuilder</c> step,
-/// from the query of a GET (<c>Portal/Internal/Generated/Blueprint/GetMicrosoft365AddOnQueryExecutorPipeline.cs:41-43</c>),
+/// Legacy Blueprint bound <c>TenantId</c> in its <c>MessagePopulationMiddlewareBuilder</c> step,
+/// from the query of a GET,
 /// the body of any other method and the route when the URL had a <c>{TenantId}</c>, as every other property.
-/// Signature365's <c>SetTenantMiddleware</c> then ran for every operation (<c>Common/Api/SetTenantMiddleware.cs:32-35</c>),
-/// and only for an authenticated caller (:72-74), setting
-/// <c>TenantId = TenantId != null ? TenantId : ApiId.Hydrate(currentTenant)</c> (:60-68, and the generated
-/// <c>GetMicrosoft365AddOnQueryExecutorPipeline.cs:56-62</c>): "we will NOT override any existing data because we want the
-/// auth system to ensure correct responses if the user does not have access to the tenant" (:60-62). Nothing refused a
+/// A consuming app's <c>SetTenantMiddleware</c> then ran for every operation,
+/// and only for an authenticated caller, setting
+/// <c>TenantId = TenantId != null ? TenantId : ApiId.Hydrate(currentTenant)</c>: "we will NOT override any existing
+/// data because we want the
+/// auth system to ensure correct responses if the user does not have access to the tenant". Nothing refused a
 /// caller-named tenant but the authorisers.
 /// </para>
 /// <para>
-/// <c>ApiId.Hydrate</c> threw <c>ArgumentOutOfRangeException</c> for a null or malformed value
-/// (<c>Common.Core/Data/ApiId.cs:116-126</c>, <c>:136-140</c>, <c>:242-247</c>), so an authenticated caller with no tenant
-/// claim that left <c>TenantId</c> unset failed with it, a 500. <see cref="BoundTenantId"/> is shaped as <c>ApiId</c> is: a
+/// <c>ApiId.Hydrate</c> threw <c>ArgumentOutOfRangeException</c> for a null or malformed value, so an authenticated
+/// caller with no tenant claim that left <c>TenantId</c> unset failed with it, a 500. <see cref="BoundTenantId"/> is
+/// shaped as <c>ApiId</c> is: a
 /// struct with a type converter that hydrates, and a JSON converter.
 /// </para>
 /// </remarks>
@@ -97,8 +97,8 @@ public sealed class TenantIdBindingWireTests
     [Fact]
     public async Task A_TenantId_in_the_route_is_bound_from_the_route_and_not_replaced_by_the_callers_tenant()
     {
-        // Legacy bound a {TenantId} placeholder in the same population step (AdminPortal's
-        // AdminPortalGetMicrosoft365AddOnQueryExecutorPipeline.cs:36), and SetTenantMiddleware then found it set.
+        // Legacy bound a {TenantId} placeholder in the same population step (as a
+        // consuming admin app's add-on query shows), and SetTenantMiddleware then found it set.
         await using var host = await TenantHost.StartAsync();
 
         var (status, body) = await host.GetAsync($"tenant-binding/tenants/{NamedTenant}", Caller.Authenticated(CallerTenant));
@@ -110,9 +110,9 @@ public sealed class TenantIdBindingWireTests
     [Fact]
     public async Task A_TenantId_in_a_legacy_alternate_named_route_placeholder_is_bound_from_the_route_and_not_replaced_by_the_callers_tenant()
     {
-        // Shaped as Signature365 Admin Portal's GetDefaultProductForTenantQuery. Legacy routed {TenantId:Id} as {TenantId}
+        // Shaped like a real admin app's GetDefaultProductForTenantQuery. Legacy routed {TenantId:Id} as {TenantId}
         // and bound it from the route (Blueprint/ApiOperationLink.cs:53-78; HttpRouteMessagePopulationSource.cs:36-41,
-        // :99-107), so SetTenantMiddleware found it set (:60-68). Its resource key's {TenantId:Id} read the operation's
+        // :99-107), so SetTenantMiddleware found it set. Its resource key's {TenantId:Id} read the operation's
         // TenantId, which it has (Blueprint/Authorisation/ClaimRequiredAttribute.cs:74-99), so the key names that tenant.
         await using var host = await TenantHost.StartAsync();
 
@@ -126,7 +126,7 @@ public sealed class TenantIdBindingWireTests
     [Fact]
     public async Task An_anonymous_callers_TenantId_is_bound_from_the_request()
     {
-        // Signature365's anonymous PortalCreateAzureAdDomainVerificationDnsRecordsCommand names its tenant in the body: with
+        // A consuming portal's anonymous domain-verification DNS records command names its tenant in the body: with
         // no user there is nothing to fill it from.
         await using var host = await TenantHost.StartAsync();
 
@@ -163,9 +163,8 @@ public sealed class TenantIdBindingWireTests
     [Fact]
     public async Task An_authenticated_caller_without_a_tenant_that_leaves_TenantId_unset_fails_as_legacys_hydration_of_no_tenant_did()
     {
-        // ApiId.Hydrate(null) threw ArgumentOutOfRangeException (ApiId.cs:116-126, :136-140, :242-247); Signature365 pins it
-        // (Portal.Tests EditTenantIdorProtectionTests.When_partner_caller_with_tenant_scoped_role_and_TenantId_unset_then_
-        // fails_with_ArgumentOutOfRangeException, at 8b40ecc961).
+        // ApiId.Hydrate(null) threw ArgumentOutOfRangeException; a consuming app's own tests pin it for a partner caller
+        // with a tenant-scoped role and TenantId unset.
         await using var host = await TenantHost.StartAsync();
 
         var (status, body) = await host.GetAsync("tenant-binding/queries", Caller.Authenticated(tenant: null));
@@ -179,8 +178,8 @@ public sealed class TenantIdBindingWireTests
     [Fact]
     public async Task An_authenticated_caller_without_a_tenant_that_names_one_is_answered_for_it()
     {
-        // The Partners-style caller: no tenant claim, the tenant named in the request (EditTenantIdorProtectionTests'
-        // TenantId_set and PUT-body cases at 8b40ecc961).
+        // The partners-style caller: no tenant claim, the tenant named in the request (the same consumer tests' TenantId
+        // set and PUT-body cases).
         await using var host = await TenantHost.StartAsync();
 
         var (status, body) = await host.GetAsync($"tenant-binding/queries?tenantId={NamedTenant}", Caller.Authenticated(tenant: null));
@@ -192,9 +191,10 @@ public sealed class TenantIdBindingWireTests
     [Fact]
     public async Task A_string_TenantId_a_querys_query_string_leaves_out_is_not_filled_by_an_app_that_fills_only_its_TenantId_type()
     {
-        // The app declares [BlueprintAppTenancy(TenantIdType = typeof(BoundTenantId))], as Signature365's apps declare
-        // ApiId. Legacy filled only an ApiId or ApiId? TenantId (SetTenantMiddleware.cs:65), so a string one the request
-        // left out stayed null: Signature365's GenerateSignatureCommand and IdentityServer TenantUsers operations.
+        // The app declares [BlueprintAppTenancy(TenantIdType = typeof(BoundTenantId))], as legacy consumers' apps declare
+        // ApiId. Legacy filled only an ApiId or ApiId? TenantId (in SetTenantMiddleware), so a string one the request
+        // left out stayed null: a consuming app's signature-generation command and its identity app's tenant-user
+        // operations.
         await using var host = await TenantHost.StartAsync();
 
         var (status, body) = await host.GetAsync("tenant-binding/string-queries", Caller.Authenticated(CallerTenant));
@@ -241,8 +241,8 @@ public sealed class TenantIdBindingWireTests
     [Fact]
     public async Task A_client_sending_an_operation_whose_only_property_is_TenantId_is_answered_for_the_tenant_it_named()
     {
-        // The Admin Portal answers AdminPortalGetMicrosoft365AddOnQuery by sending the Portal a GetMicrosoft365AddOnQuery with
-        // the tenant it was asked about (AdminPortalGetMicrosoft365AddOnQueryHandler.cs:23-26); the Portal's
+        // A consuming admin app answers its own add-on query by sending its portal a GetMicrosoft365AddOnQuery with
+        // the tenant it was asked about; the portal's
         // [Resource(..., "/Tenants/{TenantId}")] is then checked for that tenant, and the handler reads it.
         await using var host = await TenantHost.StartAsync();
 
@@ -341,8 +341,8 @@ public sealed class TenantIdBindingWireTests
     {
         // Legacy's document: every property of a GET was a parameter, and a route placeholder a path one
         // (Blueprint.OpenApi/OpenApiDocumentBuilder.cs:120-157); any other method's body was the operation's schema
-        // (:159-179). Only Signature365's Portal took TenantId out, for non-anonymous operations, itself (Portal
-        // Startup.cs:119-155), which its RemoveAutoPopulatedTenantId processor still does.
+        // (:159-179). Only a consuming portal took TenantId out, for non-anonymous operations, itself, which
+        // its RemoveAutoPopulatedTenantId processor still does.
         var (_, rendered) = OpenApiDocumentEndpoint.Create(new IntegrationTestBlueprintApp(), new OpenApiInfoOptions());
         using var document = JsonDocument.Parse(rendered.Json);
         var paths = document.RootElement.GetProperty("paths");
@@ -403,8 +403,8 @@ public sealed class TenantIdBindingWireTests
     }
 
     /// <summary>
-    /// Reads the tenant from its claim whether or not the identity is authenticated, as Signature365's
-    /// <c>Signature365TenantResolver</c> does.
+    /// Reads the tenant from its claim whether or not the identity is authenticated, as a consuming
+    /// app's tenant resolver does.
     /// </summary>
     private sealed class ClaimTenantResolver : ITenantResolver
     {
@@ -596,7 +596,7 @@ public sealed class TenantIdBindingWireTests
 }
 
 /// <summary>
-/// A tenant id shaped as Signature365's <c>ApiId</c>: a struct whose type converter hydrates it, throwing
+/// A tenant id shaped as a legacy consumer's <c>ApiId</c>: a struct whose type converter hydrates it, throwing
 /// <see cref="ArgumentOutOfRangeException"/> for a null or empty value as <c>ApiId.Hydrate</c> did, and a JSON converter.
 /// </summary>
 [TypeConverter(typeof(BoundTenantIdTypeConverter))]
@@ -735,8 +735,8 @@ public partial class BindTenantIdRouteQuery : IQuery<string>
 }
 
 /// <summary>
-/// Shaped as Signature365 Admin Portal's <c>GetDefaultProductForTenantQuery</c>: a link whose <c>{TenantId:Id}</c>
-/// placeholder names the resource's <c>Id</c>, and Signature365's resource key, <c>/Tenants/{TenantId:Id}</c>. Its fallback
+/// Shaped like a real admin app's <c>GetDefaultProductForTenantQuery</c>: a link whose <c>{TenantId:Id}</c>
+/// placeholder names the resource's <c>Id</c>, and that app's resource key, <c>/Tenants/{TenantId:Id}</c>. Its fallback
 /// names no operation property, so execution uses the primary; a link from the resource, which lacks <c>TenantId</c>,
 /// uses the fallback, so BPAU010 does not fire (Symprex/blueprint#79).
 /// </summary>
@@ -759,8 +759,8 @@ public partial class BoundTenantLinkApiResource : ApiResource
 }
 
 /// <summary>
-/// An anonymous command naming its tenant in its body, shaped as Signature365's
-/// <c>PortalCreateAzureAdDomainVerificationDnsRecordsCommand</c> (a string <c>TenantId</c>).
+/// An anonymous command naming its tenant in its body, shaped like a real
+/// portal's domain-verification DNS records command (a string <c>TenantId</c>).
 /// </summary>
 [AllowAnonymous]
 [RootLink("/tenant-binding/anonymous")]
@@ -843,7 +843,7 @@ public partial class MultiLinkTenantIdQuery : IQuery<string>
 }
 
 /// <summary>
-/// Shaped as Signature365's Portal <c>GetMicrosoft365AddOnQuery</c>: a GET whose only property is a required
+/// Shaped like a real portal's <c>GetMicrosoft365AddOnQuery</c>: a GET whose only property is a required
 /// <c>TenantId</c>, not in its URL, and named in its resource key.
 /// </summary>
 [Resource("microsoft365-add-on", "read", "/Tenants/{TenantId}")]

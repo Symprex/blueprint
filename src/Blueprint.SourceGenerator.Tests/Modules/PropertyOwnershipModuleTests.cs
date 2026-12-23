@@ -469,9 +469,8 @@ public class PropertyOwnershipModuleTests
     [Fact]
     public void When_delete_command_has_unowned_properties_then_they_are_body_owned()
     {
-        // Legacy read the body of every request but a GET (Signature365 8b40ecc961,
-        // Blueprint.Http/MessagePopulation/HttpBodyMessagePopulationSource.cs:145-147) and the query string of a GET alone
-        // (BlueprintApiBuilderExtensions.cs:68-73).
+        // Legacy read the body of every request but a GET (legacy Blueprint's HttpBodyMessagePopulationSource) and the
+        // query string of a GET alone (its BlueprintApiBuilderExtensions).
         var result = CompileDescriptor(
             """
             [global::Blueprint.Model.Attributes.HttpDelete]
@@ -758,9 +757,9 @@ public class PropertyOwnershipModuleTests
     [Fact]
     public void When_placeholder_names_an_alternate_resource_property_then_the_operation_property_is_route_owned()
     {
-        // Legacy parsed {propName:alternatePropName} (Signature365 8b40ecc961, Blueprint/ApiOperationLink.cs:29), routed it as
-        // {propName} (:53-78) and bound propName from that route value (Blueprint.Http/MessagePopulation/
-        // HttpRouteMessagePopulationSource.cs:36-41, :99-107). Signature365's PortalGetTenantUserQuery has this shape.
+        // Legacy parsed {propName:alternatePropName} (legacy Blueprint's ApiOperationLink), routed it as {propName} and
+        // bound propName from that route value (its HttpRouteMessagePopulationSource). A real-world tenant-user query has
+        // this shape.
         var result = CompileDescriptor(
             """
             [SelfLink(typeof(TenantUserResource), "/tenant-users/{UserTenantId:TenantId}/{Id}")]
@@ -1744,7 +1743,7 @@ public class PropertyOwnershipModuleTests
                 public partial class TestApp : BlueprintApp { }
 
                 /// <summary>
-                /// Simulates S365 ApiId: readonly struct with TypeConverter but no IParsable or TryParse.
+                /// Simulates a legacy consumer's ApiId: readonly struct with TypeConverter but no IParsable or TryParse.
                 /// </summary>
                 [TypeConverter(typeof(ApiIdTypeConverter))]
                 public readonly struct ApiId : IEquatable<ApiId>

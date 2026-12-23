@@ -11,7 +11,7 @@ namespace Blueprint.Marten.Tests;
 /// <summary>
 /// Issue #203, with no database: the <see cref="IdempotencyRecord"/> document is conjoined, so each tenant's records are its
 /// own, and its <see cref="IdempotencyRecord.ExpiresAt"/> is indexed, however the consumer builds its store; and a store
-/// whose records would not be kept apart by tenant refuses to be used rather than mix them (ADR 0003).
+/// whose records would not be kept apart by tenant refuses to be used rather than mix them (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md).
 /// </summary>
 /// <remarks>
 /// <see cref="MartenIdempotencyStorePostgresTests"/> proves the store's contract against a real PostgreSQL, which CI does
@@ -41,7 +41,7 @@ public class MartenIdempotencyStoreTests
     [InlineData(false)]
     public void AddBlueprintIdempotencyRecords_on_consumer_built_options_wins_over_a_policy_that_makes_every_document_single_tenanted(bool policyFirst)
     {
-        // Signature365's shape: its own StoreOptions, whose policy makes every document that is not its own tenant-owned
+        // A legacy Blueprint consumer's shape: its own StoreOptions, whose policy makes every document that is not its own tenant-owned
         // kind single-tenanted, and which never sees what ConfigureMarten registers.
         var options = NewOptions();
 

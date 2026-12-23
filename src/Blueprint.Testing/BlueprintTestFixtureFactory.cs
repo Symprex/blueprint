@@ -8,7 +8,7 @@ namespace Blueprint.Testing;
 /// host is initialised once per test class and each test gets a fresh fixture via
 /// <see cref="Create"/>.
 /// <para>
-/// This mirrors the Signature 365 <c>WebApiFixtureFactory&lt;TStartup&gt;</c> pattern:
+/// This mirrors the legacy <c>WebApiFixtureFactory&lt;TStartup&gt;</c> pattern:
 /// the factory is injected by xUnit, each test method calls <see cref="Create"/> to get
 /// a fixture with fresh test doubles, and the factory disposes the underlying host when
 /// the test class completes.

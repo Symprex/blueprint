@@ -10,7 +10,7 @@ namespace Blueprint.EndToEnd.Tests;
 /// scopes every caller's key to that identity. A key the inner command's own key property carried, from an
 /// <c>[Expose&lt;TInner&gt;]</c> gateway or an <c>[IdempotencyKey(Forwarded = true)]</c> property, used to be sent raw, so two
 /// users who chose one key shared a record, and the second was given the first one's job. The forward now sends it derived
-/// from the caller, as it does the caller's key when no property carries one (ADR 0003, App-wide keys).
+/// from the caller, as it does the caller's key when no property carries one (docs/adr/2026-12-01-replaying-a-repeated-request-from-an-idempotency-store.md, App-wide keys).
 /// </summary>
 /// <remarks>
 /// Both operations forward with <c>ServiceTokenCredentialStrategy</c>, and run through

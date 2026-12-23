@@ -12,10 +12,10 @@ namespace Blueprint.HttpClient.Tests;
 
 /// <summary>
 /// Proves that a client registered with <c>AddBlueprintClient</c> serialises through the app's configured
-/// <see cref="BlueprintJsonOptions"/>, as legacy Signature365's did.
+/// <see cref="BlueprintJsonOptions"/>, as legacy Blueprint consumers' did.
 /// </summary>
 /// <remarks>
-/// Legacy (Signature365 <c>origin/master</c>, <c>Common.Core/Api/BlueprintHttpClientRegistration.cs:83</c>) created its
+/// Legacy (a consuming app's own <c>BlueprintHttpClientRegistration</c>) created its
 /// <c>BlueprintHttpClient</c> through DI, whose constructor took <c>IOptions&lt;BlueprintJsonOptions&gt;</c> and used its
 /// <c>SerializerOptions</c> (<c>BlueprintHttpClient.cs:40-44</c>): the same options the app's own host used, with NodaTime's
 /// converters when the app configured them. A service-to-service call whose request or response carries an
